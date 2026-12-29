@@ -1,18 +1,31 @@
-[package]
-name = "openpmr"
+# The app's window, and two crates beside it that need no Tauri and no web view: link/ (the radio's link, the hub, the
+# road between two computers, the sound), which the app and the connector both use, and connector/ (the radio for Dashboard).
+[workspace]
+members = ["link", "connector"]
+default-members = [".", "link", "connector"] # a plain `cargo test` here runs every crate's tests
+
+[workspace.package]
 version = "0.1.0"
-description = "OpenPMR: control and update the radio from its own window"
 license = "GPL-3.0-or-later"
 edition = "2021"
-rust-version = "1.77"
+rust-version = "1.88" # the `time` crate (rcgen) asks for it
+
+[package]
+name = "openpmr"
+version.workspace = true
+description = "OpenPMR: control and update the radio from its own window"
+license.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+default-run = "openpmr"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+openpmr-link = { path = "link" }
 tauri = { version = "2", features = [] }
 tauri-plugin-single-instance = "2"
-serialport = "4"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tauri-plugin-dialog = "2"
@@ -21,8 +34,9 @@ tauri-plugin-dialog = "2"
 zbus = "5"
 libc = "0.2"
 
-[dev-dependencies]
-serde_json = "1"
+# Opus is C and does arithmetic all day: made fast in a test build too
+[profile.dev.package.opusic-sys]
+opt-level = 3
 
 [profile.release]
 strip = true

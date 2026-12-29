@@ -87,6 +87,7 @@ static uint32_t off_ms;                     /* when the last PTT off was acted o
 static void RadioManagement_Request_TxOff(void) { tx_offs++; off_ms = tick; }
 __attribute__((unused)) static void RadioManagement_Request_TxOffCmd(void) { RadioManagement_Request_TxOff(); }   /* #353's, once merged */
 static void RadioManagement_TailLinkGone(uint8_t by) { (void)by; }   /* test_pttend */
+static int Pmr171CwText_Cat(void) { return 0; }   /* cat-cwtext: CAT's CW text: test_catptt_glue */
 static void Pmr171Update_LinkGone(int port) { (void)port; }   /* test_usbq, test_fwupdate_glue */
 static bool RadioManagement_IsTxDisabled(void) { return false; }
 static void Pmr171Ptt_LinkPress(void) {}   /* #368: a send to stop is test_pttstop_glue's */
@@ -112,6 +113,7 @@ static struct { uint8_t dev_state; } pmr171_ft817_link;
 static struct cat_ctx ctx;
 static bool RadioManagement_Request_TxOnCat(void) { tx_ons++; return true; }
 static void cat_tx_idle(void) {}   /* 120 s with no poll: test_catptt_glue */
+static uint32_t idle_n, idle_ms;            /* its look at the bytes */
 __attribute__((unused)) static bool CatDriver_PTTKeyPressed(void) { return false; }
 static bool Ft817Cat_CatPttActive(void) { return cat_driver.cat_ptt_active; }
 static void Ft817Cat_HandleProtocol(void);
@@ -139,6 +141,7 @@ static void Pmr171Oproto_Poll(int connected);
 static void Pmr171Oproto_PassStart(void);
 static void Pmr171Pll_Poll(void) {}
 static void Pmr171Cat_Init(void) {}
+static void cw_told_pass(void) {}   /* the code CW was told by: test_modeset_glue */
 static bool cat_kept_now(void) { return false; }   /* the CAT mode's hold (test_catfreq_glue) */
 static void Pmr171Chan_Poll(void) {}
 static void Pmr171Bt_Poll(void) {}
@@ -234,8 +237,13 @@ static size_t ft_n, ft_usb;                 /* ft_usb: USB's bytes in what the d
 static int stock_n, stock_bad, link_n, link_bad, reply_len, link_ons, link_drops;
 static uint32_t drop_ms;                    /* when the link's keep-alive ended its PTT */
 static uint8_t link_seq;
+static int texts;                           /* 0x08 frames read as the stock's: each would send CW text */
 static void stock_frame(const cat_frame_t *f)
 {
+    if (f->cmd == 0x08) {
+        texts++;
+        return;
+    }
     if (f->cmd == 0x07) {                   /* the stock's PTT set, as the glue's dispatcher */
         glue_set_ptt(f->data[0] == 0);
         return;
@@ -1253,10 +1261,13 @@ static size_t kiss_run(uint8_t *u, int frames, bool any, size_t *fend)
     for (int i = 0; i < frames; i++) {
         uint8_t d[160], e[340];
         const size_t m = 20 + (size_t)rand() % 130;
+        uint8_t cw[16];                     /* cat-cwtext: a whole CAT 0x08 with text, at the end of each */
+        const size_t cn = cat_frame_build(cw, 0x08, (const uint8_t *)"\x14TEST", 5);
         for (size_t k = 0; k < m; k++) {
             d[k] = any ? (uint8_t)(rand() % 4 ? rand() : 0x08) : (uint8_t)(32 + rand() % 95);
             if (d[k] == 0xBB || d[k] == 0xBC) d[k] = 0x08;      /* cut to five bytes, C0 to one of these is the EEPROM command */
         }
+        if (cn <= m) memcpy(d + m - cn, cw, cn);
         const size_t k = kiss_encode(0, KISS_DATA, d, m, e, sizeof e);
         n -= i != 0;
         memcpy(u + n, e, k);
@@ -1270,6 +1281,37 @@ static void shared_fend(void)
     uint8_t u[1100];
     size_t fend[3];
     int cuts = 0, alone = 0;
+    uint8_t cw[16];                         /* cat-cwtext: a CAT 0x08 with text is read as one by itself, in a KISS frame never */
+    const size_t cn = cat_frame_build(cw, 0x08, (const uint8_t *)"\x14TEST", 5);
+    fresh();
+    texts = 0;
+    put(cw, cn);
+    run_out(100);
+    CHECK(texts == 1, "CAT 0x08 by itself: %d", texts);
+    texts = 0;
+    for (int in = 0; in < 2; in++) {        /* the same bytes as a link frame's text, the write cut at every place, in a session and out */
+        uint8_t b[OPROTO_FRAME_MAX], t[96];
+        struct oproto_msg m = { .type = OP_TEXT_SEND };
+        m.u.text.text = t;
+        m.u.text.source = 1;
+        m.u.text.len = 0;
+        for (int i = 0; i < 6; i++) {
+            memcpy(t + m.u.text.len, cw, cn);
+            m.u.text.len = (uint8_t)(m.u.text.len + cn);
+        }
+        const size_t n = oproto_frame_msg(&m, 0, b, sizeof b);
+        CHECK(n > 6 * cn, "a link frame of %zu", n);
+        for (size_t c = 1; c < n; c++) {
+            fresh();
+            if (in) { hello(); passes(3); }
+            put(b, c);
+            passes(2);
+            put(b + c, n - c);
+            run_out(100);
+            CHECK(texts == 0 && tx_ons == 0, "a link frame cut at %zu, session %d: %d CW texts, %d key-ups", c, in, texts, tx_ons);
+            texts = 0;
+        }
+    }
     for (int any = 0; any < 2; any++)
         for (int frames = 2; frames <= 3; frames++) {
             unsigned cmds = 0, ons = 0, lost = 0, edges = 0;
@@ -1303,6 +1345,8 @@ static void shared_fend(void)
                     run_out(100);
                     cuts++;
                     alone += on;
+                    if (on) texts = 0;
+                    CHECK(texts == 0, "%d frames cut at %zu: %d CW texts", frames, c, texts);
                     if (!on) CHECK(ft817_put_n == in0 && tx_ons == 0 && kiss_n == frames, "%d frames cut at %zu of %zu: %u bytes to the CAT, %d key-ups, %d frames", frames, c, n, ft817_put_n - in0, tx_ons, kiss_n);
                 }
             }
@@ -1354,6 +1398,18 @@ static void after_edge(void)
             /* a poll joined with a KISS frame looks like the rest of one: only right behind a full packet is it read so */
             fresh(); edge_of(ends, 63, own); put(poll7, 5); put(kf, kn); run_out(9);
             CHECK(CAT_GOT == 5 && kiss_n == ends + 1, "behind a packet not full, a poll and a frame are each read (%u, %d)", CAT_GOT, kiss_n);
+            /* cat-b9: right behind the full packet too, when the FEND comes sooner than any frame the radio sends could end:
+             * 5, 10 or 15 bytes are CAT commands, a frequency or mode change among them; any other number, 20 too, is a frame's, and so
+             * is one with a PTT on in it: data must not key */
+            static const uint8_t cmds[20] = { 0x14, 0x07, 0x40, 0x00, 0x01, 0x08, 0, 0, 0, 0x07, 0, 0, 0, 0, 0xF7, 'z', 0, 0, 0, 0x03 };
+            for (size_t k = 3; k <= 20; k++) {
+                fresh(); edge_of(ends, 64, own); put(cmds, k); put(kf, kn); run_out(9);
+                CHECK(CAT_GOT == (k % 5 == 0 && k <= 15 ? k : 0), "%zu bytes joined with a frame behind a full packet: %u reach the CAT", k, CAT_GOT);
+                if (k % 5 == 0 && k <= 15) CHECK(kiss_n == ends + 1 && ft_n == (uint32_t)k, "and the frame is KISS's (%d)", kiss_n);
+            }
+            static const uint8_t setkey[10] = { 0x14, 0x07, 0x40, 0x00, 0x01, 0, 0, 0, 0, 0x08 };
+            fresh(); edge_of(ends, 64, own); put(setkey, 10); put(kf, kn); run_out(9);
+            CHECK(CAT_GOT == 0 && tx_ons == 0, "a PTT on there is the frame's: %u to the CAT, %d key-ups", CAT_GOT, tx_ons);
             fresh(); edge_of(ends, 64, own); wait_ms(600); put(poll7, 5); put(kf, kn); run_out(9);
             CHECK(CAT_GOT == 5 && kiss_n == ends + 1, "0.6 s on as well (%u, %d)", CAT_GOT, kiss_n);
             fresh(); edge_of(ends, 64, own); put(poll7, 5); while (src_at < src_n) ms(); put(poll7, 5); put(kf, kn); run_out(9);

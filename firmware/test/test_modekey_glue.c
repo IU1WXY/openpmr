@@ -16,6 +16,7 @@ static uint8_t sb_mem[UK_MODES];
 static uint8_t sb_auto = UK_MODES, sb_auto_lsb;   /* #72: SSTV's start side, not a pick */
 static uint32_t sb_old;                            /* sb-pick: modes with an older build's pick */
 static uint8_t sb_hold = UK_MODES, sb_hold_lsb;   /* sb-pick: a side a program holds */
+static uint8_t sb_oth;   /* side-lows */
 static bool sb_by_hand;   /* app-hand */
 static bool sb_prog;
 static uint8_t voice_dm, voice_band = 0xFFu;   /* decoder-side 2 */
@@ -51,6 +52,8 @@ static struct sbflip DF;   /* round 4: dec_flip's own, as in pmr171_dec_glue.c *
 static uint32_t open_rate;
 static bool df_lsb;
 #include DECG_FN
+static bool is_vfo_b(void) { return false; }
+static uint8_t Pmr171Cat_CwCode(int link, int b, uint8_t code) { (void)link; (void)b; return code; }   /* test_modeset_glue */
 #include OPG_FN           /* round 4: STATE's mode (pmr171_oproto_glue.c) */
 
 /* round 4: after a way in, STATE's mode carries the side (link 2 CW, 3 CW-R, 6 DIGI-L, 7 DIGI-U) and the Mode row

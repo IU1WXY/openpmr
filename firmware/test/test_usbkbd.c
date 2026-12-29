@@ -130,7 +130,7 @@ static void starts(void)
 
 /* b11-fix (Aram, #421): the rows a keyboard's keys can't turn on, st_arms_tx. Every settings row whose own words say that it sends,
  * or that something else gets to key the radio, is on it or named here with the reason, so a new one can't be missed; and
- * each row the app keeps from its guests for that reason (app/src/hub.rs, STARTS_TX) is on it too */
+ * each row the app keeps from its guests for that reason (app/link/src/hub.rs, STARTS_TX) is on it too */
 static void arms(void)
 {
     static const char *const words[] = { "beacon", "keys tx", "keys vox", "keys the transmitter", "on the air", "transmits by", "gets control", "cat on the" };

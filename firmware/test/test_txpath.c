@@ -6,6 +6,7 @@
 #include <stdbool.h>
 #include <stdio.h>
 #include "txpolicy.h"
+#include "txp_pmr171.h"
 #include "rfpath.h"
 
 static int fails;
@@ -36,7 +37,7 @@ static txp_sel_t sel_of(uint32_t hz, const rfp_variant_t *v, unsigned flags, boo
 static void walk(const rfp_variant_t *v, unsigned flags, size_t row, int *ok_n, int *bad_n)
 {
     txp_settings_t s;
-    txp_settings_default(&s);
+    txp_pmr171_default(&s);
     const uint32_t lo = txp_hw_bound[row].lo_hz + 200u, hi = txp_hw_bound[row].hi_hz - 200u;
     const uint32_t step = (hi - lo) / 2000u ? (hi - lo) / 2000u : 1u;
     for (uint32_t f = lo;; f = (hi - f > step) ? f + step : hi) {
@@ -97,7 +98,7 @@ static void t_agreement(void)
 static void t_refusals(void)
 {
     txp_settings_t s;
-    txp_settings_default(&s);
+    txp_pmr171_default(&s);
     uint8_t pa = 0;
     /* Unknown selection: refused in every TX range. */
     CHECK(txp_check_tx(&s, M(14), TXP_MODE_CW, NULL, &pa) == TXP_REFUSED_FILTER_UNKNOWN && pa == TXP_PA_NONE);
@@ -144,7 +145,7 @@ static void t_pa(void)
                   && ((lo >= M(118) && hi <= M(225)) || (lo >= M(300) && hi <= M(520))));
     }
     txp_settings_t s;
-    txp_settings_default(&s);
+    txp_pmr171_default(&s);
     s.tx_range = TXP_RANGE_WIDE;
     const txp_sel_t any = { 0, 0 };
     uint8_t pa = 0;

@@ -739,13 +739,13 @@ class Runner:
         self.own_at = self.clock()
         self.s.request(T.STATE_SET, T.STATE, mask=0x05, rx_hz=hz, mode=mode)
         self.at = None                      # not known until it is read back
-        want = (hz, 2 if mode == 3 else mode)               # CW reverse reads back as CW
+        want = ((hz, mode), (hz, 2 if mode == 3 else mode))     # CW reverse reads back as told, as CW before 29 Dec 2026
         end = self.clock() + self.SETTLE
-        while (self.state['rx_hz'], self.state['mode']) != want:
+        while (self.state['rx_hz'], self.state['mode']) not in want:
             if self.clock() > end:
                 return False
             self.s.request(T.STATE_GET, T.STATE)
-        self.at = want
+        self.at = self.state['rx_hz'], self.state['mode']
         return True
 
     def own_side(self):

@@ -215,7 +215,7 @@ class FakeRadio:
         if cmd == 0x09:
             self.fa, self.fb = struct.unpack(">II", d)
         elif cmd == 0x0A:
-            reads = {d[0]: d[0]} if self.cw_side else U.CAT_READS   # cw_side: a fault, CW-L kept as 3
+            reads = {**U.CAT_READS, 3: 2} if self.cw_side else U.CAT_READS   # cw_side: a fault, CW-L read back as 2
             self.ma = reads.get(d[0], self.ma)
             self.mb = reads.get(d[1], self.mb)
         elif cmd == 0x1B:
@@ -650,7 +650,7 @@ def test_receive_rows_pass(rig, argv):
     assert not any(k == "cat" and m in (0x00, 0x0C) or k == "link" and m == T.PTT for k, m, _ in radio.sent)
 
 
-def test_r2_cw_side_kept_fails(rig):
+def test_r2_cw_code_not_kept_fails(rig):
     radio, run = rig
     radio.cw_side = True
     code, out = run("R2", "--paths", "cat")
@@ -1133,7 +1133,6 @@ class XRadio(FakeRadio):
                 self.fa, i = int(args[i + 1]), i + 2
             elif c == "M":
                 self.ma, i = U.RIG_MODES[args[i + 1]], i + 3
-                self.ma = 2 if self.ma == 3 else self.ma   # CW has no side: the radio names it CWR (cat_dispatch.c)
             elif c == "f":
                 out, i = out + [str(self.fa)], i + 1
             elif c == "m":

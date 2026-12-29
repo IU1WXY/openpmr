@@ -26,6 +26,7 @@ enum cat_iface { CAT_IF_USB = 0, CAT_IF_BT, CAT_IF_BLE, CAT_IF_RS232, CAT_IF_NET
                   CAT_IF_COUNT };
 
 /* --- what the protocol layer needs from the radio ------------------------- */
+#define CAT_CW_TEXT_MAX 101u   /* the longest frame's data (CAT_MAX_LEN) less the speed */
 struct cat_radio_ops {
     /* tuning */
     void (*set_freq)(uint32_t vfo_a_hz, uint32_t vfo_b_hz);
@@ -81,6 +82,8 @@ struct cat_radio_ops {
      * asks unless it asks already or was just refused. NULL: never allowed. Only for what changes something. */
     int     (*bt_allowed)(void);
     int     (*tune_busy)(void);           /* 1: a tune runs, so any TUNE press only stops it; NULL: none runs */
+    /* cat-cwtext: 0x08's text after its speed byte, 1 to CAT_CW_TEXT_MAX bytes: sent whole or not at all; NULL: none sent */
+    void    (*cw_text)(const uint8_t *text, uint8_t n);
     void    (*chan_mode)(uint8_t chan);   /* 0x42: 0 VFO mode, 1 channel mode (stock: the AF key's long press); never in TX */
 };
 
@@ -266,13 +269,17 @@ int cat_mode_applies(uint8_t cat_mode, int fm_path);
  * these (SAM reads as AM; a mode none of these is CAT_RM_COUNT, read back as USB). */
 enum cat_rmode { CAT_RM_LSB, CAT_RM_USB, CAT_RM_CW, CAT_RM_AM, CAT_RM_FM, CAT_RM_DIGI, CAT_RM_COUNT };
 struct cat_rsel { uint8_t mode, cw_lsb, digi_lsb; };   /* cw_lsb: always 0, CW has no side (sideband-free round 5):
-                                                         * CAT's CW-L and the link's CW-R set CW, read back as CW */
+                                                         * CAT's CW-L and the link's CW-R set CW (read back: cat_cw_answer) */
 /* A wire mode into s, the sides it doesn't name kept: 1, or 0 for no radio mode (CAT's WFM, PKT, DMR,
  * anything past DMR; the link's past 7), s untouched.  CAT's DIGI keeps DIGI's side. */
 int     cat_rsel_from_cat(uint8_t cat_mode, struct cat_rsel *s);
 int     cat_rsel_from_link(uint8_t link_mode, struct cat_rsel *s);
 uint8_t cat_rsel_to_cat(const struct cat_rsel *s);
 uint8_t cat_rsel_to_link(const struct cat_rsel *s);   /* docs/protocol.md: 0 LSB ... 6 DIGI-L, 7 DIGI-U */
+/* cat-b9: CW, one mode with no side, has two codes on each wire (CAT's CW-R 2 and CW-L 3, Hamlib's CWR and CW; the
+ * link's CW 2 and CW reverse 3).  A program reads back the one it was told: code (either wire's, from the two above),
+ * or 3 when that is CW and told is 3 (Pmr171Cat_CwCode: what stands for told when no program named CW). */
+uint8_t cat_cw_answer(uint8_t told, uint8_t code);
 /* *want into *now when cat_mode_applies lets it and it differs: 1 when *now changed. */
 int     cat_rsel_set(struct cat_rsel *now, const struct cat_rsel *want, int fm_path);
 

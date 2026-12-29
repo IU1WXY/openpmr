@@ -49,6 +49,7 @@ The radio's screen, larger, with its keys around it.
 - The status line has Mode, VFO, Filter, NR, NB, PA and the battery. Mode, VFO, Filter and PA open a small popup; NR and NB open the DSP section.
 - Tune the frequency digit by digit: pick a digit, then use the wheel, a drag or the arrow keys. Typing a number opens the frequency box (7.074 is MHz, 7074 is kHz). A/B, A=B, Split, RIT and XIT are there too.
 - The S-meter shows S units and dBm, and forward power and SWR while keyed. A click or tap on the spectrum tunes. <!-- TX -->
+- The spectrum and waterfall: drag sideways to tune. Two fingers, the mouse wheel or the + and - keys zoom, from 48 kHz wide down to 3; 0 goes back to how it started. Tuning needs control, zooming doesn't. Over the USB cable the picture is fine enough to show a voice's separate harmonics. Over Bluetooth, with older firmware, on a device linked to a radio at home and while the radio transmits it is coarser. When a few thousandths of a second are lost on the way, the app fills them from what came before and after. <!-- TX -->
 - Receive: Volume, RF gain, Squelch and Preamp (B holds RF gain to 48), then DSP and Scan. Changing anything needs control.
 - Listen plays the radio's receive audio on your computer.
 - Tune and Stop in the tuner section do what holding TUNE on the radio does, so Tune transmits unless a stored match fits. <!-- TX -->
@@ -57,7 +58,7 @@ The radio's screen, larger, with its keys around it.
 
 The keys are drawn around the screen (under 40 rem it is its own view, Operate › Front panel). A key drawn dashed has no command on the link yet and says why. The number keys, MODE, BAND, RF, BW, AF, PA, MENU, the arrows and the knob act. Keys that open something only the radio's screen shows do so there. The app sends a short press only for keys 1 to 4 and PA, so A-CALL and TX lock aren't reachable from them. PTT here is the same as Hold to transmit. Turn the knob by dragging its ring or cap, with the wheel or with the arrow keys. <!-- TX -->
 
-<!-- source: web/README.md, web/face.js -->
+<!-- source: web/README.md, web/face.js, web/zoom.js, web/iq.js -->
 
 ## Menu and pages
 
@@ -100,6 +101,38 @@ Import on the Channels page reads a CSV saved by this app or by CHIRP into the t
 The PMR-171 doesn't keep everything such a file can hold. A DCS code and a tuning step aren't written with a channel. Power is kept in watts up to 20 W or as a step, but not as another model's power level. After the import the page says what will be left out and for how many channels, and the list you check before writing says it beside each channel. Tested on a computer.
 
 <!-- source: web/channels.js notKept, docs/protocol.md CHAN_INFO -->
+
+## Your other devices
+
+The desktop app can share its radio with your other devices, on the same network or a private network of your own. The other device runs the same app.
+
+1. Open Settings › This app › My other devices and tick "Let my other devices use this radio". It is off until you do.
+2. Pair at home, with both devices on the same Wi-Fi or cable network. Press "Add a device". On the other device, open Connection, My radio at home, type the address shown at home and the 8 digits, give it a name and press Pair. The code works once, for 5 minutes, and dies after three wrong tries. Somebody else on the network can use up those tries, so a code can die though you typed it right: show a new one.
+3. A new device can listen: frequency, meters, waterfall, received text, channels and the sound. Tick "May tune" to let it change the frequency, mode, filter, volume and squelch.
+
+Pairing works on the home network only, and no setting changes that. A device that comes over a VPN or a private network between your devices, from another network behind your router, or from the internet is refused, even with the right code, and the code stays good. The device says why. Where only the computer at home can tell, the app there says that one asked. It also says when connections by no device of yours hold the places for new ones; those that come from outside your home network share a few places of their own, so pairing at home still works beside them. If very many come at once, a new device may be turned away: press Pair again.
+
+One way in from outside looks like home: a VPN that ends in your router, or a box or a program on another computer at home that passes a line on, when what comes through has an address of your home network. The code is the only guard there. Press "Add a device" only when you are about to pair, and "Put the code away" if you don't.
+
+Two devices on one phone's hotspot count as together, but the one that makes the hotspot can't be one of the two. A computer that reaches its network through a virtual switch or a network bridge, as computers with virtual machines do, is refused too: use a plain Wi-Fi or cable connection for the pairing. When the computer at home has none, its app says so in place of the address and the code.
+
+Once paired, the device can connect over your private network too. If the computer at home has another address there, type the radio's name and the new address under My radio at home on the device, leave the code empty and press Pair.
+
+From then on, Connect on the other device offers the radio by that name. What isn't available from there says so: it works at the computer that has the radio. A line that breaks is tried again by itself, and so is one that ended because the app at home was closed or its computer restarted. One that a person ended at home isn't: the switch turned off, "Cut them off", or Remove.
+
+Play, under "Listen in the app", plays what the radio at home hears. The sound is made small for the line. After a line that broke has come back, press Play again. It is up to a second late, more on a bad line than on a good one. "Sound" there has Normal and Better: Better loses less of weak signals and uses about 11 MB more an hour. FT8 decoded by a program on the other device misses some of the weakest stations, so for those read the radio's own decodes, which come over as text. No sound goes the other way: there is no microphone in this.
+
+Stop works from every paired device, also one that only listens: it ends what the radio is sending, whoever started it. The app at home shows which device did and when, on every page, until you press Close. A PTT key somebody holds down on the radio itself may be out of its reach.
+
+No device can start a transmission, tune the antenna, change any other setting, write channels, or restart, update or back up the radio. <!-- TX -->
+
+A device that may tune can't while the radio at home is sending, during a firmware update, while a program is connected under Other programs, or while one of these is on: CW beacon, APRS beacon, KISS TNC, VOX, PTT by USB RTS. Both ends say which it is. A voice keyer loop or an automatic call that was running before you turned the switch on shows only at its next key-up; the device loses control then. <!-- TX -->
+
+While the switch is on, the computer answers on every network it joins, a café's too. Only the devices you paired get in. They receive all the text the radio does, messages sent to you included.
+
+While a device is connected, every page of the app says who. Turn the knob or change something on the radio itself, or press Ask for control in the app, and control is yours again. The device gets none for 5 seconds after a change on the radio, 60 seconds after a transmission started at the computer, and 125 seconds after one the radio made itself, by its PTT key, the voice keyer or an automatic call. The device shows how long is left. If nobody has changed anything at the computer for a minute, a device that may tune can take control. "Cut them off" ends every connection, and those devices stay out until you press "Let back in". Remove forgets a device for good.
+
+<!-- source: docs/reports/remote-link.md, docs/reports/remote-sound.md -->
 
 ## Other programs: the hub and rigctld
 

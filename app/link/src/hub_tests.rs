@@ -3,6 +3,7 @@
 // routed to their client, the role hook, and rigctld (rigctld.rs's server) through HubLink.
 use super::*;
 use crate::rigctld::Server;
+use std::io::Write;
 use std::io::{BufRead, BufReader};
 use std::net::TcpStream;
 use std::sync::atomic::AtomicU64;
@@ -465,6 +466,20 @@ fn replies_go_to_their_own_client_with_its_own_sequence() {
     let seqs: Vec<u8> = radio.seen.iter().filter(|(_, f)| f.ty == t::STATE_GET).map(|(_, f)| f.seq).collect();
     assert_eq!(seqs.len(), 2);
     assert_ne!(seqs[0], seqs[1]);
+}
+
+/// The radio numbers its streams on its own count, which comes round 256 every 1.2 s with the I/Q: a frame whose number is
+/// a waiting request's goes to every client as it came, never to that request's client alone.
+#[test]
+fn a_stream_frame_with_a_requests_number_reaches_everyone() {
+    let (_c, hub, radio, page) = setup(CONTROL, Box::new(allow_all));
+    let other = Got::attach(&hub, Role::Local);
+    other.send(&hub, t::STATE_GET, 77, &[]);
+    let seq = Decoder::default().feed(&lock(&radio.q), Instant::now()).iter().rev().find(|f| f.ty == t::STATE_GET).unwrap().seq;
+    for ty in [t::IQ, t::SPECTRUM] {
+        hub.from_radio(&frame(ty, seq, &[1, 2, 3, 4]));
+        assert_eq!((page.last(ty).map(|f| f.seq), other.last(ty).map(|f| f.seq)), (Some(seq), Some(seq)));
+    }
 }
 
 /// The radio's ERROR names the request by its sequence number inside too (about_seq): each client reads its own there,
@@ -1103,7 +1118,7 @@ fn any_client_stops_a_guests_sends_with_no_lend() {
 /// same stops on both sides, and no message the hub lets through as a read that the radio wants control for.
 #[test]
 fn the_stops_are_the_radios_own_list() {
-    let (c, h) = (include_str!("../../firmware/oproto/oproto.c"), include_str!("../../firmware/oproto/oproto.h"));
+    let (c, h) = (include_str!("../../../firmware/oproto/oproto.c"), include_str!("../../../firmware/oproto/oproto.h"));
     // A name's number in oproto.h: `NAME = 0x51` in an enum, or `#define NAME 0u`.
     let number = |name: &str| -> u8 {
         let at = h.match_indices(name).map(|(i, _)| i).find(|&i| {
@@ -1475,7 +1490,7 @@ fn every_settings_row_that_can_start_a_transmission_is_on_the_guests_list() {
         (16951, "a tune after somebody's own key-up, never by itself"),
     ];
     const WORDS: &[&str] = &["beacon", "keys tx", "keys the transmitter", "on the air", "transmits by"];
-    let table = include_str!("../../web/settings-table.js");
+    let table = include_str!("../../../web/settings-table.js");
     let (mut found, mut rows) = (Vec::new(), 0);
     for l in table.lines().map(str::trim).filter(|l| l.starts_with('[')) {
         let mut n = l[1..].splitn(5, ',');
@@ -1496,7 +1511,7 @@ fn every_settings_row_that_can_start_a_transmission_is_on_the_guests_list() {
 /// Aram's review of #414: the three rows are the settings table's TX lock, TX range and Watt protection, by name.
 #[test]
 fn the_rows_that_hold_tx_are_the_settings_tables_own() {
-    let table = include_str!("../../web/settings-table.js");
+    let table = include_str!("../../../web/settings-table.js");
     let mut found: Vec<u16> = table.lines().map(str::trim)
         .filter(|l| ["\"TX lock\"", "\"TX range\"", "\"Watt protection\""].iter().any(|n| l.splitn(6, ',').nth(4) == Some(*n)))
         .filter_map(|l| l.strip_prefix('[')?.split(',').next()?.parse().ok()).collect();
@@ -1507,7 +1522,7 @@ fn the_rows_that_hold_tx_are_the_settings_tables_own() {
 /// app-small: the two rows that let another program in are the settings table's RS-232 CAT and USB control, by name.
 #[test]
 fn the_rows_that_let_another_program_in_are_the_settings_tables_own() {
-    let table = include_str!("../../web/settings-table.js");
+    let table = include_str!("../../../web/settings-table.js");
     let mut found: Vec<u16> = table.lines().map(str::trim)
         .filter(|l| ["\"RS-232 CAT\"", "\"USB control\""].iter().any(|n| l.splitn(6, ',').nth(4) == Some(*n)))
         .filter_map(|l| l.strip_prefix('[')?.split(',').next()?.parse().ok()).collect();

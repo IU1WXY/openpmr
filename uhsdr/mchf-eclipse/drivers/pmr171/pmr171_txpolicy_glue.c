@@ -54,6 +54,9 @@ void Pmr171TxPolicy_GetSettings(txp_settings_t *s)
         s->tx_range = TXP_RANGE_REGIONAL;
     }
     s->region = pmr171_region;
+    /* the board found at start-up picks the hardware bound (txp_bounds); an unknown one has none */
+    s->model = pmr171_board.model;
+    s->a = pmr171_board.a;
 }
 
 #ifdef PMR171_RX_ONLY

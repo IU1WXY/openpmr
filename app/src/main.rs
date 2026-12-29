@@ -1,13 +1,12 @@
-// OpenPMR in its own window: the page in web/, built in, and the radio's link in a hub (hub.rs) that link.js's
+// OpenPMR in its own window: the page in web/, built in, and the radio's link in a hub (link/src/hub.rs) that link.js's
 // NativeTransport and the rigctld server use. One instance only, so two windows never fight over the radio's port.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-mod hub;
-mod rigctld;
-mod serial;
+mod commands;
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 mod stick;
 
+use openpmr_link::{hub, remote, rigctld, road, serial};
 use tauri::Manager;
 
 /// A file of the firmware built into the app (`firmware/` beside the page), from the app's embedded files. The page
@@ -131,22 +130,44 @@ fn main() {
                 }
             }
         })
+        .manage(remote::Remotes::default())
+        .setup(|app| {
+            commands::at_start(app.handle());
+            Ok(())
+        })
         .manage(rigctld::Rigctld::default())
         .manage(stick::Confirm::default())
         .invoke_handler(tauri::generate_handler![
-            serial::serial_find,
-            hub::hub_open,
-            hub::hub_write,
-            hub::hub_close,
-            rigctld::rigctld_start,
-            rigctld::rigctld_stop,
-            rigctld::rigctld_reply,
-            rigctld::rigctld_quiet,
+            commands::serial_find,
+            commands::hub_open,
+            commands::hub_write,
+            commands::hub_close,
+            commands::remote_status,
+            commands::remote_switch,
+            commands::remote_code,
+            commands::remote_level,
+            commands::remote_let,
+            commands::remote_remove,
+            commands::remote_cut,
+            commands::remote_stop_seen,
+            commands::home_list,
+            commands::home_pair,
+            commands::home_forget,
+            commands::home_open,
+            commands::rigctld_start,
+            commands::rigctld_stop,
+            commands::rigctld_reply,
+            commands::rigctld_quiet,
             builtin_firmware,
             stick_list,
             stick_confirm,
             stick_make
         ])
-        .run(tauri::generate_context!())
-        .expect("OpenPMR could not open its window");
+        .build(tauri::generate_context!())
+        .expect("OpenPMR could not open its window")
+        .run(|app, event| {
+            if let tauri::RunEvent::Exit = event {
+                app.state::<remote::Remotes>().stop(); // each device hears that this computer is off, not a dead line
+            }
+        });
 }

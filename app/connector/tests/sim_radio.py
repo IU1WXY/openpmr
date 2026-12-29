@@ -1,0 +1,293 @@
+#!/usr/bin/env python3
+"""A simulated radio on a pseudo-terminal, speaking docs/protocol.md as far as the connector and the home app need it.
+
+    python3 sim_radio.py    prints the port to open, then runs until its input ends. Orders, a line each:
+                            knob HZ (a hand on the dial), ptt 1 or ptt 0 (a hand on the radio's key), quiet 1 or 0 (it stops answering)
+"""
+import fcntl
+import math
+import os
+import random
+import select
+import struct
+import sys
+import termios
+import time
+import tty
+
+HELLO, ACK, BYE, PING, PONG, ERROR, CONTROL, ACCESS = 1, 2, 3, 4, 5, 6, 0x10, 0x11
+STATE_GET, STATE, STATE_SET, METERS, SUBSCRIBE, SUBSCRIBED = 0x20, 0x21, 0x22, 0x23, 0x24, 0x25
+AUDIO = 0x70
+PTT, PTT_STATE, SPECTRUM, TEXT, SET_GET, SETTING, SET_VALUE = 0x30, 0x31, 0x40, 0x50, 0x83, 0x84, 0x86
+# How long a key-up outlives its last repeat, and a session its last frame, in seconds: OPROTO_PTT_TIMEOUT_MS
+# (firmware/oproto/oproto.h) and RTSRULE_IDLE_MS (firmware/rtsrule/rtsrule.h). run.py's "rules" holds them against those files.
+LAPSE, SILENT = 1.0, 5.0
+CAPS = 1 | 2 | 4 | 8 | 16 | 1 << 8 | 1 << 10    # state, meters, PTT, spectrum, text, sound, settings
+# Volume, FM squelch, and the rows that let the radio send by itself: CW beacon, APRS beacon, KISS TNC, VOX, PTT by USB RTS
+ROWS = {4154: [15, 0, 30], 16688: [3, 0, 20], 4127: [0, 0, 1], 16928: [0, 0, 60], 16932: [0, 0, 1], 16890: [0, 0, 1], 16793: [0, 0, 1]}
+
+
+TONES = (600, 900, 1200, 1500, 1800)
+
+
+def beeps():
+    """The radio's sound: each second 0.1 s of a tone, one of TONES in turn, then faint noise. 12 kHz, 16-bit."""
+    dice = random.Random(1)
+    return b"".join(struct.pack("<h", int(8000 * math.sin(i * math.tau * hz / 12000)) if i < 1200 else dice.randint(-30, 30)) for hz in TONES for i in range(12000))
+
+
+def crc(data):
+    c = 0xFFFF
+    for b in data:
+        c ^= b << 8
+        for _ in range(8):
+            c = (c << 1 ^ 0x1021 if c & 0x8000 else c << 1) & 0xFFFF
+    return c
+
+
+def frame(kind, seq, payload=b""):
+    body = struct.pack("<HBB", len(payload), kind, seq & 255) + payload
+    return b"\xc3\x5a" + body + struct.pack("<H", crc(body))
+
+
+class Radio:
+    def __init__(self):
+        self.master, self.slave = os.openpty()
+        tty.setraw(self.master, termios.TCSANOW)
+        tty.setraw(self.slave, termios.TCSANOW)
+        self.port = os.ttyname(self.slave)
+        self.hang_up(True)
+        self.who = []                           # the programs that had the port open when the session began
+        self.offs = []                          # (time, what ended it) of every key-up: asked, bye, hello, repeats, silence, port
+        self.buf, self.hz, self.mode, self.width = b"", 7_074_000, 1, 2700
+        self.streams, self.due, self.control, self.keyed, self.hand, self.last_ptt, self.heard = {}, {}, 0, False, False, 0.0, 0.0
+        self.open, self.silent, self.seq, self.row = False, False, 0, 0
+        self.gone = False                       # the cable is out
+        self.pace = 0.0                         # seconds it takes over each frame before it answers
+        self.mute = set()                       # the kinds of frame that it never answers
+        self.lapse = LAPSE                      # longer than the firmware's: to see what a program does by itself
+        self.deaf = False                       # a key held down on the radio itself: no link's PTT off ends it
+        self.off_first = 0                      # why it ended a link's key-up by itself: no PTT on counts until a PTT off (need_off in firmware/opctl)
+        # its receive sound: what it hears, over and over; the frame it is at, the frames made, when the last one was
+        self.pcm, self.at, self.made, self.made_at = beeps(), 0, 0, time.monotonic()
+        self.second = 0                         # its clock's: it pushes that row (4125) as the time goes, with nobody there
+        self.starts = []                        # when each second of `pcm` began, and which it is
+        self.log = []                           # (time, kind, payload) of every frame that came
+
+    def say(self, kind, payload=b"", seq=None):
+        if self.silent:
+            return
+        self.seq += 1
+        try:
+            os.write(self.master, frame(kind, self.seq if seq is None else seq, payload))
+        except OSError:
+            pass
+
+    def state(self, seq=None):
+        self.say(STATE, struct.pack("<IIBBHHB", self.hz, self.hz, self.mode, int(self.keyed), self.width, 0, 5), seq)
+
+    def setting(self, item, seq=None):
+        self.say(SETTING, struct.pack("<HBiiiB", item, 1 if seq is not None else 3, *ROWS[item], 0), seq)
+
+    def hang_up(self, on):
+        """DTR falls when the last program lets go of the port, as Linux has it for a USB port. Hamlib turns that off."""
+        a = termios.tcgetattr(self.slave)
+        a[2] = a[2] | termios.HUPCL if on else a[2] & ~termios.HUPCL
+        termios.tcsetattr(self.slave, termios.TCSANOW, a)
+
+    def has(self, pid):
+        """Does that program have the port open? One that was killed has nothing open, waited for or not."""
+        try:
+            fds = os.listdir(f"/proc/{pid}/fd")
+        except OSError:
+            return False
+        for n in fds:
+            try:
+                if os.readlink(f"/proc/{pid}/fd/{n}") == self.port:
+                    return True
+            except OSError:
+                pass
+        return False
+
+    def drop(self, by):
+        """The session is over, and with it a key-up over the link; a hand on the radio's own key keeps it down."""
+        if not self.hand:
+            self.key(False, 5, by=by)
+        self.open, self.control, self.streams, self.off_first = False, 0, {}, 0
+
+    def key(self, on, why=0, seq=None, by="asked"):
+        if on != self.keyed:
+            self.keyed = on
+            if not on:
+                self.offs.append((time.monotonic(), by))
+                if by in ("repeats", "radio", "hand"):
+                    self.off_first = why
+            self.say(PTT_STATE, bytes([on, why, 0]), seq)
+            self.state()
+
+    def take(self, kind, seq, p):
+        time.sleep(self.pace)
+        now = time.monotonic()
+        if kind in self.mute:
+            return None
+        self.log.append((now, kind, p))
+        del self.log[:-5000]
+        self.heard = now
+        if kind == HELLO:
+            self.drop("hello")
+            self.open, self.who = True, [p for p in os.listdir("/proc") if p.isdigit() and int(p) != os.getpid() and self.has(p)]
+            return self.say(ACK, struct.pack("<BBHBBIB", 1, 6, 1024, 1, 0, CAPS, 0) + bytes([3]) + b"sim" + struct.pack("<I", 0), seq)
+        if kind == PING:
+            return self.say(PONG, p, seq)
+        if kind == BYE:
+            return self.drop("bye")
+        if not self.open:
+            return self.say(ERROR, bytes([5, kind, seq, 0]), seq)
+        if kind == CONTROL:
+            self.control = 2 if p[0] else 0
+            return self.say(ACCESS, bytes([self.control, 1 if p[0] else 5]), seq)
+        if kind == STATE_GET:
+            return self.state(seq)
+        if kind == SUBSCRIBE:
+            stream, rate, points = struct.unpack("<BBH", p)
+            points = min(max(points, 32), 512)
+            self.streams[stream] = (rate, points)
+            if stream == 5:
+                rate, points = 50 if rate else 0, 0
+            return self.say(SUBSCRIBED, struct.pack("<BBH", stream, rate, points if stream == 3 else 0), seq)
+        if kind == SET_GET and struct.unpack("<H", p)[0] in ROWS:
+            return self.setting(struct.unpack("<H", p)[0], seq)
+        if kind == PTT and not p[0]:
+            self.off_first = 0
+            if not self.keyed:
+                return self.say(PTT_STATE, bytes(3), seq)
+            if not self.deaf:
+                self.key(False, seq=seq)
+            return None
+        if kind == PTT and not self.keyed and (no := 2 if self.control != 2 else self.off_first):
+            return self.say(PTT_STATE, bytes([0, no, 0]), seq)
+        if kind in (STATE_SET, SET_VALUE, PTT) and self.control != 2:
+            return self.say(ERROR, bytes([4, kind, seq, 0]), seq)
+        if kind == PTT:
+            self.last_ptt = now
+            return self.key(True, seq=seq)
+        if kind == STATE_SET:
+            at = 1
+            for bit, size, name in ((1, 4, "hz"), (2, 4, ""), (4, 1, "mode"), (8, 2, "width"), (16, 2, ""), (32, 1, ""), (64, 1, "")):
+                if p[0] & bit:
+                    if name:
+                        setattr(self, name, int.from_bytes(p[at:at + size], "little"))
+                    at += size
+            return self.state(seq)
+        if kind == SET_VALUE and struct.unpack_from("<H", p)[0] in ROWS:
+            item, v = struct.unpack("<Hi", p)
+            ROWS[item][0] = min(max(v, ROWS[item][1]), ROWS[item][2])
+            return self.setting(item, seq)
+        return self.say(ERROR, bytes([2, kind, seq, 0]), seq)
+
+    def feed(self, data):
+        self.buf += data
+        while (i := self.buf.find(b"\xc3\x5a")) >= 0 and len(self.buf) >= i + 8:
+            n = struct.unpack_from("<H", self.buf, i + 2)[0]
+            if len(self.buf) < i + 8 + n:
+                break
+            body, tail = self.buf[i + 2:i + 6 + n], self.buf[i + 6 + n:i + 8 + n]
+            if struct.pack("<H", crc(body)) == tail:
+                self.buf = self.buf[i + 8 + n:]
+                self.take(body[2], body[3], body[4:])
+            else:
+                self.buf = self.buf[i + 1:]
+
+    def tick(self):
+        now = time.monotonic()
+        # A program that is killed leaves its hold on the port (TIOCEXCL) as long as anybody has it open, which here is this
+        # file. On a real port nobody else has it, and the hold goes with the program.
+        fcntl.ioctl(self.slave, termios.TIOCNXCL)
+        while self.made_at + 0.02 <= now:
+            self.made_at += 0.02
+            if self.keyed:                      # no sound while it sends, and its counter waits
+                continue
+            self.made += 1
+            if self.at % 50 == 0:
+                self.starts.append((now, self.at // 50))
+            piece = self.pcm[480 * self.at:480 * self.at + 480]
+            self.at = self.at + 1 if 480 * (self.at + 2) <= len(self.pcm) else 0
+            if self.open and self.streams.get(5, (0, 0))[0]:
+                self.say(AUDIO, struct.pack("<HB", self.made & 0xFFFF, 2) + piece)
+        if self.keyed and not self.hand and now - self.last_ptt >= self.lapse:
+            self.key(False, 3, by="repeats")    # the radio ends a held key by itself
+        if self.open and now - self.heard >= SILENT:
+            self.drop("silence")
+        if self.who and not any(map(self.has, self.who)):
+            self.who = []
+            if termios.tcgetattr(self.slave)[2] & termios.HUPCL:
+                self.drop("port")               # DTR fell
+        if self.open and int(now) != self.second:
+            self.second = int(now)
+            self.say(SETTING, struct.pack("<HBiiiB", 4125, 3, self.second % 60, 0, 59, 0))
+        for stream, (rate, points) in list(self.streams.items()) if self.open else ():
+            if not rate or now < self.due.get(stream, 0):
+                continue
+            self.due[stream] = now + 1 / rate
+            if stream == 2:
+                sending = (-1270, 50, 130) if self.keyed else (-955, 0, 0)
+                self.say(METERS, struct.pack("<hHHHh", *sending, 12600, 310))
+            if stream == 3 and not self.keyed:
+                self.row += 1
+                row = bytes(40 + (i * 7 + self.row) % 9 + (90 if abs(i - points // 2) < 2 else 0) for i in range(points))
+                self.say(SPECTRUM, struct.pack("<HIIhBH", self.row & 0xFFFF, self.hz, 48000, -1300, 5, points) + row)
+            if stream == 4:
+                self.say(TEXT, bytes([1, 1]) + b"NOBODY SENT THIS")
+
+    def order(self, line):
+        word, _, rest = line.strip().partition(" ")
+        if word == "knob":
+            self.hz = int(rest)
+            self.state()
+        if word == "row":
+            item, v = map(int, rest.split())
+            ROWS[item][0] = v
+            self.setting(item)
+        if word == "ptt":
+            if rest == "1" and self.keyed and not self.hand:    # the operator takes over from the link, and control with it
+                self.key(False, 6, by="hand")
+                self.control = 0
+                self.say(ACCESS, bytes([0, 6]))
+            self.hand = rest == "1"
+            self.key(self.hand)
+        if word == "take":                      # the operator takes control back while nothing is sent
+            self.control, self.off_first = 0, 6
+            self.say(ACCESS, bytes([0, 6]))
+        if word == "trip":                      # its transmit timer or a protection ends what a link sends
+            if rest == "state":                 # and its state happens to say so first
+                self.keyed = False
+                self.state()
+                self.keyed = True
+            self.key(False, 6, by="radio")
+        if word == "quiet":
+            self.silent = rest == "1"
+        if word == "pull":
+            self.gone = True
+
+    def run(self, orders=None):
+        while not self.gone:
+            ready = select.select([self.master] + ([orders] if orders else []), [], [], 0.02)[0]
+            if self.master in ready:
+                try:
+                    self.feed(os.read(self.master, 4096))
+                except OSError:
+                    time.sleep(0.05)
+            if orders in ready:
+                line = orders.readline()
+                if not line:
+                    return
+                self.order(line)
+            self.tick()
+        os.close(self.master)
+        os.close(self.slave)
+
+
+if __name__ == "__main__":
+    radio = Radio()
+    print(radio.port, flush=True)
+    radio.run(sys.stdin)

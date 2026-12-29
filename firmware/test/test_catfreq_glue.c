@@ -19,6 +19,8 @@ static struct { uint32_t tune_new; } df;
 typedef struct { uint32_t dial_value; uint8_t decod_mode; } VfoReg;
 static VfoReg other;
 static void Pmr171ModeKey_Prog(int on) { (void)on; }   /* sb-pick: test_modeset_glue runs the real one */
+static int oth_named = -1;
+static void Pmr171ModeKey_ProgOther(uint16_t dm, int is_new) { (void)dm; oth_named = is_new; }   /* side-lows: the same */
 static int on_b, tune_calls, notes, oth_after_tune;
 static uint32_t tuned_hz;
 static bool is_vfo_b(void) { return on_b; }
@@ -44,6 +46,7 @@ static int Pmr171ChanUi_SplitSet(void) { return split_set; }
 static void Pmr171ChanUi_RemoteB(uint32_t hz, uint8_t s) { b_split = s; oth_after_tune = tune_calls > 0; other.dial_value = hz; }
 static void Pmr171ChanUi_FreqMoved(uint32_t from_hz, uint32_t to_hz) { moved_from = from_hz; moved_to = to_hz; }
 struct cat_rsel { uint8_t mode; };
+static void Pmr171Cat_CwTold(int link, int b, uint8_t code) { (void)link; (void)b; (void)code; }   /* test_modeset_glue */
 static void Pmr171Cat_ModeNow(uint8_t mode, struct cat_rsel *s) { s->mode = now_mode = mode; }
 static uint8_t Pmr171Cat_ModeDemod(uint8_t m) { return m; }
 static bool cat_rsel_from_cat(uint8_t m, struct cat_rsel *s) { if (m > 9) return false; s->mode = m; return true; }
@@ -59,7 +62,7 @@ static void UiDriver_SelectBandMemory(int v, uint8_t b) { (void)v; (void)b; band
 /* am-level: 0x0A then 0x09: the mode holds through the next frequency, then the band's side is picked again */
 static void test_mode_then_freq(void)
 {
-#define FRESH() do { cat_kept = 0; stop_hz = 0; chan_tx = split_set = on_b = carrier = 0; taken = 1; ts.flags1 = 0; ts.txrx_mode = 0; \
+#define FRESH() do { cat_kept = cat_kept_m[0] = cat_kept_m[1] = 0; stop_hz = 0; chan_tx = split_set = on_b = carrier = 0; taken = 1; ts.flags1 = 0; ts.txrx_mode = 0; \
                      keeps = 0; tune_calls = 0; ts.dmod_mode = 1; df.tune_new = 14200000u; band_now.band_mode = 5; \
                      other.decod_mode = 1; other.dial_value = 14250000u; } while (0)
     FRESH(); glue_set_freq(7150000u, 0);                      /* no mode set: the band's side */
@@ -74,6 +77,12 @@ static void test_mode_then_freq(void)
     CHECK(keeps == 1);
     FRESH(); glue_set_mode(1, 0); glue_set_freq(7150000u, 0); /* the other VFO's mode set, this one's sent as read */
     CHECK(tune_calls == 1 && keeps == 0);
+    FRESH(); glue_set_mode(3, 0); glue_set_freq(7150000u, 0); /* side-lows: both new: this one's is a set all the same */
+    CHECK(keeps == 1 && ts.dmod_mode == 3 && other.decod_mode == 0 && oth_named == 1);
+    FRESH(); cat_kept_m[1] = 1u; glue_set_mode(1, 0); glue_set_freq(7150000u, 0);   /* the other VFO's as the program knew it, new to */
+    CHECK(keeps == 1 && other.decod_mode == 0);              /* the radio since the band moved: this one's is the set */
+    FRESH(); cat_kept_m[1] = 2u; glue_set_mode(1, 0); glue_set_freq(7150000u, 0);   /* and not as it knew it: the other one's */
+    CHECK(keeps == 0 && other.decod_mode == 0);
     FRESH(); glue_set_mode(1, 1); ts.dmod_mode = 0; glue_set_freq(7150000u, 0);      /* the user's pick since */
     CHECK(tune_calls == 1 && keeps == 0);
     FRESH(); glue_set_mode(1, 1); band_now.band_mode = 7; glue_set_freq(7150000u, 0);/* a band change since */

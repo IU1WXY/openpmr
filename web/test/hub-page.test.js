@@ -1,5 +1,5 @@
 'use strict';
-// The page as a client of the app's hub (app/src/hub.rs): NativeTransport opens, writes and closes through the hub's
+// The page as a client of the app's hub (app/link/src/hub.rs): NativeTransport opens, writes and closes through the hub's
 // commands, and a Session on it leaves the 2 s PING to the hub; on any other transport it still sends its own.
 const test = require('node:test');
 const assert = require('node:assert/strict');

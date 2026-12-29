@@ -65,6 +65,15 @@ async function start(store) {
   return Object.assign(p, { radio, s, clock, run });
 }
 
+// cat-b9: STATE's mode by STATE's own list, not the Mode key's, where 3 is AM and 4 FM
+test('the radio line names CW reverse and AM', async () => {
+  const p = await start();
+  for (const [mode, name] of [[3, /^CW-R/], [4, /^AM/], [5, /^FM/]]) {
+    await p.s.setState({ mode }); await flush(); await flush();
+    assert.match(p.$('cwd-rmode').textContent, name);
+  }
+});
+
 test('the tabs: CW, then Koch practice; the choice is kept in the browser and comes back', async () => {
   const p = await start();
   assert.deepEqual(names(p.$('cwd-tabs')), ['CW', 'Koch practice']);

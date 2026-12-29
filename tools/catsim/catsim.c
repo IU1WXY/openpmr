@@ -75,11 +75,11 @@ static txp_mode_t txp_mode(uint8_t m)
 }
 
 static void op_freq(uint32_t a, uint32_t b) { r.fa = a; r.fb = b; ev("FREQ %u %u", (unsigned)a, (unsigned)b); }
-/* the radio's own rule (cat_dispatch.c): CW-L sets CW, and WFM, PKT, DMR and anything past DMR keep the mode */
+/* the radio's own rule (cat_dispatch.c): CW-R and CW-L set CW and read back as told, and WFM, PKT, DMR and anything past DMR keep the mode */
 static void set_mode(uint8_t v, uint8_t *m)
 {
     struct cat_rsel s = {0};
-    if (cat_rsel_from_cat(v, &s)) *m = cat_rsel_to_cat(&s);
+    if (cat_rsel_from_cat(v, &s)) *m = cat_cw_answer(v, cat_rsel_to_cat(&s));
 }
 static void op_mode(uint8_t a, uint8_t b)
 {
@@ -169,6 +169,7 @@ int main(int argc, char **argv)
     r.fa = r.fb = 14074000u; r.ma = r.mb = CAT_M_USB; r.s_meter = 5;
     r.po_bar = 32; r.swr4 = 6;          /* 2 W in power range 0 (W x 16), SWR 1.5 */
     txp_settings_default(&r.txp);
+    r.txp.model = 6; r.txp.a = 2;   /* a PMR-171 (catsim_bound.c) */
     r.txp.tx_lock = false; r.txp.tx_range = TXP_RANGE_FILTERS;   /* the shipped default */
 
     static struct cat_radio_ops ops;
