@@ -556,6 +556,7 @@ fn what_sends_or_sets_is_refused_one_by_one_and_never_reaches_the_radio() {
         ("sound to send", 0x70, vec![0; 100]), ("FT8 CQ", 0x96, vec![1, 0, 0xDC, 5]), ("FT8 mode", 0x91, vec![1]), ("FT8 station", 0x95, vec![]),
         ("a packet", 0x98, vec![0; 20]), ("JS8", 0x9E, vec![1, 0xDC, 5]), ("JS8 automatic replies", 0x9E, vec![4, 1, 0]), ("JS8 mode", 0x9D, vec![1, 0, 0]),
         ("a picture", 0xB1, vec![1, 0]), ("a picture's row", 0xB2, vec![0; 20]), ("WSPR beacons", 0xDA, vec![1, 0, 4, 10, 0, 0xDC, 5]),
+        ("an SWR sweep", 0xDD, vec![1]), ("an SWR sweep and more", 0xDD, vec![1, 0]), ("a sweep's stop and more", 0xDD, vec![0, 1]), ("a sweep's points", 0xDD, vec![4, 0, 0, 0]), ("no sweep byte", 0xDD, vec![]),
         ("a tune", 0xD7, vec![1]), ("a scan", 0xD8, vec![1, 0, 1]), ("satellite tracking", 0xAD, vec![1; 27]), ("the VFO keys", 0xA3, vec![0, 0, 0]),
         ("a memory", 0x62, vec![0; 16]), ("a channel", 0x6C, vec![0; 16]), ("a log entry", 0x6B, vec![65; 8]), ("a setting's step", 0x85, vec![0x3A, 0x10, 1]),
         ("a setting's text", 0x89, vec![0x3A, 0x10, 1, 65]), ("the menu", 0x80, vec![0, 0, 9, 0]), ("a crypt key", 0xA1, vec![0; 40]), ("the crypt keys", 0xA0, vec![]),
@@ -580,6 +581,18 @@ fn what_sends_or_sets_is_refused_one_by_one_and_never_reaches_the_radio() {
     assert_eq!(d.tune(14_074_000), Some(14_074_000));
     d.tx(t::SET_VALUE, &row(4154, 7));
     assert_eq!(d.r.until(t::SETTING, W).unwrap().payload[..3], [0x3A, 0x10, 1]);
+}
+
+/// The SWR sweep keys the radio: no device from afar starts one, whatever its level and with sending from afar on too. Its stop
+/// and its curve pass.
+#[test]
+fn an_swr_sweep_is_never_started_from_afar_its_stop_and_curve_pass() {
+    for level in [Level::Listen, Level::Tune] {
+        for send in [false, true] {
+            assert_eq!(remote_rule(send, level, t::SWEEP, &[1]), Some((ERR_LINK_REFUSED, why::NOT_FOR_REMOTES)));
+            assert_eq!((remote_rule(send, level, t::SWEEP, &[0]), remote_rule(send, level, t::SWEEP, &[2])), (None, None));
+        }
+    }
 }
 
 /// The stock CAT's frames, and any bytes that aren't one whole frame of ours, end the line; the hub never sees them.
