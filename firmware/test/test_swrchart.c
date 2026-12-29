@@ -108,8 +108,8 @@ static void marker_goes_by(uint32_t lo, uint32_t hi)
         CHECK(line_x == 24 + (int)((uint64_t)(hz - lo) * 290u / (hi - lo)), "%s drawn at %d", at, line_x);
         const float want = swr_at(hz), told = (float)atof(swr), far = (float)step / 2.0f / 50000.0f + 0.03f;
         CHECK(fabsf(told - want) <= far, "%s: SWR %s, the antenna's %.2f", at, swr, (double)want);
-        if (want < 3.9f && want > 1.3f && cy[line_x])   /* the curve crosses the marker's line at that SWR (44 rows a 1.0) */
-            CHECK(abs(cy[line_x] - (196 - (int)((want - 1.0f) * 44.0f))) <= 5, "%s: the curve at row %d, SWR %.2f", at, cy[line_x], (double)want);
+        if (want < 9.5f && want > 1.3f && cy[line_x])   /* the curve crosses the marker's line at that SWR (a log scale, 10 at the top) */
+            CHECK(abs(cy[line_x] - (196 - (int)(log10f(want) * 132.0f))) <= 5, "%s: the curve at row %d, SWR %.2f", at, cy[line_x], (double)want);
         was = hz;
         ua_press(&s, UK_TURN, 0, 1, &io); draw();
         if (mhz(at) == was) break;
@@ -122,6 +122,10 @@ static void marker_goes_by(uint32_t lo, uint32_t hi)
 
 int main(void)
 {
+    /* the scale: 1 at the bottom, 10 and all over it at the top, 3 near the middle, and a mark's label clear of the next */
+    CHECK(swr_yh(100u) == 196 && swr_yh(50u) == 196 && swr_yh(1000u) == 64 && swr_yh(SWS_OVER10) == 64 && swr_yh(0xFFFEu) == 64, "the scale's ends");
+    CHECK(swr_yh(300u) == 133 && swr_yh(100u) - swr_yh(150u) >= 14 && swr_yh(150u) - swr_yh(200u) >= 14, "the marks: 3 at %d", swr_yh(300u));
+    for (unsigned v = 101u; v <= 1000u; v++) CHECK(swr_yh((uint16_t)v) <= swr_yh((uint16_t)(v - 1u)), "never back down at %u", v);
     df.tune_new = 14200000u;
     draw();
     CHECK(!strcmp(under[0], "14.000") && !strcmp(under[1], "14.350") && curve_x0 < 0 && none[0] && !strcmp(swr, "--"), "none yet: the band, %s to %s", under[0], under[1]);

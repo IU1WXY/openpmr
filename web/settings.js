@@ -554,7 +554,7 @@
     const p = panelFor(radio), why = p && p.pressOnly && p.pressOnly[name];
     return why ? keyLabel(name) + ': a short press only from the app; ' + why + '.' : null;
   }
-  // How long the app waits for a HOLD's answer: the radio answers at its long press (1500 ms, firmware/keys/keys.c
+  // How long the app waits for a HOLD's answer: the radio answers at its long press (1000 ms, firmware/keys/keys.c
   // long_ms) or when the key is let go, and lets go itself after 5 s with no release (docs/protocol.md, Keys).
   const HOLD_MS = 6000;
   // Keys with no KEY id that VFO_CTL (cap bit 21) does instead, and what each says on hover

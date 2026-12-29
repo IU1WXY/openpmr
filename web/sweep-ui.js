@@ -23,12 +23,12 @@
     g.font = '12px ' + css('--sans'); g.fillStyle = css('--muted'); g.strokeStyle = css('--grid'); g.lineWidth = 1;
     if (!shown.length) { g.fillText('No sweep yet.', L, H / 2); return; }
     const lo = Math.min(...shown.map(x => x.s.span ? x.s.span[0] : x.s.points[0].hz)), hi = Math.max(...shown.map(x => x.s.span ? x.s.span[1] : x.s.points[x.s.points.length - 1].hz));
-    const top = kind === 'rl' ? 40 : 5, bot = kind === 'rl' ? 0 : 1;
+    const top = kind === 'rl' ? 40 : 10, bot = kind === 'rl' ? 0 : 1;
     const X = hz => L + (W - L - R) * (hi > lo ? (hz - lo) / (hi - lo) : 0.5);
-    const Y = v => { const c = Math.max(bot, Math.min(top, v)); return kind === 'rl' ? T + (H - T - B) * (c / top) : T + (H - T - B) * (1 - (c - bot) / (top - bot)); };
+    const Y = v => { const c = Math.max(bot, Math.min(top, v)); return kind === 'rl' ? T + (H - T - B) * (c / top) : T + (H - T - B) * (1 - Math.log10(c)); }; // SWR 1 to 10 on a log scale: 1 to 3 takes nearly half the height
     // grid and limits: SWR 1.5 and 2.0, or their return losses 14.0 and 9.5 dB
-    const ticks = kind === 'rl' ? [0, 10, 20, 30, 40] : [1, 2, 3, 4, 5];
-    for (const t of ticks) { g.beginPath(); g.moveTo(L, Y(t)); g.lineTo(W - R, Y(t)); g.stroke(); g.fillText(kind === 'rl' ? t + ' dB' : t.toFixed(1), 4, Y(t) + 4); }
+    const ticks = kind === 'rl' ? [0, 10, 20, 30, 40] : [1, 1.5, 2, 3, 5, 10];
+    for (const t of ticks) { g.beginPath(); g.moveTo(L, Y(t)); g.lineTo(W - R, Y(t)); g.stroke(); g.fillText(kind === 'rl' ? t + ' dB' : String(t), 4, Y(t) + 4); }
     for (const f of [0, 0.5, 1]) { const hz = lo + (hi - lo) * f; g.fillText(S.mhz(Math.round(hz)) + ' MHz', Math.min(X(hz), W - R - 80) - (f === 0.5 ? 40 : 0), H - 12); }
     g.strokeStyle = css('--muted'); g.setLineDash([2, 3]);
     for (const s of [S.LIMIT_15_1, S.LIMIT_2_1]) { const v = kind === 'rl' ? S.returnLoss(s).db : s / 100; g.beginPath(); g.moveTo(L, Y(v)); g.lineTo(W - R, Y(v)); g.stroke(); }

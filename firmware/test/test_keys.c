@@ -152,7 +152,7 @@ static void test_repeat(void)
         else if (e.kind == KEYS_EV_REPEAT && e.code == KEY_UP) { if (!rep) t_rep = t; rep++; }
         else if (e.kind != KEYS_EV_NONE) other++;
     }
-    CHECK(lng == 1 && other == 0 && t_long >= 1500u && t_long <= 1530u);
+    CHECK(lng == 1 && other == 0 && t_long >= 1000u && t_long <= 1030u);
     CHECK(t_rep == t_long + 200u && rep == (int)((3000u - t_long) / 200u));
     int after = 0;
     for (unsigned t = 0; t < 100u; t += 5)
@@ -207,11 +207,11 @@ static void test_press(void)
     CHECK(n == 0);
     run(&s, 0, 100, &n, &last);
     CHECK(n == 1 && last.kind == KEYS_EV_SHORT && last.code == KEY_AF);
-    /* long fires once at 1.5 s while held, no short on release */
+    /* long fires once at 1 s while held, no short on release */
     n = 0;
-    run(&s, 1ul << KEY_MENU, 1400, &n, &last);
+    run(&s, 1ul << KEY_MENU, 950, &n, &last);
     CHECK(n == 0);
-    run(&s, 1ul << KEY_MENU, 2000, &n, &last);
+    run(&s, 1ul << KEY_MENU, 100, &n, &last);
     CHECK(n == 1 && last.kind == KEYS_EV_LONG && last.code == KEY_MENU);
     run(&s, 0, 100, &n, &last);
     CHECK(n == 1);
@@ -536,7 +536,7 @@ static void test_source(void)
 }
 
 /* One tap (200 ms) gives one short and no long. The short-then-long the owner saw needs the
- * line to read held again after the release for 1.5 s: a second press, or a line that reads
+ * line to read held again after the release for 1 s: a second press, or a line that reads
  * held when it is not (pmr171_keylog's timing word tells them apart on the radio). */
 /* while the update's question is up, a link's key reaches nothing, one held from before too;
  * the panel's still does, and the link's again once it is closed */
