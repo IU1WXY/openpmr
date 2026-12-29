@@ -699,16 +699,40 @@ static uint8_t keyup_step(uint32_t hz, uint8_t top)
     st = tun_floor_use(0u, st, held > 0 && held < (int)PMR171_POWER_STEPS ? (uint8_t)(PMR171_POWER_STEPS - held) : 0u);
     return st < top ? st : top;
 }
+/* sweep-fix: the sweep's own step at hz, whatever power is set, as the stock's sweep keys at its lower level: the band's tune
+ * step; with none measured there, or over the watt protection, the highest step the built-in table or the user's gives SWEEP_DW
+ * or less, never over the protection nor inside a stray-signal range; 1 with nothing known. A level the PA's heat or the duty
+ * cap holds is never passed. */
+static uint8_t sweep_step(uint32_t hz)
+{
+    enum { SWEEP_DW = 50 };     /* 0.1 W */
+    const unsigned lim = pmr171_watt_w * 10u, most = lim < SWEEP_DW ? lim : SWEEP_DW;
+    uint8_t st = tune_step_at(hz);
+    if (st <= 1u || tune_over(hz) != NULL || Pmr171EepromCal_StepDw(hz, st) > lim) {
+        st = 1u;
+        for (uint8_t k = 2u; k <= 25u; k++) {
+            const uint16_t dw = Pmr171EepromCal_SweepDw(hz, k);
+            if (dw != 0u && dw <= most)
+                st = k;
+        }
+    }
+    const int held = Pmr171TxProtect_LevelHeld();
+    return tun_floor_use(0u, st, held > 0 && held < (int)PMR171_POWER_STEPS ? (uint8_t)(PMR171_POWER_STEPS - held) : 0u);
+}
 uint8_t Pmr171Tuner_SweepStep(uint32_t lo, uint32_t hi)
 {
-    if (!setup() || RadioManagement_PowerStepSet() == 0u || tune_over(lo) || tune_over(hi))
+    if (!setup() || RadioManagement_PowerStepSet() == 0u)
         return 1;
-    const uint8_t a = keyup_step(lo, tune_step_at(lo)), b = keyup_step(hi, tune_step_at(hi));
+    const uint8_t a = sweep_step(lo), b = sweep_step(hi);
     return a < b ? a : b;
 }
 uint8_t Pmr171Tuner_SweepWatts(uint32_t hz, uint8_t step)
 {
-    if (!setup() || range_now() != tn.lay->floor_range || step <= 1u || step != tune_step_at(hz))
+    if (!setup() || step <= 1u)
+        return 0;
+    if (step != tune_step_at(hz))
+        return (uint8_t)((Pmr171EepromCal_SweepDw(hz, step) + 5u) / 10u);
+    if (range_now() != tn.lay->floor_range)
         return 0;
     return (uint8_t)((tun_tune_dw(tn.lay, pmr171_board.a, range_now(), hz) + 5u) / 10u);
 }

@@ -368,12 +368,12 @@ static void sweep_power(void)
         { 25, 50, 1.4f, 0,  11,  true,  "Up to 4 W, SWR trip 10: MENU stops", 0, 0 },   /* 0.01 W times 1.4 a step: 0.25 W at step 11 */
         { 25, 50, 1.1f, 0,  t40, false, "Up to 4 W, SWR trip 10: MENU stops", 0, 0 },
         { 5,  50, 1.4f, 0,  11,  true,  "Up to 4 W, SWR trip 10: MENU stops", 0, 0 },   /* a fresh radio's step 5: Low power off, the tuner's lowest */
-        { 6,  50, 1.4f, 0,  6,   false, "To step 6, SWR trip 10: MENU stops", 1, 0 },    /* the operator's own, Low power on */
-        { 1,  50, 1.4f, 0,  1,   false, "Sweeping, lowest power: MENU stops", 1, 0 },
+        { 6,  50, 1.4f, 0,  11,  true,  "Up to 4 W, SWR trip 10: MENU stops", 1, 0 },    /* sweep-fix: Low power on, a low step set: its own all the same */
+        { 1,  50, 1.4f, 0,  11,  true,  "Up to 4 W, SWR trip 10: MENU stops", 1, 0 },
         { 25, 3,  1.4f, 0,  1,   false, "Sweeping, lowest power: MENU stops", 0, 0 },    /* Watt protection under the tune's 4.0 W */
         { 25, 50, 1.4f, 25, 5,   false, "To step 5, SWR trip 10: MENU stops", 0, 0 },    /* a hot PA held at step 5 */
         { 0,  50, 1.4f, 0,  1,   false, "Sweeping, lowest power: MENU stops", 0, 0 },    /* not in steps */
-        { 25, 50, 1.4f, 0,  7,   false, "To step 7, SWR trip 10: MENU stops", 1, 11 },   /* 1.1 W set, the kept step higher */
+        { 25, 50, 1.4f, 0,  11,  true,  "Up to 4 W, SWR trip 10: MENU stops", 1, 11 },   /* sweep-fix: 1.1 W set, Low power on: its own all the same */
         { 3,  50, 1.4f, 0,  11,  true,  "Up to 4 W, SWR trip 10: MENU stops", 1, 100 }, /* 10 W set, the kept step lower */
     };
     for (unsigned i = 0; i < sizeof c / sizeof c[0]; i++) {
@@ -432,7 +432,7 @@ static void sweep_swr(void)
         watts = up == 2 ? 0.2f : up ? 0.01f : 1.0f; a_step = 1.4f; load_swr = 1.5f; top_level = 29;
         (void)Pmr171SwrSweep_Start(7000000u, 7200000u, false);
         const sws_t *w = Pmr171SwrSweep_State();
-        UNTIL(w->idx == 30, 3000u);
+        UNTIL(w->idx == 12, 3000u);
         CHECK(!!Pmr171SwrSweep_Raised() == !!up, "over the lowest step or not");
         CHECK(up != 2 || Pmr171SwrSweep_Step() == 2, "at step 2");
         (void)Pmr171SwrSweep_TakeChanged();
@@ -440,11 +440,11 @@ static void sweep_swr(void)
         unsigned n = 0;
         while (Pmr171SwrSweep_Running() && n++ < 3000u) pass();
         char t[96], s[40];
-        snprintf(t, sizeof t, "SWR 99 from point 30, step %u: stop %d after %u passes", PMR171_POWER_STEPS - top_level, (int)w->stop, n);
+        snprintf(t, sizeof t, "SWR 99 from point 12, step %u: stop %d after %u passes", PMR171_POWER_STEPS - top_level, (int)w->stop, n);
         CHECK(w->stop == (up ? SWS_STOP_SWR : SWS_STOP_DONE) && w->best_swr == 150u, t);
         if (up) {
             CHECK(n <= 27u && Pmr171SwrSweep_TakeChanged(), "within 26 results, the screen told");
-            CHECK(w->swr[29] == 150u && w->swr[58] == SWS_UNREAD, "the points before it kept");
+            CHECK(w->swr[11] == 150u && w->swr[24] == SWS_UNREAD, "the points before it kept");
             sws_swr_end(w, s, sizeof s);
             CHECK(!strncmp(s, "SWR over 10 at 7.1", 18) && !strcmp(s + 20, ": sweep ended"), s);
         }
