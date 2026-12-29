@@ -72,6 +72,10 @@
 #ifndef VU70_EDGE_W
 #define VU70_EDGE_W 0.0f
 #endif
+/* and the frequency it was read at, in digits, with VU70_FM_EDGE_DBM: the build stops unless that is VU70_HZ_CHIP, so the edge doesn't move alone */
+#ifndef VU70_EDGE_HZ
+#define VU70_EDGE_HZ 0u
+#endif
 #ifndef VU70_CHIP_REV_LINE
 #define VU70_CHIP_REV_LINE 0.0f
 #endif
@@ -137,6 +141,9 @@
 #endif
 #ifndef VU70_FM_LOW_DBM
 #define VU70_FM_LOW_DBM VU_NOT_READ
+#endif
+#ifndef VU70_FM_449_DBM
+#define VU70_FM_449_DBM VU_NOT_READ
 #endif
 #ifndef VU2M_SB_STOCK_DBM
 #define VU2M_SB_STOCK_DBM 4.8f     /* dial less twice the IF, 146.520 USB: the highest of 16 sweeps */

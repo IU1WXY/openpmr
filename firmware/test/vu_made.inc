@@ -21,11 +21,17 @@
 #ifndef VU70_EDGE_W
 #define VU70_EDGE_W 4.6f
 #endif
+#ifndef VU70_EDGE_HZ
+#define VU70_EDGE_HZ 433000000u
+#endif
 #ifndef VU70_FM_EDGE_DBM
 #define VU70_FM_EDGE_DBM (-13.0f)
 #endif
 #ifndef VU70_FM_LOW_DBM
 #define VU70_FM_LOW_DBM (-12.0f)
+#endif
+#ifndef VU70_FM_449_DBM
+#define VU70_FM_449_DBM (-14.0f)
 #endif
 #endif
 #if PMR171_VU_OPEN & 2

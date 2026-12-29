@@ -168,13 +168,14 @@ static const txc_vuc_t vu_2m_curve[] = { VU2M_DRIVE };
 VU_WAITS(VU_READ)
 #undef VU_READ
 #define VU_PAIR(bit, rev, fwd, least) \
-    _Static_assert(!(PMR171_VU_OPEN & (bit)) || ((rev) >= 0.7f * (fwd) && (rev) <= 1.4f * (fwd)), #rev " is out of reason beside " #fwd); \
-    _Static_assert(!(PMR171_VU_OPEN & (bit)) || (least) * (rev) > 9.0f * 6.0f, #least " is too low to show SWR 2"); \
+    _Static_assert(!(PMR171_VU_OPEN & (bit)) || ((rev) >= 0.7f * (fwd) && (rev) <= 1.35f * (fwd)), #rev " is out of reason beside " #fwd); \
+    _Static_assert(!(PMR171_VU_OPEN & (bit)) || (least) * (rev) >= 9.0f * 7.0f, #least " is too low to show SWR 2"); \
     _Static_assert(!(PMR171_VU_OPEN & (bit)) || (least) < 4.0f, #least ": no room under the 6 W stop");
 VU_PAIRS(VU_PAIR)
 #undef VU_PAIR
 _Static_assert(VU70_HZ_CHIP > VU70_HZ_A && VU70_HZ_CHIP < VU70_HZ_B, "VU70_HZ_CHIP is out of reason: 430 to 446 MHz");
 _Static_assert(!(PMR171_VU_OPEN & VU_70_FM) || VU70_EDGE_W * 1.23f < TXC_VU_CAP_W, "VU70_EDGE_W is too high: VU70_HZ_CHIP has to go up");
+_Static_assert(!(PMR171_VU_OPEN & VU_70_FM) || VU70_EDGE_HZ == VU70_HZ_CHIP, "VU70_EDGE_W was read at another frequency than VU70_HZ_CHIP: read it again");
 _Static_assert(VU2M_SETTLE >= 100u && VU2M_SETTLE <= 1000u, "VU2M_SETTLE is out of reason: 100 to 1000 ms");
 _Static_assert(VU70_SETTLE >= 100u && VU70_SETTLE <= 1000u, "VU70_SETTLE is out of reason: 100 to 1000 ms");
 uint32_t txc_vuf_settle_ms(uint32_t hz) { return hz >= VU70_HZ_A ? VU70_SETTLE : VU2M_SETTLE; }

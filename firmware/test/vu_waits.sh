@@ -12,9 +12,9 @@ build() { o=$1; shift; $cc -include test/vu_made.inc -DPMR171_VU_OPEN="$o" "$@" 
 stops() { o=$1 w=$2; shift 2; if build "$o" "$@"; then no "step $o with $*: builds"; fi; grep -qF -- "$w" "$dir/err" || { head -5 "$dir/err"; no "step $o with $*: stopped by something else than \"$w\""; }; }
 builds() { build "$@" || { head -5 "$dir/err"; no "step $*: doesn't build"; }; }
 
-numbers='1:VU70_CHIP_REV_LINE:0.0f 1:VU70_CHIP_LEAST_W:3.0f 1:VU70_HZ_CHIP:432000000u 1:VU70_HOLD:0u 1:VU70_EDGE_W:0.0f 2:VU2M_REV_LINE:0.0f 2:VU2M_LEAST_W:2.0f 2:VU2M_TONES_READ:0u
+numbers='1:VU70_CHIP_REV_LINE:0.0f 1:VU70_CHIP_LEAST_W:3.0f 1:VU70_HZ_CHIP:432000000u 1:VU70_HOLD:0u 1:VU70_EDGE_W:0.0f 1:VU70_EDGE_HZ:0u 2:VU2M_REV_LINE:0.0f 2:VU2M_LEAST_W:2.0f 2:VU2M_TONES_READ:0u
 4:VU70_REV_LINE:0.0f 4:VU70_LEAST_W:3.0f 4:VU70_LOW_READ:0u 4:VU70_MID_READ:0u 4:VU70_SUPPLY_READ:0u 4:VU70_SETTLE:250u 4:VU70_TONES_READ:0u'
-strays='1:VU70_FM_EDGE_DBM:VU70_FM_STOCK_DBM 1:VU70_FM_LOW_DBM:VU70_FM_STOCK_DBM 1:VU70_FM_446_DBM:VU70_FM_STOCK_DBM 2:VU2M_SB_WEAK_DBM:VU2M_SB_STOCK_DBM 2:VU2M_SB_1W_DBM:VU2M_SB_STOCK_DBM
+strays='1:VU70_FM_EDGE_DBM:VU70_FM_STOCK_DBM 1:VU70_FM_LOW_DBM:VU70_FM_STOCK_DBM 1:VU70_FM_446_DBM:VU70_FM_STOCK_DBM 1:VU70_FM_449_DBM:VU70_FM_STOCK_DBM 2:VU2M_SB_WEAK_DBM:VU2M_SB_STOCK_DBM 2:VU2M_SB_1W_DBM:VU2M_SB_STOCK_DBM
 2:VU2M_SB_3W_DBM:VU2M_SB_STOCK_DBM 2:VU2M_SB_5W_DBM:VU2M_SB_STOCK_DBM 2:VU2M_SB_LO_1W_DBM:VU2M_SB_STOCK_DBM 2:VU2M_SB_LO_3W_DBM:VU2M_SB_STOCK_DBM
 2:VU2M_SB_HI_1W_DBM:VU2M_SB_STOCK_DBM 2:VU2M_SB_HI_3W_DBM:VU2M_SB_STOCK_DBM 4:VU70_SB_430_DBM:VU70_SB_STOCK_DBM 4:VU70_SB_446_DBM:VU70_SB_STOCK_DBM
 4:VU70_SB_449_DBM:VU70_SB_STOCK_DBM 4:VU70_SB_430_4W_DBM:VU70_SB_STOCK_DBM 4:VU70_SB_446_4W_DBM:VU70_SB_STOCK_DBM'
@@ -27,6 +27,8 @@ for e in $numbers; do
     row=$(sed -n "s/^ *X(\(VU_[A-Z0-9_]*\), $name, \([^,]*\), \".*\", \([01]\)).*/\1 \2 \3/p" meters/vu_open.h)
     case "$bit $row" in "1 VU_70_FM $was "[01] | "2 VU_2M_SB $was "[01] | "4 VU_70_SB $was "[01]) ;; *) no "$name isn't in vu_open.h's list at step $bit with $was: \"$row\"";; esac
     grep -q "\`$name\`" ../docs/reports/vu-open.md || no "$name isn't in docs/reports/vu-open.md"
+    # the edge confirmed as it stands: with its watts read there
+    if [ "$name ${row##* }" = "VU70_HZ_CHIP 1" ]; then builds "$bit" "-D$name=$was" "-DVU70_EDGE_HZ=$was"; continue; fi
     if [ "${row##* }" = 1 ]; then builds "$bit" "-D$name=$was"; continue; fi
     stops "$bit" "$name still waits on the bench" "-D$name=$was"
     stops 7 "$name still waits on the bench" "-D$name=$was"
@@ -48,7 +50,9 @@ out 1 "VU70_CHIP_REV_LINE is out of reason" -DVU70_CHIP_REV_LINE=47.0f     # 2 m
 out 1 "VU70_CHIP_REV_LINE is out of reason" -DVU70_CHIP_REV_LINE=20.0f
 out 4 "VU70_REV_LINE is out of reason" -DVU70_REV_LINE=47.0f
 out 4 "VU70_REV_LINE is out of reason" -DVU70_REV_LINE=20.0f
+out 2 "VU2M_REV_LINE is out of reason" -DVU2M_REV_LINE=71.0f     # an SWR of 2.3 would read 2
 out 2 "VU2M_LEAST_W is too low to show SWR 2" -DVU2M_LEAST_W=1.1f
+out 2 "VU2M_LEAST_W is too low to show SWR 2" -DVU2M_LEAST_W=1.2f     # 6.3 counts, and the meter reads 6 as none
 out 1 "VU70_CHIP_LEAST_W is too low to show SWR 2" -DVU70_CHIP_LEAST_W=1.9f
 out 4 "VU70_LEAST_W is too low to show SWR 2" -DVU70_LEAST_W=1.6f
 out 2 "VU2M_LEAST_W: no room" -DVU2M_LEAST_W=21.0f
@@ -56,6 +60,9 @@ out 1 "VU70_CHIP_LEAST_W: no room" -DVU70_CHIP_LEAST_W=4.0f
 out 4 "VU70_LEAST_W: no room" -DVU70_LEAST_W=26.0f
 for hz in 430000000u 446000000u 43300000u 4330000000u; do out 1 "VU70_HZ_CHIP is out of reason" -DVU70_HZ_CHIP=$hz; done
 out 1 "VU70_EDGE_W is too high" -DVU70_HZ_CHIP=430100000u -DVU70_EDGE_W=5.42f
+out 1 "VU70_EDGE_W was read at another frequency" -DVU70_HZ_CHIP=430100000u     # the edge moved alone
+out 1 "VU70_EDGE_W was read at another frequency" -DVU70_EDGE_HZ=433010000u
+builds 1 -DVU70_HZ_CHIP=435000000u -DVU70_EDGE_HZ=435000000u
 out 1 "VU70_EDGE_W is too high" -DVU70_EDGE_W=4.88f
 builds 1 -DVU70_EDGE_W=4.87f
 out 1 "VU70_FM_EDGE_DBM was read under the least watts of narrow FM" -DVU70_EDGE_W=2.8f
@@ -74,7 +81,7 @@ for e in 's/^\( *X(VU_[A-Z0-9_]*, [A-Z0-9_]*_DBM, \)[0-9.]*f/\10.01f/' 's/5\.03f
     grep -q 'in sideband has no stray signal at the watts it aims at' "$dir/err" || { head -5 "$dir/err"; no "the list's watts: stopped by something else"; }
     wrong=$((wrong + 1))
 done
-builds 7 -DVU2M_REV_LINE=36.0f -DVU70_REV_LINE=41.9f -DVU70_CHIP_REV_LINE=21.1f
+builds 7 -DVU2M_REV_LINE=36.0f -DVU70_REV_LINE=40.4f -DVU70_CHIP_REV_LINE=21.8f
 
 s=0
 for e in $strays; do
