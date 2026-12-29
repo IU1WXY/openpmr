@@ -22,7 +22,14 @@
     const deg = Math.atan2(Math.sin(d) * Math.cos(q), Math.cos(p) * Math.sin(q) - Math.sin(p) * Math.cos(q) * Math.cos(d)) / R;
     return { km, deg: km < 0.5 ? null : (Math.round(deg) + 360) % 360 };
   }
-  const kmText = w => (w ? String(Math.round(w.km)).replace(/\B(?=(\d{3})+$)/g, ',') + ' km' : '');
+  // The units of the program that holds this page (Dashboard's data-units, "mi ft nm"); by itself the page has km and m.
+  const units = () => { const d = root.document; return (d && d.documentElement && d.documentElement.dataset && d.documentElement.dataset.units || '').split(/\s+/); };
+  function far(km) {
+    const u = units(), [per, word] = u.includes('km') ? [1, 'km'] : u.includes('mi') ? [0.621371, 'mi'] : u.includes('nm') ? [0.539957, 'nm'] : [1, 'km'], n = km * per;
+    return (n < 10 && n % 1 ? n.toFixed(1) : String(Math.round(n)).replace(/\B(?=(\d{3})+$)/g, ',')) + ' ' + word;
+  }
+  const high = m => (units().includes('ft') ? Math.round(m / 0.3048) + ' ft' : m + ' m');
+  const kmText = w => (w ? far(Math.round(w.km)) : '');
   const degText = w => (w && w.deg !== null ? String(w.deg).padStart(3, '0') + '°' : '');
 
   // --- a list whose new lines come on top --------------------------------------------------------------------
@@ -67,7 +74,7 @@
     return { now, flip, show };
   }
 
-  const api = { centre, way, kmText, degText, fill, hold, wire, KEYS, SPEED };
+  const api = { centre, way, kmText, far, high, degText, fill, hold, wire, KEYS, SPEED };
   if (typeof document !== 'undefined' && root.document === document && document.querySelectorAll) api.wired = wire(document, root);
   root.PmrLists = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

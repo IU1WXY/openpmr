@@ -366,6 +366,8 @@
   // S.dock (strip.js) marks the page held.
   function openNote(on) { document.body.classList.toggle('ctl-open', on); $('dash-ctl').setAttribute('aria-expanded', String(on)); }
   $('dash-ctl').onclick = () => openNote(!document.body.classList.contains('ctl-open'));
+  // Inside another program there is no strip on top: the key that opens the note is in the bar below
+  if (window.PmrLook && window.PmrLook.page) window.PmrLook.page.told(() => { const foot = document.querySelector('.dash-foot'), k = $('dash-ctl'); if (window.PmrLook.page.held() && foot && k.parentNode !== foot) foot.append(k); });
   function showAccess({ access, reason, wait }) {
     ui.access.hidden = access === O.Access.CONTROL;
     ui.ask.hidden = access !== O.Access.LISTEN;

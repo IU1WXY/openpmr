@@ -73,7 +73,7 @@
   // colour the person picked.
   const css = () => Object.entries(LOOKS).map(([id, l]) => {
     const own = where(id)[1] === 'blue' ? '' : ' !important', vars = o => Object.entries(o).map(([k, v]) => '--' + k + ':' + v + own).join('; ');
-    return at(id) + ' { color-scheme:' + l.scheme + '; ' + vars(l.page) + '; }\n' + at(id) + ' .frame { ' + vars(l.frame) + '; }';
+    return at(id) + ' { color-scheme:' + l.scheme + '; ' + vars(l.page) + '; }\n' + at(id) + (own ? '' : ':not([data-held])') + ' .frame { ' + vars(l.frame) + '; }';
   }).join('\n');
 
   // --- the page: which look it wears. Loaded in the head, so nothing is drawn in another look first ------------
@@ -96,7 +96,8 @@
     if (win.MutationObserver) new win.MutationObserver(() => { if (!held && el.dataset.look !== mine) held = true; if (held) put(); }).observe(el, { attributes: true, attributeFilter: ['data-look'] });
     if (dark.addEventListener) dark.addEventListener('change', put);
     return {
-      now: () => LOOKS[idOf(el.dataset.look, colour)], theme: () => theme, colour: () => colour, held: () => held, isDark,
+      // inside another program a filled orange means caution: there Orange's waterfall is the grey one, its lines stay orange
+      now: () => { const l = LOOKS[idOf(el.dataset.look, colour)]; return held && colour === 'orange' ? Object.assign({}, l, { fall: Object.assign({}, l.fall, { ramp: LOOKS[idOf(el.dataset.look, 'grey')].fall.ramp, under: LOOKS[idOf(el.dataset.look, 'grey')].fall.under }) }) : l; }, theme: () => theme, colour: () => colour, held: () => held, isDark,
       setTheme(t) { if (THEMES.includes(t)) { theme = t; keep('theme', t); put(); } },
       setColour(c) { if (names.includes(c)) { colour = c; keep('colour', c); put(); } },
       next() { this.setTheme(THEMES[(THEMES.indexOf(theme) + 1) % 3]); },

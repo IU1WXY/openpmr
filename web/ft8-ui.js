@@ -299,6 +299,7 @@
   };
   $('ft8-side-dx').onclick = () => { side = 'dx'; drawRx(); }; $('ft8-side-hz').onclick = () => { side = 'hz'; drawRx(); };
   if (L()) L().hold($('ft8-act'));
+  if (window.MutationObserver) new MutationObserver(() => draw()).observe(document.documentElement, { attributes: true, attributeFilter: ['data-units'] });
   $('ft8-enable').onclick = enableTx;
   $('ft8-hz').onchange = () => { drawRx(); marks(); };
   $('ft8-log').onclick = () => {   // the log's form, filled from the DX; it opens in the Log view

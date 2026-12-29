@@ -37,8 +37,7 @@ test('the style sheet hides the note on that rule alone, on a phone too, and the
   const rule = 'body.held:not(.ctl-open) #app #ctl { display: none; }';
   assert.equal(html.split(rule).length - 1, 2, 'one for a phone, one for wider');
   assert.match(html, /body:not\(\.held\) #dash-ctl \{ display: none; \}/);
-  // inside another program the strip on top isn't shown, so nothing could open the note: it stays on the page there
-  assert.match(html, /^:root\[data-held\] #app \.dash-top \{ display: none; \}\n:root\[data-held\] body\.held #app #ctl \{ display: flex;/m);
+  // inside another program the strip on top isn't shown: there the key is in the bar below (held-page.test.js)
   const ctl = html.slice(html.indexOf('<div id="ctl">'), html.indexOf('<p id="status"'));
   for (const id of ['ask', 'giveback', 'op-accept', 'op-refuse', 'op-takeback']) assert.ok(ctl.includes('id="' + id + '"'), id + ' is in the note');
 });

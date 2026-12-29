@@ -45,7 +45,7 @@
     if (!p.add.length) { say(text + ' Nothing to write.'); return; }
     const lines = p.add.map(x => 'Channel ' + x.chan.index + ': ' + (x.chan.name || '-') + ', ' + M.mhz(x.chan.rx_hz) + ' MHz, TX ' + M.mhz(x.chan.tx_hz)
       + ', ' + O.CHAN_MODES[x.chan.mode] + (x.chan.tx_tone ? ', tone ' + (x.chan.tx_tone / 10).toFixed(1) : '') + (x.chan.tx_dcs ? ', DCS ' + (x.chan.tx_dcs & 0x1FF).toString(8).padStart(3, '0') : '')
-      + (Number.isFinite(x.km) ? ', ' + x.km.toFixed(0) + ' km' : ''))
+      + (Number.isFinite(x.km) ? ', ' + window.PmrLists.far(Math.round(x.km)) : ''))
       .concat(p.skipped.map(s => 'Skipped ' + (s.rep.call || 'line ' + s.rep.line) + ': ' + s.why));
     c.showPlan((text + ' ' + window.OprotoChan.notKept(p.add, info)).trim() + ' Writing puts them in these free channels:', lines, async () => {
       const w = c.work();

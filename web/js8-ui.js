@@ -378,5 +378,6 @@
     closed() { if (views.closed) views.closed(); session = null; window.pmrTxStop.report('js8', false); enable(); say('Not connected. The lists stay until you clear them.'); },
   });
   if (window.PmrLists) window.PmrLists.hold($('js8-heard'));
+  if (window.MutationObserver) new MutationObserver(() => drawHeard()).observe(document.documentElement, { attributes: true, attributeFilter: ['data-units'] });
   toChanged(); marks(); drawTraffic(); drawHeard();
 })();
