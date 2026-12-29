@@ -37,14 +37,24 @@ def guard(more=""):
     return p, time.monotonic() - t
 
 
+def struck(p):
+    """A logout in its first moment."""
+    for s in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        p.send_signal(s)
+    time.sleep(0.01)
+    return p.poll() is None
+
+
 def over(p):
+    """The connector is gone: None when the guard ended by itself with 0, or what it did."""
     p.stdin.close()
     try:
-        return p.wait(5) == 0
+        code = p.wait(10)
+        return f"one ended with {code}" if code else None
     except subprocess.TimeoutExpired:
         p.kill()
         p.wait()
-        return False
+        return "one still ran after 10 s"
 
 
 def there(name):
@@ -55,21 +65,18 @@ def many():
     p, _ = guard("$HOME")
     with open(f"/proc/{p.pid}/cmdline", encoding="utf-8") as f:
         got = connector.json.loads(f.read().split("\0")[-2])[0]["more"]
-    say(got == "$HOME" and over(p), f"a setting with a $ comes to the guard as {got}")
-    names, took, bad, lived = [], [], 0, 0
+    say(got == "$HOME" and not over(p), f"a setting with a $ comes to the guard as {got}")
+    names, took, bad, lived = [], [], None, 0
     for _ in range(MANY):
         p, t = guard()
         took.append(t)
         names.append(check.unit(p.pid))
-        for s in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
-            p.send_signal(s)                    # its first moment
-        time.sleep(0.01)
-        lived += p.poll() is None
-        bad += not over(p)
+        lived += struck(p)
+        bad = over(p)
         if bad:
             break
-    say(all(names) and len(set(names)) == MANY, f"{sum(map(bool, names))} of {MANY} guards had a unit of their own, there after {statistics.median(took) * 1000:.0f} ms (the slowest {max(took) * 1000:.0f} ms)")
-    say(lived == MANY and not bad, f"{lived} of {MANY} outlived the three signals of a logout, and {len(names) - bad} ended by themselves with 0")
+    say(all(names) and len(set(names)) == MANY, f"{sum(map(bool, names))} of {len(names)} guards had a unit of their own, there after {statistics.median(took) * 1000:.0f} ms (the slowest {max(took) * 1000:.0f} ms)")
+    say(lived == MANY and not bad, f"{lived} of {len(names)} outlived the three signals of a logout, and " + (bad or "all ended by themselves with 0"))
     end = time.monotonic() + 5
     while (left := [n for n in names if n and there(n)]) and time.monotonic() < end:
         time.sleep(0.2)
@@ -86,9 +93,10 @@ def without(what, script, most):
         os.environ["PATH"] = d
         try:
             p, t = guard()
+            alive = struck(p)
             time.sleep(0.3)
-            alive = p.poll() is None
-            say(alive and over(p) and t < most, f"systemd-run {what}: a guard " + ("is there" if alive else "is NOT there") + f" after {t:.1f} s")
+            alive, bad = alive and p.poll() is None, over(p)
+            say(alive and not bad and t < most, f"systemd-run {what}: a guard " + ("is there" if alive else "is NOT there") + f" after {t:.1f} s, a logout or not" + (f", but {bad}" if bad else ""))
         except OSError as e:
             say(False, f"systemd-run {what}: {e}")
         finally:

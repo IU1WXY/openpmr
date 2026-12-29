@@ -331,8 +331,10 @@ class Talk:
         if self.unit:
             hit = {unit(x) for x in pids} - {""} if how == "logout" else {self.unit}
             words = ["stop", "--no-block"] if how == "logout" else ["kill", "--signal=SIGKILL"]
-            subprocess.run(["systemctl", "--user", *words, *hit], stdin=subprocess.DEVNULL, capture_output=True, timeout=5, check=True)
-            return
+            done = subprocess.run(["systemctl", "--user", *words, *hit], stdin=subprocess.DEVNULL, capture_output=True)
+            if done.returncode == 0 or self.p.poll() is not None:       # one that ended by itself just now has no unit any more
+                return
+            self.unit = ""
         for pid in pids:
             with contextlib.suppress(ProcessLookupError):
                 os.kill(pid, signal.SIGTERM if how == "logout" else signal.SIGKILL)
