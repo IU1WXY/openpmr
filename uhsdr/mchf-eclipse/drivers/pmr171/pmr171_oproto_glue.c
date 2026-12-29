@@ -233,12 +233,12 @@ static void opq_stop(void *ctx, bool first)
     if (first || Pmr171Cat_KeyedOn(0, 0))
         Pmr171Cat_UsbStop();
 }
-/* cat-unkey-3: and a frame of ours or KISS's behind a stock CAT frame just handed over waits for the CAT to read that one */
+/* cat-unkey-3: and a frame of ours or KISS's behind a stock CAT frame waits for the CAT to read that one */
 static bool opq_hold(void *ctx)
 {
     (void)ctx;
     const uint8_t b = opq.buf[opq.tail];
-    return port_hold(P) || (opq.cat_last && (b == OPROTO_SYNC0 || b == KISS_FEND) && !Pmr171Cat_UsbLinkMay());
+    return port_hold(P) || ((b == OPROTO_SYNC0 || b == KISS_FEND) && Pmr171Cat_UsbUnread());
 }
 static void opq_cut(void *ctx) { (void)ctx; kiss_port_cut(&kp[0]); oproto_dec_cut(&ports[0].link.dec); }   /* the frames opq_wants reads */
 static void opq_fall(void *ctx) { (void)ctx; Pmr171Cat_UsbFall(); }
