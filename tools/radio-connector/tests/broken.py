@@ -16,8 +16,8 @@ sys.path.insert(0, BASE)
 import check  # noqa: E402
 PAGE = ["--page-hold", '{"what": "talk", "on": true}', "--page-once", '{"what": "message"}']
 E, H, S, O, M, K, J = "example", "hamlib", "hamlib-sim", "hamlib-others", "hamlib-modes", "check.py", "connector.json"     # S needs RADIO_SIM; O, M and K have tests of their own
-A, U, C = "hamlib-apart", "hamlib-units", "check.py-apart"      # units: A and C need a systemd that gives them out. C: a check.py with a mistake, on the Hamlib connector as it is
-TRIES = {O: "others.py", M: "modes.py", K: "ends.py", U: "units.py"}
+A, U, C, G = "hamlib-apart", "hamlib-units", "check.py-apart", "hamlib-gone"      # units: A and C need a systemd that gives them out. C: a check.py with a mistake, on the Hamlib connector as it is
+TRIES = {O: "others.py", M: "modes.py", K: "ends.py", U: "units.py", G: "gone.py"}
 CAN = 'can=["tune", "centre", "send", "flat", '
 SENDING = '        if self.key:\n            return "The radio is sending, so'
 ROWS = [
@@ -121,6 +121,9 @@ ROWS = [
     (U, "no guard where systemd-run fails", [("            p.kill()\n            p.communicate()\n", "            return p\n")]),
     (U, "waits for ever for systemd-run", [("        end = time.monotonic() + 3\n", "        end = time.monotonic() + 60\n")]),
     (U, "a guard that never ends", [("    end, line = time.monotonic() + 10, None\n", "    end, line = time.monotonic() + 10, None\n    time.sleep(100)\n")]),
+    (G, "nothing changed", []),
+    (G, "nobody ends a rigctl that hangs", [("            self.keep()\n", "")]),
+    (G, "rigctl is ended before the guard is done with it", [("KEEP = 12 ", "KEEP = 0 ")]),
     (C, "nothing changed", []),
     (C, "out of memory takes the guard's unit too", [('if how == "logout" else {self.unit}', "")]),
     # ---- check.py itself

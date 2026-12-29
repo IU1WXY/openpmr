@@ -2,12 +2,14 @@
 """A radio connector for every radio that Hamlib knows. It runs Hamlib's program rigctl on a pipe, so there is no port that
 anything else could reach. With an address in its settings it uses a rigctld that is already running, to share the radio.
 
-Three parts, so that a slow radio never holds up Stop longer than one question:
+Four parts, so that a slow radio never holds up Stop longer than one question:
   the main loop   tunes, and asks the radio every half second what it is set to
   Sender          everything about sending; its questions go before those of the main loop
   the guard       a second small program that ends the sending if this one is killed (Hamlib itself doesn't: a radio keyed by a
                   program that then goes away stays keyed; tried with Hamlib 4.7.2). It has a systemd unit of its own, so it lives
                   on when memory runs out and the system kills everything in this program's unit
+  the keeper      one more, for each rigctl: it ends that when it outlives this program. Hamlib 4.7.2's goes round and round at
+                  full speed when the radio's port has gone, and then heeds neither the end of its input nor SIGTERM
 
 Words on its command line, for a radio that is only listened to, and for a Dashboard far away:
   --listen-only     it can't send, whatever it is told: no Sender and no guard run, and Line.put lets only LISTENS through
@@ -35,6 +37,7 @@ ENDS = {signal.SIGTERM, signal.SIGINT, signal.SIGHUP}     # what a logout or a c
 # words; told not to, it leaves them alone, and an older one, which doesn't know that word, ends at once
 APART = ["systemd-run", "--user", "--scope", "--quiet", "--collect", "--slice=app.slice"]
 WAYS = ([*APART, "--expand-environment=no", "--"], [*APART, "--"], [])
+KEEP = 12               # seconds that a rigctl may outlive this program; the guard may need it for 10
 HOLD = 1.0
 EVERY = 0.5             # seconds between two looks at the radio
 AGAIN = 3               # seconds before the next try when there is no radio
@@ -96,7 +99,7 @@ class Line:
         self.settings, self.address = settings, settings.get("address") or ""
         self.memory = 1000      # ms: for so long Hamlib repeats what it was told or heard last, without asking the radio
         self.lock, self.hurry = threading.RLock(), threading.Event()    # hurry: the Sender has something to say, so the rest waits
-        self.p = self.s = None
+        self.p = self.s = self.keeper = None
         self.over = False                                               # nobody opens it again
         self.into, self.out = -1, -1                                    # where questions go in, and answers come out
         self.open()
@@ -119,7 +122,21 @@ class Line:
             self.p = subprocess.Popen(["rigctl", "-m", s["model"], *words, *more], stdin=subprocess.PIPE,
                                       stdout=subprocess.PIPE, start_new_session=True)
             self.into, self.out = self.p.stdin.fileno(), self.p.stdout.fileno()
+            self.keep()
             self.until(PROMPT, 15)
+
+    def keep(self):
+        """Starts the keeper of this rigctl. Its input ends when this program does, however that happens."""
+        if not hasattr(os, "pidfd_open"):       # Linux only
+            return
+        fd = os.pidfd_open(self.p.pid)          # it stands for this one program, also when the number is given out again
+        was = signal.pthread_sigmask(signal.SIG_BLOCK, ENDS)
+        try:
+            self.keeper = subprocess.Popen([sys.executable, "-I", os.path.abspath(__file__), "--keeper", str(fd)], stdin=subprocess.PIPE,
+                                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True, pass_fds=(fd,))
+        finally:
+            signal.pthread_sigmask(signal.SIG_SETMASK, was)
+            os.close(fd)
 
     def close(self):
         """Lets go of the cable: rigctl ends by itself when its input does."""
@@ -134,7 +151,10 @@ class Line:
                 self.p.kill()
                 self.p.wait()
             self.p.stdout.close()
-        self.s = self.p = None
+        if self.keeper:                                                 # it ends with rigctl
+            self.keeper.stdin.close()
+            self.keeper.wait()
+        self.s = self.p = self.keeper = None
 
     def until(self, mark, seconds):
         """What comes up to the mark, or OSError. After one that came too late nothing fits together any more, so it is ended."""
@@ -668,7 +688,7 @@ def guard(settings, memory, into, out):
     if keyed and not settings.get("address"):
         line = Line.__new__(Line)
         line.address, line.memory, line.lock, line.hurry = "", memory, threading.RLock(), threading.Event()
-        line.s, line.p, line.settings, line.into, line.out = True, None, settings, into, out
+        line.s, line.p, line.keeper, line.settings, line.into, line.out = True, None, None, settings, into, out
         try:
             os.write(into, b"T 0\n\\set_cache 4321\n\\get_cache\n")    # an answer may still be on its way to the one that died
             line.until(b"4321\n\n" + PROMPT, 3)
@@ -689,6 +709,15 @@ def guard(settings, memory, into, out):
         time.sleep(0.2)
 
 
+def keeper(fd):
+    """Waits until rigctl has ended, or this program's input has: then rigctl gets KEEP seconds more. A logout doesn't end it."""
+    for s in ENDS:
+        signal.signal(s, signal.SIG_IGN)
+    signal.pthread_sigmask(signal.SIG_UNBLOCK, ENDS)
+    if fd not in select.select([fd, 0], [], [])[0] and not select.select([fd], [], [], KEEP)[0]:
+        signal.pidfd_send_signal(fd, signal.SIGKILL)
+
+
 FIXED, ALONE = None, None
 if "--alone" in sys.argv[1:-1]:
     ALONE = float(sys.argv[sys.argv.index("--alone") + 1])
@@ -697,4 +726,6 @@ if "--settings" in sys.argv[1:-1]:
         FIXED = json.load(f)
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["--keeper"]:
+        sys.exit(keeper(int(sys.argv[2])))
     guard(*json.loads(sys.argv[2])) if sys.argv[1:2] == ["--guard"] else App().run()

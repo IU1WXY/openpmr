@@ -21,10 +21,10 @@ from with_radio import PORT, alone, rigctld, simulated  # noqa: E402
 
 FOLDER = os.path.realpath(HERE + "/../hamlib")
 STAND_IN = """#!{python} -I
-import os, subprocess, sys, threading
+import ctypes, os, subprocess, sys, threading
 log = open({log!r}, "a", buffering=1)
 log.write("ARGS " + " ".join(sys.argv[1:]) + "\\n")
-p = subprocess.Popen([{real!r}, *sys.argv[1:]], stdin=subprocess.PIPE)
+p = subprocess.Popen([{real!r}, *sys.argv[1:]], stdin=subprocess.PIPE, preexec_fn=lambda: ctypes.CDLL(None).prctl(1, 9))      # it ends with this one
 def on():
     while data := os.read(0, 65536):
         log.write(data.decode())
