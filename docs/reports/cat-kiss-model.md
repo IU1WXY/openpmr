@@ -2,7 +2,7 @@
 
 29 Dec 2026, on master 2fa71e661. The stock's CAT (its text command 0x08 too), the FT-817's CAT, KISS and our own link share one stream of bytes on USB. This writes down who gets which byte today, where two places decide differently, a plan with one place that decides, and what was done now.
 
-## 1. Today's rules
+## 1. The rules on master 2fa71e661
 Session: a HELLO was taken and no BYE since. Whole: at the end of a frame or command. "Main loop" and "arrival" say when the choice is made.
 
 | What came before | The byte or packet | Time | Whose | Decided in, when |
@@ -42,7 +42,39 @@ What it must still get right (the reviews of #489, #496 and #501):
 - data that holds C0, C3 5A, A5, zeros, 08 and 88: it never keys; a call sign's D (88) never ends an over;
 - a CAT key-up's end is heard in the pass after it came, in a session too, behind a full queue, a cut stock frame or an open KISS frame;
 - a frequency or mode change is done before the frame behind it goes out;
-- DTR falling, the cable, a new USB set-up, a full queue, and a wait for room, each at its own place in the stream;
-- the FT-817 EEPROM commands that start with C0, and a serial port's or Bluetooth's cut command beside USB's.
+- DTR falling, the cable, a new USB set-up, a full queue, and a wait for room, each at its own place in the stream; the FT-817 EEPROM commands that start with C0, and a serial port's or Bluetooth's cut command beside USB's.
 
 **What no rule can know.** Behind a shared C0 the next bytes may be a frame's data or CAT commands: `00` starts both. A rule at arrival has the same bytes to go by, so most of what the reviews still count there would stay.
+
+## 3. The choice: the two faults alone, not the whole plan
+- The plan is right, but not shown to be safer, and it can't be by 31 Dec. It would replace every road a key-up's end takes, on all four kinds of traffic, at once. It wasn't built, so its size is not known.
+- The two mends are its first two steps: the end of a stock frame, and a packet's true length, are now each decided once, at arrival. With them the mixed runs lose no stop, and data asks for far fewer key-ups (below).
+- What the plan would still add most: one reader of stops that sees every byte. Most of that can be had alone, in a few lines (Open 1).
+
+## 4. What was done (4f21f666c, tests c04c00ab9)
+- **A stock frame ends by its own length.** `stock_count` counts the bytes as they go to the stock's CAT, with the parser's own limits. Straight behind a whole frame, C3 5A or a C0 is our link's or KISS's, read or not. `opq_hold` keeps it waiting until the main loop has read what came before, so a frequency change still comes first. `Pmr171Cat_LinkAt` uses the same count, so a frame joined behind a long CW text is found too. Anything else behind an unread stock frame goes to the stock's CAT, as before.
+- **A packet with a frame joined behind CAT commands is queued whole**, and the drain gives the CAT its part. The second way of splitting it, in the interrupt, is gone, so a full packet is known as one.
+
+The reviews' random runs, the same bytes for both, code 4f21f666c. "Asked" is a key-up asked by data:
+
+| Runs | master | now |
+|---|---|---|
+| Mixed programs, a CAT stop last: not heard, of 60,000 (keyed before it in about 53,900) | 62 | 0 |
+| Link, KISS and stock programs, whole writes: asked, of 12,000 / with an FT-817 program too | 2,938 / 2,215 | 3 / 0 |
+| Link, KISS and stock, joined writes | 4,617 | 183 |
+| Link, KISS and stock, writes cut in two | 3,059 | 1 |
+| Stock stop, everything in blocks of 1 to 200 bytes, own / shared C0s: lost, of about 1,480 | 54 / 75 | 7 / 24 |
+| FT-817 stop with four zeros, the same | 3 / 48 | 3 / 48 |
+| Frequency and mode changes lost, false stops, call signs taken for a stop | | the same in every sort |
+
+- Of the sorts run, two are higher. *Frames of many zeros, cut in two, shared C0s:* 507 of 8,000 asked (master 508), 203 left keyed (200). No run asks that didn't on master; which of the data's own stops comes last differs both ways. *DTR falling and the cable pulled:* 12 and 281 of 3,000 left (10 and 275). All are the link's own overs, which that model never ends (review 6 of #489); 1,243 runs had a session, not 1,187, as fewer HELLOs are lost.
+- New cases in `test_usbrx_glue`: 3 KISS frames behind a stock frame not read yet, two of them, a CW text longer than a packet, one behind a cut frame; joined or not; own or shared C0s; 200 lengths each; then a stop. And a CAT command and frames that fill a packet. On master's code the 16 of these run there failed, with up to 200 of 200 key-ups asked. On the branch all pass. Seven guards undone in a copy, each fails `test_usbrx_glue`.
+
+Tests on c04c00ab9: `test_usbrx_glue` 13,276 checks, `test_usbq` 2,674, `test_btcat` 14,478, `test_pttend` 9,739, `test_catptt_glue`, `test_modeset_glue`, `test_send_glue`, `test_linkkeys_glue`, `test_streams_glue`, `test_refuse_glue`, `test_wspr_page`: 0 failed. ARM syntax (plain, receive only, development): 16 files, 0 errors. The three files compiled alone: flash +160 bytes, RAM +2. **Not run:** the firmware build, the full suite, a radio.
+
+## Open
+1. **A stop inside a packet that goes straight to the FT-817's CAT** is read only as that driver counts, five by five. Tried in a copy, not in the branch: `cat_take` looks for both kinds of stop there too (4 lines). In blocks, the stock's 7 / 24 lost become 2 / 8, the FT-817's 3 / 48 become 1 / 31, and overs that data left keyed go down as well. No sort got worse, and none of the false-stop runs ended an over. I recommend it as the next small job, with its own review.
+2. As on master: a stock frame cut short, then a KISS frame within 500 ms, is still the stock's; and the reader of stops takes a C0 or C3 5A inside a queued stock frame for a frame's start. Five bytes of a false stock header hold a frame behind them for 500 ms. On master that frame was lost.
+
+## Next
+A second reader's review, then the firmware build and the merge check. Then Open 1. After 1.0: the plan's one queue, with whose each byte is beside it.
