@@ -430,7 +430,7 @@ static void glue_send(enum cat_iface iface, const uint8_t *frame, size_t len)
 #endif
     if (iface != CAT_IF_USB)
         return;
-    /* usb-rx-flow: whole or not at all: over a full ring it would wipe out the 2 KB before it */
+    /* usb-rx-flow: whole or not at all: over a full ring it would wipe out what waits in it */
     if (CatDriver_GetInterfaceState() == CAT_CONNECTED && len <= CDC_Tx_Free())
         CDC_Transmit_FS((uint8_t *)frame, (uint16_t)len);
 }
