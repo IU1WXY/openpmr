@@ -1213,6 +1213,66 @@ static void look_ahead(void)
     CHECK(ports[0].ctl.ptt, "ahead: a stop dropped with the queue is forgotten");
 }
 
+/* cat-b9: frames that share a FEND between them, or not, and a CAT poll behind them in one write; then a stop. The look
+ * for a stop takes the FENDs in pairs or shared, so whatever the count the stop is seen, and the link's over ends */
+static void fends(uint32_t t)
+{
+    uint8_t p[200];
+    static const uint8_t poll[5] = { 0, 0, 0, 0, 0xF7 }, inner[7] = { 'x', 0, 0, 0, 0, 0x88, 'y' };
+#define KEYED_IN_SESSION() do { beside_open(t += 1000); host(hello, hn, t); loop1(t); ports[0].link.access = OPA_CONTROL; ports[0].ctl.ptt = true; } while (0)
+    for (int s = 0; s < 2; s++)
+        for (int frames = 1; frames <= 5; frames++)
+            for (int shared = 0; shared < 2; shared++)
+                for (int way = 0; way < 4; way++) {     /* bit 0 a poll behind them, bit 1 the stop in the same write */
+                    size_t n = 0;
+                    for (int f = 0; f < frames; f++) {
+                        if (f == 0 || !shared) p[n++] = 0xC0;
+                        p[n++] = 0;
+                        for (int i = 0; i < 4; i++) p[n++] = (uint8_t)('a' + i);
+                        p[n++] = 0xC0;
+                    }
+                    if (way & 1) { memcpy(p + n, poll, 5); n += 5; }
+                    KEYED_IN_SESSION();
+                    if (way & 2) n += unit('-', s, p + n);
+                    host(p, n, t += 1);
+                    loop1(t);
+                    if (!(way & 2)) {
+                        CHECK(ports[0].ctl.ptt, "fends: %d frames and a poll are no stop (%d, %d)", frames, shared, way);
+                        n = unit('-', s, p);
+                        host(p, n, t += 1);
+                        loop1(t);
+                    }
+                    CHECK(!ports[0].ctl.ptt, "fends: a stop behind %d frames %s FENDs, way %d (%d)", frames, shared ? "sharing" : "with their own", way, s);
+                }
+    /* a frame's data with a PTT off in it is still data: in one frame; in the next one, FENDs back to back; behind a
+     * poll in the next packet; and in a frame of ours right behind a KISS frame */
+    for (int way = 0; way < 4; way++) {
+        size_t n = 0;
+        KEYED_IN_SESSION();
+        if (way >= 1) {
+            const uint8_t one[4] = { 0xC0, 0, 'a', 0xC0 };
+            memcpy(p, one, 4);
+            n = 4;
+            if (way == 2) { host(p, n, t += 1); memcpy(p, poll, 5); n = 5; }
+        }
+        if (way < 3) {
+            p[n++] = 0xC0; p[n++] = 0; memcpy(p + n, inner, 7); n += 7; p[n++] = 0xC0;
+        } else {
+            uint8_t *f = p + n;
+            f[0] = 0xC3; f[1] = 0x5A; f[2] = 7; f[3] = 0; f[4] = 0x7E; f[5] = 1;
+            memcpy(f + 6, inner, 7);
+            f[13] = f[14] = 0x55;
+            n += 15;
+        }
+        host(p, n, t += 1);
+        loop1(t);
+        CHECK(ports[0].ctl.ptt, "fends: a PTT off inside a frame's data is data (%d)", way);
+        host(ptt_off, 5, t += 1);
+        loop1(t);
+        CHECK(!ports[0].ctl.ptt, "fends: and the stop behind it acts (%d)", way);
+    }
+}
+
 /* review-cat-unkey-3's broken copies that no case caught */
 static void review_6(void)
 {
@@ -1309,6 +1369,7 @@ int main(int argc, char **argv)
     behind_ours();
     look_ahead();
     review_6();
+    fends(1000);
     data_behind(argc > 1 ? (uint32_t)atoi(argv[1]) : 70000u);
     beside(1000u, "t=1000");
     beside(0xFFFFF000u, "t~2^32");

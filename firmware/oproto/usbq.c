@@ -225,10 +225,12 @@ uint32_t usbq_pass(struct usbq *q, const struct usbq_io *io, const volatile uint
 }
 
 /* where usbq_stop is in a frame: outside; behind a C3; at our length's two bytes; in what it counts; in KISS's */
-enum { F_NONE, F_SYNC, F_LEN0, F_LEN1, F_BODY, F_KISS };
+enum { F_NONE, F_SYNC, F_LEN0, F_LEN1, F_BODY, F_KISS, F_MORE };
 /* b belongs to a frame of ours or KISS's, by the marks and lengths the two decoders go by */
-static bool framed(struct usbq_stop *s, uint8_t b, uint32_t ms)
+static bool framed(struct usbq_stop *s, uint8_t b, bool start, uint32_t ms)
 {
+    if (s->in == F_MORE && start && s->left == 0)
+        s->in = F_NONE;
     if (s->in != F_NONE && (int32_t)(ms - s->at) >= (int32_t)USBQ_FRAME_MS)
         s->in = F_NONE;
     s->at = ms;
@@ -249,9 +251,22 @@ static bool framed(struct usbq_stop *s, uint8_t b, uint32_t ms)
     case F_KISS:
         if (b != KISS_FEND)
             s->left = 1;
-        else if (s->left != 0)                  /* else FENDs back to back */
-            s->in = F_NONE;
+        else if (s->left != 0) {                /* else FENDs back to back */
+            s->in = F_MORE;
+            s->left = 0;
+        }
         return true;
+    case F_MORE:                                /* behind a shared FEND: still looked at, but the next FEND ends it */
+        if (b == KISS_FEND) {
+            if (s->left == 0)
+                s->in = F_KISS;
+            s->left = 0;
+            return true;
+        }
+        if (s->left == 0 && b == OPROTO_SYNC0)
+            break;
+        s->left = 1;
+        return false;
     default:
         break;
     }
@@ -265,7 +280,7 @@ static bool framed(struct usbq_stop *s, uint8_t b, uint32_t ms)
 
 bool usbq_stop_feed(struct usbq_stop *s, uint8_t b, bool start, uint32_t ms)
 {
-    const bool ours = framed(s, b, ms);
+    const bool ours = framed(s, b, start, ms);
     s->start |= start;
     if (cat_off_feed(&s->stock_n, b)) {
         s->n5 = 0;

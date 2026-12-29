@@ -187,7 +187,7 @@ static bool kiss_goes_on(const uint8_t *p, size_t n, uint32_t now)
             return false;
         zeros = p[i] == 0 ? zeros + 1u : 0;
     }
-    kp[0].in = i < n || n == USBQ_PKT;
+    kp[0].in = i < n ? i < 4u || i > OPROTO_PACKET_MIN : n == USBQ_PKT;
     return kp[0].in;
 }
 static bool opq_wants(void *ctx, const uint8_t *p, size_t n, uint32_t now)
@@ -447,7 +447,7 @@ static uint8_t mode_out(void)
 {   /* cat-modes: by the shared rule; DIGI's side as 6 (LSB) or 7, as STATE_SET takes it */
     struct cat_rsel s;
     Pmr171Cat_ModeNow(ts.dmod_mode, &s);
-    return cat_rsel_to_link(&s);
+    return Pmr171Cat_CwCode(1, is_vfo_b(), cat_rsel_to_link(&s));   /* cat-b9: CW by the code STATE_SET named it by */
 }
 
 int32_t Pmr171UiKeys_XitHz(void);   /* pmr171_uikeys_glue.c (dead-keys) */
@@ -613,8 +613,11 @@ static bool set_state(const struct oproto_msg *m, uint8_t seq)
         struct cat_rsel s;   /* cat-modes: CAT 0x0A's rule: AM, NFM with the I/Q shift, USB/LSB not held to the auto side */
         Pmr171Cat_ModeNow(ts.dmod_mode, &s);
         Pmr171ModeKey_Hand(by != OPROTO_BY_PROGRAM);
-        if (ts.txrx_mode != TRX_MODE_TX && cat_rsel_from_link(v->mode, &s) && Pmr171Cat_ModeApply(&s, 1))
-            UiDriver_UpdateDisplayAfterParamChange();
+        if (ts.txrx_mode != TRX_MODE_TX && cat_rsel_from_link(v->mode, &s)) {
+            if (Pmr171Cat_ModeApply(&s, 1))
+                UiDriver_UpdateDisplayAfterParamChange();
+            Pmr171Cat_CwTold(1, is_vfo_b(), v->mode);
+        }
         Pmr171ModeKey_Hand(0);
     }
     if ((mask & OPROTO_SET_FILTER) && ts.txrx_mode != TRX_MODE_TX)
