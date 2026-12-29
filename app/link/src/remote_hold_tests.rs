@@ -187,6 +187,7 @@ fn an_update_goes_on_alone_with_a_device_that_asks_all_the_time() {
         assert_eq!(Desk::last(&d.page.1, t::UPDATE_ACK).unwrap()[..4], (i * 32).to_le_bytes(), "each answer reaches the page");
         d.dev(t::STATE_GET, &[]);
         assert_eq!(d.no(), Some((ERR_BUSY, why::UPDATING)));
+        assert_eq!(d.hub.holds_off(), "update", "the page says what is in the way");
         d.dev(t::CHAN_READ, &[0, 0, 1, 0]);
         d.dev(t::SUBSCRIBE, &[1, 5, 0, 0]);
         d.later(Duration::from_millis(20));
