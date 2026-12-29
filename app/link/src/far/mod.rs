@@ -1,5 +1,5 @@
 //! The direct line from away: the device and the app at home find each other through BitTorrent's public lookup network
-//! and then speak to each other alone, over QUIC, with no server and no opened port (docs/reports/own-road.md; what is
+//! and then speak to each other alone, over QUIC, with no server and no opened port (docs/reports/own-road.md on the branch own-road; what is
 //! built, and the test of each guard: docs/reports/far-road.md). The link of remote.rs runs inside it unchanged.
 //!
 //! It is switched off. Every socket of this road is opened by `gate::Door` or `lookup::Lookup`, both ask for an

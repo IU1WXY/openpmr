@@ -2,7 +2,7 @@
 # The direct line's two ends (the crate's own test program, src/far/lab.rs) in a sealed network: a home and a device, a
 # router each, and a lookup network (the lookup library's Testnet) between them, in namespaces with no way out. After
 # tools/road-try/lab2.sh. A packet to any other address is dropped and counted: one stray fails the row.
-#   far-lab.sh PROGRAM OUTDIR ROW...     PROGRAM: the test binary, target/debug/deps/openpmr_link-*
+#   far-lab.sh PROGRAM OUTDIR ROW...     PROGRAM: the crate's test binary (cargo test --no-run names it); JOBS=n rows at a time
 # Rows, a number behind a dot for the same row again (steady-open.7):
 #   steady            two routers that keep a port and drop strangers
 #   steady-open       the home's router lets strangers' packets into its own system; whichever end speaks first
@@ -16,9 +16,7 @@ me=$(readlink -f "$0")
 if [ "$1" != row ]; then
   prog=$(readlink -f "$1"); out=$2; shift 2
   mkdir -p "$out"; out=$(readlink -f "$out")
-  for r in "$@"; do
-    timeout -k 5 300 unshare -rnmpf --mount-proc --kill-child bash "$me" row "$prog" "$out" "$r" < /dev/null || echo "FAIL $r: the lab itself stopped"
-  done
+  printf '%s\n' "$@" | xargs -P"${JOBS:-1}" -I{} sh -c 'timeout -k 5 300 unshare -rnmpf --mount-proc --kill-child bash "$0" row "$1" "$2" "$3" < /dev/null || echo "FAIL $3: the lab itself stopped"' "$me" "$prog" "$out" {}
   exit
 fi
 prog=$2; row=$4; log=$3/$row; kind=${row%.*}
