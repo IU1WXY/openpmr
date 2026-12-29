@@ -795,6 +795,15 @@ static void words(void)
         CHECK(nair == 2 && (double)(air[1].a - air[0].b) * 2 / 3 > 420);
     }
 }
+/* a stop, and a paddle pressed for 30 ms as the switch to receive begins */
+static int again_l;
+static double again_up;
+static void again_hook(void)
+{
+    stop_hook();
+    if (unkey && again_up == 0) { again_up = now() + 30; line(again_l, true); }
+    if (again_up > 0 && now() >= again_up) { again_up = -1; line(again_l, false); }
+}
 /* cw-tail: a paddle touched inside the gap after an element. n: the elements of paddle l first, 5 of them well past the key-up */
 static const uint8_t PK[] = { CW_KEYER_MODE_IAM_B, CW_KEYER_MODE_IAM_A, CW_KEYER_MODE_ULTIMATE };
 static double el_ms(int l, int wpm) { return (l == 2 ? 1 : 3) * 1200.0 / wpm + 6; }     /* its edges make an element 6 ms longer, the gap shorter */
@@ -850,6 +859,14 @@ static void gaps(void)
             t0 = now(); stop_at = t0 + g + 9 + d; hook = stop_hook; run(2000); hook = NULL; stop_at = 1e18;
             CHECK(nair <= n + 1 && !stuck() && !keep.on);
             later(1);
+            if (g + 9 + d < S_ms + MUTE_MS + 30) continue;   /* TX is up for it */
+            ROW("a stop %d ms after a tap in the gap after %d of paddle %d, %s, %d wpm, pressed again as TX goes off", d, n, l, kname[PK[k]], wpm);
+            hold(a, 0, mid); hold(o, g + 3, g + 9); by_time();
+            again_l = a; again_up = 0;
+            t0 = now(); stop_at = t0 + g + 9 + d; hook = again_hook; run(2500); hook = NULL; stop_at = 1e18;
+            /* the tap was keyed before the stop: the next over has the new press's own element or, that over before the hand's gap is, none */
+            CHECK(again_up == -1 && keyups == 2 && !stuck() && !keep.on && (nair < 2 || air[nair - 2].over == 1));
+            CHECK(nair == 0 || air[nair - 1].over == 1 || fabs((double)(air[nair - 1].b - air[nair - 1].a) * 2 / 3 - el_ms(l, wpm)) < 4);
         }
     }
     /* the letters and the space between words, from a hand that taps in the gaps and one that doesn't */

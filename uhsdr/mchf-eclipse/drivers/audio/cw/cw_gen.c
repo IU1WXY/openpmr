@@ -1315,6 +1315,7 @@ void CwGen_TxEnds(void)
     if (keep.up && keep.own == false && keep.dropped == false)
     {
         CwGen_DropKept();   // someone else's stop, a refusal: nothing keyed before it is sent
+        ps.port_state &= ~(CW_DIT_L | CW_DAH_L);   // nor a tap this gap has taken: a press while TX goes off would send it first
     }
     else if (keep.sending)  // pressed as TX went off: the element that cuts comes again, whole
     {
