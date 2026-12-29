@@ -106,8 +106,12 @@ The PMR-171 doesn't keep everything such a file can hold. A DCS code and a tunin
 The desktop app can share its radio with your other devices, on the same network or a private network of your own. The other device runs the same app.
 
 1. Open Settings › This app › My other devices and tick "Let my other devices use this radio". It is off until you do.
-2. Press "Add a device". On the other device, open Connection, My radio at home, type the address shown at home and the 8 digits, give it a name and press Pair. The code works once, for 5 minutes, and dies after three wrong tries. Somebody else on the network can use up those tries, so a code can die though you typed it right: show a new one.
+2. Pair at home, with both devices on the same Wi-Fi or cable network. Press "Add a device". On the other device, open Connection, My radio at home, type the address shown at home and the 8 digits, give it a name and press Pair. The code works once, for 5 minutes, and dies after three wrong tries. Somebody else on the network can use up those tries, so a code can die though you typed it right: show a new one.
 3. A new device can listen: frequency, meters, waterfall, received text, channels and the sound. Tick "May tune" to let it change the frequency, mode, filter, volume and squelch.
+
+Pairing works on the home network only, and no setting changes that. A device that comes over a VPN or a private network between your devices, from another network behind your router, or from the internet is refused, even with the right code; the code stays good, and the app at home says that one asked. Two devices on one phone's hotspot count as together, but the one that makes the hotspot can't be one of the two. A computer that reaches its network through a virtual switch or a network bridge, as computers with virtual machines do, is refused too: use a plain Wi-Fi or cable connection for the pairing.
+
+Once paired, the device can connect over your private network too. If the computer at home has another address there, type the radio's name and the new address under My radio at home on the device, leave the code empty and press Pair.
 
 From then on, Connect on the other device offers the radio by that name. What isn't available from there says so: it works at the computer that has the radio. A line that breaks is tried again by itself, and so is one that ended because the app at home was closed or its computer restarted. One that a person ended at home isn't: the switch turned off, "Cut them off", or Remove.
 
