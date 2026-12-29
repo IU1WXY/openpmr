@@ -601,6 +601,13 @@ static void cw_codes(void)
         CATSET(3, 1); ts.txrx_mode = TRX_MODE_TX; CATSET(2, 1); CHECK(cat_reads(b) == 3);   /* refused while keyed */
         ts.txrx_mode = TRX_MODE_RX;
         ts.dmod_mode = DEMOD_USB; CHECK(cat_reads(b) == 0);                             /* read before the next pass */
+        ts.dmod_mode = DEMOD_CW;
+        CATSET(2, 1); CATSET(3, 0); CHECK(cat_reads(b) == 3 && cat_reads(!b) == 0);     /* the other VFO's mode moved with it */
+        CATSET(3, 3); link_mode(3);
+        radio_mode(DEMOD_AM); radio_mode(DEMOD_CW);                                     /* and back, no program reading between */
+        other_vfo()->decod_mode = DEMOD_AM; cw_told_pass(); other_vfo()->decod_mode = DEMOD_CW;
+        CHECK(cat_reads(b) == 2 && cat_reads(!b) == 2 && mode_out() == 2);
+        ts.dmod_mode = DEMOD_USB; CHECK(cat_reads(b) == 0);
         ts.dmod_mode = DEMOD_CW; CHECK(cat_reads(b) == 2);
     }
     ts.vfo_mem_mode &= ~VFO_MEM_MODE_VFO_B;

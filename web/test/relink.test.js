@@ -90,6 +90,11 @@ test('rejoin: a round whose last try failed another way goes on when an earlier 
     assert.equal(await R.rejoin(o), back ? 'back' : 'stopped', how);
     if (!back) assert.equal(tries, 31, tries + ' tries, all in the first round');
   }
+  // refused once, in the first round: a second round, with no refusal, is the last
+  let t = 0, tries = 0, busy = false, off = false;
+  assert.equal(await R.rejoin({ why: 'lost', had: false, last: { usbVendorId: 1, usbProductId: 2 }, ports: () => [port], capMs: 60000, now: () => t, busy: () => busy, stop: () => off,
+    sleep: async ms => { t += ms; if (t > 1e6) off = true; }, reconnect: async () => { tries++; busy = t === 20000; return false; } }), 'stopped');
+  assert.equal(tries, 31 + 16);
 });
 test('rejoin: control already given back by the radio: not asked twice', async () => {
   const h = held(2500, 2);
