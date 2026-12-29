@@ -28,6 +28,7 @@ fn two(inlet: Inlet, away: bool) -> Two {
     let mut b = Book::load(&h.0, DEVICES).unwrap();
     b.put(p.clone()).unwrap();
     b.keep_known(known.clone()).unwrap();
+    b.set_stay(0, 0).unwrap();
     let mut b = Book::load(&d.0, HOMES).unwrap();
     b.put(Pair { key: home.pin(), ..p }).unwrap();
     b.keep_known(known).unwrap();
@@ -936,4 +937,57 @@ fn the_homes_first_words_are_short_until_the_device_had_time_to_speak() {
     let two = Call { shy: Some(2), heard: vec![1], ..c(true) };
     assert!(!two.short(1, None, at(0)) && two.short(2, None, at(19)), "a port at which the device was heard speaks aloud");
     assert!(!Call { heard: vec![1, 2], ..two }.short(2, None, at(5)));
+}
+
+/// "Stay reachable from away" (book.rs).
+#[test]
+fn the_time_to_stay_reachable_is_never_longer_than_asked() {
+    use super::super::book::Stay;
+    let (d, t, h) = (Dir::new(), 1_800_000_000, 3600);
+    let mut b = Book::load(&d.0, DEVICES).unwrap();
+    b.put(Pair::new("phone").unwrap()).unwrap();
+    b.put(Pair::new("tablet").unwrap()).unwrap();
+    assert!(!b.open(t) && b.set_stay(25, t).is_err() && Stay::new(1, t).is_err());
+    b.tick("phone", true, t).unwrap();
+    assert!(b.stay().unwrap().hours == 24 && b.open(t) && b.open(t + 24 * h - 1) && !b.open(t + 24 * h), "24 hours at first");
+    b.tick("tablet", true, t + 20 * h).unwrap();
+    assert!(!b.open(t + 24 * h), "a second device makes it no longer");
+    // the clock is set back: not after a restart either
+    b.saw(t + 20 * h).unwrap();
+    let mut b = Book::load(&d.0, DEVICES).unwrap();
+    assert!(b.open(t + 20 * h - 200) && !b.open(t + 10 * h) && b.open(t + 21 * h));
+    b.tick("phone", true, t + 30 * h).unwrap();
+    assert!(b.open(t + 53 * h) && !b.open(t + 54 * h), "a tick after its end begins it again");
+    b.set_stay(6, t).unwrap();
+    assert!(b.open(t + 5 * h) && !b.open(t + 6 * h));
+    b.set_stay(0, t).unwrap();
+    assert!(b.open(t + 100_000 * h) && b.open(0) && b.stay().unwrap().hours == 0, "always");
+}
+#[test]
+fn when_the_time_is_over_the_line_ends_and_the_device_is_told_and_it_can_begin_again() {
+    let t = two(echo(), true);
+    let h = t.home.as_ref().unwrap();
+    h.set_stay(6).unwrap();
+    let mut l = t.call().unwrap();
+    assert!(says(&mut l, b"here"));
+    let clock = &h.sh.clock.0;
+    clock.fetch_add(6 * 3600 - 60, Ordering::SeqCst);
+    std::thread::sleep(Duration::from_secs(2));
+    assert!(says(&mut l, b"still here"), "until then nothing ends");
+    clock.fetch_add(60, Ordering::SeqCst);
+    let t0 = Instant::now();
+    while says(&mut l, b"there?") {
+        assert!(t0.elapsed() < Duration::from_secs(6), "the line ends with the time");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    drop(l);
+    assert!(h.ticks().values().all(|on| *on) && !h.stay().1);
+    // the device's clock is right and the home's is 6 h ahead here: both are put level again before the next call
+    std::thread::sleep(Duration::from_secs(3));
+    let r = t.call().err();
+    assert!(matches!(r, Some(No::Said(Say::Off)) | Some(No::Line)), "{r:?}");
+    clock.store(0, Ordering::SeqCst);
+    h.set_stay(24).unwrap();
+    let mut l = (0..3).find_map(|_| t.call().ok()).expect("a line again");
+    assert!(says(&mut l, b"again"));
 }

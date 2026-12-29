@@ -12,7 +12,7 @@ use tokio::sync::{mpsc, watch};
 use tokio::task::JoinSet;
 
 /// Off: the owner hasn't been asked yet. Off at both ends, so the device opens no 256 sockets that nobody looks for.
-pub const MANY: bool = false;
+pub const MANY: bool = super::FAR;
 
 pub fn on() -> bool {
     #[cfg(test)]

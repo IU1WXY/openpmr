@@ -155,7 +155,7 @@ impl Home {
     fn begin(&self, key: &str) {
         let Some(rt) = &self.rt else { return };
         let (sh, k) = (self.sh.clone(), key.to_string());
-        let a = rt.spawn(async move { pair(sh, k).await }).abort_handle();
+        let a = rt.spawn(async move { while_open(sh, k).await }).abort_handle();
         if let Some(old) = lock(&self.pairs).insert(key.into(), a) {
             old.abort();
         }
@@ -167,7 +167,7 @@ impl Home {
         }
         let mut b = lock(&self.sh.book);
         let was = b.get(key).map_or(false, |p| p.away);
-        b.set(key, |p| p.away = true)?;
+        b.tick(key, true, self.sh.clock.now())?;
         drop(b);
         if !was || !lock(&self.pairs).contains_key(key) {
             self.begin(key);
@@ -194,6 +194,12 @@ impl Home {
             keys.iter().for_each(|k| self.begin(k));
         }
         done
+    }
+    /// "Stay reachable from away", from now on: hours, 0 for always. The devices' tasks see it within a second.
+    pub fn set_stay(&self, hours: u32) -> io::Result<()> { lock(&self.sh.book).set_stay(hours, self.sh.clock.now()) }
+    pub fn stay(&self) -> (Option<super::book::Stay>, bool) {
+        let b = lock(&self.sh.book);
+        (b.stay(), b.open(self.sh.clock.now()))
     }
     pub fn round_on(&self) -> bool { lock(&self.sh.book).round() }
     /// A device that has just been paired could not keep its secret: gone here too, with nothing to tell it.
@@ -286,7 +292,10 @@ fn over(l: Vec<AbortHandle>) {
 /// greetings to the nodes. The next tick starts a new one (`look`).
 async fn rest(sh: &Shared) {
     let mut l = sh.looks.lock().await;
-    if sh.words.load(Ordering::Acquire) == 0 && !lock(&sh.book).pairs().iter().any(|p| p.away) {
+    if sh.words.load(Ordering::Acquire) == 0 && {
+        let b = lock(&sh.book);
+        !(b.open(sh.clock.now()) && b.pairs().iter().any(|p| p.away))
+    } {
         l.clear();
     }
 }
@@ -398,6 +407,40 @@ struct Before {
 }
 
 /// Everything for one device, until it is aborted: what it owns closes with it.
+/// A ticked device's task: `pair` for as long as this home stays reachable. At the end of that time the line, the socket and
+/// the question end as if the tick went off, and the device is told; the tick stays, for when the time is begun again.
+async fn while_open(sh: Arc<Shared>, key: String) {
+    let turn = || tokio::time::sleep(Duration::from_secs(1));
+    let open = || lock(&sh.book).open(sh.clock.now());
+    loop {
+        while !open() {
+            turn().await;
+        }
+        let over = async {
+            while open() {
+                // a full disk: the time is known until the app ends
+                let _ = lock(&sh.book).saw(sh.clock.now());
+                turn().await;
+            }
+        };
+        tokio::select! {
+            _ = pair(sh.clone(), key.clone()) => return,
+            _ = over => {}
+        }
+        lock(&sh.round).remove(&key);
+        let on_its_way = Counted::new(&sh.words);
+        let word = {
+            let mut b = lock(&sh.book);
+            b.next(&key, sh.clock.now(), 0).ok().and_then(|n| Some((b.get(&key)?.secret, n)))
+        };
+        if let Some((secret, n)) = word {
+            last_word(&sh, &secret, Say::Off, n).await;
+        }
+        drop(on_its_way);
+        rest(&sh).await;
+    }
+}
+
 async fn pair(sh: Arc<Shared>, key: String) {
     let Some(p) = lock(&sh.book).get(&key).cloned() else { return };
     let of_day = |d| (Arc::new(Keys::of(&p.secret, Side::Home, d)), Arc::new(Keys::of(&p.secret, Side::Device, d)));

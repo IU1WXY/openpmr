@@ -27,8 +27,12 @@ pub mod quic;
 pub mod record;
 pub mod tries;
 
-/// Stays false until the security review is through and the owner says yes.
-pub const FAR: bool = false;
+/// Each system is switched on by itself. Each stays false until the security review is through, that system's own line has
+/// been tried, and the owner says yes.
+pub const LINUX: bool = false;
+pub const WINDOWS: bool = false;
+pub const MACOS: bool = false;
+pub const FAR: bool = (cfg!(target_os = "linux") && LINUX) || (cfg!(target_os = "windows") && WINDOWS) || (cfg!(target_os = "macos") && MACOS);
 
 /// The right to open this road's sockets.
 #[derive(Clone, Debug)]
