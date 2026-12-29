@@ -28,4 +28,14 @@ A finished connector and the finished app on one computer: **refused**, by the a
 ## Limits
 - A VPN that ends in the router and puts the far device on the home network itself, with an address of it, looks like a device at home. So does one behind another box that puts its own address on what it passes in, when that box isn't the gateway.
 - What Windows says of a card is Microsoft's documented mark, not tried on a Windows computer; whether every VPN driver there leaves the mark off is not known.
-- Two computers with real cards, the case that must work, were not tried: this job had one computer. On made-up networks and over loopback it works.
+- Two computers with real cards, the case that must work, were not tried: this job had one computer. It works on made-up networks, and between two network namespaces once "hardware" is left out of the rule in a scratch copy: the kernel's card, subnet and gateways are then read right at both ends.
+## Commits and checks
+1d5d8cc47 the rule, both ends, the words and the tests; 17aed3685 the manual and the changelog; 1f0e760d1 and 80645ff61 what Dashboard asked for (`takes-log`, an end that was meant). No new crate: `libc` and `windows-sys`, in the lock file already, are named by the link now. All on 17aed3685:
+- `cargo test --offline --locked` in `app/`: app 21, link 203, connector 2 (`needs.rs`) passed, 0 failed, 4 ignored (helpers other tests start). Web tests: 968 passed, 0 failed.
+- `run.py --check` with the finished connector: 137 right, 0 failed. In networks of its own (`--net`): the new row "pairing from another network" 5 right, 0 failed; the sound at 20 ms and 1 % lost, paired near and then connected from another network, 4 right, 0 failed. The other `--net` lines were not run again.
+- Broken copies: 17 of 17 of the rule alone and 9 of 10 of the link are caught by a failing test, and the copies with nothing undone pass. The tenth, a new field in the server's settings, stops the tests' build, which is meant. The copy without "hardware" makes the row "pairing from another network" fail.
+- Windows: GitHub's `windows-app` build passes, so `near.rs` compiles there. No test ran on Windows.
+- Not run: the merge check, a radio, a Linux package with this rule in it.
+## Next
+1. The security review: `near.rs` whole, then `admits`, `waits_for`, `Doors` and the top of `pair` in `remote.rs`.
+2. A pairing between two computers on the home network, and one from a phone's mobile network over a VPN, which must be refused; one of them with Windows.

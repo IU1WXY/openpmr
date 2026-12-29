@@ -1,4 +1,3 @@
-**Crate ready at bb9453aad** (29 Dec 2026): the connector builds without Tauri and a web view, "For Dashboard" says how.
 # The home app shares its radio with paired devices: listening and tuning only (remote-link)
 28 Dec 2026. Branch `remote-link` from `master` b2069593d. It grew from `remote-lan` (#259, `docs/reports/remote-lan.md`), merged in with its commits (fe910f81f: 3,868 commits behind, 5 files in conflict, `master`'s side kept in each). No radio, no firmware build, no network but this computer's own.
 ## Least sure of
