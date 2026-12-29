@@ -308,7 +308,7 @@ impl Pace {
     }
     /// `reach`, from away only when it is time for that. When it isn't, the last try from away says why there is no line.
     pub fn reach(&self, h: &Home, own: &Own, dir: &Path, stop: &Stop, step: &dyn Fn(Step)) -> Result<Road, Fault> {
-        let from = crate::remote::own_address();
+        let from = far::allowed().and_then(|_| crate::remote::own_address());
         let away = !self.rests(from);
         let r = reach(h, own, dir, away, stop, step);
         let mut p = self.now();

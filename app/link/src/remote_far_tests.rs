@@ -82,8 +82,10 @@ fn a_pairing_hands_the_secret_and_remove_ends_everything() {
     let mut l = p.call().unwrap();
     let r = p.talk(&mut l);
     assert!(p.r.status(&p.h.0).unwrap().devices[0].here && p.r.status(&p.h.0).unwrap().devices[0].far, "and the page says from where");
+    let called = p.h.0.join(crate::far::tries::FILE).exists();
     p.press(|r, d| r.remove(d, &p.who())).unwrap();
     assert!(book(&p.h, DEVICES).is_empty(), "its secret is gone when the press returns");
+    assert!(called && !p.h.0.join(crate::far::tries::FILE).exists(), "and the lines that say when it called");
     assert!(is_over(r));
     drop(l);
     assert_eq!(p.call().map(|_| ()), Err(No::Said(Say::Removed)));
@@ -457,10 +459,13 @@ fn a_forgotten_homes_secret_stays_forgotten() {
     let r = p.talk(&mut l);
     crate::road::forget_home(&p.d.0, "any").unwrap();
     assert!(book(&p.d, HOMES).is_empty(), "gone when the press returns");
+    let tries = p.d.0.join(crate::far::tries::FILE);
+    assert!(!tries.exists());
     r.close();
     l.over();
     std::thread::sleep(Duration::from_millis(1500));
     let back = book(&p.d, HOMES).len();
+    assert!(!tries.exists(), "nor does the line's end write there");
     println!("forgotten: {back} secrets in the file after the line ended");
     assert_eq!(back, 0);
 }

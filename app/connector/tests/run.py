@@ -339,7 +339,10 @@ def line_breaks(a):
         took = time.monotonic() - t0
         r.ok(bool(gone) and 12 < took < 19, f"stalled: the far end knows after {took:.1f} s: {gone and gone['why']}")
         r.ok(c.wait(lambda m: m.get("id") == late)["type"] == "refused", "the tune on its way was refused")
-        r.ok(c.state()["hz"] == 0 and c.state()["sending"] is False, "the state has hz 0")
+        with c.cond:
+            got = [m for _, m in c.got]
+        got = [m for m in got[got.index(gone):] if m["type"] == "state"] if gone else ["no word of it"]
+        r.ok(not got and c.state()["sending"] is False, f"no state without a radio, as it sent nothing: {got}")
         r.ok("no radio" in c.ask(type="tune", hz=7_030_000)["why"].lower(), "a tune without a line is refused")
         r.road.stalled = False
         r.road.cut()
@@ -497,6 +500,11 @@ def home_closes(a):
         r.ok(bool(gone) and c.p.poll() is None, f"gone without a word: {gone and gone['why']} It tries on.")
 
 
+def looks_away(a):
+    """With the line from away switched on, a home that isn't at its address is looked for from away, and that is the first word."""
+    return subprocess.run([a.connector, "--internet"], capture_output=True, text=True).stdout.strip() != "[]"
+
+
 def codes(a):
     with Row("codes and addresses", a) as r:
         c = r.talk("")
@@ -520,10 +528,10 @@ def codes(a):
         t0 = time.monotonic()
         gone = c.radio(False)
         time.sleep(4)
-        r.ok("doesn't let other devices in" in gone["why"] and c.p.poll() is None, "refused at the door: said, and tried again")
+        r.ok(("Looking for the computer at home from away" if looks_away(a) else "doesn't let other devices in") in gone["why"] and c.p.poll() is None, "refused at the door: said, and tried again")
         c.end()
         c = r.talk("", address="no-such-computer.invalid")
-        r.ok("was found" in c.radio(False)["why"] and c.p.poll() is None, "a name nobody knows: said, and tried again")
+        r.ok(("Looking for the computer at home from away" if looks_away(a) else "was found") in c.radio(False)["why"] and c.p.poll() is None, "a name nobody knows: said, and tried again")
         r.ok(c.end() == 0 and port and t0, "bye in between ends it")
 
 
