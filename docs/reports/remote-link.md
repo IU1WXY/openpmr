@@ -67,7 +67,7 @@ Its runs on aa97387ef are in this file at 904ea4cc8; the last ones are at the en
 - App, on c2fff44e6's code: `cargo test --offline` 183 passed, 0 failed, 2 ignored (helpers other tests start). Web tests on 5a60355e4 in three groups: 262, 267 and 468 passed, 0 failed.
 - `run.py --check` with the connector of c2fff44e6: 83 right, 2 failed. One was its own silent-radio case, which now met the wait after a key-up; mended in 337d320ce, that part alone then 12 right, 0 failed. The other is `check.py` (origin/radio-connector 84d8ed710) on the cable, sending: 46 right, 2 wrong, for its missing `c.end()` before "Dashboard goes away", as before. Over the line it has 37 of 37, only listening 29 of 29, cable only listening 29 of 29.
 - The far end's page in a browser with a made-up app: the count down, each reason, the end of the wait, control, and Close, all as written.
-- `tools/layout-check.js` at 1366x768 and 390x844 on a copy of the page with a made-up app, the new lines and keys showing: 160 cases pass.
+- `tools/layout-check.js` at 1366x768 and 390x844 on a copy of 3275a1255's page (one line of app.js changed since) with a made-up app, the new lines and keys showing: 160 cases pass.
 - Broken copies: the pages, 10 of 10 caught. The app's 23: **not run yet**, as a merge check had the computer.
 
 
