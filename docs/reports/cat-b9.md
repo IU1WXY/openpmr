@@ -1,50 +1,64 @@
 # cat-b9: the small CAT mends left after #489, and what the stock does with CAT 0x08
 
-Branch `cat-b9`, from master at 8b4124476, 29 Dec 2026. No radio, no TX: host tests and reading only. Part 1 is done. Part 2 (CW text by CAT 0x08) isn't started in code; its trace of the stock is below.
+**A done, 3f86e8cdb** (draft #496; the last firmware change is 64614b318, two test cases came after). Part B, CW text by CAT 0x08, has no code yet: its plan is under Next.
+Branch `cat-b9`, from master at 8b4124476, 29 Dec 2026. No radio, no TX: host tests and reading only.
 
-## Part 1
-1. **A stop behind KISS frames that share a FEND** (4c9493cf0). The look for a PTT off in the waiting bytes took a shared FEND for the end of one frame only, so its count slipped: after 2 or 4 such frames with a CAT poll behind them in one write, the next stop was read as KISS data and lost. It now takes a FEND as the end of one frame and the possible start of the next, and still looks for a stop in the bytes behind it. It is the third look's patch (`framed` in `usbq.c`), less two lines that did nothing: the only byte that reached them sets the same state anyway.
-2. **A CAT change joined with a KISS frame** (4c9493cf0). Right behind a full USB packet that ends on a FEND, 4 to 15 bytes before the next FEND now go to the CAT: no KISS frame the radio would send is that short. Before, a frequency or mode change there was lost and the next key-up went out on the old frequency.
-3. **CW reads back as told** (3e388df95; the link's `mode_out` and `set_state` are in 4c9493cf0). CAT 0x0A with 2 or 3 sets the radio's one CW, and 0x0B, 0x2D and the pushed status answer the same code while that VFO stays in CW. Each VFO has its own. The link does the same for STATE_SET and STATE with its own 2 and 3, apart from CAT's. The code is forgotten when the mode leaves CW, looked at in each pass of the main loop. CW has no side, as before: `ts.cw_lsb` stays 0.
-4. **The page** (0a510e80b): the automatic tries go on when any try of the round was refused because another program transmits, not only when the last one was.
-5. **The Limits** of `cat-unkey-3.md` (45f0212af): the results of 2b and 4 of the third look.
+## Part 1, with the transmit review's findings in
+1. **A stop behind KISS frames** (4c9493cf0, 58bd35cd4). A FEND ends one frame and may start the next, so the bytes behind it are looked at as both. There, four zeros and 88 is a stop anywhere, as before. A PTT off with other bytes in it counts only when whole commands fill the place: up to the end of a packet that isn't full, or up to the next FEND within 15 bytes. A PTT on behind it takes it back.
+2. **A CAT change joined with a KISS frame** (4c9493cf0, 58bd35cd4). Right behind a full packet that ends on a FEND, 5, 10 or 15 bytes before the next FEND go to the CAT, but not with a PTT on in them. Any other number is KISS's.
+3. **CW reads back as told** (3e388df95, 6636daa15), each VFO and each kind of CAT by itself: the stock's CAT, the link, and now the FT-817's (CW-R was read back as CW). CW picked on the radio reads as 3 on the stock CAT, which Hamlib calls CW (the coordinator's choice), and as 2, CW, on the other two. A told 2 stays 2.
+4. **The page** (0a510e80b, a5284ccdc): it goes on reconnecting when any try of a round was refused as another program transmits. The FT8, JS8, CW and Pictures tabs name the mode by STATE's own list: AM showed as FM.
+5. **The JS8 listener** (a5284ccdc) can put back a radio it found in CW reverse.
 
-### Which code when no program named CW: 2, as before
-The brief asked for 3 if Hamlib and the stock both call that CW. They don't:
-- Hamlib (`rigs/guohetec/pmr171.c`, the mode table; `q900.c` the same): 2 is CWR, 3 is CW.
-- The stock (V3.7.2, read in code): 0x0A with 2 clears its CW side byte (`ts+0x1f5`) and 3 sets it (`0x08054f28`); 0x0B answers 2 or 3 by that byte (`0x0805302a`). Its screen calls the two CWR and CWL. Neither is plain CW, and which of them it starts in is not known.
+## The review's patch, read as its second reader
+- **Its two lines in `kiss_goes_on`: taken as they are.** They trade a PTT on that a program joined with a KISS frame there (not heard, as on master) for data that would key. A stop in the same bytes is still found.
+- **The D of a call sign: not taken as it was.** It ignored every 88 behind a shared FEND. That loses a PTT off with other bytes in it when it is joined to a frame in one write: 674 of 679, where master and the head before lose none. My rule in 1 keeps both.
+- **The frame that ends with its write: taken**, and the count of a command cut there goes on.
+- **New:** a full packet that ends on the shared FEND, its queue empty before the next one came, made the look forget the FEND. That was what was left of both the lost stops and the false ones.
+- The pages and `listen.py`: taken as they are, with tests. `web/text-ui.js` line 40 has the same fault (AM as FM on the Text tab). The review didn't name it, so it isn't changed.
 
-So a radio put in CW by hand still reads as CWR in Hamlib. Changing that to 3 is one line in `cat_rsel_to_cat`; it is the owner's choice.
+The same random input for each (the review's runs, and one of mine for a stop joined to the frames):
 
-## Tests
-- The 49 host programs built from the changed files pass. All ran just before the two idle lines of `usbq.c` went; run again on 9e1453cee, the last code commit: `test_usbq`, `test_usbrx_glue`, `test_btcat`, `test_pttend`, `test_modeset_glue`, `test_setstate_glue` and `test_catmode`.
-- `test_usbq` 2,650 checks (`fends`: 1 to 5 frames, own FENDs or shared, both stops), `test_usbrx_glue` 6,538 (3 to 16 bytes before the FEND), `test_catmode` 98,311, `test_modeset_glue` (`cw_codes`, both VFOs).
-- Broken copies: 27 of 27 caught, one of them by a check in the Makefile. Three were missed at first, and one page copy too; the cases were added (9e1453cee). Three were cut again, as two broke only the build and one named two places.
-- Page: `relink.test.js` 24 pass; with `session.test.js` 30 passed before the last case was added.
-- `tools/usbctl`: 95 tests that name modes, CW, the rig or the link pass, and the 9 of R2 and the simulator. The other tests of the file were not run.
-- ARM syntax on 9e1453cee: 20 files, 0 errors.
-- Hamlib's `rigctl` on the simulated radio (`tools/catsim/hamlib.sh`): 38 rows pass, CW and CWR each read back as set; the 8 differing answers it names are between the simulator and the radio, not looked into here.
-- Not run: the full suite, the connector's tests against the simulated radio.
-- The firmware build: queued as `fw cat-b9 test_usbq test_modeset_glue`.
+| | master | head 82b0d9737 | review's patch | now |
+|---|---|---|---|---|
+| Stops lost, of 36,000 | 30 | 0 | 0 | 0 |
+| Data asked for a key-up, runs of 24,000 | 249 | 249 | 249 | 249 |
+| Changes lost, of 86,400 | 21,870 | 11,052 | 11,052 | 11,052 |
+| Key-ups on the old frequency | 18,476 | 7,658 | 7,657 | 7,657 |
+| Text taken for a stop, FENDs shared, of 1,466 | 321 | 499 | 6 | 0 |
+| The same, own FENDs, a poll between | 0 | 239 | 4 | 0 |
+| PTT off with other bytes, a write behind, own FENDs and a poll | 0 of 2,000 | 702 of 1,916 | 45 of 2,000 | 0 of 2,000 |
+| The same, shared FENDs | 1,274 of 1,739 | 1,047 of 1,601 | 1,321 of 1,994 | 0 of 2,000 |
+| The same stop joined in the frames' write, own FENDs, alone | 0 of 679 | 0 of 679 | 674 of 679 | 10 of 679 |
+| A full packet that ends on a FEND, then a stop | 84 of 4,000 | 5 | 5 | 0 |
 
-## Seen beside the work, not changed
-- FT-817 CAT has the same fault the other way: CW-R (3) sets CW and reads back as 2.
-- `web/ft8-ui.js`, `js8-ui.js` and `dash-line.js` name STATE's mode from `RADIO_MODES`, the Mode key's list, where STATE's own list is `MODES`: from 3 up the names differ (4, AM, shows as FM). Found by reading.
-- The page's M key steps STATE's mode by one. From CW it sent 3, read back 2 and stayed there; it now goes on to AM.
+- The 10 of 679: the stop's last byte fills a 64-byte packet, so it may be a frame's data. The next command or poll shows it. No program known to me sends such a stop: whether one does is not known.
+- Data with many zeros is still taken for a stop often (own FENDs with a poll between: 675 of 1,466, master 5). Four zeros and 88 is the stop programs do send, so there I kept the stop too many.
+- 8 stops of 5,362 in the mixed runs stay unheard for 2.5 s. Master loses the same 8 (22 in all). Each has a stock CAT frame between an FT-817 key-up and its stop. The cause is not traced.
+- A short frame's key-ups (4 to 15 bytes, any or zeros) are master's within 11 in 96,000. Any-byte frames of 5, 10 or 15 bytes can still set the dial (183 and 207; master 0), as the review said.
+
+## Tests, on 64614b318
+- The 43 host programs built from the changed files pass: `test_usbq` 2,671 checks and `test_usbrx_glue` 6,842 (both on 3f86e8cdb), `test_btcat` 14,478, `test_pttend` 9,739, `test_catmode` 98,311.
+- `tools/js8/test_listen.py`: 236 pass on master, 239 on this branch, at a load of 6 to 13. So the two failures in the review's copy, at a load of 26, didn't come back; their cause is not known.
+- Page: the FT8, JS8, CW and Pictures dashboards and `relink.test.js`, 58 pass.
+- Broken copies of what is new: 26 of 26 caught. Two were missed at first, and a case was added for each (3f86e8cdb).
+- ARM syntax: 20 files, 0 errors.
+- Not run: the full suite, `tools/usbctl` (one comment changed), a browser. The firmware build of 82b0d9737 passed; this one is queued as `fw cat-b9 test_usbq test_modeset_glue`.
 
 ## Part 2: what the stock does with CAT 0x08
-V3.7.2, the SWD backup, read in code; nothing tried on a radio. `cat-ptt-cwtext.md` (#441) reads V3.7.6. #441 holds that report only, no code that sends CW text, so there is no "same way" of it to use: the road is the radio's own CW text sender.
-- **Shape:** the first data byte is the keyer speed, held to 5-48 and kept as the keyer's own; the rest is text. A frame with the speed alone sends nothing.
-- **When:** in CW mode only, with the keyer set to KEY (`ts+0x11a` is 2) and a busy byte (`ts+0x5d`) at 0. Otherwise nothing is sent.
-- **Length:** the hand-off queues no frame with LEN over 0x69, so 101 characters at most.
-- **Characters:** a byte over 0x7A (after `z`) drops the whole text. A to Z in either case, 0 to 9, space, and ! " $ ' ( ) , - . / : ; = ? @ _ have a code. The others (# % & * + < > [ \ ] ^ and the backquote) have an empty entry in the table (`0x080e8c94`); what goes out for them is not known.
-- **Speed:** a dash is 48 less the speed, in ticks of the counter at `ts+0x1e8`; a dot is a third of that; the gap between letters is a dash long. So it isn't words a minute, and 48 gives 0. The tick's length on the stock was not measured.
-- **How it runs:** one call takes one step (key down, wait, key up, the next element). The only caller found by a direct branch is 0x08's own case (`0x08057cae`), and the dispatcher marks the command done after each call (`0x08058b1c`). So in V3.7.2 one frame gives one step, and a text would need the frame sent again and again. Whether a program does that is not known, nor whether V3.7.6 differs here.
-- **What ends it:** past the last character the sender clears its place in the text. It never calls the TX-off routine (`0x08094370`) itself; what does is not known. By this reading a single frame would key the radio and leave the key down, so ours must not copy it.
-- **The answer:** the frame's echo, as for most set commands.
-- **A second command while one sends:** there is no queue. The new frame takes the old one's place, and the sender goes on in the new text at the character it had reached.
+V3.7.2, the SWD backup, read in code; nothing tried on a radio. `cat-ptt-cwtext.md` (#441) reads V3.7.6 and holds no code.
+- **Shape:** the first data byte is the keyer speed, held to 5-48 and kept as the keyer's own; the rest is text, 101 characters at most. A frame with the speed alone sends nothing. The answer is the frame's echo.
+- **When:** in CW only, with the keyer set to KEY (`ts+0x11a` is 2) and a busy byte (`ts+0x5d`) at 0.
+- **Characters:** a byte over 0x7A drops the whole text. A to Z in either case, 0 to 9, space, and ! " $ ' ( ) , - . / : ; = ? @ _ have a code. What goes out for the others is not known.
+- **Speed:** a dash is 48 less the speed, in ticks of the counter at `ts+0x1e8`, so it isn't words a minute. The tick's length was not measured.
+- **How it runs:** one call takes one step, and the dispatcher marks the command done after each. One frame would key the radio and leave the key down, and nothing found in it ends TX. Ours must not copy that.
+- **A second frame while one sends** takes the first one's place, at the character it had reached.
 
 ## Next
-1. The transmit review of part 1, then its merge check.
-2. Part 2, a fresh job on a branch from `cat-b9`: `cat_dispatch.c`'s handler 7 (it sets the speed and drops the text) passes the text once to the radio's own CW text sender, behind every check that sender and its PTT have and the "USB control" setting. A second 0x08 while one sends is refused (the stock's own way mixes two texts). Refuse the whole text on a byte the sender has no code for, or over 101 characters. Every stop in the brief's item 5 throws the rest away. Then the random-byte tests, a broken copy for each guard, and the radio row in `docs/test-plan-usb.md`, for the owner's sitting.
-3. For the owner: whether a CW picked on the radio should read as CW (3) or stay CWR (2).
+Part B, a fresh job, branch `cat-cwtext` from this one in its own worktree. By reading, `Pmr171CwText_Send`, `cwtext.c` and the PTT road need no change; all of it fits in `cat_dispatch.c` (handler 7) and `pmr171_cat_glue.c`:
+1. Handler 7 sets the speed, then hands the text over once, to a new `ops` entry. The whole text is refused on a byte `cwt_code` has no code for (space apart), over 101 characters, out of CW, with Crypt on, while anything sends or is keyed, or late (as `Pmr171Cat_PttLate` judges a PTT on). Then `Pmr171CwText_Send(-1, 1, OPROTO_TS_NOW, ...)`: it checks TX policy, and TX goes on by `RadioManagement_Request_TxOn`. It ends by itself, by the break timer.
+2. A flag "CAT's text", with its port. Owner -1 is A-CALL's, so the sender watches neither the session nor Crypt for it: the CAT glue does so in each pass.
+3. Every stop calls `Pmr171CwText_Cancel` while the flag is up: CAT's PTT off of either kind, the cable, DTR, the link's stop. **`cat_dtr_gone` returns at once in CW**, so a fall of DTR ends nothing there today; the text needs its own look, before that line.
+4. `Pmr171Cat_KeyedOn` counts the text too: a HELLO is then refused while it sends, and `opq_stop` acts at once.
+5. To decide: the "USB control" setting gates the link only (`opctl_usb_control`); CAT's PTT isn't under it. Does the text follow CAT's PTT, or the setting?
+6. Tests: random bytes in KISS, link and cut frames start nothing; a broken copy for each guard; the row in `docs/test-plan-usb.md`, for the owner's sitting.
