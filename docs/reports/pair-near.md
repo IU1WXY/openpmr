@@ -5,7 +5,8 @@ A key that isn't on the list gets past TLS only when a code is open **and** the 
 - The other end's address is private or link-local IPv4 and lies in the subnet of the card its connection came in on. 100.64.0.0/10, public addresses and IPv6 (the app doesn't listen on it) are never near.
 - That card is real. Linux: type 1, with a `device` in /sys (which a bridge, a container's card and a tap don't have), not point-to-point, no `tun_flags`, not a mobile modem. Windows: type 6 or 71, and marked as hardware.
 - The other end is neither this computer's gateway nor this computer.
-- What the system doesn't say counts as not near. On macOS nothing pairs: no build for it exists here.
+- The other end is a neighbour on a real card: the system's own list has a hardware address for it there (Linux `/proc/net/arp`, Windows `GetIpNetTable2`). A device behind another box or a router has none, whatever its address is.
+- What the system doesn't say counts as not near. That holds for the list of neighbours too, unreadable or empty: two ends of a TCP connection on one network have found each other's hardware address before the connection stands, so a device at home is always on it. On macOS nothing pairs: no build for it exists here.
 
 Linux takes the card from the kernel's own record of the connection (`IP_PKTOPTIONS`), not from the address that was asked for: a VPN's far end that uses an address of the home network still came in on the VPN's card. Windows takes the card with the address that was asked for, and the way back must lie over the same card (`GetBestInterface`).
 - **At home** (`remote.rs`): each connection gets its answer once, before TLS, and one of two TLS settings by it. A stranger from elsewhere hears the refusal every stranger hears, and uses up no try. A paired device that sends "pair" from elsewhere is closed unanswered, also without a try; its ordinary connection goes on from anywhere `lan()` takes, 100.64.0.0/10 included, as before.
@@ -25,6 +26,13 @@ A finished connector and the finished app on one computer: **refused**, by the a
 - **A phone's hotspot** with both devices on it counts as the same network, by the rule itself. Wanted, in our view: the person holds both devices, and the code is still needed. The device that makes the hotspot can't be one of the two: it is the other's gateway.
 - **"Home" is any network of a real card**, a café's Wi-Fi too. There the 8 digits, 3 tries and 5 minutes are the guard, as before.
 - **A virtual switch or a bridge** (Hyper-V's external switch, a Linux `br0`) is refused though the devices are together. Windows' word on the card behind the switch could not be looked at: there is no Windows computer here. So the limit is in the words at both ends. The code is one place, `real`.
+## Seats, cards and words (`pair-near-2`, 29 Dec 2026)
+- **Seats.** Of the 24 connections at once, 4 are kept for addresses a paired device has come from. Of the other 20, strangers that aren't near share 8 (`MAX_FAR`), at most 3 for one address (`MAX_FAR_EACH`), so a new device at home always finds a seat beside them. An address that a paired device has come from isn't counted there. One that holds its 3 is closed without a new look at the cards. A paired device at an address away from home that is new to the app is a stranger until TLS has seen its key, so it can still be turned away while others hold the 8; with 3 for one address that takes three addresses, as before.
+- **The page** says for 30 s after a connection was turned away whose connections hold the seats: those from outside, or all.
+- **No real card**: no address and no code are shown, but why, and what to do. "Add a device" can't be pressed then.
+- **The look at the cards** for the page's address is done before a lock is taken: "Cut them off" doesn't wait for it.
+- The device's words for a home that doesn't know it say "at home", and the home's note says that nothing got in.
+- `run.py --net` says that it needs `openssl`, and ends at once without it.
 ## Limits
 - A VPN that ends in the router and puts the far device on the home network itself, with an address of it, looks like a device at home. So does one behind another box that puts its own address on what it passes in, when that box isn't the gateway.
 - What Windows says of a card is Microsoft's documented mark, not tried on a Windows computer; whether every VPN driver there leaves the mark off is not known.
