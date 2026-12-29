@@ -1793,10 +1793,10 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
 </section>
 <section id="dfu" aria-label="Update the radio">
   <h2>Update the radio</h2>
-  <p class="hint">Puts new firmware on the radio, one step at a time. The page backs up the radio first. The radio's settings and calibration stay as they are.</p>
+  <p class="hint">Puts new firmware on the radio, one step at a time. Over the cable, the page backs up the radio first, and the radio's settings and calibration stay as they are.</p>
   <p id="dfu-fw">Looking for the firmware that came with this app...</p>
   <div class="row"><button id="dfu-start" type="button" class="main">Update the radio</button> <span id="dfu-start-why" class="hint"></span></div>
-  <details id="upd-stick" open hidden><summary>Update with a USB stick</summary>
+  <details id="upd-stick" open hidden><summary>Install or update with a USB stick</summary>
     <ol>
       <li>Get <code>FW-NEW.bin</code> from <a href="https://github.com/picocryptfan/openpmr/releases" target="_blank" rel="noopener">the releases on GitHub</a>.</li>
       <li>Copy it to the top folder of a USB stick of 8 GB or less, formatted FAT32. The stick that came with the radio will do. Keep the name exactly <code>FW-NEW.bin</code>. If "Make an update stick" shows further down this page, it does steps 1 and 2 for you.</li>

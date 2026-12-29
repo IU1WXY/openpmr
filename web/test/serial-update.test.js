@@ -803,7 +803,7 @@ test('the update page: no radio, a radio with its own writer, one too old for it
   const r = rig(), p = startRig(r);
   await p.until(() => /Connect the radio/.test(offers(p).why), 'the page');
   assert.ok(offers(p).shut && offers(p).stick);
-  assert.match(offers(p).why, /^Connect the radio first \(Connect, at the top of the page\)\. A radio on the stock firmware can't connect to this app: use a USB stick, with the steps below\.$/);
+  assert.match(offers(p).why, /^Connect the radio first \(press Connect radio\)\. A radio on the stock firmware can't connect to this app: use a USB stick, with the steps below\.$/);
   p.$('dfu-start').click();
   assert.ok(p.$('upd-flow').hidden, 'nothing opens with no radio');
   await r.open(); p.win.pmrViews.connected(r.session());

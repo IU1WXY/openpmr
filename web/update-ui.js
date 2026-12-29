@@ -37,8 +37,8 @@
       'are below. After that, updates go over the cable.';
     return (oldMark() ? 'An update started ' + when(upd.mark.time) + ' didn\'t finish, so the radio may not start. If it doesn\'t, use a ' +
       'USB stick: the steps are below, and the backup from before is under Details. If it does, ' : '') + (oldMark() ? 'connect' : 'Connect') +
-      ' the radio first (Connect, at the top of the page). A radio on the stock firmware can\'t connect to this app: use a USB ' +
-      'stick, with the steps below.';
+      ' the radio first (press Connect radio). A radio on the stock firmware can\'t connect to this app: use a USB stick, with ' +
+      'the steps below.';
   }
   function startDraw() {
     const why = startWhy();
