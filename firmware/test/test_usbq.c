@@ -671,6 +671,14 @@ static void drop_port(const char *at)
     Ft817Cat_DropPort((uint8_t)CAT_IF_USB);
     CHECK(cat_head - cat_tail == 7 && cat_buffer[0] == 0x01 && cat_buffer[6] == 0x88, "%s Low: its cut command's 2 bytes go, the rest stays", at);
     cat_head = cat_tail = 0;
+    /* cat-unkey-5: behind a frame of ours, a PTT on whose first byte came before goes, and the serial port's cut command
+     * stays: the next opcode is counted from what is left, so a PTT on made with that one goes too */
+    static const uint8_t mix[] = { 0x08, 0x00, 0x08 };
+    for (int i = 0; i < 3; i++)
+        (void)Ft817Cat_AddDataOn(0x01, (uint8_t)CAT_IF_RS232, tick);
+    (void)Ft817Cat_AddDataOn(0x00, (uint8_t)CAT_IF_USB, tick);
+    CHECK(Pmr171Cat_UsbHandOff(mix, sizeof mix, tick, 1) == 1 && cat_head - cat_tail == 3, "new: %s: no PTT on is made with the serial port's cut command (%d left)", at, (int)(cat_head - cat_tail));
+    cat_head = cat_tail = 0;
 }
 
 /* review-264d M2: the ring full (the drain held, the host writing): a packet that can't go in at

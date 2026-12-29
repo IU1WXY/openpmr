@@ -412,7 +412,7 @@ static void fresh(void)
 {
     usbq_init(&opq);
     for (int i = 0; i < 2; i++) kiss_port_init(&kp[i]);
-    oproto_link_init(&ports[0].link, 0, 0, 0, 0, &H, NULL);
+    oproto_link_init(&ports[0].link, 0, 0, 0, 0, &H, &ports[0]);   /* as the glue: link_hello_why asks whose it is */
     ports[0].link.hello_why = link_hello_why;
     cat_parser_init(&ctx.parser[CAT_IF_USB]);
     rts.hello = pmr_open = cat_ptt_active = cat_driver.cat_ptt_active = false;
@@ -1245,9 +1245,155 @@ static void stops_behind(void)
     }
 }
 
+/* cat-unkey-5: KISS frames that share the FEND between them, in writes longer than a packet, no session: nothing of
+ * them is ever a CAT command, wherever the packets end, and each frame is KISS's */
+static size_t kiss_run(uint8_t *u, int frames, bool any, size_t *fend)
+{
+    size_t n = 0;
+    for (int i = 0; i < frames; i++) {
+        uint8_t d[160], e[340];
+        const size_t m = 20 + (size_t)rand() % 130;
+        for (size_t k = 0; k < m; k++) {
+            d[k] = any ? (uint8_t)(rand() % 4 ? rand() : 0x08) : (uint8_t)(32 + rand() % 95);
+            if (d[k] == 0xBB || d[k] == 0xBC) d[k] = 0x08;      /* cut to five bytes, C0 to one of these is the EEPROM command */
+        }
+        const size_t k = kiss_encode(0, KISS_DATA, d, m, e, sizeof e);
+        n -= i != 0;
+        memcpy(u + n, e, k);
+        n += k;
+        fend[i] = n;                        /* just behind the FEND that ends it */
+    }
+    return n;
+}
+static void shared_fend(void)
+{
+    uint8_t u[1100];
+    size_t fend[3];
+    int cuts = 0, alone = 0;
+    for (int any = 0; any < 2; any++)
+        for (int frames = 2; frames <= 3; frames++) {
+            unsigned cmds = 0, ons = 0, lost = 0, edges = 0;
+            for (int r = 0; r < 3000; r++) {
+                fresh();
+                const size_t n = kiss_run(u, frames, any, fend);
+                for (int i = 0; i + 1 < frames; i++) edges += fend[i] % 64 == 0;
+                const uint32_t in0 = ft817_put_n;
+                put(u, n);
+                run_out(100);
+                cmds += ft817_put_n != in0;
+                ons += tx_ons != 0;
+                lost += kiss_n != frames;
+            }
+            CHECK(edges > 20 && cmds == 0 && ons == 0 && lost == 0, "%d %s frames, one FEND between: %u writes ran commands, %u asked for a key-up, %u lost a frame (%u with a packet's end on it)",
+                  frames, any ? "any-byte" : "text", cmds, ons, lost, edges);
+            for (int way = 0; way < 6; way++) {     /* the write cut in two at every place, with and without a pass between */
+                const size_t n = kiss_run(u, frames, any, fend);
+                for (size_t c = 1; c < n; c++) {
+                    /* what no packet tells: a short one that ends on the shared FEND looks like the end of a write; and
+                     * behind a full one that does, a short one with no FEND in it looks like a CAT command */
+                    bool on = false;
+                    for (int i = 0; i + 1 < frames; i++)
+                        on |= fend[i] % 64 != 0 ? c == fend[i] : c > fend[i] && c < fend[i] + 64 && c < fend[i + 1];
+                    fresh();
+                    const uint32_t in0 = ft817_put_n;
+                    put(u, c);
+                    if (way % 2) passes(2);
+                    else while (src_at < src_n) ms();
+                    put(u + c, n - c);
+                    run_out(100);
+                    cuts++;
+                    alone += on;
+                    if (!on) CHECK(ft817_put_n == in0 && tx_ons == 0 && kiss_n == frames, "%d frames cut at %zu of %zu: %u bytes to the CAT, %d key-ups, %d frames", frames, c, n, ft817_put_n - in0, tx_ons, kiss_n);
+                }
+            }
+        }
+    CHECK(alone > 0 && cuts > 20 * alone, "cut at every place: %d, on a shared FEND or in the packet behind it %d", cuts, alone);
+}
+/* and what follows a full packet that ends on a frame's FEND, when it isn't that frame's neighbour: `ends` frames
+ * in `size` bytes, then p */
+static uint32_t edge_at;
+static void edge_of(int ends, size_t size, bool own_pass)
+{
+    static uint8_t d[64];
+    uint8_t u[80], e[80];
+    size_t n = 0;
+    memset(d, 'x', sizeof d);
+    if (ends == 2) n = kiss_encode(0, KISS_DATA, d, 20, u, sizeof u) - 1;
+    const size_t k = kiss_encode(0, KISS_DATA, d, size - n - 3, e, sizeof e);
+    memcpy(u + n, e, k);
+    CHECK(n + k == size && u[size - 1] == KISS_FEND, "a write of %zu that ends on a FEND", n + k);
+    put(u, size);
+    while (src_at < src_n) ms();
+    if (own_pass) passes(2);
+    edge_at = ft817_put_n;
+}
+static void after_edge(void)
+{
+    static const uint8_t poll7[5] = { 0, 0, 0, 0, 0xF7 }, rd[5] = { 0xC0, 0x01, 0, 0, 0xBB }, off5[5] = { 0, 0, 0, 0, 0x88 }, five[5] = { 0xC0, 0, 1, 2, 3 };
+    uint8_t kf[40], b[OPROTO_FRAME_MAX];
+    const size_t kn = kiss_encode(0, KISS_DATA, (const uint8_t *)"abcdefghijklmnop", 16, kf, sizeof kf);
+    const struct oproto_msg ping = { .type = OP_PING, .u.ping.token = 0xC0C0C0C0u }, bye = { .type = OP_BYE };
+    for (int own = 0; own < 2; own++)
+        for (int ends = 1; ends <= 2; ends++) {
+#define CAT_GOT (ft817_put_n - edge_at)
+            fresh(); edge_of(ends, 64, own); put(poll7, 5); run_out(9);
+            CHECK(CAT_GOT == 5 && ft_n == 5 && kiss_n == ends, "a poll behind it reaches the CAT (%u, %d)", CAT_GOT, own);
+            fresh(); edge_of(ends, 64, own); put(rd, 5); run_out(9);
+            CHECK(CAT_GOT == 5, "and an EEPROM read at C0xx (%u)", CAT_GOT);
+            fresh(); edge_of(ends, 64, own); put(b, cat_frame_build(b, 0x09, five, 5)); run_out(9);
+            CHECK(stock_n == 1 && kiss_n == ends, "and a stock frame with a FEND in it (%d)", stock_n);
+            fresh(); edge_of(ends, 64, own); put(b, oproto_frame_msg(&ping, 0, b, sizeof b)); run_out(9);
+            CHECK(ports[0].link.dec.frames == 1, "and a frame of ours (%u)", (unsigned)ports[0].link.dec.frames);
+            for (int with = 0; with < 2; with++) {
+                fresh(); put_ptt_on(FT817); passes(3);
+                const bool was = keyed_now(FT817);
+                edge_of(ends, 64, own); put(off5, 5); if (with) put(kf, kn);
+                run_out(9);
+                CHECK(was && !keyed_now(FT817), "and a stop, %s a KISS frame joined behind it (%d frames, %d)", with ? "with" : "without", ends, own);
+            }
+            /* a poll joined with a KISS frame looks like the rest of one: only right behind a full packet is it read so */
+            fresh(); edge_of(ends, 63, own); put(poll7, 5); put(kf, kn); run_out(9);
+            CHECK(CAT_GOT == 5 && kiss_n == ends + 1, "behind a packet not full, a poll and a frame are each read (%u, %d)", CAT_GOT, kiss_n);
+            fresh(); edge_of(ends, 64, own); wait_ms(600); put(poll7, 5); put(kf, kn); run_out(9);
+            CHECK(CAT_GOT == 5 && kiss_n == ends + 1, "0.6 s on as well (%u, %d)", CAT_GOT, kiss_n);
+            fresh(); edge_of(ends, 64, own); put(poll7, 5); while (src_at < src_n) ms(); put(poll7, 5); put(kf, kn); run_out(9);
+            CHECK(CAT_GOT == 10 && kiss_n == ends + 1, "and behind another packet (%u, %d)", CAT_GOT, kiss_n);
+            fresh(); hello(); passes(2); edge_of(ends, 64, own); put(b, oproto_frame_msg(&bye, 0, b, sizeof b)); while (src_at < src_n) ms();
+            put(poll7, 5); put(kf, kn); run_out(9);
+            CHECK(CAT_GOT == 5 && kiss_n == ends + 1, "and behind a session's BYE (%u, %d)", CAT_GOT, kiss_n);
+            const struct oproto_msg get = { .type = OP_STATE_GET };
+            fresh(); for (int i = 0; i < 8; i++) put(b, oproto_frame_msg(&get, (uint8_t)i, b, sizeof b));
+            CHECK(src_n == 64, "eight frames of ours fill a packet (%zu)", src_n);
+            while (src_at < src_n) ms();
+            if (own) passes(2);
+            edge_at = ft817_put_n; put(poll7, 5); put(kf, kn); run_out(9);
+            CHECK(CAT_GOT == 5 && kiss_n == 1, "and behind a full packet of ours (%u, %d)", CAT_GOT, kiss_n);
+            /* in the frame's own packet: ours is ours */
+            fresh(); edge_of(ends, 40, own); src_n = src_at = 0; put(kf, kn); put(b, oproto_frame_msg(&ping, 0, b, sizeof b)); run_out(9);
+            CHECK(ports[0].link.dec.frames == 1 && kiss_n == ends + 1, "a frame of ours joined behind a KISS frame (%u, %d)", (unsigned)ports[0].link.dec.frames, kiss_n);
+        }
+}
+
+/* cat-unkey-5: the refusal of a HELLO, through the endpoint too: the link here has an owner, as the glue's */
+static void hello_refused(void)
+{
+    for (int r = STOCK; r <= FT817; r++)
+        for (int keyed = 0; keyed < 2; keyed++) {
+            fresh();
+            if (keyed) put_ptt_on(r);
+            passes(3);
+            hello();
+            passes(3);
+            CHECK(rts.hello == !keyed && keyed_now(r) == (keyed != 0), "a HELLO, %s %s key-up: session %d", keyed ? "over a" : "without a", name[r], rts.hello);
+        }
+}
+
 int main(void)
 {
     stops_behind();
+    hello_refused();
+    shared_fend();
+    after_edge();
     cut_command();
     bursts();
     fuzz();

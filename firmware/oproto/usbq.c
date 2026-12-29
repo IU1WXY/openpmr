@@ -153,6 +153,7 @@ uint32_t usbq_pass(struct usbq *q, const struct usbq_io *io, const volatile uint
             io->cut(io->ctx);
         }
         if (HAS(q->start, t)) {
+            q->pkt_at = t;
             take_stamp(q, t, rx_ms);
             if (HAS(q->late, t))            /* usb-rx-flow */
                 io->resume(io->ctx, q->pkt_ms);
@@ -212,7 +213,8 @@ uint32_t usbq_pass(struct usbq *q, const struct usbq_io *io, const volatile uint
         q->cat_last = false;
         /* a BYE here sets cut: the next byte is a packet's first. cat-unkey-3: with no session any whole frame of ours
          * does, as its length says where it ends. A KISS frame doesn't: two may share the FEND between them, so what
-         * follows can be the next one's data, and never goes to the CAT (a PTT off in it still stops: look) */
+         * follows can be the next one's data, and never goes to the CAT (a PTT off in it still stops: look). The glue's
+         * link keeps the KISS port open for it, in the packets behind too (cat-unkey-5) */
         if (io->link(io->ctx, b, gap, q->pkt_ms) && q->byed)
             q->cut = true;
         drained(q, io, 1u);

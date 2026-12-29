@@ -76,6 +76,7 @@ struct usbq {
     bool cat_last;                           /* main loop: the last packet drained went to the CAT */
     bool cat_wait;                           /* main loop: the packet at tail is the CAT's, waiting for room */
     uint32_t pkt_ms;                         /* main loop: the arrival of the packet being drained */
+    uint32_t pkt_at;                         /* main loop: the slot it starts at */
     uint32_t pass_head;                      /* main loop: the head this pass read with rx_ms (the idle close's point) */
     /* cat-unkey-3, main loop: each byte is looked at in the pass after it came, however much waits before it */
     uint32_t look;                           /* the first byte not looked at yet */

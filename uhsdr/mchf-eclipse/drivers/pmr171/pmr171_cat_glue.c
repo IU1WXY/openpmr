@@ -325,11 +325,12 @@ static uint32_t ft817_no_key(uint8_t *to, const uint8_t *buf, uint32_t len)
         if (++at < 5u)
             continue;
         at = 0;
-        if (buf[i] == 0x08) {
-            if (n < 5u)                      /* its first bytes came in an earlier packet */
-                Ft817Cat_DropPort((uint8_t)CAT_IF_USB);
-            n = n < 5u ? 0 : n - 5u;
-        }
+        if (buf[i] == 0x08 && n < 5u) {      /* its first bytes came in an earlier packet */
+            Ft817Cat_DropPort((uint8_t)CAT_IF_USB);
+            at = (PMR171_FT817_ROOM - Ft817Cat_Room()) % 5u;   /* cat-unkey-5: the serial port's cut command stays */
+            n = 0;
+        } else if (buf[i] == 0x08)
+            n -= 5u;
     }
     return n;
 }

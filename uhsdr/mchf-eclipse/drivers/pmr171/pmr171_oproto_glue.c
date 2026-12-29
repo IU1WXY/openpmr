@@ -172,10 +172,28 @@ static void opq_unlock(uint32_t pm) { __set_PRIMASK(pm); }
 /* master's gate for a fresh packet: ours (C3 5A, or the decoder mid-frame) or KISS's, and the
  * CAT not in a frame of its own. The interrupt asks while nothing of ours is queued (the main
  * loop then leaves the decoder and kp[0] alone); the main loop asks for a packet behind a BYE. */
+static bool kiss_edge;                      /* the last byte drained ended a KISS frame and a full USB packet with it */
+/* cat-unkey-5: that FEND may open the next frame too: this packet, the next one, goes on with it. Only a packet a
+ * frame's rest can be: its FEND is in it, or it is full. Never one with an FT-817 PTT off before that FEND. */
+static bool kiss_goes_on(const uint8_t *p, size_t n, uint32_t now)
+{
+    const bool edge = kiss_edge && now - kp[0].last_ms < KISS_PORT_IDLE_MS;
+    kiss_edge = false;
+    if (!edge || p[0] == KISS_FEND || p[0] == 0xA5)
+        return false;
+    size_t i = 0, zeros = 0;
+    for (; i < n && p[i] != KISS_FEND; i++) {
+        if (p[i] == 0x88 && zeros >= 4u)
+            return false;
+        zeros = p[i] == 0 ? zeros + 1u : 0;
+    }
+    kp[0].in = i < n || n == USBQ_PKT;
+    return kp[0].in;
+}
 static bool opq_wants(void *ctx, const uint8_t *p, size_t n, uint32_t now)
 {
     (void)ctx;
-    return Pmr171Cat_UsbLinkMay() && (oproto_link_wants(&ports[0].link, p, n, now) || kiss_port_wants(&kp[0], p, n, now));
+    return Pmr171Cat_UsbLinkMay() && (oproto_link_wants(&ports[0].link, p, n, now) || kiss_goes_on(p, n, now) || kiss_port_wants(&kp[0], p, n, now));
 }
 static bool opq_link(void *ctx, uint8_t b, bool gap, uint32_t rx_ms)
 {
@@ -188,6 +206,13 @@ static bool opq_link(void *ctx, uint8_t b, bool gap, uint32_t rx_ms)
         oproto_link_rx(&P->link, &b, 1, rx_ms);
     else if (r == 0 && kp[0].dec.dropped == bad)
         P->link.heard_ms = rx_ms;           /* cat-unkey-3: a whole KISS frame keeps the session open, as one of ours */
+    /* cat-unkey-5: the FEND that ended it may open the next frame too: what follows is KISS's up to the next FEND, in
+     * the packets behind this one as well */
+    const uint32_t nx = opq.tail;
+    const bool last = nx == opq.pass_head || (opq.start[nx >> 3] & (1u << (nx & 7u))) != 0;   /* of its packet */
+    kiss_edge = r == 0 && last && (nx + USBQ_RING - opq.pkt_at) % USBQ_RING == USBQ_PKT;
+    if (r == 0 && !last && opq.buf[nx] != OPROTO_SYNC0)
+        kp[0].in = true;
     return P->link.dec.frames != whole;
 }
 static bool opq_cat(void *ctx, const uint8_t *p, size_t n, bool behind) { (void)ctx; return Pmr171Cat_UsbHandOff(p, (uint32_t)n, opq.pkt_ms, behind) != 0; }
