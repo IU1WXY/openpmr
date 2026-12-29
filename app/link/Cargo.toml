@@ -23,3 +23,10 @@ quinn = { version = "0.11", default-features = false, features = ["rustls-ring",
 mainline = { version = "8", default-features = false, features = ["async"] }
 tokio = { version = "1", default-features = false, features = ["rt-multi-thread", "net", "time", "sync", "io-util", "macros"] }
 futures-core = "0.3" # how the lookup library hands over what it finds
+
+# What a network card is, for near.rs
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_Networking_WinSock"] }

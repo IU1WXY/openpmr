@@ -2685,6 +2685,7 @@ name = "openpmr-link"
 version = "0.1.0"
 dependencies = [
  "futures-core",
+ "libc",
  "mainline",
  "opus",
  "quinn",
@@ -2698,6 +2699,7 @@ dependencies = [
  "spake2",
  "tokio",
  "tungstenite",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

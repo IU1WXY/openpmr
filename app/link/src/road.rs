@@ -3,6 +3,7 @@
 //! (connector.rs) are clients of the hub on either, so they don't care which it is. The hub's PING every 2 s keeps a
 //! line alive, and its answer shows that the other end is there. What a device may do is decided at home, never here.
 use crate::hub::{guests, t, Hub, Level, HEADER, PING_EVERY, STREAM_AUDIO};
+use crate::near;
 use crate::remote::{hex, lan, sha256, write_private, Own, Remote, IDLE, PORT};
 use crate::sound::{Player, MARK};
 use serde::{Deserialize, Serialize};
@@ -175,14 +176,19 @@ pub fn last_word(why: &str) -> Fault {
 pub const BROKE: &str = "The line to the other computer broke.";
 const STALLED: &str = "The computer at home stopped answering.";
 
-/// Pairs this device by the code on the home computer's screen: the computer's pin, and what this device may do.
+/// Pairs this device by the code on the home computer's screen, on the home network only: the computer's pin, and what this
+/// device may do.
 pub fn pair(address: &str, code: &str, me: &str, own: &Own) -> Result<(String, Level), Fault> {
     let digits: String = code.chars().filter(|c| !c.is_whitespace() && *c != '-').collect();
     if digits.len() != 8 || !digits.bytes().all(|b| b.is_ascii_digit()) {
         return Err(never("The code has 8 digits. The app on the computer at home shows it."));
     }
-    let wrong = "The code was not taken. It works once, for five minutes and three tries: show a new one at the computer at home.";
-    let mut r = Remote::over(knock(address)?, None, own).map_err(|e| if e.contains("fatal alert") { never(wrong) } else { after_knock(e) })?;
+    let wrong = "The code was not taken. It works once, for five minutes and three tries, and only with both devices on the same home network: show a new one at the computer at home.";
+    let tcp = knock(address)?;
+    if !near::reached(&tcp) {
+        return Err(never(near::APART));
+    }
+    let mut r = Remote::over(tcp, None, own).map_err(|e| if e.contains("fatal alert") { never(wrong) } else { after_knock(e) })?;
     match r.pair(&digits, me) {
         Ok((pin, a)) => {
             r.close();
@@ -295,6 +301,17 @@ pub fn keep_home(dir: &Path, h: Home) -> Result<(), String> {
     let mut l = homes(dir)?;
     l.retain(|x| x.name != h.name && x.pin != h.pin);
     l.push(h);
+    save_homes(dir, &l)
+}
+/// Another address for a home this device is paired with, as on a private network between the two. Its pin stays, so only
+/// that computer is spoken to there.
+pub fn move_home(dir: &Path, name: &str, address: &str) -> Result<(), String> {
+    let mut l = homes(dir)?;
+    let h = l.iter_mut().find(|h| h.name == name).ok_or("This device isn't paired with a computer of that name: type its code too.")?;
+    if address.trim().is_empty() {
+        return Err("Type the address of the computer at home first.".into());
+    }
+    h.address = address.trim().into();
     save_homes(dir, &l)
 }
 pub fn forget_home(dir: &Path, name: &str) -> Result<(), String> {

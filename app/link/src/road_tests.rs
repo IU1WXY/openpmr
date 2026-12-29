@@ -47,6 +47,30 @@ fn a_code_that_can_not_be_one_is_never_sent() {
 }
 
 #[test]
+fn a_device_that_is_not_near_says_so_and_sends_nothing() {
+    use std::io::Read;
+    // 127.9.0.1 stands for a VPN's far end (near_tests.rs).
+    let l = std::net::TcpListener::bind("127.9.0.1:0").unwrap();
+    let e = pair(&l.local_addr().unwrap().to_string(), "12345678", "me", &Own::make().unwrap()).unwrap_err();
+    assert_eq!(e, never(near::APART));
+    let mut got = Vec::new();
+    l.accept().unwrap().0.read_to_end(&mut got).unwrap();
+    assert!(got.is_empty(), "{} bytes went out", got.len());
+}
+
+#[test]
+fn a_paired_home_can_move_to_another_address_but_keeps_its_pin() {
+    let d = folder("move");
+    let h = Home { name: "House".into(), address: "192.168.1.20".into(), pin: "ab".into(), code: String::new() };
+    keep_home(&d, h.clone()).unwrap();
+    move_home(&d, "House", " 100.64.0.9 ").unwrap();
+    assert_eq!(homes(&d).unwrap(), [Home { address: "100.64.0.9".into(), ..h }]);
+    assert!(move_home(&d, "Cabin", "100.64.0.9").is_err() && move_home(&d, "House", " ").is_err());
+    assert_eq!(homes(&d).unwrap()[0].address, "100.64.0.9");
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
+#[test]
 fn what_ends_by_a_persons_hand_is_not_tried_again() {
     for (w, again) in [("cut", false), ("removed", false), ("off", false), ("closing", true), ("again", false), ("not saved", false), ("no radio", true), ("full", true), ("wait", true), ("slow", true), ("", true)] {
         assert_eq!(last_word(w).again, again, "{w}");
@@ -55,7 +79,7 @@ fn what_ends_by_a_persons_hand_is_not_tried_again() {
 
 /// Not a test: the home app without its window, for connector/tests/run.py. HOME_PORT is the simulated radio's port,
 /// HOME_DIR a folder, HOME_BIND the address it listens on (127.0.0.1). Orders on standard input: code, tune, listen, cut, let, remove, off, on, close and open (the
-/// app, its switch left on), who (stopped a sending), page (the person at the page asks for control), quit. Answers a line each.
+/// app, its switch left on), who (stopped a sending), far (one that isn't near asked to pair), page (the person at the page asks for control), quit. Answers a line each.
 #[test]
 #[ignore]
 fn home_end() {
@@ -104,6 +128,10 @@ fn home_end() {
             "open" => r.run(slot.clone(), &dir, bind),
             "who" => {
                 say(&r.status(&dir).unwrap().stopped);
+                continue;
+            }
+            "far" => {
+                say(&r.status(&dir).unwrap().code_far.to_string());
                 continue;
             }
             "page" => {

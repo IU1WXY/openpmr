@@ -7,8 +7,10 @@ CONNECTOR is the built program: `cargo build -p openpmr-connector` in app/. HOME
 `cargo test -p openpmr-link --no-run` builds and names (its place differs by cargo's version); its ignored test
 `road::tests::home_end` plays the computer at home. Neither needs Tauri or a web view. CHECK.PY is tools/radio-connector/check.py. The line goes over Road, a
 pretended bad line with a delay that can stall and break. --net adds the sound over a line that really loses packets
-(netem): run it as root of networks of its own, `unshare -rn sh -c "ip link set lo up && python3 run.py ... --net"`. --ears is a
-folder ears.py built its decoders in: FT8 recordings are then read from the far sound. Ends with the counts; 0 when nothing failed.
+(netem), and a pairing over a network that isn't the home's: run it as root of networks of its own,
+`unshare -rn sh -c "ip link set lo up && python3 run.py ... --net"`. --ears is a
+folder ears.py built its decoders in: FT8 recordings are then read from the far sound. The two ends pair
+over 127.0.0.1 because HOME-TEST is a test program: the real app refuses that (../../link/src/near.rs). Ends with the counts; 0 when nothing failed.
 """
 import argparse
 import array
@@ -753,11 +755,14 @@ def lossy(a):
         was = [ears.ft8(work, x) for x in airs]
     net = Net()
     for ms, loss in [x for x in ((0, 0), (20, 0), (20, 1), (20, 5), (20, 10), (300, 0), (300, 1)) if not a.line or a.line == f"{x[0]},{x[1]}"]:
-        with Row(f"the sound at {ms} ms each way, {loss} % lost", a, bind="10.9.1.1") as r:
+        with Row(f"the sound at {ms} ms each way, {loss} % lost", a, bind="0.0.0.0") as r:
             net.line(ms, loss)
-            c = Talk(a.connector, str(r.folder / "far"), {"road": HOME, "address": f"10.9.1.1:{r.home.port}", "code": r.home.do("code")}, inside=net.far)
+            code = r.home.do("code")
+            c = r.talk(code)                    # paired at home first, then away
+            r.ok(bool(c.radio()) and c.end() == 0, "paired near")
+            c = Talk(a.connector, str(r.folder / "far"), {"road": HOME, "address": f"10.9.1.1:{r.home.port}", "code": code}, inside=net.far)
             r.talks.append(c)
-            r.ok(bool(c.radio(seconds=20)), "paired")
+            r.ok(bool(c.radio(seconds=20)), "the paired device gets in from another network")
             time.sleep(2)
             time.sleep(3)
             cpu, b0, t0 = [ticks(r.home.p), ticks(c.p)], net.bytes(), time.monotonic()
@@ -787,6 +792,34 @@ def lossy(a):
     net.end()
 
 
+def apart(a):
+    """The rule about pairing (near.rs) in a finished connector and in the home end, on cards that aren't hardware."""
+    if not a.net:
+        return print("pairing from another network: not run (no --net)")
+    with subprocess.Popen(["unshare", "-n", "cat"], stdin=subprocess.PIPE) as held, Row("pairing from another network", a, bind="0.0.0.0") as r:
+        me = os.readlink("/proc/self/ns/net")
+        soon(lambda: os.readlink(f"/proc/{held.pid}/ns/net") != me)
+        far = ["nsenter", "-t", str(held.pid), "-n"]
+        for w in (["ip", "link", "add", "p0", "type", "veth", "peer", "name", "p1", "netns", str(held.pid)], ["ip", "addr", "add", "10.9.3.1/24", "dev", "p0"],
+                  [*far, "ip", "addr", "add", "10.9.3.2/24", "dev", "p1"], ["ip", "link", "set", "p0", "up"], [*far, "ip", "link", "set", "p1", "up"]):
+            subprocess.run(w, check=True)
+        code, at = r.home.do("code"), f"10.9.3.1:{r.home.port}"
+        c = Talk(a.connector, str(r.folder / "far"), {"road": HOME, "address": at, "code": code}, inside=far)
+        r.talks.append(c)
+        r.ok(c.radio(False)["why"].startswith("Both devices have to be on the same home network to pair.") and c.p.wait(5) == 0, "the device says what to do, and doesn't try again")
+        r.ok(r.home.do("far") == "false" and not (r.folder / "far" / "remote-homes.json").exists(), "it sent nothing, and kept nothing")
+        # A device that doesn't look first: a key of its own, straight to TLS.
+        key, cert = str(r.folder / "k.pem"), str(r.folder / "c.pem")
+        subprocess.run(["openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-subj", "/CN=x", "-keyout", key, "-out", cert], check=True, capture_output=True)
+        ask = f"sleep 2 | openssl s_client -connect {{}} -tls1_3 -cert {cert} -key {key}"
+        p = subprocess.run([*far, "sh", "-c", ask.format(at)], capture_output=True, text=True, timeout=30)
+        r.ok("alert" in p.stderr and r.home.do("far") == "true", "the home end refuses one that asks all the same, and says so")
+        p = subprocess.run(["sh", "-c", ask.format(f"127.0.0.1:{r.home.port}")], capture_output=True, text=True, timeout=30)
+        r.ok("alert" not in p.stderr, "the same key gets through TLS when it is near")
+        r.ok(bool(r.talk(code).radio()), "the same code still pairs a device that is near")
+        held.kill()
+
+
 def checker(a):
     if not a.check:
         return print("check.py: not run (no --check)")
@@ -813,7 +846,7 @@ def checker(a):
             r.ok(p.returncode == 0, f"answer {p.returncode}: {(p.stdout.splitlines() or [p.stderr[-300:]])[-1]}")
 
 
-CASES = [line_works, line_breaks, limits, line_ends, home_closes, codes, cable, sound, lossy, checker]
+CASES = [line_works, line_breaks, limits, line_ends, home_closes, codes, cable, sound, lossy, apart, checker]
 if __name__ == "__main__":
     q = argparse.ArgumentParser()
     q.add_argument("connector")

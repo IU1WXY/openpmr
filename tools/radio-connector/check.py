@@ -37,7 +37,7 @@ import threading
 import time
 
 LONGEST = 65536
-CAN = {"tune", "centre", "send", "flat", "takes-position", "takes-time"}
+CAN = {"tune", "centre", "send", "flat", "takes-position", "takes-time", "takes-log"}
 STREAMS = {"meter", "spectrum", "sound", "iq", "supply", "position", "time", "heard"}
 COUNTED = {"spectrum", "sound", "iq"}                               # these must carry n and at
 ENDED = {"released", "done", "no-repeat", "stop", "radio", "timer"}

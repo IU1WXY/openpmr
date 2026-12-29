@@ -1,7 +1,7 @@
 //! The remote server (docs/reports/remote-link.md, and docs/reports/remote-lan.md, which it grew from): off until the
 //! person at the computer turns it on. A paired device runs our app and reaches the hub through TLS 1.3, each end with a
 //! key of its own that the other knows by its SHA-256. A key that isn't on the list gets TLS's own refusal and not a word
-//! more, unless a pairing code is open. After the WebSocket upgrade the device sends one JSON text message, hello or
+//! more, unless a pairing code is open and the device is on the home network (near.rs). After the WebSocket upgrade the device sends one JSON text message, hello or
 //! pair; from then on every binary message is one protocol frame, both ways, and the device is a client of the hub, which
 //! holds it to `hub::remote_rule`: listening, tuning, and ending what is sent, never sending. Pairing is a code of 8 digits through SPAKE2,
 //! bound to the TLS session it runs in. A connection that closes, stalls or falls behind is dropped, and the hub takes
@@ -326,6 +326,8 @@ struct Code {
     until: Instant,
     left: u8,
     no: u64,
+    /// A device that isn't near asked to pair and was refused: the page says so.
+    far: bool,
 }
 
 /// 8 digits, each of the 100,000,000 as likely as the next.
@@ -374,7 +376,8 @@ struct Shared {
     /// Also the lock under which a device is found and made live, and a cut or a removal ends its session.
     store: Arc<Mutex<PairStore>>,
     code: Mutex<Option<Code>>,
-    /// What became of the last code: "", "used", "wrong" (three tries) or "old".
+    /// What became of the last code: "", "used", "wrong" (three tries), "old", or "far": old, and a device that isn't
+    /// near had asked.
     fate: Mutex<&'static str>,
     codes: Mutex<u64>,
     /// Connections now, and those of each address that hasn't shown a paired key.
@@ -396,7 +399,7 @@ struct Shared {
 /// The running server. Dropping it stops it and drops every device.
 pub struct Server {
     sh: Arc<Shared>,
-    tls: Arc<ServerConfig>,
+    doors: Doors,
     /// The line from away; none while `far::FAR` is false.
     far: Option<crate::far::home::Home>,
     addr: SocketAddr,
@@ -487,15 +490,15 @@ impl Shared {
             *g
         };
         *lock(&self.fate) = "";
-        *lock(&self.code) = Some(Code { digits, until: (self.cfg.clock)() + CODE_LIFE, left: CODE_TRIES, no });
+        *lock(&self.code) = Some(Code { digits, until: (self.cfg.clock)() + CODE_LIFE, left: CODE_TRIES, no, far: false });
         Ok(())
     }
     /// The code on show, its time checked.
     fn code(&self) -> MutexGuard<'_, Option<Code>> {
         let mut g = lock(&self.code);
-        if g.as_ref().map_or(false, |c| (self.cfg.clock)() >= c.until) {
+        if let Some(c) = g.as_ref().filter(|c| (self.cfg.clock)() >= c.until) {
+            *lock(&self.fate) = if c.far { "far" } else { "old" };
             *g = None;
-            *lock(&self.fate) = "old";
         }
         g
     }
@@ -516,9 +519,14 @@ impl Shared {
         }
         true
     }
-    /// Whether TLS lets this key in at all: a paired one, or any while a code waits for a device.
-    fn admits(&self, key_hash: &str) -> bool {
-        lock(&self.store).find(key_hash).is_some() || self.code().as_ref().map_or(false, |c| c.left > 0)
+    /// Whether TLS lets this key in at all: a paired one, or any that is near while a code waits for a device.
+    fn admits(&self, key_hash: &str, near: bool) -> bool { lock(&self.store).find(key_hash).is_some() || self.waits_for(near) }
+    /// Whether a code waits for a device, and this one is near. One that isn't uses up no try.
+    fn waits_for(&self, near: bool) -> bool {
+        let mut g = self.code();
+        let Some(c) = g.as_mut().filter(|c| c.left > 0) else { return false };
+        c.far |= !near;
+        near
     }
     /// Device `id` ended what the radio was sending: the page says who.
     fn stopped_by(&self, id: u32) {
@@ -530,9 +538,10 @@ impl Shared {
 }
 
 /// The server's side of the pins: a device must show a certificate, prove it holds its key, and be on the list, unless a
-/// pairing code is open.
+/// pairing code is open and it is near.
 struct Door {
     sh: Arc<Shared>,
+    near: bool,
     p: Arc<CryptoProvider>,
 }
 
@@ -543,7 +552,7 @@ impl std::fmt::Debug for Door {
 impl ClientCertVerifier for Door {
     fn root_hint_subjects(&self) -> &[DistinguishedName] { &[] }
     fn verify_client_cert(&self, end: &CertificateDer<'_>, _: &[CertificateDer<'_>], _: UnixTime) -> Result<ClientCertVerified, rustls::Error> {
-        if self.sh.admits(&hex(&sha256(end.as_ref()))) {
+        if self.sh.admits(&hex(&sha256(end.as_ref())), self.near) {
             Ok(ClientCertVerified::assertion())
         } else {
             Err(rustls::Error::InvalidCertificate(CertificateError::ApplicationVerificationFailure))
@@ -556,6 +565,13 @@ impl ClientCertVerifier for Door {
         rustls::crypto::verify_tls13_signature(m, c, d, &self.p.signature_verification_algorithms)
     }
     fn supported_verify_schemes(&self) -> Vec<SignatureScheme> { self.p.signature_verification_algorithms.supported_schemes() }
+}
+
+/// TLS for a device on the home network, and for one anywhere else, which no code lets in.
+#[derive(Clone)]
+struct Doors {
+    near: Arc<ServerConfig>,
+    far: Arc<ServerConfig>,
 }
 
 impl Server {
@@ -585,18 +601,21 @@ impl Server {
             word: Mutex::new("closing"),
             stopped: Mutex::new(None),
         });
-        let p = provider();
-        let mut tls = ServerConfig::builder_with_provider(p.clone())
-            .with_protocol_versions(&[&rustls::version::TLS13])
-            .map_err(io::Error::other)?
-            .with_client_cert_verifier(Arc::new(Door { sh: sh.clone(), p }))
-            .with_single_cert(vec![cert], key)
-            .map_err(io::Error::other)?;
-        // Every session is a whole handshake: nothing to resume, so nothing to replay, and a removed device has no ticket.
-        tls.send_tls13_tickets = 0;
-        tls.session_storage = Arc::new(rustls::server::NoServerSessionStorage {});
-        let tls = Arc::new(tls);
-        let (s2, tls2) = (sh.clone(), tls.clone());
+        let door = |near: bool| {
+            let p = provider();
+            let mut tls = ServerConfig::builder_with_provider(p.clone())
+                .with_protocol_versions(&[&rustls::version::TLS13])
+                .map_err(io::Error::other)?
+                .with_client_cert_verifier(Arc::new(Door { sh: sh.clone(), near, p }))
+                .with_single_cert(vec![cert.clone()], key.clone_key())
+                .map_err(io::Error::other)?;
+            // Every session is a whole handshake: nothing to resume, so nothing to replay, and a removed device has no ticket.
+            tls.send_tls13_tickets = 0;
+            tls.session_storage = Arc::new(rustls::server::NoServerSessionStorage {});
+            io::Result::Ok(Arc::new(tls))
+        };
+        let doors = Doors { near: door(true)?, far: door(false)? };
+        let (s2, doors2) = (sh.clone(), doors.clone());
         let th = std::thread::Builder::new().name("remote-accept".into()).spawn(move || {
             while !s2.stop.load(Ordering::Relaxed) {
                 if let Some(h) = lock(&s2.slot).as_ref().filter(|h| !h.is_far()) {
@@ -616,15 +635,15 @@ impl Server {
                             *c.1.entry(ip).or_insert(0) += 1;
                         }
                         let seat = Seat { sh: s2.clone(), ip, stranger: Cell::new(true), away: None };
-                        let t3 = tls.clone();
+                        let d2 = doors.clone();
                         // A thread that can't start drops the seat with the closure.
-                        let _ = std::thread::Builder::new().name("remote-conn".into()).spawn(move || serve(&seat, t3, tcp));
+                        let _ = std::thread::Builder::new().name("remote-conn".into()).spawn(move || serve(&seat, d2, tcp));
                     }
                     Err(_) => std::thread::sleep(POLL),
                 }
             }
         })?;
-        let mut s = Server { sh, addr, th: Some(th), tls: tls2, far: None };
+        let mut s = Server { sh, addr, th: Some(th), doors: doors2, far: None };
         if let (Some(ok), Some(d)) = (crate::far::allowed(), s.sh.cfg.dir.as_deref()) {
             s.far = crate::far::home::Home::start(ok, d, own, Arc::new(s.from_away())).ok();
         }
@@ -632,7 +651,7 @@ impl Server {
     }
     /// A line from away, whose other end has shown the certificate with this SHA-256: a guest like any other from here on.
     pub fn from_away(&self) -> impl Fn(TcpStream, [u8; 32]) + Send + Sync + 'static {
-        let (sh, tls) = (self.sh.clone(), self.tls.clone());
+        let (sh, doors) = (self.sh.clone(), self.doors.clone());
         move |tcp, key| {
             let ip = IpAddr::from([127, 0, 0, 1]);
             {
@@ -643,8 +662,8 @@ impl Server {
                 c.0 += 1;
                 *c.1.entry(ip).or_insert(0) += 1;
             }
-            let (seat, tls) = (Seat { sh: sh.clone(), ip, stranger: Cell::new(true), away: Some(key) }, tls.clone());
-            let _ = std::thread::Builder::new().name("remote-away".into()).spawn(move || serve(&seat, tls, tcp));
+            let (seat, doors) = (Seat { sh: sh.clone(), ip, stranger: Cell::new(true), away: Some(key) }, doors.clone());
+            let _ = std::thread::Builder::new().name("remote-away".into()).spawn(move || serve(&seat, doors, tcp));
         }
     }
     pub fn addr(&self) -> SocketAddr { self.addr }
@@ -653,6 +672,8 @@ impl Server {
     pub fn pin(&self) -> String { hex(&self.sh.pin) }
     /// A new code for one device, in place of any before it.
     pub fn new_code(&self) -> io::Result<()> { self.sh.new_code() }
+    /// A device that isn't near asked to pair by the code on show.
+    pub fn far(&self) -> bool { self.sh.code().as_ref().map_or(false, |c| c.far) }
     pub fn drop_code(&self) { *lock(&self.sh.code) = None; }
     /// The code on show with the seconds it has left, and what became of the last one.
     pub fn code(&self) -> (Option<(String, u64)>, &'static str) {
@@ -909,9 +930,13 @@ fn one_frame(b: &[u8]) -> Option<Frame> {
 
 /// The pairing, after a device's "pair" message: SPAKE2's answer, the device's confirmation, and only then the
 /// computer's own, which tells the device that this is the computer showing the code. None: not paired, and nothing said
-/// about why, which a guesser could use; the device sees the line close.
-fn pair(seat: &Seat, ws: &mut WebSocket<Tls>, key: &[u8; 32], first: &Ask) -> Option<Answer> {
+/// about why, which a guesser could use; the device sees the line close. A paired device that isn't near gets this far.
+fn pair(seat: &Seat, near: bool, ws: &mut WebSocket<Tls>, key: &[u8; 32], first: &Ask) -> Option<Answer> {
     let sh = &seat.sh;
+    if !near {
+        sh.waits_for(near);
+        return None;
+    }
     if sh.backed_off(seat.ip) {
         part(ws, "wait");
         return None;
@@ -996,14 +1021,16 @@ fn enter(sh: &Shared, key_hash: &str) -> Result<Session, &'static str> {
     Ok((hub, id, out, end, level))
 }
 
-fn serve(seat: &Seat, tls: Arc<ServerConfig>, tcp: TcpStream) {
+fn serve(seat: &Seat, doors: Doors, tcp: TcpStream) {
     let sh = &seat.sh;
     let _ = tcp.set_nonblocking(false);
     let _ = tcp.set_nodelay(true);
     let _ = socket2::SockRef::from(&tcp).set_send_buffer_size(SEND_BUFFER);
+    // the pipe's own loopback connection says nothing about where the device is: from away it is never near
+    let near = seat.away.is_none() && crate::near::near(&tcp);
     // One deadline for TLS, the WebSocket upgrade and the hello: a client trickling bytes can't hold the thread.
     let tcp = Timed { tcp, until: Cell::new(Some(Instant::now() + FIRST)), look: Cell::new(None), quick: Cell::new(false) };
-    let Ok(conn) = ServerConnection::new(tls) else { return };
+    let Ok(conn) = ServerConnection::new(if near { doors.near } else { doors.far }) else { return };
     let mut s = StreamOwned::new(conn, tcp);
     while s.conn.is_handshaking() {
         if s.conn.complete_io(&mut s.sock).is_err() {
@@ -1030,7 +1057,7 @@ fn serve(seat: &Seat, tls: Arc<ServerConfig>, tcp: TcpStream) {
         "hello" => {}
         "pair" if seat.away.is_none() => {
             ws.get_ref().sock.until.set(Some(Instant::now() + PAIR_TIME));
-            let Some(a) = pair(seat, &mut ws, &key, &first) else { return };
+            let Some(a) = pair(seat, near, &mut ws, &key, &first) else { return };
             seat.known();
             lock(&sh.homes).insert(seat.ip);
             // The device's name comes last, once it has seen that this computer knows the code.
@@ -1310,11 +1337,16 @@ impl Remote {
     }
 }
 
-/// This computer's address as another device on its network sees it: the one the system would send from. Nothing is sent.
+/// This computer's address as another device on its network sees it: the one the system would send from, or with a VPN up
+/// the home network's, over which a device pairs. Nothing is sent.
 fn address() -> Option<IpAddr> {
-    let s = UdpSocket::bind("0.0.0.0:0").ok()?;
-    s.connect("192.0.2.1:9").ok()?;
-    s.local_addr().ok().map(|a| a.ip()).filter(|ip| lan(*ip) && !ip.is_loopback())
+    let sent_from = || {
+        let s = UdpSocket::bind("0.0.0.0:0").ok()?;
+        s.connect("192.0.2.1:9").ok()?;
+        s.local_addr().ok().map(|a| a.ip()).filter(|ip| lan(*ip) && !ip.is_loopback())
+    };
+    let ip = sent_from();
+    crate::near::address(ip).map(IpAddr::V4).or(ip)
 }
 
 // The app's side: one store for every start of the server, and the server while the switch is on.
@@ -1336,6 +1368,8 @@ pub struct Status {
     pub code: String,
     pub code_s: u64,
     pub code_fate: String,
+    /// A device that isn't on the home network asked to pair by the code on show, and was refused.
+    pub code_far: bool,
     /// The device that last ended what the radio was sending, by name, and when, until the page's `stop_seen`.
     pub stopped: String,
     pub stopped_s: u64,
@@ -1486,6 +1520,7 @@ impl Remotes {
             code_s: code.as_ref().map_or(0, |c| c.1),
             code: code.map(|c| c.0).unwrap_or_default(),
             code_fate: fate.into(),
+            code_far: server.as_ref().map_or(false, |s| s.far()),
             stopped: stopped.0,
             stopped_s: stopped.1,
             holds_off: server.as_ref().map(|s| s.holds_off()).unwrap_or_default(),

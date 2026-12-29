@@ -2,6 +2,7 @@
 //! view here, so the connector builds on a computer that has neither.
 pub mod far;
 pub mod hub;
+mod near;
 pub mod remote;
 pub mod rigctld;
 pub mod road;

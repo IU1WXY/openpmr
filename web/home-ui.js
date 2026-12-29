@@ -5,11 +5,12 @@
 (function (root) {
   'use strict';
   const digits = s => String(s).replace(/[\s-]/g, '');
-  // Why the fields can't be sent yet, or ''.
-  function lacks(name, address, code) {
+  // Why the fields can't be sent yet, or ''. A radio that is paired already (known) can be given a new address without a code.
+  const moves = (name, code, known) => !digits(code) && (known || []).includes(name.trim());
+  function lacks(name, address, code, known) {
     if (!name.trim()) return 'Give the radio at home a name first, such as "House".';
     if (!address.trim()) return 'Type the address that the app at home shows beside its switch.';
-    if (!/^\d{8}$/.test(digits(code))) return 'The code has 8 digits. At home, press Add a device in the app to see one.';
+    if (!moves(name, code, known) && !/^\d{8}$/.test(digits(code))) return 'The code has 8 digits. At home, press Add a device in the app to see one.';
     return '';
   }
 
@@ -43,7 +44,9 @@
     const text = el('home-text'), list = el('home-list'), pair = el('home-pair');
     const say = t => { text.textContent = t; };
     const errText = e => (e && e.message ? e.message : String(e));
+    let known = [];
     function show(names) {
+      known = names;
       list.replaceChildren(...names.map(name => {
         const li = doc.createElement('li'), who = doc.createElement('strong'), keys = doc.createElement('div');
         const go = doc.createElement('button'), gone = doc.createElement('button');
@@ -63,14 +66,14 @@
     }
     async function add() {
       const name = el('home-name').value, address = el('home-address').value, code = el('home-code').value;
-      const no = lacks(name, address, code);
+      const no = lacks(name, address, code, known), move = moves(name, code, known);
       if (no) return say(no);
       pair.disabled = true;
-      say('Asking the computer at home...');
+      if (!move) say('Asking the computer at home...');
       try {
         show(await core.invoke('home_pair', { name: name.trim(), address: address.trim(), code: digits(code) }));
         el('home-code').value = '';
-        say('Paired. Press Connect beside its name. To tune from here, tick "May tune" for this device in the app at home.');
+        say(move ? 'Saved. Connect beside its name goes to that address now.' : 'Paired. Press Connect beside its name. To tune from here, tick "May tune" for this device in the app at home.');
       } catch (e) { say(errText(e)); }
       pair.disabled = false;
     }

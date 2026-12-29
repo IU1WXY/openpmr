@@ -35,10 +35,16 @@
     return 'Your other devices can listen but not tune now: ' + (HOLDS[st.holds_off]
       || (ROWS[st.holds_off] || 'a setting that lets the radio send by itself') + ' is on. Turn it off in Radio settings to let them tune.');
   }
+  // A device that isn't near was refused (app/link/src/near.rs); the code itself is still good.
+  const FAR = 'A device that is not on this home network asked to pair, and was refused. Both devices have to be on the same home network to pair. '
+    + "If it was yours, put it on this computer's Wi-Fi or cable network, with no VPN in between, and press Pair there again. If it is on it already, one of the two "
+    + 'may reach it through a virtual switch or a network bridge, as computers with virtual machines do: pairing needs a plain Wi-Fi or cable connection.';
   function codeText(st) {
-    if (st.code) return 'On the other device, type this code within ' + minutes(st.code_s) + ': ' + spaced(st.code) + '. It works once.';
+    if (st.code) return 'On the other device, type this code within ' + minutes(st.code_s) + ': ' + spaced(st.code) + '. It works once, with both devices on this home network.'
+      + (st.code_far ? ' ' + FAR : '');
     return { used: 'Paired. The new device can listen; tick "May tune" to let it do more.',
       wrong: 'That code is dead: three tries were wrong, or the line broke. If you didn\'t type it wrong, somebody else on this network may have tried it. Show a new one to try again.',
+      far: 'That code ran out. ' + FAR,
       old: 'That code ran out. Show a new one to try again.' }[st.code_fate] || '';
   }
   const deviceText = d => (d.cut ? 'Cut off: it stays out until you let it back in.' : d.here ? 'Connected now.' : 'Last connected: ' + when(d.seen_s) + '.')
