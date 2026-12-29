@@ -76,6 +76,7 @@
     return now === null || now === i.value.text || i.kind !== 2 ? say(v) : null;
   }
   const low = x => String(x === undefined || x === null ? '' : x).trim().toLowerCase();
+  const CW_TAIL = 0x4000 + 89;   // TX to RX delay
   // Rows whose stored values were numbered otherwise in a release, each numbering's words from 0 up (from its settings.c,
   // web/test/fixtures/settings-words.json): Linked view to test.10, Tuning step to test.10, Tune power in test.5 and 6,
   // then to test.12.
@@ -107,6 +108,7 @@
     if (i.kind !== 2) return choices.includes(said) || said === 'off';
     if (GLUE.has(i.item) && !/^\d+$/.test(said)) return false;   // a satellite's name and pass, "set by computer"
     const n = parseFloat(said);
+    if (i.item === CW_TAIL && n === v * 10) return false;   // test.16 and before said 10 ms a step: the setting is the same, the time was longer
     return Number.isNaN(n) ? said === 'off' || said === zero : n !== numberOf(i, v);
   }
   // What a restore's plan leaves out for its words, for the page: rows renumbered since, then an older version's watts, then rows that disagree.

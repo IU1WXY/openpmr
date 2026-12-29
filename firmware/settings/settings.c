@@ -308,7 +308,7 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "The sidetone's pitch, and how far the CW signal sits from the dial frequency." },
     { 15, 4, ST_NUM, 0, A, 1, 0, 15, 1, "Sidetone level", "", "off", NULL, NULL, "How loud the sidetone is while you send." },
     { 88, 4, ST_ONOFF, 0, A, 1, 0, 1, 1, "Paddles reversed", "", "", o_offon, NULL, "On swaps dit and dah, for a paddle wired the other way." },
-    { 89, 4, ST_NUM, ST_F_TX, A, 10, 0, 50, 1, "TX to RX delay", " ms", "", NULL, NULL,
+    { 89, 4, ST_NUM, ST_F_TX, A, 40, 0, 50, 1, "TX to RX delay", " ms", "", NULL, NULL,
       "How long the radio stays in transmit after the last element you send." },
     { 404, 4, ST_ONOFF, 0, A, 1, 0, 1, 1, "CW decoder", "", "", o_offon, NULL, "Decodes received CW into text on the main screen, in CW." },
     { 410, 4, ST_NUM, 0, ST_M_NONE, 1, 1000, 50000, 500, "CW threshold", "", "", NULL, NULL,   /* settings-move-7; decoders-own: hidden, ours sets its own (development/hidden-settings.md) */

@@ -326,7 +326,7 @@ static void test_fork(void)
         { ST_R_CW_SPEED, "EEPROM_CW_KEYER_SPEED", 5, 48, 1, 0, "" }, { ST_R_CW_KEYER_MODE, "EEPROM_CW_KEYER_MODE", 0, 3, 1, 0, "" },   /* settings-move-5 */
         { ST_R_CW_WEIGHT, "EEPROM_CW_KEYER_WEIGHT", 50, 150, 1, 0, "" }, { ST_R_CW_PITCH, "EEPROM_SIDETONE_FREQ", 400, 2000, 1, 0, "" },
         { ST_R_CW_ST_GAIN, "EEPROM_CW_SIDETONE_GAIN", 0, 15, 1, 0, "off" }, { ST_R_CW_PADDLE_REV, "EEPROM_PADDLE_REVERSE", 0, 1, 1, 0, "" },
-        { ST_R_CW_DELAY, "EEPROM_CW_RX_DELAY", 0, 50, 10, 0, "" },
+        { ST_R_CW_DELAY, "EEPROM_CW_RX_DELAY", 0, 50, 40, 0, "" },
         { ST_R_CW_DECODER, "EEPROM_CW_DECODER_ENABLE", 0, 1, 1, 0, "" }, { ST_R_FM_SQL, "EEPROM_FM_SQUELCH_SETTING", 0, 20, 1, 0, "open" },   /* settings-move-6 */
         { ST_R_FM_TONE_TX, "EEPROM_FM_SUBAUDIBLE_TONE_GEN", 0, 56, 1, 0, "" }, { ST_R_FM_TONE_RX, "EEPROM_FM_SUBAUDIBLE_TONE_DET", 0, 56, 1, 0, "" },
         { ST_R_FM_BURST, "EEPROM_FM_TONE_BURST_MODE", 0, 2, 1, 0, "" },
