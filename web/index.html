@@ -1061,13 +1061,15 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
   :root[data-held] #app :is(button, select, summary, .button-like, nav a, .dash-foot a):not(.dec, .hrow, .pn-group *, .pad *, .wf-marks *) { min-height: 52px; }
   :root[data-held] #app :is(.dash-foot, .dash-tabs, .subtabs, .m-tabs, .m-tray, .ft8-acts, .ft8-msgs, .js8-quick, .js8-go, .cp-tabs, .cp-row, .row, .sheet-btns, .menu-grid, .nav-list, .pn-ring, .tune, .scr-sub) { gap: 8px; }
   :root[data-held] #app .dash-foot { padding: 8px; } :root[data-held] #app .dash-foot :is(a, #dash-menu, #dash-ctl) { border: 1px solid var(--rule); } :root[data-held] #app .dash-foot #dash-ctl { flex: 0 1 auto; }
-  :root[data-held] #app #strip { min-height: 6.75rem; } :root[data-held] #app #strip .scr-sub { flex-direction: row; align-items: center; }
+  :root[data-held] #app #strip { min-height: 6rem; } :root[data-held] #app #strip .scr-sub { flex-direction: row; align-items: center; }
   :root[data-held] #app #strip :is(.sheet-btns, .scr-sub, .scr-status, .tune) { gap: 8px; } :root[data-held] #app .view:not(:has(> #ft8, > #js8)) :is(button, select, summary, .button-like):not(.wf-key, .pn-group *, .pad *) { margin: 4px; }
   :root[data-held] #app .view :is(input, textarea) { scroll-margin-top: 4rem; }
   :root[data-held] #app #strip .sheet-btns { padding: 8px 0; } :root[data-held] #app #strip .sheet-btns button { border: 1px solid var(--rule); }
   :root[data-held] #app .m-tray { row-gap: 8px; padding-block: 4px; }
   /* everything on FT8 and JS8 without scrolling, and what is typed in the upper half, over the screen's own keyboard */
-  :root[data-held] #app #ft8:not([hidden]) { grid-template-columns: minmax(0, 1fr) 40rem; } :root[data-held] #app .ft8-msgs { grid-template-columns: repeat(3, minmax(0, 1fr)); background: none; }
+  :root[data-held] #app #ft8:not([hidden]) { grid-template-columns: minmax(0, 1fr) 42rem; } :root[data-held] #app .ft8-msgs { grid-template-columns: repeat(3, minmax(0, 1fr)); background: none; }
+  :root[data-held] #ft8 .m-head { grid-column: 1; grid-row: 1; } :root[data-held] #ft8 .m-send > .m-set:not([open]) { grid-column: 2; grid-row: 1; border-top: 2px solid var(--ink); }
+  :root[data-held] #ft8 .ft8-txrow { padding-left: 4px; } :root[data-held] #app .m-notes p { white-space: normal; }
   :root[data-held] #ft8 .m-who { display: none; } :root[data-held] .ft8-rx { min-height: 5rem; }
   :root[data-held] #ft8 .m-send { grid-template-columns: minmax(0, 1fr) auto; } :root[data-held] #ft8 .m-send > .ft8-ticks { grid-column: 1; flex-wrap: nowrap; } :root[data-held] #ft8 .m-send > .ft8-acts { grid-column: 2; }
   :root[data-held] #ft8:has(#ft8-edit[aria-pressed=true], .m-set[open]) .ft8-rx { display: none; } :root[data-held] #ft8 .m-send:has(.m-set[open]) :is(.ft8-msgs, .ft8-ticks, .ft8-acts) { display: none; }
