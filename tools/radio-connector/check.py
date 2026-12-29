@@ -155,6 +155,7 @@ class Talk:
         self.n, self.on = 0, False                                  # on: the last state said that it sends
         self.seen, self.may = {}, set()                             # the last n of each stream; the streams that may start again from 0
         self.mark = f"{os.getpid()}-{time.monotonic_ns()}"          # to find what it leaves running
+        self.over = False                                           # end() was called
         self.err = tempfile.TemporaryFile()
         self.p = subprocess.Popen(about["run"] + (about["listen"] if listen else []), cwd=folder, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.err,
                                   env={**os.environ, "RADIO_CONNECTOR_CHECK": self.mark}, start_new_session=True)
@@ -166,7 +167,10 @@ class Talk:
         for work in (self.read, self.write):
             threading.Thread(target=work, daemon=True).start()
         if hello:
-            self.hello = self.ask(type="hello", speaks=speaks, program="check.py", settings=settings, language="en", units=UNITS, folder=KEEP, later="ignore me")
+            self.greet(settings, speaks)
+
+    def greet(self, settings, speaks=1):
+        self.hello = self.ask(type="hello", speaks=speaks, program="check.py", settings=settings, language="en", units=UNITS, folder=KEEP, later="ignore me")
 
     def read(self):
         while True:
@@ -291,7 +295,7 @@ class Talk:
 
     def end(self, how="bye"):
         """Ends it and returns (its exit code or None, whether something is left running)."""
-        self.paused = False
+        self.paused, self.over = False, True
         if how == "bye":
             self.say(type="bye")
         if how == "kill":
@@ -326,9 +330,18 @@ class Check:
         self.open += 1
         print(f"  --     {text}", flush=True)
 
-    def start(self, **kw):
-        self.talks.append(Talk(self.folder, self.about, self.settings, listen=bool(self.band), log=self.log, **kw))
+    def start(self, hello=True, **kw):
+        """One at a time: the cable of a radio belongs to one program, so the one before ends first."""
+        self.shut()
+        self.talks.append(Talk(self.folder, self.about, self.settings, hello=False, listen=bool(self.band), log=self.log))
+        if hello:
+            self.talks[-1].greet(self.settings, **kw)
         return self.talks[-1]
+
+    def shut(self):
+        for t in self.talks:
+            if not t.over:
+                t.end()
 
     def file(self):
         try:
@@ -904,7 +917,8 @@ class Check:
         c.say(type="stop")
         self.say(c.sending(False, 1.5, t), "Stop is answered also before hello", "Stop before hello isn't answered with a state within 1.5 s: it counts in any state")
         c.end("close")
-        c = self.c
+        c = self.start()
+        c.wait(lambda m: m.get("type") == "radio" and m.get("name"), 10)
         c.end("kill")
         time.sleep(1)                           # Dashboard starts it again after 1, 2, 5, 10, then 30 s, and gives up at five crashes in ten minutes
         c = self.start()
@@ -918,6 +932,12 @@ class Check:
         self.say(code is not None and not left, "it ends when its input ends", "its input ended, and it still runs: it would keep the radio's cable")
 
     def run(self):
+        try:
+            return self.parts()
+        finally:
+            self.shut()                         # also when it gave up early, or after Ctrl-C
+
+    def parts(self):
         print(f"Checking {self.folder}" + (", only listening" if self.band else ""))
         ok = self.file() and self.meet()
         if self.band:

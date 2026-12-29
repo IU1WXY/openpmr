@@ -32,6 +32,9 @@ EVERY = 0.5             # seconds between two looks at the radio
 AGAIN = 3               # seconds before the next try when there is no radio
 PATIENCE = 10           # seconds for one answer; after that Hamlib counts as stuck and is started again
 PROMPT = b"Rig command: "       # rigctl says this when it is ready for the next question
+# A radio with only one of the two calls it by the second name, also when it was told the first. Not PKTUSB and PKTLSB, nor USB
+# and LSB: those are two sides of the frequency, and a radio on the other one didn't do what it was told.
+ONE_OF = {"CW": "CWR", "RTTY": "RTTYR", "PSK": "PSKR", "PKTFM": "PKTFMN", "FM-D": "PKTFMN"}
 METERS = {"STRENGTH": "over_s9_db", "RFPOWER_METER_WATTS": "watts", "SWR": "swr"}
 SETTINGS = ("model", "port", "speed", "more", "address")
 LISTEN_ONLY = "--listen-only" in sys.argv[1:]
@@ -326,6 +329,7 @@ class App:
         self.want, self.press, self.next, self.stop = {}, 0, 0.0, False
         self.name, self.maker, self.modes, self.hears, self.sends, self.can = "The radio", "", [], [], [], []
         self.now, self.told = {"hz": 0, "mode": "", "width": 0, "other": False}, None
+        self.asked, self.both = ("", ""), set()     # the mode Dashboard asked for, and the radio's name for it; names of ONE_OF it has shown
 
     def state(self):
         n, mine = self.now, bool(self.sender and self.sender.until)
@@ -448,7 +452,9 @@ class App:
         hz, mode, t = self.line.ask("f"), self.line.ask("m"), self.line.ask("t")
         if hz is None or mode is None or len(mode) < 2:
             raise NoRadio("The radio doesn't answer any more. Is it still switched on?")
-        new = {"hz": int(float(hz[0])), "mode": mode[0], "width": int(mode[1])}
+        if mode[0] not in self.asked:
+            self.asked = "", ""                 # somebody chose another one
+        new = {"hz": int(float(hz[0])), "mode": self.asked[0] or mode[0], "width": int(mode[1])}
         if self.told and (new["hz"], new["mode"]) != (n["hz"], n["mode"]):
             self.moved = None                   # it wasn't us
         n.update(new)
@@ -475,6 +481,7 @@ class App:
             return None
         self.drop()
         self.settings, self.met, self.next, self.why = settings, True, 0.0, None
+        self.asked, self.both = ("", ""), set()     # it may be another radio
 
     def do_tune(self, m):
         hz, mode, width, was = int(m["hz"]), m.get("mode"), int(m.get("width") or 0), dict(self.now)
@@ -488,7 +495,9 @@ class App:
         if mode != was["mode"] or width and width != was["width"]:      # first, since some radios move when the mode changes
             taken = self.line.do(f"M {mode} {width}")
             got = self.line.fresh("m") or [was["mode"], was["width"]]   # Hamlib says done to a mode the radio doesn't have, too
-            if got[0] != mode:
+            if got[0] == mode:
+                self.both.add(mode)             # it tells this one from its other half, so from now on the other half is a no
+            elif got[0] != ONE_OF.get(mode) or mode in self.both:
                 if taken:
                     self.modes = [x for x in self.modes if x != mode]
                     self.introduce()
@@ -499,7 +508,7 @@ class App:
             self.line.do(f"M {was['mode']} {was['width']}")
             self.line.do(f"F {was['hz']}")
             return f"{self.name} didn't take {mhz(hz)}."
-        self.next, self.moved = 0.0, "dashboard"
+        self.next, self.moved, self.asked = 0.0, "dashboard", (mode, got[0]) if got else self.asked
         self.now.update(hz=int(float(at[0])), mode=mode, width=int(got[1]) if got and len(got) > 1 else was["width"])
         self.state()
 

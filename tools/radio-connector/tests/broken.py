@@ -1,4 +1,5 @@
-"""Copies of both connectors with one mistake each: check.py (or others.py) must find every one, and pass the unchanged ones.
+"""Copies of both connectors with one mistake each: check.py (or others.py, or modes.py) must find every one, and pass the unchanged ones.
+And copies of check.py itself, which ends.py must find.
 Usage: python3 -I broken.py [words that pick rows]
 RADIO_SANDBOX, if set, is a command that every run goes through. With RADIO_SIM (see with_radio.py) a few more rows run."""
 import concurrent.futures
@@ -12,7 +13,8 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 BASE = os.path.dirname(HERE)
 PAGE = ["--page-hold", '{"what": "talk", "on": true}', "--page-once", '{"what": "message"}']
-E, H, S, O, J = "example", "hamlib", "hamlib-sim", "hamlib-others", "connector.json"     # S needs RADIO_SIM; O is tried by others.py
+E, H, S, O, M, K, J = "example", "hamlib", "hamlib-sim", "hamlib-others", "hamlib-modes", "check.py", "connector.json"     # S needs RADIO_SIM; O, M and K have tests of their own
+TRIES = {O: "others.py", M: "modes.py", K: "ends.py"}
 CAN = 'can=["tune", "centre", "send", "flat", '
 SENDING = '        if self.key:\n            return "The radio is sending, so'
 ROWS = [
@@ -98,6 +100,15 @@ ROWS = [
     (O, "doesn't see that the radio has ended it", [("elif self.until and time.monotonic() > self.look:", "elif False:")]),
     (O, "forgets the old presses", [("        self.settings, self.met, self.next, self.why = settings,", "        self.settings, self.met, self.next, self.why = settings,"), ("        self.line = self.told = None\n\n", "        self.line = self.told = None\n        self.press = 0\n\n")]),
     (O, "the guard counts on the rigctl that ran", [("    while keyed and time.monotonic() < end:", "    while False:")]),
+    # ---- one CW, or two
+    (M, "doesn't know that a radio with one CW calls it CWR", [("            elif got[0] != ONE_OF.get(mode) or mode in self.both:", "            else:")]),
+    (M, "the page loses the name that was asked", [('"mode": self.asked[0] or mode[0]', '"mode": mode[0]')]),
+    (M, "the page keeps that name for ever", [('            self.asked = "", ""   ', "            pass   ")]),
+    (M, "takes one for the other though the radio has both", [("ONE_OF.get(mode) or mode in self.both:", "ONE_OF.get(mode):")]),
+    (M, "takes the other sideband for the one it asked", [("ONE_OF = {", 'ONE_OF = {"USB": "LSB", "LSB": "USB", "PKTUSB": "PKTLSB", ')]),
+    # ---- check.py itself
+    (K, "starts a connector while another one runs", [("        self.shut()\n        self.talks.append", "        self.talks.append")]),
+    (K, "leaves the last one running", [("            self.shut()                         # also", "            pass                                # also")]),
 ]
 
 
@@ -106,7 +117,7 @@ def one(number, row):
     name, radio = (more + ["connector.py"])[0], (more + [0, "sim" if kind == S else "kept"])[-1] if len(more) > 1 else "sim" if kind == S else "kept"
     source = kind.split("-")[0]
     with tempfile.TemporaryDirectory(dir=HERE, prefix="broken-") as d:
-        folder = shutil.copytree(f"{BASE}/{source}", f"{d}/{source}")
+        folder, name = (shutil.copytree(f"{BASE}/{source}", f"{d}/{source}"), name) if kind != K else (d, os.path.basename(shutil.copy(f"{BASE}/check.py", d)))
         assert os.path.realpath(folder).startswith(os.path.realpath(HERE) + "/broken-")
         with open(f"{folder}/{name}") as f:
             s = f.read()
@@ -115,7 +126,7 @@ def one(number, row):
             s = s.replace(old, new)
         with open(f"{folder}/{name}", "w") as f:
             f.write(s)
-        run = [f"{BASE}/check.py", folder, "--send", *PAGE] if kind == E else [f"{HERE}/others.py", folder] if kind == O else [f"{HERE}/with_radio.py", radio, folder, "--send", "--hz", "14200000"]
+        run = [f"{BASE}/check.py", folder, "--send", *PAGE] if kind == E else [f"{HERE}/{TRIES[kind]}", folder if kind != K else f"{d}/check.py"] if kind in TRIES else [f"{HERE}/with_radio.py", radio, folder, "--send", "--hz", "14200000"]
         r = subprocess.run([*shlex.split(os.environ.get("RADIO_SANDBOX", "")), "timeout", "280", sys.executable, "-B", *run], stdin=subprocess.DEVNULL, capture_output=True, text=True,
                            env={**os.environ, "RADIO_PORT": str(4600 + number)})
     wrong = [ln.strip() for ln in r.stdout.splitlines() if "WRONG" in ln]
