@@ -12,14 +12,14 @@ Brief `docs/briefs/cat-parity.md`, 10 Dec 2026 UTC. Main `652a19b5`, fork `71379
 | 09 | VFO A and B, echo | same; in TX the new dial goes through the policy (radio_management.c:1135, 1275) |
 | 0A | modes, echo | same; ignored in TX; 5 WFM, 8, 9 dropped (cat-modes) |
 | 0B | 24-byte status | same layout; d11 VFO fixed (glue:557); filter, span, volts, UTC, meters sent as 0 (glue:559-560): **different** |
-| 0C | calls `0x0806d374(0)` whatever d0, echo; what that routine does is not known (hardware-reference.md:464 calls it a loop on `ts+0x5d7`) | echo; `power_off` NULL on the radio (glue:688): nothing happens |
+| 0C | calls `0x0806d374(0)` whatever d0, echo; that routine is the sleep/wake toggle on `ts+0x5d7`, with no power-off in it (`stock-cmp-d.md` § 1) | echo; `power_off` NULL on the radio (glue:688): nothing happens |
 | 0D, 0E, 0F, 11-17, 1E-20 | one panel value each, echo | same through rxpanel / mic (glue:486-503) |
 | 10, 23, 24 | compression; reference level, spectrum speed (0x2E bytes 3, 15, 16) | set nothing (glue:447-450): missing |
 | 18, 19, 1A | filter path direct set `0x0805143c` (bw-cat-trace); NR, NB on/off via `0x08054b30`, `0x08050bdc` (medium) | `CAT_FILTER`, `CAT_NR`, `CAT_NB` reach no glue case: missing |
 | 1B | VFO select, echo (handler `0x08057ff0` not read) | 0 A, 1 B; d0 2 (A=B in cd:250's comment) selects A: different |
 | 21 | tuner: d0 0-1 `0x0805d29c` (short TUNE: stored match or bypass), d0 2+ `0x08057618` (long TUNE, a tune that keys TX; tuner.md) | level(CAT_ATU), no glue case: missing |
 | 22 | span: stores 5 - d0 at `+0xbfd`, redraws | magnify d0 (glue:515; cat-spectrum kept the wire code) |
-| 25, 42, 43, 45, 49, 50, 51, 65 | 25: tests d0 3, calls `0x08050af4`, `0x0803e2e8`, `0x0803ed44`. 42: when d0 differs from `ts+0x22b`, the AF key's long-press handler `0x08055c68` (hold-trace). 43: `0x08055e70`. 45: d0 clamped 0-7 to a struct +0x23, then the RF path table reader `0x0806b7f8` (spi4-pll). 49: d0 to `0x080560f8`, d1-d2 (u16) clamped 1-1000, d3 a flag. 50, 51: data and length to `0x0804964c` (reply mode by its result), `0x08049404` (echo). 65: `ts+0x5a` = (d0 != 0). What each means: not known | 50 no reply, the rest echo only |
+| 25, 42, 43, 45, 49, 50, 51, 65 | 25: tests d0 3, calls `0x08050af4`, `0x0803e2e8`, `0x0803ed44`. 42: when d0 differs from `ts+0x22b`, the AF key's long-press handler `0x08055c68` (hold-trace). 43: `0x08055e70`. 45: d0 clamped 0-7 to a struct +0x23, then the RF path table reader `0x0806b7f8` (spi4-pll). 49: d0 to `0x080560f8`, d1-d2 (u16) clamped 1-1000, d3 a flag. 50, 51: data and length to `0x0804964c` (reply mode by its result), `0x08049404` (echo). 65: `ts+0x5a` = (d0 != 0). Since traced: 0x25 sets Spectrum Type (3 − d0; `stock-377-5.md` § 3), 0x45 picks an RX-LO/PLL band 0-7 and 0x49 writes the FHSS hop count with its extra bytes (`cat-0x45-rxlo.md`), 0x51 is a batch system-settings write (`cat-0x51-0x0e-0x1f.md`, read in the V3.7.6 image where the handler differs from this V3.7.2 one). 0x42, 0x43, 0x50 and 0x65 still not known | 50 no reply, the rest echo only |
 | 26 | three clamped bytes to `ts+0x22c`, `+0x23c`, `+0x230` (0x2E bytes 17-19; CTCSS by cd:306's reading; `+0x230` is L-Voice, the FM tone burst: settings-trace-2) | packed to level(CAT_CTCSS), no glue case: missing |
 | 28, 2C | power by range, range step | different scale: onto UHSDR's levels, never past FULL (glue:504-526); range RAM only |
 | 2A | XIT `ts+6` | nothing (UHSDR has no XIT, glue:450): missing |
@@ -37,7 +37,7 @@ Brief `docs/briefs/cat-parity.md`, 10 Dec 2026 UTC. Main `652a19b5`, fork `71379
 3. 0x21 tuner from a laptop: medium; it keys TX, so through `pmr171_tuner_glue` (minimal power, ends on the SWR trip), never the stock's skipped trip.
 4. Hamlib: every row of `make -C firmware hamlib` passes on the host (hamlib-check; the 6 answers it marks as differing from the radio are in its evidence); its split frame (07 1C) is Hamlib's own bug. 0x0C power off does nothing: small once a power-down entry is exported from ui_driver.c.
 5. 0x1B d0 2 (A=B): small. 0x2A XIT: medium (keep-audit item 5). 0x02-0x05 broadcast FM: small if our RADIO app exists (not checked).
-6. Stock's PC programs: 0x25, 0x42, 0x43, 0x45, 0x49, 0x50, 0x51, 0x65 are not known; a stock-ana trace job of about 30 calls, from the addresses above.
+6. Stock's PC programs: 0x42, 0x43, 0x50 and 0x65 are still not known; a stock-ana trace job of about 30 calls, from the addresses above. (0x25, 0x45, 0x49 and 0x51 have since been traced — see the row above.)
 
 ## Ours only
 The open protocol (`C3 5A` frames) and KISS share the CAT ports (`docs/protocol.md` §1); ours keeps one parser per link and answers on the frame's own link; frames split across USB packets are kept (cat_proto.h).

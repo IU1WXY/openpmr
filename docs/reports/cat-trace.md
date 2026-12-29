@@ -30,13 +30,13 @@ Brief: `docs/briefs/cat-trace.md`. Image: the SWD backup from 0x20000, linked at
 | 08 | level 5..48 to +0x11b (as 35), `0x080531fc`, echo | none | missing in ours |
 | 09, 0A | set freq / mode, echo | set, no reply | mismatch (echo) |
 | 0B | reply, 24 data bytes (`0x08052fb8`) | 24 bytes | length match; fields not compared |
-| 0C | `0x0806d374`, echo | hook NULL | mismatch |
+| 0C | `0x0806d374` is the sleep/wake toggle on `ts+0x5d7`, echo (`stock-cmp-d.md` § 1) | hook NULL | mismatch |
 | 0D-26, 28-2A, 2C, 2F-37 | each sets one value from data[0] (26: three), echo | 3 levels wired, rest ignored; no reply | mismatch (echo; levels unwired) |
 | 1D | band, echo; ignored while +0x5d set or in TX (bands below) | hook NULL | missing in ours |
 | 27 | reply 27 00, sets +0x5c6 | reply 27 00 | match |
 | 2B, 38, 3A-3F, 46-48, 4A-4F, 5A-5F | no handler: echo | ignored | mismatch (echo) |
 | 2D | reply 2 bytes: bit 7 TX, bits 0-6 meter A; bits 0-5 meter B, bits 6-7 a state | hook NULL | missing in ours |
-| 2E | reply 30 bytes (`0x0804a8c4`) | hook NULL | missing in ours; layout not traced |
+| 2E | reply 30 bytes (`0x0804a8c4`) | hook NULL | missing in ours; layout traced (`cw-cat.md`, `cat-param-report.md`) |
 | 39 | spectrum: 0x204 bytes raw, no CRC; on USART1 a 0x54-byte block | hook NULL | missing in ours |
 | 40 | channel write (`0x08055d3c`), echo | write, no reply | mismatch (echo) |
 | 41 | reply 26 bytes (`0x0804e050`) | 26 bytes | length match |
@@ -46,7 +46,7 @@ Brief: `docs/briefs/cat-trace.md`. Image: the SWD backup from 0x20000, linked at
 | 53 | reply 1 byte: model id (+0x5a2) | none | missing in ours |
 | 54 | reply 2 bytes; sets +0x5bd from data[1] | none | missing in ours |
 | 55-59, 60-64 | two shared get/set handlers, reply 3 bytes | none | missing in ours |
-| 66 | reply 5 bytes: model id, a 32-bit value from `0x0806d88c` (guess: a tick) | none | missing in ours |
+| 66 | reply 5 bytes: model id, a 32-bit value from `0x0806d88c` (the STM32 unique ID, not a tick: `cat-0x66-uid.md`) | none | missing in ours |
 | 67 | sets the model id (+0x5a2) from data[0], echo | ignored | missing in ours (a set, not a query) |
 
 ## Bands (medium)
