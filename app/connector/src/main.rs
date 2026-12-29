@@ -27,6 +27,14 @@ const HOLD: Duration = Duration::from_millis(1000);
 const ANSWER: Duration = Duration::from_secs(4);
 /// Pauses before the road is tried again; back to the first once a radio was there.
 const PAUSES: [u64; 5] = [3, 5, 10, 30, 60];
+/// The wait before the next try. Where no lookup node answered there was most likely no network, and it may be back any
+/// moment: never more than 10 s then.
+fn pause(fails: usize, why: &str) -> u64 { PAUSES[fails.min(if why == reach::NO_LOOKUP { 2 } else { PAUSES.len() - 1 })] }
+#[test]
+fn a_device_that_was_long_without_a_network_is_back_soon() {
+    assert_eq!([0, 1, 2, 9].map(|n| pause(n, reach::NO_LOOKUP)), [3, 5, 10, 10]);
+    assert_eq!([0, 3, 9].map(|n| pause(n, reach::NOWHERE)), [3, 30, 60]);
+}
 const HOME: &str = "My radio at home";
 /// The radio's modes (STATE's coding) by the names Hamlib gives them. CW reverse reads as CW (docs/protocol.md §5).
 const MODES: [&str; 8] = ["LSB", "USB", "CW", "CW", "AM", "FM", "PKTLSB", "PKTUSB"];
@@ -473,7 +481,7 @@ impl Con {
             self.fails = 0;
         }
         if f.again {
-            let pause = if moved { 0 } else { PAUSES[self.fails.min(PAUSES.len() - 1)] };
+            let pause = if moved { 0 } else { pause(self.fails, &f.why) };
             self.try_at = Some(Instant::now() + Duration::from_secs(pause));
             self.fails += usize::from(!moved);
             if self.looks {
