@@ -481,6 +481,9 @@ static void ham_tests(void)
     glue_select_vfo(false); CHECK(sbp_side(UK_MD_SSTV) == 0);
     glue_select_vfo(true); CHECK(sbp_side(UK_MD_SSTV) == 1);
     prog_freq(0, 50300000u); CHECK(sbp_side(UK_MD_SSTV) == 1 && sb_mem[UK_MD_SSTV] == 0u);   /* and held over its moves */
+    /* B's side only sent along, as it was, is none named for B: the side held stays over the swap, as it did */
+    sbp_start(UK_MD_SSTV, 14230000u); ts.band = &bands[1]; prog_vfos(); ham_read(); ham_name(0, 1);
+    glue_select_vfo(true); CHECK(sbp_side(UK_MD_SSTV) == 1);
     /* finding 3: the mode set after a band move, B's sent along from the band before: A's side in use is held */
     sbp_start(UK_MD_SSTV, 14230000u); ts.band = &bands[1]; prog_vfos(); vfo[1].band[1].decod_mode = DEMOD_LSB; ham_read();
     prog_freq(0, 7171000u); ham_name(0, 1); prog_freq(0, 14230000u); CHECK(sbp_side(UK_MD_SSTV) == 1);
