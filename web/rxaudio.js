@@ -20,7 +20,7 @@
 
   // env: { context() -> AudioContext, node(ctx) -> AudioWorkletNode, url }: the browser's, or fakes in the tests
   class Player {
-    constructor(env) { this.env = env; this.ctx = null; this.state = 'off'; this.session = null; this.volume = 70; this.muted = false; this.skipped = 0; this.paused = false; this.onstate = null; this.gen = 0; }
+    constructor(env) { this.env = env; this.ctx = null; this.state = 'off'; this.session = null; this.volume = 70; this.muted = false; this.better = false; this.skipped = 0; this.paused = false; this.onstate = null; this.gen = 0; }
     set(state, note) { this.state = state; if (this.onstate) this.onstate(state, note || ''); }
     note() { return this.ctx.state && this.ctx.state !== 'running' ? SILENT : this.paused ? PAUSED : PLAYING; }
     suspend() { if (this.ctx) Promise.resolve(this.ctx.suspend()).catch(() => {}); }   // a closed one refuses
@@ -56,7 +56,7 @@
         if (this.session !== session) { this.session = session; session.on('audio', f => this.frame(f)); session.on('subscribed', f => this.told(f)); }
         this.node.port.postMessage({ reset: true });
         asked = true;
-        const sub = await session.subscribe(O.Stream.AUDIO, 1, 0);
+        const sub = await session.subscribe(O.Stream.AUDIO, 1, this.better && session.t && session.t.far ? 1 : 0);   // over the line alone
         if (!live()) return;                      // Stop's unsubscribe went after this subscribe: the radio ends off
         if (!sub || !sub.rate) { this.suspend(); this.set('off', none(session)); return; }
         this.paused = false;

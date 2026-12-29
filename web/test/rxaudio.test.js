@@ -90,7 +90,7 @@ function fakes(rate) {
   const node = { port: { postMessage: (m, t) => posts.push({ m, t }) }, connect: g => g };
   const session = {
     connected: true, has: c => c === O.Cap.AUDIO, on: (ev, fn) => { handlers[ev] = fn; },
-    subscribe: (stream, r) => { subs.push([stream, r]); return Promise.resolve({ stream, rate: r ? rate : 0 }); },
+    subscribe: (stream, r, points) => { subs.push(points ? [stream, r, points] : [stream, r]); return Promise.resolve({ stream, rate: r ? rate : 0 }); },
   };
   const p = new A.Player({ url: 'rxaudio-worklet.js', context: () => ctx, node: () => node });
   return { p, ctx, posts, subs, gains, handlers, session };
@@ -116,6 +116,36 @@ test('Play subscribes to stream 5, hands frames to the worklet; volume, mute and
   f.handlers.audio({ counter: 9, format: 2, samples: new Uint8Array(4) });
   assert.equal(f.posts.length, n, 'nothing played after Stop');
   assert.deepEqual(states.map(s => s[0]), ['starting', 'on', 'off']);
+});
+
+test('better sound is asked for over the line alone, and the choice shows only there', async () => {
+  const f = fakes(50);
+  f.p.better = true;
+  await f.p.start(f.session); await f.p.stop(f.session);
+  f.session.t = { far: true };
+  await f.p.start(f.session); await f.p.stop(f.session);
+  f.p.better = false;
+  await f.p.start(f.session);
+  const A5 = O.Stream.AUDIO;
+  assert.deepEqual(f.subs, [[A5, 1], [A5, 0], [A5, 1, 1], [A5, 0], [A5, 1]]);
+  // the section itself on a stand-in page
+  const read = n => fs.readFileSync(path.join(__dirname, '..', n), 'utf8');
+  assert.match(read('index.html'), /<label id="rxa-better-lab" hidden>Sound <select id="rxa-better">/);
+  const els = {}, el = id => els[id] = els[id] || { id, on: {}, addEventListener(k, fn) { this.on[k] = fn; } }, kept = { 'pmr-rx-better': '1' }, did = [];
+  let player = null;
+  const R = Object.assign({}, A, { Player: class { constructor() { player = this; this.state = 'off'; } async stop() { did.push('stop'); this.state = 'off'; } start() { did.push('start ' + this.better); } } });
+  const win = { Oproto: O, OprotoRxAudio: R, isSecureContext: true };
+  new Function('window', 'document', 'localStorage', 'AudioWorkletNode', read('rxaudio-ui.js'))(win, { getElementById: el }, { getItem: k => k in kept ? kept[k] : null, setItem(k, v) { kept[k] = v; } }, class {});
+  assert.equal(player.better, true); assert.equal(els['rxa-better'].value, '1');
+  win.pmrViews.connected({ has: () => true, t: {} });
+  assert.equal(els['rxa-better-lab'].hidden, true, 'on the cable the sound comes whole');
+  win.pmrViews.connected({ has: () => true, t: { far: true } });
+  assert.equal(els['rxa-better-lab'].hidden, false);
+  await els['rxa-better'].on.change({ target: { value: '0' } });
+  assert.deepEqual([player.better, kept['pmr-rx-better'], did], [false, '0', []]);
+  player.state = 'on';
+  await els['rxa-better'].on.change({ target: { value: '1' } });
+  assert.deepEqual(did, ['stop', 'start true'], 'what plays starts anew');
 });
 
 test('a link that does not carry audio, or a radio without cap bit 8, says so and stays off', async () => {
