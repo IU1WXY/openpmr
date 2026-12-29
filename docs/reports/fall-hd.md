@@ -96,3 +96,45 @@ The request that switches the I/Q on was refused by the radio's parser when this
 1. Done (the mend above).
 2. The radio run, receive only, also shows: asked once, fine lines within 2 s, no jump in the levels; a known station under the dial's line; the FT8, JS8 and CW lines at the decoded pitch; the cable pulled and put back; Bluetooth.
 3. To look up for SDR++, SDRangel and OpenWebRX (needs the internet): transform length, window, overlap, lines a second, averaging or peak hold, how a bin becomes a pixel, whether a zoom works out a longer transform or stretches, the default dB range, the licence. Nothing here is copied from them.
+
+# Brought level with master, one pull request (29 Dec 2026)
+
+`fall-hd` (82750a219), `remote-link` (a600e0048) and `master` (716206f64) are merged into `fall-hd-app`: 73fe8d9ee, 270af5a6b, 813eb7ee8. Master's own merge had no conflicts. Where both sides had changed the same lines, both were kept:
+- `web/app.js`, a click on the picture: this branch's drag and tap stay, and they now say who tuned (`by`), as master's click did.
+- `web/oproto.js`, SUBSCRIBE's check: by the list of streams, as in the radio.
+- `CHANGELOG.md`, `docs/protocol.md` section 2 items 1 and 2, `firmware/Makefile`'s list of tests: both texts, joined word by word.
+- `firmware/oproto/oproto.c`, who sends which message: the I/Q and the development messages.
+- `pmr171_oproto_glue.c`, the second capability word, in two places: by link kind, then the development bits and the HELLO check.
+- No conflict, but broken by the merge: `test_usbq` didn't build with the new call. Mended (30d17c8ee).
+
+No message number or capability bit is used twice (109 messages, 21 and 10 bits; compared by script in C and JavaScript). `tools/devpeek-secrets.txt` names the I/Q (3a1f1a2ff); only a build shows that the list is complete.
+
+## A device linked through the app at home
+- It isn't told of the I/Q (the hub takes bit 9 out of its greeting), its request for stream 7 is refused there and never reaches the radio, and no I/Q frame goes on its line. The code was right already; the test is new (`the_iq_stays_at_home`).
+- So its page draws the 512 points and never asks: over a minute of made-up rows, no request (test in `fall.test.js`).
+- **Mended (644fe154a)**: its FT8, JS8, CW and text pages would have asked for the radio's sound every 10 s to draw from. Over the line, sound comes only when Play is pressed. The test failed before.
+- The connector for Dashboard asks for streams 1 to 5 only, by its code; nothing changed there.
+
+## The two lost frames of 12,854
+- They are next to each other, 58.74 s into the recording: one stop, not two. The radio's ring holds 23 frames (107 ms), so nothing left it for about 112 to 121 ms.
+- **What stopped it is not known.** Either the radio's main loop was away that long (150.6 ms is its longest since that start, reached before the recording, so the counter can't tell), or the computer read too late. The settings save comes 10 s after a change, so it doesn't fit.
+- It isn't the order of sending: replies, then the sound, then the I/Q, then the 512 points, each only as a whole frame. The I/Q waits in the ring while the 4,096-byte buffer has under 3,000 bytes free, and two frames go in a load of 3 ms where 0.64 are made.
+- The radio now keeps the longest time the main loop stayed away while the I/Q runs, beside the count of lost frames (30d17c8ee): 107 ms or more with a loss is the main loop, less is the cable or the computer. The ring wasn't made larger (912 bytes a frame) before that is known.
+
+## What the picture does at a lost frame (644fe154a)
+Two faults, both found on made-up signals and mended:
+1. Beside a carrier 85 dB over the noise, one lost frame lit the whole line: up to 63 dB too bright. Up to 4 lost frames (19 ms) are now bridged from what was heard on both sides (linear prediction): with one or two lost, the carrier is within 0.1 dB and the noise beside it at most 2 dB low on two lines. A longer gap stays a gap, with soft ends.
+2. In the first 21 s a gap had no middle: lines were cut short and the trace jumped to half the frequency. A gap also pulled the noise level down, and with it the whole picture's colours.
+A stop of 120 ms: the picture waits, then goes up to two lines a frame faster until it is level again. No step back.
+
+## The sound beside the I/Q, and #477's two rewritten tests
+- One is enough, and one is asked for: the audio pages ask for the I/Q, and for the sound (24,550 B/s) only if no I/Q comes in 2 s. They let the sound go as soon as the I/Q is there, unless Play has it. Tested before this job.
+- `ft8-dash.test.js` and `js8-dash.test.js`: the FT8 one still checks the signal's place, its strength against the noise and that something was drawn. The JS8 one is weaker than it reads: it used to want exactly one row drawn a frame, and now wants any drawing and a level that rises with the frequency. The rows' timing is tested in `fall.test.js`, so nothing is left untested.
+
+## Tests, on 31f40f39e
+`web/test`, every file, in groups: 0 failed. Host: `test_oproto`, `test_opiq` (27), `test_streams_glue`, `_rx`, `_noaudio`, `test_helloack_glue`, `_rx`, `test_restart_glue`, `test_usbq` (2,522): 0 failed; the first and the last three of the glue tests ran on the merge, before the counters. Python: `test_oproto.py`, `test_record_iq.py`: 34 passed. ARM syntax: 55 files, 0 errors. The new picture test and the far page's failed on the code before.
+**Not run**: the Rust tests, the new one included (a merge check held the machine), and the firmware builds, which are queued.
+
+## Next
+1. `cargo test` in `app/`, then the two builds, then one merge check for all three.
+2. On the radio, receive only: the coordinator's `side.sh` (40 m FT8, 66 s, the I/Q beside the sound; frames lost and what lost them; each decoded signal's side and frequency in the picture). Its check of the picture passes on made-up signals, and fails, as it should, with I and Q swapped or 30 Hz off. Nothing of it has run on the radio.
