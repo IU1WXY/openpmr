@@ -949,6 +949,9 @@ static void test_flat(void)
         CHECK(!sws_flat(&t), "a narrow band: nothing said");
         t = s, t.swr[12] = SWS_UNREAD;
         CHECK(!sws_flat(&t), "a point not read: nothing said");
+        t = s;      /* a long wire: over 2 at every point, 2.0 at one end and 2.24 at the other */
+        for (unsigned k = 0; k < 25u; k++) t.swr[k] = (uint16_t)(200u + k);
+        CHECK(!sws_flat(&t), "high all over, but it changes: told");
     }
     /* a good load, SWR 1.0 to 1.1, any rest and any forward the least allows: never told, and never read over 1.7 */
     float most = 0.0f;
