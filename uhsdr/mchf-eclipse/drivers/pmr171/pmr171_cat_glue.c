@@ -480,9 +480,10 @@ uint8_t Pmr171Cat_ModeDemod(uint8_t rm)
     return rm < CAT_RM_COUNT ? d[rm] : DEMOD_USB;
 }
 
-/* cat-b9: the code a program last named CW by, by wire (0 the stock CAT, 1 the link) and VFO, 0 none: held while that
- * VFO stays in CW, looked at each pass of the main loop, so CW picked on the radio reads as 2 again */
-static uint8_t cw_told[2][2];
+/* cat-b9: the code a program last named CW by, by wire (0 the stock CAT, 1 the link, 2 the FT-817's CAT) and VFO, 0 none:
+ * held while that VFO stays in CW, looked at each pass of the main loop. CW picked on the radio reads as 3 on the stock
+ * CAT, which Hamlib calls CW (2 is its CWR), and as 2, CW, on the other two */
+static uint8_t cw_told[3][2];
 void Pmr171Cat_CwTold(int link, int b, uint8_t code)
 {
     if ((b == (int)is_vfo_b() ? ts.dmod_mode : other_vfo()->decod_mode) != DEMOD_CW)
@@ -493,11 +494,11 @@ void Pmr171Cat_CwTold(int link, int b, uint8_t code)
 uint8_t Pmr171Cat_CwCode(int link, int b, uint8_t code)
 {
     Pmr171Cat_CwTold(link, b, 0);
-    return cat_cw_answer(cw_told[link][b], code);
+    return cat_cw_answer(link == 0 && cw_told[link][b] == 0 ? CAT_M_CWL : cw_told[link][b], code);
 }
 static void cw_told_pass(void)
 {
-    for (int i = 0; i < 4; i++) Pmr171Cat_CwTold(i >> 1, i & 1, 0);
+    for (int i = 0; i < 6; i++) Pmr171Cat_CwTold(i >> 1, i & 1, 0);
 }
 
 static uint8_t mode_to_cat(uint8_t dmod)

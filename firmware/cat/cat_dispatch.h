@@ -275,7 +275,7 @@ uint8_t cat_rsel_to_cat(const struct cat_rsel *s);
 uint8_t cat_rsel_to_link(const struct cat_rsel *s);   /* docs/protocol.md: 0 LSB ... 6 DIGI-L, 7 DIGI-U */
 /* cat-b9: CW, one mode with no side, has two codes on each wire (CAT's CW-R 2 and CW-L 3, Hamlib's CWR and CW; the
  * link's CW 2 and CW reverse 3).  A program reads back the one it was told: code (either wire's, from the two above),
- * or 3 when that is CW and told is 3.  told is 0 when no program named CW on that wire: 2, as before. */
+ * or 3 when that is CW and told is 3 (Pmr171Cat_CwCode: what stands for told when no program named CW). */
 uint8_t cat_cw_answer(uint8_t told, uint8_t code);
 /* *want into *now when cat_mode_applies lets it and it differs: 1 when *now changed. */
 int     cat_rsel_set(struct cat_rsel *now, const struct cat_rsel *want, int fm_path);

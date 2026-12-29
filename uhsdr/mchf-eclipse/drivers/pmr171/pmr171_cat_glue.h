@@ -80,8 +80,9 @@ void CatDriver_DropPtt(void);
 struct cat_rsel;
 void Pmr171Cat_ModeNow(uint8_t dmod, struct cat_rsel *s);   /* UHSDR's demod mode, with ts's CW and DIGI sides */
 uint8_t Pmr171Cat_ModeDemod(uint8_t rm);                    /* enum cat_rmode to UHSDR's demod mode */
-/* cat-b9: link 0 the stock CAT, 1 the link; b the VFO (0 A, 1 B). A program named CW by code (2 or 3; any other only
- * forgets a VFO no longer in CW), and the code that wire answers for a mode: code, or 3 for a CW told as 3 */
+/* cat-b9: link 0 the stock CAT, 1 the link, 2 the FT-817's CAT; b the VFO (0 A, 1 B). A program named CW by code (2 or 3;
+ * any other only forgets a VFO no longer in CW), and the code that wire answers for a mode: code, or 3 for a CW told as
+ * 3, and on the stock CAT for one no program named */
 void Pmr171Cat_CwTold(int link, int b, uint8_t code);
 uint8_t Pmr171Cat_CwCode(int link, int b, uint8_t code);
 int Pmr171Cat_ModeTaken(const struct cat_rsel *want);   /* 0: refused, ModeApply would change nothing */

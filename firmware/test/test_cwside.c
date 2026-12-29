@@ -1,7 +1,7 @@
 /* cw-r-cat: CW has no side.  Runs the real FT-817 CAT mode set and mode read (cat_driver.c) and the
  * real CW sideband and alternate-mode code (radio_management.c), cut out of their text, over stubs, in
  * every CW offset mode (0-5) and SHIFT mode (6-8).  Built with -DPMR171_BOARD (test_cwside: CW-R, the side
- * flip and an LSB or auto offset mode never set ts.cw_lsb, and CAT reads CW back as CW) and without it
+ * flip and an LSB or auto offset mode never set ts.cw_lsb, and CAT reads CW and CW-R back as told) and without it
  * (test_cwside_other: other boards keep CW-R).  The carrier's offset and I/Q side are the chain's fix-130
  * code (txcarrier glue), tested in test_txc_glue; the dial offset and LSBActive parts were dropped. */
 #include <stdbool.h>
@@ -62,6 +62,11 @@ static void RadioManagement_SetDemodMode(uint8_t m) { ts.dmod_mode = m; }
 static void UiDriver_UpdateDisplayAfterParamChange(void) { }
 __attribute__((unused)) static void Pmr171ModeKey_ProgSide(void) { }   /* sb-pick: test_modeset_glue runs the real one */
 #define PMR171_REMOTE_MODE 0u
+/* cat-b9: the code a program named CW by, kept by the glue (test_modeset_glue runs the real one) */
+static uint8_t told;
+__attribute__((unused)) static bool is_vfo_b(void) { return false; }
+__attribute__((unused)) static void Pmr171Cat_CwTold(int link, int b, uint8_t code) { CHECK(link == 2 && b == 0); told = code; }
+__attribute__((unused)) static uint8_t Pmr171Cat_CwCode(int link, int b, uint8_t code) { CHECK(link == 2 && b == 0 && code == 2); return told == 3 ? 3 : code; }
 __attribute__((unused)) static int Pmr171ChanUi_RemoteSet(uint32_t hz) { (void)hz; return 0; }   /* scan-remote-stop: no scan here */
 
 #include RM_FRAG
@@ -94,7 +99,8 @@ int main(void)
         CHECK(ts.dmod_mode == DEMOD_CW && resp[0] == 0);
         read_mode();
 #ifdef PMR171_BOARD
-        CHECK(!ts.cw_lsb && resp[4] == 2);
+        CHECK(!ts.cw_lsb && resp[4] == 3);
+        mode_set(5); CHECK(resp[0] == 0xFF && told == 3);     /* no such mode: nothing told */
 #else
         CHECK(ts.cw_lsb && resp[4] == 3);
 #endif
