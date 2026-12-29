@@ -150,6 +150,21 @@ static bool idle_was[2], idle_armed[2];   /* per path (FT-817, ours): keyed at t
  * stock, which sorts each packet on its own first two bytes and so sends a split
  * frame's tail to its other CAT path. */
 static volatile bool pmr_open;
+/* cat-kiss-model: where the bytes put in rx_buf stand, by the stock frames' own lengths, as the parser counts them:
+ * whose the next packet is depends on this, never on how far the main loop has read */
+struct stock_at { uint8_t sync, left; };               /* the A5s so far, 4 at most; the frame's bytes still to come */
+static volatile struct stock_at stock_in;              /* of the open frames (pmr_open) */
+static void stock_count(struct stock_at *s, uint8_t b)
+{
+    if (s->left != 0)
+        s->left--;
+    else if (b == 0xA5)
+        s->sync += s->sync < 4u;
+    else {
+        s->left = s->sync == 4u && b >= 3u && b <= CAT_MAX_LEN ? b : 0;
+        s->sync = 0;
+    }
+}
 
 /* The link UHSDR's FT-817 driver last took bytes from: its replies go there. */
 static volatile uint8_t ft817_port = CAT_IF_USB;
@@ -287,17 +302,11 @@ void Pmr171Cat_UsbReceive(const uint8_t *buf, uint32_t len)
     /* the open protocol first (C3 5A, or one of its frames open).
      * bye-simple: while its ring holds packets (a BYE's drain hands them over in
      * the main loop), every packet queues behind them, so none overtakes. */
-    if (Pmr171Oproto_UsbQueued() || !pmr_open) {
-        const int r = Pmr171Oproto_UsbReceive(buf, len);
-        if (r < 0)                          /* review-264d M2: the ring full: never silent */
-            usb_dropped(buf, len);
-        if (r != 0)
-            return;
-        /* cat-unkey-3: a frame of ours or KISS's joined behind the CAT's bytes is no CAT command; as FT-817 bytes it could key */
-        const uint32_t cut = Pmr171Cat_LinkAt(buf, len);
-        if (cut < len && Pmr171Oproto_UsbReceive(buf + cut, len - cut) > 0)
-            len = cut;
-    }
+    const int r = Pmr171Oproto_UsbReceive(buf, len);
+    if (r < 0)                              /* review-264d M2: the ring full: never silent */
+        usb_dropped(buf, len);
+    if (r != 0)
+        return;
 #endif
     cat_take(buf, len, HAL_GetTick());
 }
@@ -316,12 +325,16 @@ static bool link_first(const uint8_t *p, uint32_t n)
 uint32_t Pmr171Cat_LinkAt(const uint8_t *p, uint32_t n)
 {
     uint32_t i = 0;
-    while (i + 5u <= n && p[i] == 0xA5 && p[i + 1u] == 0xA5 && p[i + 2u] == 0xA5 && p[i + 3u] == 0xA5)
-        i += 5u + p[i + 4u];                 /* a stock frame: its LEN counts what follows it */
-    if (i != 0)
-        return i < n && link_first(p + i, n - i) ? i : n;
-    if (pmr_open || (n >= 2 && p[0] == 0xA5 && p[1] == 0xA5))
+    if (pmr_open || (n >= 2 && p[0] == 0xA5 && p[1] == 0xA5)) {
+        struct stock_at s = { pmr_open ? stock_in.sync : 0, pmr_open ? stock_in.left : 0 };
+        while (i < n) {                      /* a frame may have begun in an earlier packet: CW text is longer than one */
+            const bool in = s.left != 0;
+            stock_count(&s, p[i++]);
+            if (in && s.left == 0 && link_first(p + i, n - i))
+                return i;
+        }
         return n;
+    }
     const uint32_t part = (PMR171_FT817_ROOM - Ft817Cat_Room()) % 5u;   /* a command begun by an earlier packet */
     for (i = (5u - part) % 5u; i < n; i += 5u)
         if (i != 0 && link_first(p + i, n - i))
@@ -366,8 +379,10 @@ void Pmr171Cat_UsbStop(void)
         Ft817Cat_DropPtt();
     RadioManagement_Request_TxOffCmd();
 }
-/* bye-simple, main loop: the open protocol may take a packet behind a BYE, as a fresh one */
-int Pmr171Cat_UsbLinkMay(void) { return !pmr_open; }
+/* the open protocol or KISS may take the next packet: no stock frame goes on into it (the interrupt, or the drain) */
+int Pmr171Cat_UsbLinkMay(void) { return !pmr_open || (stock_in.sync == 0 && stock_in.left == 0); }
+/* and main loop: the stock frames before it aren't all read yet, so it waits its turn */
+int Pmr171Cat_UsbUnread(void) { return pmr_open; }
 /* main loop: a packet behind a BYE the open protocol didn't take: the gate's CAT side, as the interrupt */
 int Pmr171Cat_UsbHandOff(const uint8_t *buf, uint32_t len, uint32_t at_ms, int behind)
 {
@@ -409,14 +424,36 @@ static void note_ft_off(const uint8_t *buf, uint32_t len)
 static void cat_take(const uint8_t *buf, uint32_t len, uint32_t at_ms)
 {
     if (pmr_open || stock_first(buf, len)) {
-        if (pmr_open)
+        struct stock_at s = { 0, 0 };
+        if (pmr_open) {
             note_ft_off(buf, len);
+            s.sync = stock_in.sync;
+            s.left = stock_in.left;
+        }
         pmr_open = true;
-        for (uint32_t i = 0; i < len; i++)
+        for (uint32_t i = 0; i < len; i++) {
+            stock_count(&s, buf[i]);
             (void)pmr_ring_put(buf[i], at_ms);
+        }
+        stock_in.sync = s.sync;
+        stock_in.left = s.left;
     } else {
-        for (uint32_t i = 0; i < len; i++)
+        /* cat-kiss-model-2: a PTT off of either kind that the FT-817 driver, five bytes by five, won't read as one. One it
+         * reads is left to it, in its turn: a PTT on behind it stands. The queue looks for its own (usbq_stop) */
+        static uint8_t ft_zeros, ft_off_n;
+        bool off = false;
+        for (uint32_t i = 0; i < len; i++) {
+            off |= buf[i] == 0x88 && ft_zeros == 4u && (PMR171_FT817_ROOM - Ft817Cat_Room()) % 5u != 4u;
+            off |= cat_off_feed(&ft_off_n, buf[i]);
+            ft_zeros = buf[i] != 0 ? 0 : ft_zeros < 4u ? ft_zeros + 1u : 4u;
             (void)ft817_put(CAT_IF_USB, buf[i], at_ms);
+        }
+#ifdef PMR171_BOARD
+        if (off && !Pmr171Oproto_UsbQueued())
+            usb_ft_off = true;
+#else
+        (void)off;
+#endif
     }
 }
 
