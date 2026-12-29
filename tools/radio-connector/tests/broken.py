@@ -87,6 +87,7 @@ ROWS = [
     (H, "the guard isn't told", [("if not self.warn(True):", "if False:")]),
     (H, "never ends by itself", [("if self.until and time.monotonic() > self.until:", "if False:")]),
     (H, "moves while sending", [("        if self.line.fresh(\"t\") == [\"1\"]:", "        if False:")]),
+    (H, "a logout ends the guard too", [("        signal.signal(s, signal.SIG_IGN)\n", "        signal.signal(s, signal.SIG_DFL)\n")]),
     (H, "the guard stays for ever", [("    end, line = time.monotonic() + 10, None\n", "    end, line = time.monotonic() + 10, None\n    time.sleep(100)\n")]),
     (H, "a second hello opens the radio again", [("        if self.met and settings == self.settings:", "        if False:")]),
     (H, "goes on counting with a new want", [("                count[s] = 0", "                pass")]),

@@ -23,6 +23,7 @@ import argparse
 import atexit
 import base64
 import collections
+import contextlib
 import fcntl
 import json
 import os
@@ -300,6 +301,10 @@ class Talk:
             self.say(type="bye")
         if how == "kill":
             self.p.send_signal(signal.SIGKILL)
+        if how in ("logout", "oom"):                                # the connector and all it started; itself last, so that nothing acts on its end
+            for pid in [*(x for x in self.left() if x != self.p.pid), self.p.pid]:
+                with contextlib.suppress(ProcessLookupError):
+                    os.kill(pid, signal.SIGTERM if how == "logout" else signal.SIGKILL)
         self.out.put(None)                                          # its input ends
         try:
             code = self.p.wait(4)
@@ -893,22 +898,28 @@ class Check:
         if "tune" in self.can:
             c.ask(type="tune", hz=was["hz"], mode=was["mode"])
 
-        for how, what in (("close", "Dashboard goes away"), ("kill", "the connector itself is killed")):
+        for how, what in (("close", "Dashboard goes away"), ("kill", "the connector itself is killed"),
+                          ("logout", "a logout ends it and all it started at once"), ("oom", "it and all it started are killed at once")):
             c = self.start()
             c.wait(lambda m: m.get("type") == "radio", 10)
             if "tune" in self.can:
                 c.ask(type="tune", hz=hz)
-            on = self.begin(c)
+            on, t = self.begin(c), time.monotonic()
             code, left = c.end(how)
+            took = time.monotonic() - t
             time.sleep(1)                       # Dashboard's first wait after a crash
             again = self.start()
             s = again.wait(lambda m: m.get("type") == "state", 10)
             quiet = s and not s["sending"]
+            t = time.monotonic()
+            again.say(type="stop")              # first of all: a radio that still sends isn't tuned
+            again.sending(False, 3, t)
             again.ask(type="tune", hz=was["hz"], mode=was["mode"])
-            again.say(type="stop")
-            time.sleep(0.5)
             again.end()
-            self.say(on and code is not None and not left and quiet, f"nothing is left sending when {what}",
+            if how == "oom" and on and code is not None and not left and s and s["sending"]:
+                self.skip(f"when {what}, the radio goes on sending: no program is left to end it, only the radio's own transmit timer. Set that timer")
+                continue
+            self.say(on and code is not None and not left and quiet, f"nothing is left sending when {what} (the last program ended after {took:.1f} s)",
                      f"when {what} while it sends: " + ("it couldn't be started to try" if not on else "it goes on running" if code is None or left else "the radio is still sending"))
 
     def endings(self):

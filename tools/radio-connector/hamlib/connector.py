@@ -20,6 +20,7 @@ import queue
 import re
 import select
 import shlex
+import signal
 import socket
 import subprocess
 import sys
@@ -27,6 +28,7 @@ import threading
 import time
 
 LONGEST = 65536
+ENDS = {signal.SIGTERM, signal.SIGINT, signal.SIGHUP}     # what a logout or a closed terminal sends to every program at once
 HOLD = 1.0
 EVERY = 0.5             # seconds between two looks at the radio
 AGAIN = 3               # seconds before the next try when there is no radio
@@ -214,9 +216,14 @@ class Sender(threading.Thread):
         self.jobs, self.until, self.turns = queue.Queue(), None, 0
         self.starting, self.look = False, 0.0   # starting: told to send, and not yet sure that the radio does
         # stdout must not be ours: Dashboard would think we are still there. It holds rigctl's pipes too, so rigctl outlives us for it
-        self.guard = subprocess.Popen([sys.executable, "-I", os.path.abspath(__file__), "--guard", json.dumps([line.settings, line.memory, line.into, line.out])],
-                                      stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
-                                      pass_fds=() if line.address else (line.into, line.out))
+        # ENDS are held back while it starts, since a new program takes that over; guard() then ignores them
+        was = signal.pthread_sigmask(signal.SIG_BLOCK, ENDS)
+        try:
+            self.guard = subprocess.Popen([sys.executable, "-I", os.path.abspath(__file__), "--guard", json.dumps([line.settings, line.memory, line.into, line.out])],
+                                          stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
+                                          pass_fds=() if line.address else (line.into, line.out))
+        finally:
+            signal.pthread_sigmask(signal.SIG_SETMASK, was)
 
     def warn(self, keyed):
         """Told before the radio is keyed, and after it is quiet."""
@@ -622,7 +629,11 @@ class App:
 
 def guard(settings, memory, into, out):
     """Reads 1 (keyed) and 0 (quiet) from the connector. When that ends while the radio is keyed, it is made quiet from here:
-    first through the rigctl that is still running, since a new one can take seconds to open the radio."""
+    first through the rigctl that is still running, since a new one can take seconds to open the radio. A logout ends every
+    program at once; this one ignores that, and ends by itself 10 seconds after the connector at the latest."""
+    for s in ENDS:
+        signal.signal(s, signal.SIG_IGN)
+    signal.pthread_sigmask(signal.SIG_UNBLOCK, ENDS)
     keyed = False
     for line in sys.stdin:
         keyed = line.startswith("1")
