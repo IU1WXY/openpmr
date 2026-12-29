@@ -1,6 +1,7 @@
 //! One line for each try to get a line from away, kept in this end's own folder: when, what was found, how the port did, and
 //! how it ended. No address, no key and no name of a device or a network is in it. A person can read it when a line doesn't
-//! come, and send it to somebody.
+//! come, and send it to somebody. It does say when this device was used from away, so it goes when a person removes a device
+//! at home, or forgets the home on the device.
 use super::record::Way;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -9,8 +10,16 @@ pub const FILE: &str = "remote-far-tries.txt";
 /// The oldest go.
 const LINES: usize = 50;
 
-/// A try. It writes its line when it ends, also when it is ended from outside.
+/// The person removed a device, or forgot a home: nothing in a line says whose it is, so all of them go.
+pub fn clear(dir: &Path) {
+    let _one = super::lock(&WRITES);
+    let _ = std::fs::remove_file(dir.join(FILE));
+}
+
+/// A try. It writes its line when it ends, also when it is ended from outside, but not for a pair that is gone by then.
 pub struct Tale {
+    /// The book the pair is in, and its key there.
+    of: (&'static str, String),
     path: PathBuf,
     /// Unix s, for the line's first word.
     at: i64,
@@ -20,7 +29,7 @@ pub struct Tale {
     end: Option<String>,
 }
 impl Tale {
-    pub fn new(dir: &Path, who: &str, at: i64) -> Tale { Tale { path: dir.join(FILE), at, began: Instant::now(), steps: vec![who.to_string()], port: None, end: None } }
+    pub fn new(dir: &Path, of: (&'static str, &str), who: &str, at: i64) -> Tale { Tale { of: (of.0, of.1.into()), path: dir.join(FILE), at, began: Instant::now(), steps: vec![who.to_string()], port: None, end: None } }
     fn after(&self) -> String { format!("{:.1} s", self.began.elapsed().as_secs_f32()) }
     /// `what` happened now. The same thing again is said once.
     pub fn step(&mut self, what: &str) {
@@ -41,6 +50,10 @@ impl Tale {
 }
 impl Drop for Tale {
     fn drop(&mut self) {
+        let dir = self.path.parent().unwrap_or(Path::new(""));
+        if super::book::Book::load(dir, self.of.0).is_ok_and(|b| b.get(&self.of.1).is_none()) {
+            return;
+        }
         let end = self.end.take().unwrap_or_else(|| format!("ended here after {}", self.after()));
         // what can't be written is no reason for a line to fail
         let _ = add(&self.path, &format!("{} {}; {end}", utc(self.at), self.steps.join("; ")));
@@ -81,9 +94,12 @@ mod tests {
     }
     #[test]
     fn the_last_fifty_tries_stay_and_no_address_is_in_them() {
+        use crate::far::book::{Book, Pair, HOMES};
         let d = crate::far::tests::Dir::new();
+        let mut b = Book::load(&d.0, HOMES).unwrap();
+        b.put(Pair::new("home").unwrap()).unwrap();
         for i in 0..53 {
-            let mut t = Tale::new(&d.0, "device", i);
+            let mut t = Tale::new(&d.0, (HOMES, "home"), "device", i);
             t.step("note found at");
             t.step("note found at");
             t.port(Some(&Way { ip: [36, 0, 0, 1].into(), ports: vec![40001], kept: i % 2 == 0 }));
@@ -101,5 +117,11 @@ mod tests {
             use std::os::unix::fs::PermissionsExt;
             assert_eq!(std::fs::metadata(d.0.join(FILE)).unwrap().permissions().mode() & 0o777, 0o600);
         }
+        // forgotten while a try runs: that one leaves no line behind
+        let t = Tale::new(&d.0, (HOMES, "home"), "device", 60);
+        b.remove("home").unwrap();
+        clear(&d.0);
+        drop(t);
+        assert!(!d.0.join(FILE).exists());
     }
 }

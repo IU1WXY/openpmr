@@ -121,7 +121,7 @@ type Told = SyncSender<Result<(TcpStream, SocketAddr), No>>;
 
 async fn run(ok: Allowed, book: Book, pin: String, own: Own, how: (Duration, bool, Clock), tell: Told) {
     let time = how.2.clone();
-    let mut tale = Tale::new(book.dir(), "device", time.now());
+    let mut tale = Tale::new(book.dir(), (HOMES, &pin), "device", time.now());
     let r = find(&ok, book, &pin, &own, how, &mut tale).await;
     tale.over(match &r {
         Ok(_) => "a line",

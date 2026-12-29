@@ -378,8 +378,13 @@ pub fn forget_home(dir: &Path, name: &str) -> Result<(), String> {
 fn save_homes(dir: &Path, l: &[Home]) -> Result<(), String> {
     if far::allowed().is_some() {
         // a home that is forgotten takes its secret with it
-        let r = far::book::Book::load(dir, far::book::HOMES).and_then(|mut b| b.only(|k| l.iter().any(|h| h.pin == k)));
-        r.map_err(|e| e.to_string())?;
+        let r = far::book::Book::load(dir, far::book::HOMES).and_then(|mut b| {
+            let had = b.pairs().len();
+            b.only(|k| l.iter().any(|h| h.pin == k)).map(|_| b.pairs().len() < had)
+        });
+        if r.map_err(|e| e.to_string())? {
+            far::tries::clear(dir); // it says when that home was called
+        }
     }
     serde_json::to_vec_pretty(l).map_err(|e| e.to_string()).and_then(|b| write_private(&dir.join(HOMES), &b).map_err(|e| format!("{HOMES}: {e}")))
 }

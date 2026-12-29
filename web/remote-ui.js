@@ -77,7 +77,8 @@
     if (!s.until) return 'The time begins when you tick the first device.';
     const end = new Date(s.until * 1000).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
     return s.on ? 'Until ' + end + ' ticked devices may connect as often as they like. Then their connections end, and none gets in until you start the time again.'
-      : 'The time is over (' + end + '), so no device gets in from away. The ticks stay: start the time again to use them.';
+      : (s.until * 1000 > Date.now() ? 'The time is over: it ran out by the app\'s own count, or this computer\'s clock was changed. No device gets in from away. ' : 'The time is over (' + end + '), so no device gets in from away. ')
+        + 'The ticks stay: start the time again to use them.';
   }
   const ROUND = 'This computer reaches the internet through a VPN, which can keep your devices out when they are away. With this tick, two things go round the VPN, straight out by this computer\'s own network card: '
     + 'the connection with your own devices from away, and the questions that find the way for it. Strangers\' computers in the lookup network and your devices then see your own internet address beside the VPN\'s, and that the two belong together. '
@@ -86,7 +87,8 @@
     blocked: 'The VPN on this computer blocks every other way out, so this device can\'t connect from away while the VPN is on.',
     nohelp: 'Going round the VPN didn\'t help: this network changes the way in as well, so this device may not get in from away.',
     nocard: 'No way round the VPN was found: this computer shows no network card of its own that leads out.',
-    nosocket: 'This computer couldn\'t open a network connection for this device, so it can\'t get in from away. The app tries again every half minute.' };
+    nosocket: 'This computer couldn\'t open a network connection for this device, so it can\'t get in from away. The app tries again every half minute.',
+    broke: 'What waits here for this device stopped by a fault in this app. It starts again by itself, within five minutes. Until then this device doesn\'t get in from away.' };
   // The app's refusals of the two ticks (Remotes::away and go_round), with what to do.
   const AWAY_NO = { off: 'This app doesn\'t connect devices from away. The device can still connect on the home network.',
     cut: 'This device was cut off. Press Let back in, then pair it again at home to use this.',

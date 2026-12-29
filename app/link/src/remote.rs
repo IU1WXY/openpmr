@@ -1473,10 +1473,12 @@ fn address() -> Option<Ipv4Addr> {
     }
     crate::near::address(sent_from())
 }
-fn sent_from() -> Option<IpAddr> {
+fn sent_from() -> Option<IpAddr> { own_address().filter(|ip| lan(*ip) && !ip.is_loopback()) }
+/// The address this computer sends from to the internet; None while it has no way there. Nothing is sent.
+pub(crate) fn own_address() -> Option<IpAddr> {
     let s = UdpSocket::bind("0.0.0.0:0").ok()?;
     s.connect("192.0.2.1:9").ok()?;
-    s.local_addr().ok().map(|a| a.ip()).filter(|ip| lan(*ip) && !ip.is_loopback())
+    s.local_addr().ok().map(|a| a.ip())
 }
 
 /// Ends the line from away of one device: its line, its socket, its question and its secret, before this returns. It has
@@ -1485,10 +1487,15 @@ fn far_out(s: Option<&Server>, dir: &Path, who: &str, say: Say) -> Result<(), St
     if crate::far::allowed().is_none() {
         return Ok(());
     }
-    if let Some(h) = s.map(|s| lock(&s.sh.far)).as_ref().and_then(|h| h.as_ref()) {
-        return h.end(who, say).map_err(|e| e.to_string());
+    let r = if let Some(h) = s.map(|s| lock(&s.sh.far)).as_ref().and_then(|h| h.as_ref()) {
+        h.end(who, say)
+    } else {
+        FarBook::load(dir, DEVICES).and_then(|mut b| b.only(|k| k != who))
+    };
+    if say == Say::Removed {
+        crate::far::tries::clear(dir); // it says when devices called
     }
-    FarBook::load(dir, DEVICES).and_then(|mut b| b.only(|k| k != who)).map_err(|e| e.to_string())
+    r.map_err(|e| e.to_string())
 }
 
 /// Takes the tick "May connect from away" off one device, if it has it: its line, socket and question end before this returns.
@@ -1726,6 +1733,7 @@ impl Remotes {
         // The system is asked about its cards before a lock is taken: "Cut them off" needs both, and doesn't wait for that.
         let runs = lock(&self.server).is_some();
         let at = if runs { address() } else { None };
+        let vpn = crate::far::allowed().is_some() && crate::near::vpn(sent_from());
         let st = self.store(dir)?;
         let server = lock(&self.server);
         let (here, holds) = server.as_ref().map(|s| s.here()).unwrap_or_default();
@@ -1742,12 +1750,12 @@ impl Remotes {
             None if crate::far::allowed().is_some() => {
                 let b = FarBook::load(dir, DEVICES);
                 let away = if b.is_err() || server.is_some() { "trouble" } else { "ready" };
-                b.map(|b| (b.pairs().iter().map(|p| (p.key.clone(), p.away)).collect(), b.round(), away, (b.stay(), b.open(crate::far::clock())))).unwrap_or((HashMap::new(), false, away, (None, false)))
+                b.map(|b| (b.pairs().iter().map(|p| (p.key.clone(), p.away)).collect(), b.round(), away, b.stay(crate::far::clock()))).unwrap_or((HashMap::new(), false, away, (None, false)))
             }
             None => (HashMap::new(), false, "", (None, false)),
         };
         let stay = (!away.is_empty()).then(|| Staying { hours: stay.0.map_or(STAY, |s| s.hours), until: stay.0.map_or(0, |s| s.until), on: stay.1 });
-        let round = (!away.is_empty() && (round || crate::near::vpn(sent_from()))).then_some(round);
+        let round = (!away.is_empty() && (round || vpn)).then_some(round);
         let devices = g.list().into_iter().map(|rec| Seen { away: ticks.get(&rec.key_hash).copied(), round: rounds.get(&rec.key_hash).copied(), here: here.contains(&rec.key_hash), far: far.contains(&rec.key_hash), tuning: holds.as_ref() == Some(&rec.key_hash), rec });
         Ok(Status {
             on: g.on(),

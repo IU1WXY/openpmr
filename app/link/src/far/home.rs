@@ -58,6 +58,10 @@ const NOTES_THEN: Duration = Duration::from_secs(90);
 /// After midnight (UTC) the place of the day before is asked too, for so long: for a device that calls just then, or whose
 /// clock is slow.
 const OVER: Duration = Duration::from_secs(600);
+/// A device's task that broke begins again after so long, then after twice that, and so on up to the longest pause. One that ran
+/// for an hour begins with the short pause.
+const ANEW: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 5 });
+const ANEW_MOST: Duration = Duration::from_secs(300);
 /// The app closes: the lines have so long to get their last word out.
 const LAST: Duration = Duration::from_millis(700);
 
@@ -76,6 +80,8 @@ pub enum Round {
     NoCard,
     /// With or without that tick: no socket could be opened for this device. It is tried again.
     NoSocket,
+    /// The same: this device's task here broke, by a fault in the program. It is begun again.
+    Broke,
 }
 
 /// Hands a line to the link: the socket, and the key the device showed outside.
@@ -100,6 +106,9 @@ struct Shared {
     /// A test has the system give no socket.
     #[cfg(test)]
     shut: AtomicBool,
+    /// A test breaks a device's task: 1 the task itself, 2 one of its jobs, 3 its socket.
+    #[cfg(test)]
+    fault: AtomicUsize,
 }
 
 /// Counts a line, or a last word, for as long as it is kept.
@@ -127,7 +136,9 @@ impl Home {
         let away: Vec<String> = book.pairs().iter().filter(|p| p.away).map(|p| p.key.clone()).collect();
         let sh = Arc::new(Shared { ok, own, book: Mutex::new(book), inlet, clock: Clock::new(), looks: tokio::sync::Mutex::default(), many: many::on(), turn: Arc::default(), round: Mutex::default(), lines: Arc::default(), words: Arc::default(),
             #[cfg(test)]
-            shut: AtomicBool::new(false) });
+            shut: AtomicBool::new(false),
+            #[cfg(test)]
+            fault: AtomicUsize::new(0) });
         let h = Home { sh, rt: Some(rt), pairs: Mutex::default() };
         away.iter().for_each(|k| h.begin(k));
         Ok(h)
@@ -197,10 +208,7 @@ impl Home {
     }
     /// "Stay reachable from away", from now on: hours, 0 for always. The devices' tasks see it within a second.
     pub fn set_stay(&self, hours: u32) -> io::Result<()> { lock(&self.sh.book).set_stay(hours, self.sh.clock.now()) }
-    pub fn stay(&self) -> (Option<super::book::Stay>, bool) {
-        let b = lock(&self.sh.book);
-        (b.stay(), b.open(self.sh.clock.now()))
-    }
+    pub fn stay(&self) -> (Option<super::book::Stay>, bool) { lock(&self.sh.book).stay(self.sh.clock.now()) }
     pub fn round_on(&self) -> bool { lock(&self.sh.book).round() }
     /// A device that has just been paired could not keep its secret: gone here too, with nothing to tell it.
     pub fn forget(&self, key: &str) -> io::Result<()> {
@@ -406,12 +414,23 @@ struct Before {
     until: Instant,
 }
 
-/// Everything for one device, until it is aborted: what it owns closes with it.
+/// Runs `f` to its end. None: it panicked, and what it owned has closed.
+async fn whole<T>(f: impl std::future::Future<Output = T>) -> Option<T> {
+    use std::task::Poll;
+    let mut f = std::pin::pin!(f);
+    std::future::poll_fn(|cx| match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f.as_mut().poll(cx))) {
+        Ok(p) => p.map(Some),
+        Err(_) => Poll::Ready(None),
+    })
+    .await
+}
+
 /// A ticked device's task: `pair` for as long as this home stays reachable. At the end of that time the line, the socket and
 /// the question end as if the tick went off, and the device is told; the tick stays, for when the time is begun again.
 async fn while_open(sh: Arc<Shared>, key: String) {
     let turn = || tokio::time::sleep(Duration::from_secs(1));
     let open = || lock(&sh.book).open(sh.clock.now());
+    let mut anew = ANEW;
     loop {
         while !open() {
             turn().await;
@@ -423,9 +442,28 @@ async fn while_open(sh: Arc<Shared>, key: String) {
                 turn().await;
             }
         };
-        tokio::select! {
-            _ = pair(sh.clone(), key.clone()) => return,
-            _ = over => {}
+        let began = Instant::now();
+        let broke = tokio::select! {
+            r = whole(pair(sh.clone(), key.clone())) => match r {
+                Some(Ended::Gone) => return,
+                Some(Ended::Broke) | None => true,
+            },
+            _ = over => false,
+        };
+        if broke {
+            say!("the task of a device broke");
+            lock(&sh.round).insert(key.clone(), Round::Broke);
+            Tale::new(lock(&sh.book).dir(), (DEVICES, &key), "home: waiting for a device", sh.clock.now()).over("a fault in this program ended it, and it begins again");
+            // the lookup library's own thread may be what ended
+            sh.looks.lock().await.clear();
+            if began.elapsed() >= Duration::from_secs(3600) {
+                anew = ANEW;
+            }
+            tokio::time::sleep(anew).await;
+            anew = (anew * 2).min(ANEW_MOST);
+            if open() {
+                continue;
+            }
         }
         lock(&sh.round).remove(&key);
         let on_its_way = Counted::new(&sh.words);
@@ -441,8 +479,18 @@ async fn while_open(sh: Arc<Shared>, key: String) {
     }
 }
 
-async fn pair(sh: Arc<Shared>, key: String) {
-    let Some(p) = lock(&sh.book).get(&key).cloned() else { return };
+/// Why `pair` ended by itself.
+enum Ended {
+    /// Nothing is kept for this device any more.
+    Gone,
+    /// A job of it panicked, or its socket ended for good. Without that job the task would wait for its news for ever, and
+    /// nobody would hear the device.
+    Broke,
+}
+
+/// Everything for one device, until it is aborted: what it owns closes with it.
+async fn pair(sh: Arc<Shared>, key: String) -> Ended {
+    let Some(p) = lock(&sh.book).get(&key).cloned() else { return Ended::Gone };
     let of_day = |d| (Arc::new(Keys::of(&p.secret, Side::Home, d)), Arc::new(Keys::of(&p.secret, Side::Device, d)));
     let mut today = day(sh.clock.now());
     let (mut mine, mut theirs) = of_day(today);
@@ -484,7 +532,8 @@ async fn pair(sh: Arc<Shared>, key: String) {
             }
         }
     };
-    lock(&sh.round).retain(|k, r| *k != key || *r != Round::NoSocket);
+    lock(&sh.round).retain(|k, r| *k != key || !matches!(r, Round::NoSocket | Round::Broke));
+    let mut broken = false;
     let mut meet = Meet::new(if p.meet_day == today { p.meet.clone() } else { Vec::new() });
     let (mut near, mut answered) = (Vec::new(), HashMap::new());
     let (mut walking, mut choosing): (bool, Option<Instant>) = (false, None);
@@ -619,7 +668,7 @@ async fn pair(sh: Arc<Shared>, key: String) {
                             rest.push((s.ip(), s.began()));
                         }
                         let mut c = was.unwrap_or_else(|| Call { number: n, ways: vec![], began: now, until: now, renewed: false, shy: None, heard: vec![],
-                            tale: Tale::new(lock(&sh.book).dir(), "home: a device calls", sh.clock.now()), tried: 0 });
+                            tale: Tale::new(lock(&sh.book).dir(), (DEVICES, &key), "home: a device calls", sh.clock.now()), tried: 0 });
                         if !x.ways.iter().all(|w| w.kept) {
                             c.tale.step("the device's port changes, seen at");
                         }
@@ -862,7 +911,22 @@ async fn pair(sh: Arc<Shared>, key: String) {
                 }
             }
         }
-        while jobs.try_join_next().is_some() {}
+        #[cfg(test)]
+        match sh.fault.swap(0, Ordering::AcqRel) {
+            1 => panic!("a test's fault"),
+            2 => drop(jobs.spawn(async { panic!("a test's fault") })),
+            3 => ports[0].end.close(0u32.into(), b""),
+            _ => {}
+        }
+        while let Some(j) = jobs.try_join_next() {
+            broken |= j.is_err_and(|e| e.is_panic());
+        }
+        // a port's own tasks end with the port alone
+        broken |= ports.iter_mut().any(|p| p.tasks.try_join_next().is_some());
+        // a line that still carries goes on until its end
+        if broken && line.as_mut().map_or(true, |(_, _, gone)| !matches!(gone.try_recv(), Err(tokio::sync::oneshot::error::TryRecvError::Empty))) {
+            return Ended::Broke;
+        }
     }
 }
 

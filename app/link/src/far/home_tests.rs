@@ -932,7 +932,7 @@ fn the_homes_first_words_are_short_until_the_device_had_time_to_speak() {
     let d = Dir::new();
     let way = |kept| Way { ip: [36, 0, 0, 1].into(), ports: vec![4000], kept };
     let t = Instant::now();
-    let c = |kept| Call { number: 1, ways: vec![way(kept)], began: t, until: t + CALL, renewed: false, shy: None, heard: vec![], tale: Tale::new(&d.0, "home", 0), tried: 0 };
+    let c = |kept| Call { number: 1, ways: vec![way(kept)], began: t, until: t + CALL, renewed: false, shy: None, heard: vec![], tale: Tale::new(&d.0, (DEVICES, "x"), "home", 0), tried: 0 };
     let at = |s| t + Duration::from_secs(s);
     assert!(c(true).short(1, Some(&way(true)), at(0)) && c(true).short(1, None, at(11)));
     assert!(!c(true).short(1, Some(&way(true)), at(12)), "a router that no short word opens gets full ones in time");
@@ -952,7 +952,7 @@ fn the_time_to_stay_reachable_is_never_longer_than_asked() {
     b.put(Pair::new("tablet").unwrap()).unwrap();
     assert!(!b.open(t) && b.set_stay(25, t).is_err() && Stay::new(1, t).is_err());
     b.tick("phone", true, t).unwrap();
-    assert!(b.stay().unwrap().hours == 24 && b.open(t) && b.open(t + 24 * h - 1) && !b.open(t + 24 * h), "24 hours at first");
+    assert!(b.stay(t).0.unwrap().hours == 24 && b.open(t) && b.open(t + 24 * h - 1) && !b.open(t + 24 * h), "24 hours at first");
     b.tick("tablet", true, t + 20 * h).unwrap();
     assert!(!b.open(t + 24 * h), "a second device makes it no longer");
     // the clock is set back: not after a restart either
@@ -964,7 +964,69 @@ fn the_time_to_stay_reachable_is_never_longer_than_asked() {
     b.set_stay(6, t).unwrap();
     assert!(b.open(t + 5 * h) && !b.open(t + 6 * h));
     b.set_stay(0, t).unwrap();
-    assert!(b.open(t + 100_000 * h) && b.open(0) && b.stay().unwrap().hours == 0, "always");
+    assert!(b.open(t + 100_000 * h) && b.open(0) && b.stay(t).0.unwrap().hours == 0, "always");
+}
+/// The clock is set back by 5 minutes every 5 minutes, which the clock alone lets pass each time. Over restarts of the app too.
+#[test]
+fn a_clock_that_is_set_back_again_and_again_makes_the_time_no_longer() {
+    let (d, t) = (Dir::new(), 1_800_000_000);
+    let mut b = Book::load(&d.0, DEVICES).unwrap();
+    b.put(Pair::new("phone").unwrap()).unwrap();
+    b.tick("phone", true, t).unwrap();
+    b.set_stay(6, t).unwrap();
+    let mut open = 0;
+    for i in 1..200 {
+        b.on += 300; // the timer; the clock is at t again
+        if !b.open(t) {
+            break;
+        }
+        open = i;
+        b.saw(t).unwrap();
+        if i % 10 == 0 {
+            b = Book::load(&d.0, DEVICES).unwrap();
+        }
+        if i == 36 {
+            assert_eq!(b.stay(t).0.unwrap().until, t + 3 * 3600, "the page says when it ends as things are");
+        }
+    }
+    assert_eq!(open, 71, "six hours less one turn");
+    let (s, on) = b.stay(t);
+    assert!(!on && s.unwrap().until > t, "over, with the clock's end still to come");
+    // begun again it has its whole time, and a sleep, which the timer may not count, still counts by the clock
+    b.set_stay(6, t).unwrap();
+    b.on += 5 * 3600;
+    assert!(b.open(t + 5 * 3600) && !b.open(t + 6 * 3600));
+    // a file from before the timer
+    let f = d.0.join(DEVICES);
+    let old = std::fs::read_to_string(&f).unwrap().replace(",\"ran\":0", "");
+    assert!(!old.contains("ran"));
+    std::fs::write(&f, old).unwrap();
+    assert!(Book::load(&d.0, DEVICES).unwrap().open(t));
+}
+
+/// Whatever ends a device's task at home, by a fault in the program, it begins again by itself, and the page has the word
+/// for it meanwhile. As on 29 Dec 2026, when a count overflowed: for an hour and a half nobody heard the device.
+#[test]
+fn a_task_that_breaks_begins_again_and_says_so() {
+    let t = two(echo(), true);
+    let h = t.home.as_ref().unwrap();
+    assert!(says(&mut t.call().unwrap(), b"here"));
+    for fault in 1..=3 {
+        h.sh.fault.store(fault, Ordering::SeqCst);
+        let t0 = Instant::now();
+        while h.round(&t.own.pin()) != Some(Round::Broke) {
+            assert!(t0.elapsed() < Duration::from_secs(20), "fault {fault} is noticed");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        while h.round(&t.own.pin()) == Some(Round::Broke) {
+            assert!(t0.elapsed() < Duration::from_secs(40), "after fault {fault} it begins again");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let mut l = (0..3).find_map(|_| t.call().ok()).unwrap_or_else(|| panic!("a line after fault {fault}"));
+        assert!(says(&mut l, b"here again"));
+    }
+    let tries = std::fs::read_to_string(t.h.0.join(super::super::tries::FILE)).unwrap();
+    assert_eq!(tries.matches("a fault in this program").count(), 3, "{tries}");
 }
 #[test]
 fn when_the_time_is_over_the_line_ends_and_the_device_is_told_and_it_can_begin_again() {

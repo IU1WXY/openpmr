@@ -32,7 +32,11 @@ pub mod tries;
 pub const LINUX: bool = false;
 pub const WINDOWS: bool = false;
 pub const MACOS: bool = false;
-pub const FAR: bool = (cfg!(target_os = "linux") && LINUX) || (cfg!(target_os = "windows") && WINDOWS) || (cfg!(target_os = "macos") && MACOS);
+pub const FAR: bool = on(LINUX, WINDOWS, MACOS);
+/// Whether it is on in the program built here, by what each system's constant says.
+const fn on(linux: bool, windows: bool, macos: bool) -> bool {
+    (cfg!(target_os = "linux") && linux) || (cfg!(target_os = "windows") && windows) || (cfg!(target_os = "macos") && macos)
+}
 
 /// The right to open this road's sockets.
 #[derive(Clone, Debug)]

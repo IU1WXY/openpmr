@@ -229,16 +229,71 @@ pub fn reach(h: &Home, own: &Own, dir: &Path, away: bool, stop: &Stop, step: &dy
 
 /// After so many tries in a row without a line, the public lookup network is asked only this often: each time costs about
 /// 0.2 MB, on a device that may be on mobile data. The addresses at home are tried every time. A try in which nobody of
-/// that network answered doesn't count: nothing came in, and a device that was long without a network must not wait
-/// once it has one again.
+/// that network answered is counted by itself: after so many of those in a row the rest is a minute, then two, and so on up to
+/// the same five, as the network may be back by then. Another network, or one again after none, ends every rest at once.
 const TRIES: u32 = 5;
 const REST: Duration = Duration::from_secs(300);
+const REST_SILENT: Duration = Duration::from_secs(60);
 
 #[derive(Default)]
 struct Past {
     misses: u32,
+    /// Tries in a row in which no lookup node answered, though this device had a network.
+    silent: u32,
     last: Option<Instant>,
+    /// This device's own address at the last try: another one is another network.
+    from: Option<std::net::IpAddr>,
     why: Option<Fault>,
+}
+impl Past {
+    /// A try from away brought no line.
+    fn missed(&mut self, f: &Fault, from: Option<std::net::IpAddr>) {
+        (self.from, self.why) = (from, Some(f.clone()));
+        if f.why != NO_LOOKUP {
+            (self.misses, self.silent) = (self.misses.saturating_add(1), 0);
+        } else if from.is_none() {
+            return; // without a network a try costs nothing, and there is nothing to rest from
+        } else {
+            self.silent = self.silent.saturating_add(1);
+        }
+        self.last = Some(Instant::now());
+    }
+}
+/// How long the lookup network rests after so many tries of either kind.
+fn rest(misses: u32, silent: u32) -> Duration {
+    if misses >= TRIES {
+        REST
+    } else if silent >= TRIES {
+        (REST_SILENT * (1 << (silent - TRIES).min(3))).min(REST)
+    } else {
+        Duration::ZERO
+    }
+}
+#[test]
+fn the_rest_after_tries_that_nobody_answered_grows_to_five_minutes() {
+    assert_eq!([(4, 4), (5, 0), (0, 5), (0, 6), (0, 7), (0, 8), (0, u32::MAX), (u32::MAX, 0)].map(|(m, s)| rest(m, s).as_secs()), [0, 300, 60, 120, 240, 300, 300, 300]);
+}
+/// On a network that lets no question through a device asks less and less often. Another network, or one again after none, is
+/// tried at once.
+#[test]
+fn tries_that_nobody_answers_rest_too_until_the_network_is_another_one() {
+    let pace = Pace::default();
+    let net = |n: u8| Some(std::net::IpAddr::from([10, 0, 0, n]));
+    let go = |from, why: &str| {
+        let tries = !pace.rests(from);
+        if tries {
+            pace.now().missed(&later(why), from);
+        }
+        tries
+    };
+    assert_eq!([0; 7].map(|_| go(None, NO_LOOKUP)), [true; 7], "without a network nothing is counted");
+    assert_eq!([0; 7].map(|_| go(net(1), NO_LOOKUP)), [true, true, true, true, true, false, false], "five in a row, then it rests");
+    assert_eq!([0; 3].map(|_| go(net(2), NO_LOOKUP)), [true, false, false], "another network is tried at once");
+    assert_eq!([go(None, NO_LOOKUP), go(net(2), NO_LOOKUP), go(net(2), NO_LOOKUP)], [true, true, false], "and so is the same one again");
+    pace.anew();
+    assert_eq!([0; 4].map(|_| go(net(2), NO_LOOKUP)), [true; 4], "a person asks");
+    assert!(go(net(2), NOWHERE));
+    assert_eq!([0; 5].map(|_| go(net(2), NO_LOOKUP)), [true; 5], "one that was answered begins that count anew");
 }
 /// The pace of tries that follow each other by themselves.
 #[derive(Default)]
@@ -247,19 +302,19 @@ impl Pace {
     fn now(&self) -> std::sync::MutexGuard<'_, Past> { self.0.lock().unwrap_or_else(|e| e.into_inner()) }
     /// A person asks: at once.
     pub fn anew(&self) { *self.now() = Past::default(); }
-    fn rests(&self) -> bool {
+    fn rests(&self, from: Option<std::net::IpAddr>) -> bool {
         let p = self.now();
-        p.misses >= TRIES && p.last.map_or(false, |t| t.elapsed() < REST)
+        p.from == from && p.last.map_or(false, |t| t.elapsed() < rest(p.misses, p.silent))
     }
     /// `reach`, from away only when it is time for that. When it isn't, the last try from away says why there is no line.
     pub fn reach(&self, h: &Home, own: &Own, dir: &Path, stop: &Stop, step: &dyn Fn(Step)) -> Result<Road, Fault> {
-        let away = !self.rests();
+        let from = crate::remote::own_address();
+        let away = !self.rests(from);
         let r = reach(h, own, dir, away, stop, step);
         let mut p = self.now();
         match &r {
             Ok(_) => *p = Past::default(),
-            Err(f) if away && f.why == NO_LOOKUP => p.why = Some(f.clone()),
-            Err(f) if away && has(dir, &h.pin) => *p = Past { misses: p.misses + 1, last: Some(Instant::now()), why: Some(f.clone()) },
+            Err(f) if away && (f.why == NO_LOOKUP || has(dir, &h.pin)) => p.missed(f, from),
             // At home's address alone, and this may be another network, with another computer there: only home itself ends it.
             Err(f) if !away && (f.again || road::elsewhere(f)) => return Err(Fault { again: true, ..p.why.clone().unwrap_or(f.clone()) }),
             Err(_) => {}

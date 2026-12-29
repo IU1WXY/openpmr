@@ -311,6 +311,15 @@ test('from away: how long this computer stays reachable, with its end, and what 
   assert.match(texts(box), /Always means until you change it here.*restarted/);
 });
 
+test('from away: a time that is over with its end still to come says why, without that date; a fault here is said', async () => {
+  const now = Math.floor(Date.now() / 1000), at = until => ({ ...off, on: true, away: 'ready', stay: { hours: 6, until, on: false }, devices: [{ ...tablet, away: true, round: 'broke' }] });
+  const words = async st => { const p = page(() => st); await tick(); return [texts(p.els['remote-away']), texts(p.els['remote-list'])]; };
+  const [early, list] = await words(at(now + 7200));
+  assert.match(early, /The time is over: it ran out by the app's own count, or this computer's clock was changed\. No device gets in from away\. The ticks stay/);
+  assert.match(list, /stopped by a fault in this app\. It starts again by itself/);
+  assert.match((await words(at(now - 60)))[0], /The time is over \([^)]+\), so no device gets in from away\. The ticks stay/);
+});
+
 test('a device that is there from away is told from one at home, and what to do about a lost one', async () => {
   const p = page(() => ({ ...off, on: true, away: 'ready', devices: [{ ...phone, here: true, far: true }, { ...tablet, here: true }] }));
   await tick();

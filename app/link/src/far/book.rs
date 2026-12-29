@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use std::io;
 use std::net::SocketAddrV4;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 /// At home: the devices. On the device: its homes.
 pub const DEVICES: &str = "remote-far.json";
@@ -93,6 +94,9 @@ pub struct Stay {
     pub until: i64,
     /// The latest time seen while it ran: a clock that is set back doesn't make it longer.
     seen: i64,
+    /// How long it has run by the timer, in s, when that was last written.
+    #[serde(default)]
+    ran: i64,
 }
 /// What a person may choose, and what holds until they do.
 pub const STAYS: [u32; 4] = [6, 24, 168, 0];
@@ -105,14 +109,22 @@ impl Stay {
         if !STAYS.contains(&hours) {
             return Err(io::Error::other("no such time"));
         }
-        Ok(Stay { hours, until: if hours == 0 { 0 } else { now + i64::from(hours) * 3600 }, seen: now })
+        Ok(Stay { hours, until: if hours == 0 { 0 } else { now + i64::from(hours) * 3600 }, seen: now, ran: 0 })
     }
-    pub fn open(&self, now: i64) -> bool { self.hours == 0 || (now >= self.seen - BACK && now < self.until) }
+    fn open(&self, now: i64, ran: i64) -> bool { self.hours == 0 || (now >= self.seen.saturating_sub(BACK) && now < self.until && ran < i64::from(self.hours) * 3600) }
 }
 
+/// A clock may be put right by a few minutes, and nothing counts how often. So a timer runs beside it, and whichever ends
+/// first ends the time. The timer (`Instant`) can't be set. On Linux and macOS it stands still while the computer sleeps, and on
+/// Windows it goes on: the clock is what counts the sleep.
 pub struct Book {
     path: PathBuf,
     page: Page,
+    /// Since when the timer runs beyond `Stay::ran`.
+    from: Instant,
+    /// A test lets the timer go on by so many s.
+    #[cfg(test)]
+    pub(crate) on: i64,
 }
 /// One change at a time in this program. A line, a call, a pairing and a "forget" each have a `Book` of their own for one
 /// file, so each change begins with what is on disk: written from an older copy, a forgotten secret would come back.
@@ -139,34 +151,68 @@ impl Book {
                 std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
             }
         }
-        Ok(Book { page, path })
+        Ok(Book { page, path, from: Instant::now(),
+            #[cfg(test)]
+            on: 0 })
     }
     pub fn dir(&self) -> &Path { self.path.parent().unwrap_or(Path::new("")) }
     pub fn pairs(&self) -> &[Pair] { &self.page.pairs }
     pub fn get(&self, key: &str) -> Option<&Pair> { self.page.pairs.iter().find(|p| p.key == key) }
     pub fn known(&self) -> &[SocketAddrV4] { &self.page.known }
     pub fn round(&self) -> bool { self.page.round }
-    pub fn stay(&self) -> Option<Stay> { self.page.stay }
+    /// How long the time has run by the timer, in s.
+    fn ran(&self, s: &Stay) -> i64 {
+        let n = s.ran.saturating_add(self.from.elapsed().as_secs() as i64);
+        #[cfg(test)]
+        let n = n + self.on;
+        n
+    }
+    /// For the page: the time, and whether a ticked device gets in now. `until` is when it ends as things are: where the clock
+    /// was set back that is sooner than was written, to the minute.
+    pub fn stay(&self, now: i64) -> (Option<Stay>, bool) {
+        let (mut s, on) = (self.page.stay, self.open(now));
+        if let Some(s) = s.as_mut().filter(|s| on && s.hours != 0) {
+            let end = now + i64::from(s.hours) * 3600 - self.ran(s);
+            if end + 120 < s.until {
+                s.until = end - end.rem_euclid(60);
+            }
+        }
+        (s, on)
+    }
     /// Whether a ticked device gets in now.
-    pub fn open(&self, now: i64) -> bool { self.page.stay.map_or(false, |s| s.open(now)) }
+    pub fn open(&self, now: i64) -> bool { self.page.stay.map_or(false, |s| s.open(now, self.ran(&s))) }
+    /// The timer's count was written down up to here.
+    fn counted(&mut self, s: i64) {
+        self.from += Duration::from_secs(s.clamp(0, self.from.elapsed().as_secs() as i64) as u64);
+        #[cfg(test)]
+        {
+            self.on = 0;
+        }
+    }
     /// The time begins now.
     pub fn set_stay(&mut self, hours: u32, now: i64) -> io::Result<()> {
         let s = Stay::new(hours, now)?;
-        self.change(|p| Ok(p.stay = Some(s)))
+        self.change(|p| Ok(p.stay = Some(s)))?;
+        self.counted(i64::MAX);
+        Ok(())
     }
     /// Time goes on: written down now and then.
     pub fn saw(&mut self, now: i64) -> io::Result<()> {
-        match self.page.stay {
-            Some(s) if s.hours != 0 && s.open(now) && now >= s.seen + SEEN => self.change(|p| Ok(p.stay.iter_mut().for_each(|s| s.seen = s.seen.max(now)))),
-            _ => Ok(()),
+        let Some(s) = self.page.stay.filter(|s| s.hours != 0 && self.open(now)) else { return Ok(()) };
+        let ran = self.ran(&s);
+        if now < s.seen.saturating_add(SEEN) && ran - s.ran < SEEN {
+            return Ok(());
         }
+        self.change(|p| Ok(p.stay.iter_mut().for_each(|s| (s.seen, s.ran) = (s.seen.max(now), ran))))?;
+        self.counted(ran - s.ran);
+        Ok(())
     }
     /// The tick "May connect from away". The first one begins the time, as last chosen, and so does one after its end; one
     /// more while it runs makes it no longer.
     pub fn tick(&mut self, key: &str, on: bool, now: i64) -> io::Result<()> {
         self.set(key, |p| p.away = on)?;
         if on && !self.open(now) {
-            let hours = self.page.stay.map_or(STAY, |s| s.hours);
+            let hours = self.page.stay.map_or(STAY, |s| s.hours); // as last chosen
             if let Err(e) = self.set_stay(hours, now) {
                 self.page.pairs.iter_mut().filter(|p| p.key == key).for_each(|p| p.away = false);
                 return Err(e);

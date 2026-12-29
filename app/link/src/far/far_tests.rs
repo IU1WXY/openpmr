@@ -39,6 +39,38 @@ fn the_road_is_switched_off() {
     assert!(allowed().is_none());
 }
 
+/// To switch it on for one system is to change that system's one line in mod.rs. The search and the connector's word for Dashboard
+/// follow `FAR`; the app, its page and the connector's search follow `allowed()`, which does too. Nothing else asks which
+/// system it is.
+#[test]
+fn each_system_has_one_line_and_everything_follows_it() {
+    use crate::far::on;
+    let here = [cfg!(target_os = "linux"), cfg!(target_os = "windows"), cfg!(target_os = "macos")];
+    assert_eq!([on(true, false, false), on(false, true, false), on(false, false, true), on(false, false, false)], [here[0], here[1], here[2], false]);
+    let src = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/.."));
+    let (mut at, mut l) = (vec![src.join("link/src"), src.join("connector/src"), src.join("src")], Vec::new());
+    while let Some(d) = at.pop() {
+        for f in std::fs::read_dir(d).unwrap().map(|f| f.unwrap().path()) {
+            if f.is_dir() {
+                at.push(f);
+                continue;
+            }
+            let name = f.file_name().unwrap().to_str().unwrap().to_string();
+            if !name.ends_with(".rs") || name.ends_with("_tests.rs") {
+                continue;
+            }
+            let text = std::fs::read_to_string(&f).unwrap();
+            let code: Vec<&str> = text.lines().filter(|x| !x.trim_start().starts_with("//")).collect();
+            for mark in ["far::LINUX", "far::WINDOWS", "far::MACOS", "far::FAR", "super::FAR", "pub const FAR", "pub const LINUX", "pub const WINDOWS", "pub const MACOS", "FAR.then"] {
+                l.extend(code.iter().filter(|x| x.contains(mark)).map(|_| format!("{name} {mark}")));
+            }
+        }
+    }
+    l.sort();
+    // main.rs is the connector's: what it does, and the test of it
+    assert_eq!(l, ["main.rs far::FAR", "main.rs far::FAR", "many.rs super::FAR", "mod.rs FAR.then", "mod.rs pub const FAR", "mod.rs pub const LINUX", "mod.rs pub const MACOS", "mod.rs pub const WINDOWS"]);
+}
+
 /// Every socket of this road is opened in one of three places, and two of them ask for an `Allowed`; the third is the
 /// pipe, which never leaves the computer. `many.rs` connects one that `gate::socket` made: only so is "nobody listens" heard.
 /// Three places send: the gate, and `many.rs` to the home's one address.

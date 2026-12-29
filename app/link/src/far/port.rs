@@ -106,7 +106,7 @@ impl Meet {
         let now = Instant::now();
         self.wrong.retain(|_, (_, t)| now.duration_since(*t) < LIAR);
         let w = self.wrong.entry(n).or_insert((0, now));
-        *w = (w.0 + 1, now);
+        *w = (w.0.saturating_add(1), now);
         self.nodes.retain(|x| self.wrong.get(x).map_or(true, |w| w.0 < 2));
     }
     pub fn honest(&self, n: &SocketAddrV4) -> bool { self.wrong.get(n).map_or(true, |(w, t)| *w < 2 || t.elapsed() >= LIAR) }
