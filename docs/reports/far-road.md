@@ -51,8 +51,49 @@ Asked for: `quinn` 0.11.12, `mainline` 8.0.1, and `tokio` and `futures-core`, wh
 - The short words set the socket's hop limit and put it back. Each end has one worker thread, so nothing of QUIC's goes out in between; a second thread would need another way.
 - The question reads a fourth mark, `3:seqi`: some nodes send an old note though asked for a newer one. The library pings the home's outside address to see whether strangers get in; the recorder counts that as known.
 - QUIC ends after 50 s of silence. "2 s without a packet means broken" belongs to taking the line over, in the second half.
+## From a hotspot, round a VPN and on the move (far-road-2, 29 Dec 2026)
+Branch `far-road-2` from `far-road` at fae229c34. `FAR` stays false, and what follows has two switches more, both off.
+- **Many ports (`many.rs`), behind `MANY`, a line of its own, false** (Q223; a test holds it). When the device's port changes, it opens 256 sockets towards the home's one port once its note is out. The home, if its own port is steady, says a word to ports of that one address: 100 a second, 3,500 and 35 s at most, near the named ones first, one search at a time for the whole home, and the same address again only after 60 s. The socket that hears the home goes to QUIC; the others close when the line is there or the call ends. A search ends with a line, a new address, Remove, Cut them off, the tick and sharing off.
+- **Round a VPN, behind a tick at home, off** (`Home::go_round`, Q222; no page or link message sets it yet). Only when the lookup nodes see the ordinary way out change its port: a second socket, held to the real network card (`near.rs`), asks them too, and takes over when its port is steady. Only this line's own socket goes that way; the lookup library's stays in the VPN. `Home::round` says what came of it: past the VPN, blocked, no help, no card. Blocked is left alone and looked at again after a minute. `SO_BINDTODEVICE` ran in the lab; **`IP_UNICAST_IF` for Windows was only read: the Windows target isn't on this computer, so it hasn't even been compiled.**
+- **A call goes out again** after 12 s without a word from the home, after a new search for its place, under a new number. For the home a second call from the same address is the same call.
+- **A line in use is over 2 s after something was sent and no packet came back,** at both ends; a silent line isn't. Then both ends ask for their outside address anew. The home hands a new line to the link only when nothing of the old one is left. `device::call` makes one line: calling again after a break is the caller's loop (the lab's `hold`, later the connector's).
+
+**The lab's rows** (afe5b4265; the hotspot of `tools/road-try/lab2.sh`; the many ports on; 63 rows, no stray in any). **Not on a quiet computer:** up to three at a time, most of them beside a merge check, load up to 53 on 8 CPUs, so the seconds are to be measured again. Seconds and kB (sent and got, IP and UDP headers in) are middle and worst, up to the line.
+
+| Row | A line | Seconds | kB |
+|---|---|---|---|
+| **`vpn-hotspot`, the case that decides:** a first call from the hotspot, home behind a VPN, the tick on | 5 of 5 | 14.1, 25.4 | 276, 348 |
+| A first call from the hotspot (`hotspot`, and the first of `hotspot-again`) | 10 of 10 | 8.9, 24.8 | 198, 309 |
+| The second and third call (`hotspot-again`) | 10 of 10 | 6.4, 15.2 | 202, 276 |
+| `hotspot-half`: half of the port numbers | 5 of 5 | 10.7, 19.7 | 200, 262 |
+| `vpn`: the device's port steady, home behind a VPN, the tick on | 5 of 5 | 18.2, 22.5 | 214, 234 |
+| `hotspot-open`: the home's router lets strangers into its own system | **1 of 5** | 16.4 | 246 |
+| `hotspot-off`, `vpn-off`, `vpn-blocks` | none, as it must be; nothing searched; `vpn-blocks` says "Blocked" | 40 | |
+| `hotspot-moves`: the address changes in a line in use | 15 of 15 moves | 14.2, 46.0 | |
+| `hotspot-home`: the home's address changes | 10 of 10 | 11.5, 19.4 | |
+| `hotspot-reopen`: the app killed and opened again | 15 of 15 | 6.6, 13.2 | |
+| `hotspot-gap`, `-tunnel`: 20 s without network, a new address or the same | **back late:** 18 of 20 before the next one (2 more never broke) | 33 to 34, 65.7 | |
+| `vpn-moves`: as `hotspot-moves`, home behind a VPN | 15 of 15 | 8.7, 24.8 | |
+
+- **`hotspot-open`, open:** the device's 256 words reach such a router before the home has spoken to those ports, and it then sends the home's words out by another port. It is the fault of `both-open`; short words from the device would have to pass its own two routers first. Not tried.
+- **After a gap, open, cause seen in one row:** the call that begins inside the gap starts the lookup library with nobody to answer, and runs its whole 40 s (one lasted 40.6 s) before the next one works. The mend is in Next.
+- **The cost is more than the try's** 84 kB for a first call and 33 kB for a return. A return is no cheaper than a first call here. Which part of it is the library's walks isn't measured.
+### New rows for the security table
+| Row | Guard | Test |
+|---|---|---|
+| A paired device that names somebody else's address, with many ports | one address a search, 3,500 words of 48 bytes, 35 s, one search at a time, none on a port under 1024 | `a_search_has_one_address_and_an_end`, `one_search_at_a_time`, `a_search_keeps_to_one_address_and_ends_with_every_press` |
+| The switch and the tick | `MANY` false; the tick off until set, kept on disk | `off_until_the_owner_says_yes`, `switched_off_nothing_is_searched`, `the_tick_round_the_vpn_is_off_until_set_and_stays` |
+| Somebody else speaks to one of the 256 sockets | only the pair's word, from the home's one address and port | `only_a_word_of_the_homes_hits_and_the_others_close` |
+| Others behind the device's mobile address, whom a word reaches by chance | they learn the home's address and port, and get as far as TLS there, which wants a listed key | `both_keys_are_pinned` (as before) |
+| An old line beside a new one | the link gets the new one when the old one is gone | `the_old_line_is_gone_before_the_new_one_carries_anything` |
+
+Broken copies: `broken2.py` takes out 18 guards one at a time. **None is shown yet.** Its first run compiled nothing, because the copy lacked `firmware/`, which the link's tests read; the second waits for a merge check to end. `broken.py` of far-road copies only `app` and `web` as well, so it needs the same mend.
+Tests on afe5b4265: the link 248 passed, 0 failed, 5 ignored; the connector 2 passed. **Not run: the app's own `cargo check`, the idle hour** (it waits for the same merge check). `a_call_a_line_and_a_removal` failed once: it gave the home 0.5 s to choose the meeting nodes, which takes about 5 s after its start. It now waits up to 12 s for the same thing.
 ## Next
-1. **First,** with no merge check running: `~/.cache/tmp/far-road/after.sh` (itself untested): the app's `cargo check`, the tests, 20 `steady-open` rows on a quiet computer, the 33 broken copies, the sizes. Put the figures here, then delete that folder's `size2-*` and `target*`.
-2. The device leaves its call again when no word has come.
-3. far-road-2: the words and the page for the tick (`Remotes::away` refuses with "off", "cut" or "no such pair"; a device paired before this needs pairing again); `road.rs` and the connector (the local addresses first, then `device::call`); IPv6; the 2 s and taking the line over; the many ports and round a VPN once the owner has said yes.
-4. The security review, with `cargo audit`. `FAR` stays false until then.
+1. `~/.cache/tmp/far-road-2/broken2.log` and `idle.log`: put the figures here. Then, with no merge check running, `after2.sh app calls moves` there, for the app and for seconds on a quiet computer. Delete that folder's `target` and `target-b` after.
+2. **After a gap:** in `device.rs`, when the first answer of a known meeting node (three or more kept from before) comes only after 4 s, the network has just come back: start `Lookup` anew once, forget what was left and fetched, and count the 40 s from there. An empty `Near` or `Watch` must not replace the nodes. `hotspot-gap` and `-tunnel` should then take about what `hotspot-moves` does.
+3. The cost of a return: measure each walk of the library, then leave out the walk to the home's place while the known nodes answer.
+4. `hotspot-open`. The Windows half of `near.rs` compiled and run.
+5. From far-road, still open: its `after.sh` (first mend `broken.py`): 20 `steady-open` rows on a quiet computer, the 33 broken copies, the sizes.
+6. far-road-3: the words and the page for both ticks, `Home::go_round` in the link's messages, `road.rs` and the connector (local addresses first, then `device::call`, again after a break), IPv6.
+7. The security review, with `cargo audit`. `FAR` stays false until then, `MANY` until the owner's yes to Q223.
