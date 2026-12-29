@@ -33,6 +33,7 @@ A finished connector and the finished app on one computer: **refused**, by the a
 - **The look at the cards** for the page's address is done before a lock is taken: "Cut them off" doesn't wait for it.
 - The device's words for a home that doesn't know it say "at home", and the home's note says that nothing got in.
 - `run.py --net` says that it needs `openssl`, and ends at once without it.
+- **Checked** on 3b41fde57: link 210 passed, 0 failed, 4 ignored; connector's own 2 passed; web 975 passed, 0 failed; `run.py --net --only apart` 5 right, 0 failed. The finished code on made-up networks: 18 rows of 18 as expected, a new device at home paired 6 times of 6 while three addresses from away held all they could. 17 guards undone one at a time: each made a test fail. Not run on Windows: `windows-app` on GitHub builds it, and nobody has paired there yet; what its list of neighbours holds right after a connection was not seen. Not tried between two computers with real cards.
 ## Limits
 - A VPN that ends in the router and puts the far device on the home network itself, with an address of it, looks like a device at home. So does one behind another box that puts its own address on what it passes in, when that box isn't the gateway.
 - What Windows says of a card is Microsoft's documented mark, not tried on a Windows computer; whether every VPN driver there leaves the mark off is not known.
