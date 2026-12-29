@@ -151,7 +151,7 @@ def reading(swr=1.2, watts=5.0, hz=7165000, age=5):
 def run_link(port, *args, timeout=20, read=STANDS):
     """read: ptt's READING, one that stands when not given (these key-ups are at step 19), None for none."""
     env = dict(os.environ, LINK_PORT=port)
-    if args[0] == "ptt" and read is not None:
+    if args[0] == "ptt" and len(args) > 2 and read is not None:
         args += (reading() if read is STANDS else read,)
     t = time.monotonic()
     r = subprocess.run([sys.executable, LINK_PY] + [str(a) for a in args], env=env, capture_output=True, text=True,
