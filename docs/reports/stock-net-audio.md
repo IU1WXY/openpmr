@@ -40,9 +40,13 @@ V3.7.7 reworks this enough that a V3.7.6 reader breaks. Four changes:
    id (from `ts+0x5b4`), a 9-byte datagram, sent about once every 1000 ticks — on the
    order of a second if a tick is a millisecond (inferred). The four-byte value reads
    as the radio id (inferred).
-3. **A new type `0x69` carries Opus.** Its payload is a two-byte length followed by
-   one Opus packet, so the datagram is variable-length. One 20 ms frame per datagram
-   (inferred).
+3. **A new type `0x69` carries Opus.** Its payload is one or more Opus packets, each
+   written as a two-byte length (low byte first) then that many bytes, so the datagram
+   is variable-length and a reader has to loop over it. The packer (`0x0803a1f4`) keeps
+   adding length-and-packet pairs until its store empties or the next one won't fit, and
+   sends either once about 100 ticks have passed or when the buffer is nearly a datagram
+   full — so with 20 ms frames, on the order of five per datagram (inferred from the
+   tick gate).
 4. **Silence is suppressed.** With Opus DTX on, the radio stops sending all-zero audio
    or I/Q datagrams, so expect gaps rather than a steady stream.
 
@@ -57,8 +61,9 @@ samples), DTX on. On failure the radio shows "Software AudioCodec init failed"
 (`0x08108888`). The Opus code is the one in the UHSDR tree (`src/opus/`,
 `opus_encoder.c` / `opus_decoder.c` in the strings), encode at `0x080d0a68`.
 
-The two-byte length on `0x69` is written through a byte-buffer helper (`0x806f420`),
-so its endianness isn't obvious from the code — confirm on a capture.
+The two-byte length on `0x69` is little-endian, low byte first: it is written at
+`0x08039f1a` (the low byte, then the high byte) and read back at `0x08039f10` (low
+byte, then the high byte shifted up). The byte-buffer helper is `0x806f420`.
 
 ## 4. The Mic/Line setting (`ts+0x131`)
 
@@ -91,22 +96,21 @@ settable over the net — key with PTT `0x07`, and send audio datagrams to `:800
 ## 6. Where the stores are filled and drained
 
 For anyone checking this against the image: samples are gathered by `0x0803a098`,
-encoded by `0x0803a118` (calling Opus encode `0x080d0a68`), packed with the two-byte
-length by `0x0803a1f4`, sent on a tick gate. The TX side unpacks at `0x0803a2dc` and
-feeds at `0x0803a394`; the send and receive stores reset at `0x08039f50` and
-`0x0803a084`.
+encoded by `0x0803a118` (calling Opus encode `0x080d0a68`), packed by `0x0803a1f4`
+— which loops, adding a two-byte length and a packet at a time — and sent on a tick
+gate. The TX side unpacks at `0x0803a2dc` and feeds at `0x0803a394`; the send and
+receive stores reset at `0x08039f50` and `0x0803a084`.
 
 ## 7. Adapting a V3.7.6 tool
 
 - Read 197-byte frames (type then payload); don't skip four id bytes after the type.
 - Take the radio id from the `0x66` packet, not from an audio header.
-- Accept `0x69`: strip the two-byte length, decode Opus at 48 kHz mono, 20 ms.
+- Accept `0x69`: loop over the payload — read a two-byte little-endian length, take
+  that many bytes as one Opus packet, decode at 48 kHz mono 20 ms, and repeat to the end.
 - Expect PCM (`0x67`) only when Mic/Line is DIGITAL.
 - Tolerate silence gaps — no zero-filled datagrams.
 - To send Opus TX audio, set Mic/Line to CODEC and send `0x69`-style frames.
 
 ## 8. Open
 
-- The two-byte Opus length field's endianness (easiest to settle on a capture).
-- Whether a datagram ever carries more than one Opus frame (reads as one per datagram).
 - The exact meaning of the `0x66` value (reads as the radio id).
