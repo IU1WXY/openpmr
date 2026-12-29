@@ -12,6 +12,7 @@
 # The device behind a hotspot (tools/road-try/lab2.sh: two routers in a row, another port for every address, 60 to 100 ms and
 # 1 % lost each way), the many ports on:
 #   hotspot           a first call                 hotspot-half     the network uses half of the port numbers
+#   hotspot-again     three calls, one after the other
 #   hotspot-off       the many ports switched off: no line, and no port is tried
 #   hotspot-open      the home's router lets strangers' packets into its own system
 #   hotspot-moves     a line in use, the device's address changes 3 times
@@ -122,7 +123,7 @@ be board board > "$log/board" 2>&1 < /dev/null &
 for _ in $(seq 100); do [ -s /run/far/board ] && break; sleep 0.1; done
 be tab pair > "$log/pair" 2>&1
 wait=0 calls=1
-case $kind in steady-open-late) wait=9;; again*) calls=3;; esac
+case $kind in steady-open-late) wait=9;; again*|hotspot-again) calls=3;; esac
 if [ "$kind" = off ]; then
   be pc off > "$log/home" 2>&1
   grep -q 'OFF ran' "$log/home" && [ "$(sent pc)" = "0 0" ] && [ "$(sent tab)" = "0 0" ] && r=ok || r=FAIL
@@ -181,6 +182,6 @@ if [ $hold != 0 ]; then
   echo "$r $row: strays $s; device sent $(sent tab), got $(got tab) (packets, bytes); lines $(grep -c '^LINE' "$log/device"); back after $back"
   exit
 fi
-# with no line to be had, no more than the words to the ports the note names
-if [ -n "$none" ] && [ "$(tohim)" -gt 1500 ]; then r=FAIL; fi
+# with no line to be had, nothing is searched
+if [ -n "$none" ] && grep -q 'search begins: true' "$log/home"; then r=FAIL; fi
 echo "$r $row: strays $s; device sent $(sent tab), got $(got tab) (packets, bytes); home to it $(tohim); $(grep '^ROUND' "$log/home" | tail -1) $(grep '^CALL' "$log/device" | sed 's/, clock.*//' | tr '\n' ';')"

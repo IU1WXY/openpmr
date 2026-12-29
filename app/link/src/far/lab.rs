@@ -87,14 +87,21 @@ fn run() {
             let _ = std::net::UdpSocket::bind("0.0.0.0:0").unwrap().send_to(b"x", "36.51.100.77:9"); // the recorder drops it, and says so
         }
         "device" => {
+            // what went out and came in so far, in kB, with the IP and UDP headers
+            let kb = || {
+                let t = std::fs::read_to_string("/proc/net/dev").unwrap();
+                let l: Vec<u64> = t.lines().find_map(|l| l.trim().strip_prefix("eth0:")).unwrap().split_whitespace().map(|x| x.parse().unwrap()).collect();
+                ((l[8] - 14 * l[9]) / 1000, (l[0] - 14 * l[1]) / 1000)
+            };
             for i in 0..num("FAR_CALLS").max(1) {
-                let began = Instant::now();
+                let (began, was) = (Instant::now(), kb());
                 let r = device::call(&for_a_test(), &d, &own(&h).pin(), &own(&d), Duration::from_secs(num("FAR_WAIT")));
-                let took = began.elapsed().as_secs_f32();
+                let (took, now) = (began.elapsed().as_secs_f32(), kb());
+                let cost = format!("{}+{} kB", now.0 - was.0, now.1 - was.1);
                 let mut l = match r {
                     Ok(l) => l,
                     Err(e) => {
-                        println!("CALL {i} NO {e:?} after {took:.1}");
+                        println!("CALL {i} NO {e:?} after {took:.1} s, {cost}");
                         continue;
                     }
                 };
@@ -109,7 +116,7 @@ fn run() {
                     }
                     std::thread::sleep(Duration::from_millis(200));
                 }
-                println!("CALL {i} LINE after {took:.1} s, {back} of 25 back, worst {worst} ms, at {}, clock {}", l.home, clock());
+                println!("CALL {i} LINE after {took:.1} s, {cost}, {back} of 25 back, worst {worst} ms, at {}, clock {}", l.home, clock());
                 drop(l);
                 std::thread::sleep(Duration::from_secs(1));
             }

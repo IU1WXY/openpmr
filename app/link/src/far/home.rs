@@ -37,6 +37,8 @@ const AFTER: Duration = Duration::from_secs(600);
 /// Going round a VPN: how long the lookup nodes may take to answer there, when it is tried again after nothing came, and
 /// after it was no help.
 const ROUND: Duration = Duration::from_secs(8);
+/// So many are asked there, every 2 s until two have said the address: about 2 in 5 do.
+const PAST: usize = 16;
 const ROUND_AGAIN: Duration = Duration::from_secs(60);
 const ROUND_LATER: Duration = Duration::from_secs(600);
 
@@ -297,6 +299,7 @@ async fn pair(sh: Arc<Shared>, key: String) {
     let mut rest: Option<(std::net::Ipv4Addr, Instant)> = None;
     let round = lock(&sh.book).round();
     let (mut past, mut next_past, mut lost): (Option<(Port, Instant)>, Instant, Option<Instant>) = (None, Instant::now(), None);
+    let mut ask_past = Instant::now();
     let mut pace = tokio::time::interval(many::PACE);
     pace.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut note: Option<(Way, Instant)> = None;
@@ -485,15 +488,19 @@ async fn pair(sh: Arc<Shared>, key: String) {
                     let changes = way.as_ref().map_or(false, |w| !w.kept);
                     if ports[0].card.is_none() && changes && past.is_none() && line.is_none() && now >= next_past {
                         past = way_out().and_then(|c| open(&mut made, Some(c)).ok()).map(|p| (p, now));
-                        match &past {
-                            Some((p, _)) => meet.nodes.iter().for_each(|n| p.ask(*n, &place, heard)),
-                            None => {
-                                next_past = now + ROUND_LATER;
-                                lock(&sh.round).insert(key.clone(), Round::NoCard);
-                            }
+                        ask_past = now;
+                        if past.is_none() {
+                            next_past = now + ROUND_LATER;
+                            lock(&sh.round).insert(key.clone(), Round::NoCard);
                         }
                     }
                     if let Some((p, began)) = past.take() {
+                        if now >= ask_past {
+                            ask_past = now + Duration::from_secs(2);
+                            // before the meeting nodes are chosen, those near the place
+                            let l = if meet.nodes.is_empty() { &near } else { &meet.nodes };
+                            l.iter().take(PAST).for_each(|n| p.ask(*n, &place, heard));
+                        }
                         match p.way() {
                             Some(w) if w.kept => {
                                 say!("past the VPN: {w:?}");
