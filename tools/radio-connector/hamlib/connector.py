@@ -31,8 +31,10 @@ import time
 LONGEST = 65536
 ENDS = {signal.SIGTERM, signal.SIGINT, signal.SIGHUP}     # what a logout or a closed terminal sends to every program at once
 # A systemd unit of its own. When memory runs out the system kills a whole unit, whatever sessions are in it. systemd-run turns into
-# the program itself: the same number, the same pipes
-APART = ["systemd-run", "--user", "--scope", "--quiet", "--collect", "--slice=app.slice", "--"]
+# the program itself: the same number, the same pipes. Since systemd 254 it can fill in ${NAME} and make $$ into $ in the program's
+# words; told not to, it leaves them alone, and an older one, which doesn't know that word, ends at once
+APART = ["systemd-run", "--user", "--scope", "--quiet", "--collect", "--slice=app.slice"]
+WAYS = ([*APART, "--expand-environment=no", "--"], [*APART, "--"], [])
 HOLD = 1.0
 EVERY = 0.5             # seconds between two looks at the radio
 AGAIN = 3               # seconds before the next try when there is no radio
@@ -224,9 +226,12 @@ class Sender(threading.Thread):
     def start_guard(self):
         """In a unit of its own; where there is no systemd to give it one, only in a session of its own."""
         line = self.line
-        what = json.dumps([line.settings, line.memory, line.into, line.out]).replace("$", "\\u0024")        # systemd-run fills in $NAME
+        what = json.dumps([line.settings, line.memory, line.into, line.out]).replace("$", "\\u0024")        # for the second of WAYS
         words = [sys.executable, "-I", os.path.abspath(__file__), "--guard", what]
-        for how in (APART, []):
+        end = time.monotonic() + 3
+        for how in WAYS:
+            if how and time.monotonic() >= end:
+                continue                        # it never answered, and wouldn't the other way either
             # stdout must not be ours: Dashboard would think we are still there. It holds rigctl's pipes too, so rigctl outlives us for it
             # ENDS are held back while it starts, since a new program takes that over; guard() then ignores them
             was = signal.pthread_sigmask(signal.SIG_BLOCK, ENDS)
@@ -240,7 +245,7 @@ class Sender(threading.Thread):
             finally:
                 signal.pthread_sigmask(signal.SIG_SETMASK, was)
             # It says when it is there: until then it is still in our unit, or systemd-run waits for something
-            if not how or select.select([p.stdout], [], [], 3)[0] and p.stdout.read(1):
+            if not how or select.select([p.stdout], [], [], max(0, end - time.monotonic()))[0] and p.stdout.read(1):
                 return p
             p.kill()
             p.communicate()

@@ -62,6 +62,15 @@ def keyed(log):
     return [ln for ln in lines if not fine.fullmatch(ln) or re.search(r"\bT 1|ptt|power", ln)], len(lines)
 
 
+def names(pids):
+    """What those programs are, by their command lines."""
+    out = []
+    for pid in pids:
+        with contextlib.suppress(OSError), open(f"/proc/{pid}/cmdline", encoding="utf-8", errors="replace") as f:
+            out.append(" ".join(os.path.basename(w) for w in f.read().split("\0")[:3]).strip())
+    return "; ".join(out)
+
+
 def main():
     alone()
     kind, started = (sys.argv[1:] or ["kept"])[0], []
@@ -147,7 +156,7 @@ def main():
             c.p.wait(10)
         took = time.monotonic() - t
         time.sleep(1)
-        say("while pings come it stays; 3 s after the last it ends by itself, not with 0, and leaves nothing", here and c.p.returncode == 4 and 2.5 < took < 4.5 and not c.left(), f"{c.p.returncode} after {took:.1f} s")
+        say("while pings come it stays; 3 s after the last it ends by itself, not with 0, and leaves nothing", here and c.p.returncode == 4 and 2.5 < took < 4.5 and not c.left(), f"{c.p.returncode} after {took:.1f} s, the last ping " + ("answered" if here else "not answered in 1 s") + f", left: {names(c.left()) or None}")
         c.end()
 
         wrong, n = keyed(log)

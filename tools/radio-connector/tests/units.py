@@ -3,6 +3,7 @@ No radio and no rigctl here: the guards are never told that something sends.
 Usage: python3 units.py [FOLDER of the connector] [how many, 100 without it]"""
 import importlib.util
 import os
+import shutil
 import signal
 import statistics
 import subprocess
@@ -61,11 +62,38 @@ def there(name):
     return subprocess.run(["systemctl", "--user", "show", "-p", "LoadState", "--value", name], capture_output=True, text=True).stdout.strip() != "not-found"
 
 
+def words(kind, script):
+    """The words that start_guard gives systemd-run, and whether the guard got a unit. `script` stands before the real one."""
+    with tempfile.TemporaryDirectory(prefix="units-") as d:
+        with open(f"{d}/systemd-run", "w") as f:
+            f.write(f'#!/bin/sh\necho "$*" >> {d}/words\n{script}\nexec {shutil.which("systemd-run")} "$@"\n')
+        os.chmod(f"{d}/systemd-run", 0o700)
+        os.environ["PATH"] = f"{d}:{PATH}"
+        try:
+            p, _ = guard(DOLLARS)
+        finally:
+            os.environ["PATH"] = PATH
+        with open(f"/proc/{p.pid}/cmdline", encoding="utf-8") as f:
+            has = f.read().split("\0")                 # nothing at all in a guard that has ended
+        got = connector.json.loads(has[-2])[0]["more"] if "--guard" in has else None
+        name, bad = check.unit(p.pid), over(p)
+        with open(f"{d}/words", encoding="utf-8") as f:
+            asked = ["--expand-environment=no" in ln.split(" -- ")[0].split() for ln in f]
+    return bool(name), got == DOLLARS and not bad, asked
+
+
+# systemd-run without --expand-environment=no makes the second and the third into something else, and the last where it stands alone
+DOLLARS = "a$HOME ${HOME} $$ $HOME"
+
+
 def many():
-    p, _ = guard("$HOME")
-    with open(f"/proc/{p.pid}/cmdline", encoding="utf-8") as f:
-        got = connector.json.loads(f.read().split("\0")[-2])[0]["more"]
-    say(got == "$HOME" and not over(p), f"a setting with a $ comes to the guard as {got}")
+    unit, same, asked = words("the one here", "")
+    say(unit and same and asked[0], "systemd-run is asked first to leave a $ alone; " + ("the guard has a unit" if unit else "NO unit") + f", and a setting with {DOLLARS} comes " + ("as it is" if same else "CHANGED"))
+    # as one older than systemd 254 does it
+    unit, same, asked = words("older", 'case " $* " in *" --expand-environment"*) echo "unrecognized option" >&2; exit 1;; esac')
+    say(unit and same and asked == [True, False], "one that doesn't know that word: " + ("the guard has a unit" if unit else "the guard has NO unit") + " all the same, and the setting comes " + ("as it is" if same else "CHANGED"))
+    p = subprocess.run(check.apart(["printf", "%s|", *DOLLARS.split()]), capture_output=True, text=True)
+    say(p.stdout == DOLLARS.replace(" ", "|") + "|", f"check.py starts a connector with those words as they are: {p.stdout or p.stderr}")
     names, took, bad, lived = [], [], None, 0
     for _ in range(MANY):
         p, t = guard()

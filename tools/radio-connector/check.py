@@ -51,7 +51,7 @@ PLACE = 12.3456, -123.4567      # handed to the connector as "ours": it must nev
 
 BAND = "7000000-7300000"
 # A systemd unit of its own, as Dashboard starts it. At a logout the system stops every unit; when memory runs out it kills one, whole
-APART = ["systemd-run", "--user", "--scope", "--quiet", "--collect", "--slice=app.slice", "--"]
+APART = ["systemd-run", "--user", "--scope", "--quiet", "--collect", "--slice=app.slice"]
 KEEP = tempfile.mkdtemp(prefix="radio-connector-")                  # the folder a connector may keep things in; mode 0700
 atexit.register(shutil.rmtree, KEEP, True)
 
@@ -152,11 +152,21 @@ def shape(m):
 
 @functools.cache
 def units():
-    """Is there a systemd that gives a program a unit of its own? Tried once."""
-    try:
-        return subprocess.run([*APART, "true"], stdin=subprocess.DEVNULL, capture_output=True, timeout=5).returncode == 0
-    except (OSError, subprocess.SubprocessError):
-        return False
+    """The words before a program that give it a systemd unit of its own, or none where no systemd does. Tried once. Since systemd 254
+    it can be told to leave a $ in the program's words alone; an older one doesn't know that word."""
+    for how in ([*APART, "--expand-environment=no", "--"], [*APART, "--"]):
+        try:
+            if subprocess.run([*how, "true"], stdin=subprocess.DEVNULL, capture_output=True, timeout=5).returncode == 0:
+                return how
+        except (OSError, subprocess.SubprocessError):
+            return []
+    return []
+
+
+def apart(run):
+    """That program's words, with those for a unit of its own before them. One with a $ goes without where it can't be left alone."""
+    how = units()
+    return [*how, *run] if "--expand-environment=no" in how or "$" not in "".join(run) else run
 
 
 def unit(pid):
@@ -183,11 +193,10 @@ class Talk:
         self.over = False                                           # end() was called
         self.err = tempfile.TemporaryFile()
         run = about["run"] + (about["listen"] if listen else [])
-        # A program that isn't there is started as it is, so that starting it says so; and systemd-run would fill in $NAME
+        # A program that isn't there is started as it is, so that starting it says so
         there = os.access(os.path.join(folder, run[0]), os.X_OK) if os.sep in run[0] else shutil.which(run[0])
-        there = there and "$" not in "".join(run)
         self.unit = ""                                              # its own unit, once it was struck in it
-        self.p = subprocess.Popen([*APART, *run] if there and units() else run, cwd=folder, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.err,
+        self.p = subprocess.Popen(apart(run) if there else run, cwd=folder, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.err,
                                   env={**os.environ, "RADIO_CONNECTOR_CHECK": self.mark}, start_new_session=True)
         try:
             fcntl.fcntl(self.p.stdout, 1031, 4096)                  # Linux: a small pipe, so a full one is quickly reached
