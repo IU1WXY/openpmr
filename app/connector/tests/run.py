@@ -591,6 +591,17 @@ def sound(a):
             top = max(sum(1 for x, m in c.got if m["type"] == "sound" and s <= x < s + 1) for s in range(int(t0) - 4, int(t0)))
         r.ok(top <= 60, f"what was missed isn't played in a rush: {top} frames in a second at most")
 
+    for order in ("cut", "remove", "off", "close"):
+        with Row(f"the sound, and the device ended at home: {order}", a) as r:
+            c = r.paired(tune=False)
+            listen(r, c, 2)
+            t0 = time.monotonic()
+            r.home.do(order)
+            time.sleep(2)
+            e = Ear(r, c, t0)
+            r.ok(not e.at or e.at[-1] - t0 < 0.5, f"silent after {(e.at or [t0])[-1] - t0:.2f} s, 0.12 s of it the way")
+            r.ok(told(r) == 0, "and the radio is told to stop")
+
     with Row("the sound on the cable", a, home=False) as r:
         c = r.talk()
         c.radio()
