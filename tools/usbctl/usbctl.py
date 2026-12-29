@@ -75,10 +75,11 @@ LINK_TO_CAT = dict(rx.CAT_MODES)                     # link STATE mode -> CAT mo
 CAT_TO_LINK = {c: s for s, c in LINK_TO_CAT.items()}
 RIG_MODES = {"USB": 0, "LSB": 1, "CWR": 2, "CW": 3, "AM": 4, "WFM": 5, "FM": 6, "PKTUSB": 7}   # tools/catsim/hamlib.sh
 CAT_FM = 6                       # CAT_M_NFM
-# What CAT 0x0A reads back as (firmware/cat/cat_dispatch.c:100-112, cat_rsel_to_cat :126-130): CW-L (3) sets CW
-# and reads back as CW-R (2), CW having no side (docs/protocol.md:132); WFM (5), PKT (8), DMR (9) and anything
+# What CAT 0x0A reads back as (firmware/cat/cat_dispatch.c, cat_rsel_from_cat, _to_cat and cat_cw_answer): CW-R (2) and
+# CW-L (3) both set the radio's one CW, read back by the code it was told on the same wire (docs/protocol.md); WFM (5), PKT (8), DMR (9) and anything
 # past it are no radio mode (cat_dispatch.c:110): the mode is left as it was.
-CAT_READS = {0: 0, 1: 1, 2: 2, 3: 2, 4: 4, 6: 6, 7: 7}
+CAT_READS = {0: 0, 1: 1, 2: 2, 3: 3, 4: 4, 6: 6, 7: 7}
+CW_CODES = (2, 3)                # one mode: a wire that wasn't told CW itself reads 2, or 3 if it was told so before
 REGION = 433                     # read only here (SET_GET): never set by this runner
 RANGE_REGIONAL = 1               # TXP_RANGE_REGIONAL (firmware/txpolicy/txpolicy.h:74): refused with no region
                                  # (txpolicy.c:27-29), answered ERROR 3 (pmr171_uiapps_glue.c:1117-1126)
@@ -1153,7 +1154,9 @@ def row_R2(ctx):
                 for where, (_, m) in read_all(ctx).items():
                     if where == "probe" or (where == "link" and want not in CAT_TO_LINK):
                         continue
-                    good &= bool(ctx.rec(path, f"mode read by {where}", v, m, m == want))
+                    same_wire = (where == "link") == (path == "link")
+                    good &= bool(ctx.rec(path, f"mode read by {where}", v, m,
+                                         m == want or (not same_wire and want in CW_CODES and m in CW_CODES)))
                 ok, n = ok + good, n + 1
     finally:
         restore(ctx, s0)

@@ -1847,6 +1847,7 @@ static BandInfo band2 = { .band_mode = 2 };                        /* 2 m */
 static int mode_refused = -1;                                       /* a mode the radio has off */
 static uint32_t freq_delta(void) { return 0; }
 static vfo_name_t get_active_vfo(void) { return is_vfo_b() ? VFO_B : VFO_A; }
+static void Pmr171Cat_CwTold(int link, int b, uint8_t code) { (void)link; (void)b; (void)code; }   /* test_modeset_glue */
 static void Pmr171Cat_ModeNow(uint8_t mode, struct cat_rsel *m) { m->mode = mode; }
 static uint8_t Pmr171Cat_ModeDemod(uint8_t m) { return m; }
 static bool cat_rsel_from_cat(uint8_t m, struct cat_rsel *r) { if (m > DEMOD_DIGI) return false; r->mode = m; return true; }

@@ -75,11 +75,11 @@ static txp_mode_t txp_mode(uint8_t m)
 }
 
 static void op_freq(uint32_t a, uint32_t b) { r.fa = a; r.fb = b; ev("FREQ %u %u", (unsigned)a, (unsigned)b); }
-/* the radio's own rule (cat_dispatch.c): CW-L sets CW, and WFM, PKT, DMR and anything past DMR keep the mode */
+/* the radio's own rule (cat_dispatch.c): CW-R and CW-L set CW and read back as told, and WFM, PKT, DMR and anything past DMR keep the mode */
 static void set_mode(uint8_t v, uint8_t *m)
 {
     struct cat_rsel s = {0};
-    if (cat_rsel_from_cat(v, &s)) *m = cat_rsel_to_cat(&s);
+    if (cat_rsel_from_cat(v, &s)) *m = cat_cw_answer(v, cat_rsel_to_cat(&s));
 }
 static void op_mode(uint8_t a, uint8_t b)
 {
