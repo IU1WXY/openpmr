@@ -167,7 +167,7 @@ pub fn unpack(m: &[u8]) -> Option<(u16, u32, Vec<&[u8]>)> {
 /// The buffer at the start, at its least, and at its most, in ms behind the quickest frame.
 const START: f64 = 100.0;
 const LEAST: f64 = 60.0;
-pub const MOST: f64 = 600.0;
+pub const MOST: f64 = 800.0;
 /// Kept over the slowest frame of the last minute; and this much more is too much, and is taken out.
 const MARGIN: f64 = 20.0;
 const TOO_MUCH: f64 = 40.0;
