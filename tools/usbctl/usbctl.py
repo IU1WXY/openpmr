@@ -2426,7 +2426,8 @@ CHECK_WHY = {76: "TX is off here because of stray signals: Settings, Transmit ha
              79: "too little power on this frequency for a bad SWR to show",
              80: "70 cm sends the microphone's sound only: set the TX audio source to the microphone",
              81: "70 cm keys in narrow FM only: turn the 5 kHz deviation off",
-             83: "the Watt protection limit is under the least power this band sends: raise the limit, or use another band"}   # the TX check's, where the number needs words
+             83: "the Watt protection limit is under the least power this band sends: raise the limit, or use another band",
+             85: "the power meter's rest isn't read on this band yet, or isn't steady: wait a second, then key again"}   # the TX check's, where the number needs words
 
 
 def ptt_why(p):
