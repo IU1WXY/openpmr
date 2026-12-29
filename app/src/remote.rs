@@ -6,7 +6,7 @@
 //! holds it to `hub::remote_rule`: listening, tuning, and ending what is sent, never sending. Pairing is a code of 8 digits through SPAKE2,
 //! bound to the TLS session it runs in. A connection that closes, stalls or falls behind is dropped, and the hub takes
 //! back all it held.
-use crate::hub::{frame, t, Decoder, Delivery, Frame, Hub, Level, Sink, Slot};
+use crate::hub::{frame, t, Clock, Decoder, Delivery, Frame, Hub, Level, Sink, Slot};
 use ring::digest::{digest, SHA256};
 use ring::rand::{SecureRandom, SystemRandom};
 use ring::{hkdf, hmac};
@@ -261,12 +261,13 @@ pub struct Config {
     pub bind: SocketAddr,
     /// Unix seconds now (the tests move it).
     pub wall: Arc<dyn Fn() -> u64 + Send + Sync>,
+    /// The clock of a code's life, the back-offs and `idle` (the tests move it).
+    pub clock: Clock,
     /// The pairing records, one store for every start of the server (the app's `Remotes`); None: loaded from `dir`.
     pub store: Option<Arc<Mutex<PairStore>>>,
     /// The first back-off of an address after a failure (zero: none); see `BACKOFF_MAX`.
     pub backoff: Duration,
     pub idle: Duration,
-    pub code_life: Duration,
 }
 
 impl Config {
@@ -275,10 +276,10 @@ impl Config {
             dir,
             bind,
             wall: Arc::new(|| SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)),
+            clock: Arc::new(Instant::now),
             store: None,
             backoff: Duration::from_secs(5),
             idle: IDLE,
-            code_life: CODE_LIFE,
         }
     }
 }
@@ -445,14 +446,14 @@ impl Write for Timed {
 
 impl Shared {
     /// Whether `ip` is still waiting out its back-off.
-    fn backed_off(&self, ip: IpAddr) -> bool { lock(&self.failed).get(&ip).map_or(false, |f| Instant::now() < f.1) }
+    fn backed_off(&self, ip: IpAddr) -> bool { lock(&self.failed).get(&ip).map_or(false, |f| (self.cfg.clock)() < f.1) }
     /// A failed pairing from `ip`: it waits `backoff`, doubled for each failure since its last success, at most
     /// `BACKOFF_MAX`.
     fn fail(&self, ip: IpAddr) {
         if self.cfg.backoff.is_zero() {
             return;
         }
-        let now = Instant::now();
+        let now = (self.cfg.clock)();
         let mut g = lock(&self.failed);
         g.retain(|_, f| now < f.1 + BACKOFF_MAX);
         let n = g.get(&ip).map_or(0, |f| f.0) + 1;
@@ -469,13 +470,13 @@ impl Shared {
             *g
         };
         *lock(&self.fate) = "";
-        *lock(&self.code) = Some(Code { digits, until: Instant::now() + self.cfg.code_life, left: CODE_TRIES, no });
+        *lock(&self.code) = Some(Code { digits, until: (self.cfg.clock)() + CODE_LIFE, left: CODE_TRIES, no });
         Ok(())
     }
     /// The code on show, its time checked.
     fn code(&self) -> MutexGuard<'_, Option<Code>> {
         let mut g = lock(&self.code);
-        if g.as_ref().map_or(false, |c| Instant::now() >= c.until) {
+        if g.as_ref().map_or(false, |c| (self.cfg.clock)() >= c.until) {
             *g = None;
             *lock(&self.fate) = "old";
         }
@@ -617,7 +618,7 @@ impl Server {
     pub fn drop_code(&self) { *lock(&self.sh.code) = None; }
     /// The code on show with the seconds it has left, and what became of the last one.
     pub fn code(&self) -> (Option<(String, u64)>, &'static str) {
-        let c = self.sh.code().as_ref().map(|c| (c.digits.clone(), c.until.saturating_duration_since(Instant::now()).as_secs()));
+        let c = self.sh.code().as_ref().map(|c| (c.digits.clone(), c.until.saturating_duration_since((self.sh.cfg.clock)()).as_secs()));
         (c, *lock(&self.sh.fate))
     }
     /// Ends the sessions of these keys now, each with `why` as its last word. Called with the store held, so no hello
@@ -985,7 +986,7 @@ fn serve(seat: &Seat, tls: Arc<ServerConfig>, tcp: TcpStream) {
 
 /// Frames both ways until the device goes, stalls for `Config::idle`, falls behind, or is ended from here; its last word.
 fn pump(ws: &mut WebSocket<Tls>, hub: &Hub, id: u32, out: &Outbox, end: &Mutex<Option<&'static str>>, sh: &Shared) -> &'static str {
-    let (mut heard, mut at, mut room) = (Instant::now(), Instant::now(), BURST);
+    let (mut heard, mut at, mut room) = ((sh.cfg.clock)(), Instant::now(), BURST);
     loop {
         if let Some(why) = *lock(end) {
             return why;
@@ -1002,9 +1003,10 @@ fn pump(ws: &mut WebSocket<Tls>, hub: &Hub, id: u32, out: &Outbox, end: &Mutex<O
             ws.get_ref().sock.look.set(Some(Instant::now() + LOOK));
             match read(ws) {
                 Ok(Some(Message::Binary(b))) => {
-                    heard = Instant::now();
+                    heard = (sh.cfg.clock)();
                     let Some(f) = one_frame(&b) else { return "" };
-                    let asks = matches!(f.ty, t::STATE_GET | t::SET_GET | t::MEM_GET | t::CHAN_INFO_GET | t::CHAN_READ);
+                    // With nobody else on a stream, each start and stop of it goes on to the radio too.
+                    let asks = matches!(f.ty, t::STATE_GET | t::SET_GET | t::MEM_GET | t::CHAN_INFO_GET | t::CHAN_READ | t::SUBSCRIBE);
                     room -= if asks { READ_COST } else { 1.0 };
                     if let (t::SUBSCRIBE, [stream @ 1..=4, rate, _, _]) = (f.ty, &f.payload[..]) {
                         out.wants(*stream, *rate != 0);
@@ -1017,14 +1019,14 @@ fn pump(ws: &mut WebSocket<Tls>, hub: &Hub, id: u32, out: &Outbox, end: &Mutex<O
                     }
                 }
                 Ok(Some(Message::Ping(_) | Message::Pong(_))) => {
-                    heard = Instant::now();
+                    heard = (sh.cfg.clock)();
                     room -= 1.0;
                 }
                 Ok(Some(_)) | Err(()) => return "",
                 Ok(None) => {}
             }
         }
-        if heard.elapsed() >= sh.cfg.idle {
+        if (sh.cfg.clock)().saturating_duration_since(heard) >= sh.cfg.idle {
             return "";
         }
         for _ in 0..BATCH {

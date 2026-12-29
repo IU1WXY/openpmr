@@ -206,14 +206,15 @@ fn an_update_goes_on_alone_with_a_device_that_asks_all_the_time() {
 #[test]
 fn a_message_in_endless_pieces_ends_with_the_line() {
     let rig = Rig::new();
-    let mut c = rig.cfg();
-    c.idle = S(1);
-    let s = Server::start(rig.slot(), c).unwrap();
+    let s = rig.server();
     let mut d = paired(&s, Level::Listen);
     raw_ws(&mut d, &[0x02, 0x80, 0, 0, 0, 0]).unwrap();
+    let sent = Arc::new(AtomicU64::new(0));
+    let n = sent.clone();
     let th = std::thread::spawn(move || {
         let t0 = Instant::now();
-        while t0.elapsed() < S(6) {
+        while t0.elapsed() < W * 2 {
+            n.fetch_add(1, Ordering::Relaxed);
             if raw_ws(&mut d, &[0x00, 0x80, 0, 0, 0, 0]).is_err() {
                 return true;
             }
@@ -221,6 +222,8 @@ fn a_message_in_endless_pieces_ends_with_the_line() {
         }
         false
     });
+    assert!(soon(|| sent.load(Ordering::Relaxed) > 100));
+    rig.later(IDLE);
     assert!(soon(|| s.conns() == 0), "the idle limit");
     assert!(th.join().unwrap());
 }
@@ -260,8 +263,9 @@ fn a_paired_device_gets_a_seat_whatever_strangers_or_a_cut_device_hold() {
     s.end(&|_| true, "cut");
     assert!(soon(|| s.conns() == 0));
     // a cut device's lines count against its address, as a stranger's
-    let cut: Vec<Remote> = (0..24).filter_map(|_| Remote::connect(s.addr(), Some(&s.pin()), &bad).ok()).collect();
-    assert!(cut.len() <= MAX_STRANGERS, "{}", cut.len());
+    // (counted at the server: on a slow computer the first are past their 5 s before the last come)
+    let cut: Vec<_> = (0..24).map(|_| (Remote::connect(s.addr(), Some(&s.pin()), &bad).ok(), s.conns())).collect();
+    assert!(cut.iter().all(|c| c.1 <= MAX_STRANGERS), "{:?}", cut.iter().map(|c| c.1).collect::<Vec<_>>());
     drop(cut);
     assert!(soon(|| s.conns() == 0));
     let mut held = Vec::new();
