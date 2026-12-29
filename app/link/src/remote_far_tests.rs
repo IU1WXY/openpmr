@@ -198,6 +198,16 @@ fn the_addresses_at_home_come_first_and_then_the_line_from_away() {
     assert!(r.away && steps.len() == 2 && steps[1].1 == Step::Away(device::longest()) && steps[1].0 < 1.0, "{steps:?}");
     assert!(p.r.status(&p.h.0).unwrap().devices[0].here, "the link inside is past its hello");
     closed(r);
+    // paired by a text, it has no address at home: nobody is told of a look there
+    let (r, steps, _) = p.reach("", &Stop::default());
+    let r = r.unwrap_or_else(|f| panic!("{f:?}"));
+    assert!(r.away && steps == [(steps[0].0, Step::Away(device::longest()))], "{steps:?}");
+    closed(r);
+    let told = |who: &str| std::fs::read_to_string(if who == "home" { &p.h.0 } else { &p.d.0 }.join(crate::far::tries::FILE)).unwrap();
+    for who in ["home", "device"] {
+        let l = told(who);
+        assert!(l.lines().count() == 2 && l.lines().all(|l| l.contains("; a line after ")) && !l.contains("127.0"), "{who}: {l}");
+    }
     // somebody there who says nothing: 1.5 s ahead, no more
     let mute = TcpListener::bind("127.0.0.1:0").unwrap();
     let (r, steps, _) = p.reach(&mute.local_addr().unwrap().to_string(), &Stop::default());

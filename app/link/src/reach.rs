@@ -154,16 +154,20 @@ pub fn reach(h: &Home, own: &Own, dir: &Path, away: bool, stop: &Stop, step: &dy
         Ok(_) => return road::line(&h.address, &h.pin, own),
         Err(_) => return road::line(&h.address, &h.pin, own).map_err(|f| if f.again { later(format!("{} {UNREAD}", f.why)) } else { f }),
     };
-    step(Step::Home(AHEAD));
+    // paired by a text and never at home: there is no address to look at first
+    let none = h.address.trim().is_empty();
+    if !none {
+        step(Step::Home(AHEAD));
+    }
     let (tx, rx) = channel();
     let side = || Side { halt: Arc::default(), go: None };
     let mut both = Both([side(), side()]);
-    {
+    if !none {
         let (h, own) = (h.clone(), own.clone());
         begin(HOME, &mut both.0[HOME], &tx, Box::new(move |halt| Ok((road::at_home(&h.address, &h.pin, &own, &|a| dial(a, halt))?, None))))?;
     }
     let began = Instant::now();
-    let (mut looks, mut first, mut faults): (bool, Option<usize>, [Option<Fault>; 2]) = (false, None, [None, None]);
+    let (mut looks, mut first, mut faults): (bool, Option<usize>, [Option<Fault>; 2]) = (false, None, [none.then(|| later(NOWHERE)), None]);
     loop {
         if stop.load(Ordering::SeqCst) {
             return Err(never(STOPPED));

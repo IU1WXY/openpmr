@@ -925,9 +925,10 @@ fn a_device_without_a_socket_is_told_of_and_tried_again() {
 /// Which of the home's words may go all the way (the lab's both-open: far-lab.sh).
 #[test]
 fn the_homes_first_words_are_short_until_the_device_had_time_to_speak() {
+    let d = Dir::new();
     let way = |kept| Way { ip: [36, 0, 0, 1].into(), ports: vec![4000], kept };
     let t = Instant::now();
-    let c = |kept| Call { number: 1, ways: vec![way(kept)], began: t, until: t + CALL, renewed: false, shy: None, heard: vec![] };
+    let c = |kept| Call { number: 1, ways: vec![way(kept)], began: t, until: t + CALL, renewed: false, shy: None, heard: vec![], tale: Tale::new(&d.0, "home", 0), tried: 0 };
     let at = |s| t + Duration::from_secs(s);
     assert!(c(true).short(1, Some(&way(true)), at(0)) && c(true).short(1, None, at(11)));
     assert!(!c(true).short(1, Some(&way(true)), at(12)), "a router that no short word opens gets full ones in time");

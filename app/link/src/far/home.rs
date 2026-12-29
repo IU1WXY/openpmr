@@ -5,6 +5,7 @@ use super::book::{Book, Handed, Pair, DEVICES, HAND};
 use super::lookup::Lookup;
 use super::many::{self, Search, Turn};
 use super::port::{choose, expect, places, Got, Meet, Port};
+use super::tries::Tale;
 use super::record::{Keys, Note, Say, Side, Way};
 use super::{day, gate, lock, pipe, quic, Allowed, Clock};
 use crate::remote::Own;
@@ -337,8 +338,17 @@ struct Call {
     /// The second port, while its words are short ones, and the ports at which the device was heard.
     shy: Option<u32>,
     heard: Vec<u32>,
+    /// The try's line in the file, and how many ports were tried.
+    tale: Tale,
+    tried: u32,
 }
 impl Call {
+    fn over(mut self, why: &str) {
+        if self.tried > 0 {
+            self.tale.say(format!("{} ports of the device tried", self.tried));
+        }
+        self.tale.over(why);
+    }
     /// Whether port `no`, whose way is `mine`, speaks so that only this end's router hears it. An end whose port changes gets
     /// full words at once: there nothing is lost by them, and they may be the only ones that get in.
     fn short(&self, no: u32, mine: Option<&Way>, now: Instant) -> bool {
@@ -467,8 +477,11 @@ async fn pair(sh: Arc<Shared>, key: String) {
                     if door.as_ref().and_then(|d| d.quiet(&key)).map_or(false, |q| q < HEARD) {
                         continue;
                     }
-                    match (door, s.next(now), &call) {
-                        (Some(d), Some(a), Some(c)) => d.send(a, &mine.word(c.number)),
+                    match (door, s.next(now), &mut call) {
+                        (Some(d), Some(a), Some(c)) => {
+                            c.tried += 1;
+                            d.send(a, &mine.word(c.number));
+                        }
                         _ => {
                             say!("search over after {:?}", s.began().elapsed());
                             rest.push((s.ip(), s.began()));
@@ -508,6 +521,7 @@ async fn pair(sh: Arc<Shared>, key: String) {
             Some(News::Port(Got::Word { no, from, number })) => {
                 say!("port {no}: word {number} from {from}");
                 if let Some(c) = call.as_mut().filter(|c| !c.heard.contains(&no)) {
+                    c.tale.step("device heard at");
                     c.heard.push(no);
                 }
                 if let Some(p) = ports.iter().find(|p| p.no == no) {
@@ -549,12 +563,25 @@ async fn pair(sh: Arc<Shared>, key: String) {
                         }
                         // a device that has heard nothing leaves its call again: from the same address that is one call
                         let same = |c: &Call| c.ways.iter().map(|w| w.ip).eq(x.ways.iter().map(|w| w.ip));
-                        let (began, renewed, shy, spoke) = call.take().filter(same).map_or((now, false, None, vec![]), |c| (c.began, c.renewed, c.shy, c.heard));
+                        let was = match call.take() {
+                            Some(c) if same(&c) => Some(c),
+                            Some(c) => {
+                                c.over("the device calls from another place: ended");
+                                None
+                            }
+                            None => None,
+                        };
                         // the device is somewhere else now: nobody is left at the old address
                         if let Some((_, s)) = search.take_if(|(_, s)| x.ways.iter().all(|w| w.ip != s.ip())) {
                             rest.push((s.ip(), s.began()));
                         }
-                        call = Some(Call { number: n, ways: x.ways, began, until: now + CALL, renewed, shy, heard: spoke });
+                        let mut c = was.unwrap_or_else(|| Call { number: n, ways: vec![], began: now, until: now, renewed: false, shy: None, heard: vec![],
+                            tale: Tale::new(lock(&sh.book).dir(), "home: a device calls", sh.clock.now()), tried: 0 });
+                        if !x.ways.iter().all(|w| w.kept) {
+                            c.tale.step("the device's port changes, seen at");
+                        }
+                        (c.number, c.ways, c.until) = (n, x.ways, now + CALL);
+                        call = Some(c);
                     }
                     Rung::Unwritten => {
                         say!("a call that can't be written down");
@@ -573,7 +600,8 @@ async fn pair(sh: Arc<Shared>, key: String) {
             }
             Some(News::Line { no, c, send, recv }) => {
                 say!("line at port {no} from {}", c.remote_address());
-                (call, search) = (None, None);
+                call.take().into_iter().for_each(|c| c.over("a line"));
+                search = None;
                 rest.clear();
                 let before = line.take().map(|(_, old, gone)| {
                     old.close(0u32.into(), b"");
@@ -640,9 +668,10 @@ async fn pair(sh: Arc<Shared>, key: String) {
                 }
                 if let Some(c) = &mut call {
                     let old = now.duration_since(c.began);
+                    c.tale.port(ports[0].way().as_ref());
                     if now >= c.until {
                         rest.extend(search.take().map(|(_, s)| (s.ip(), s.began())));
-                        call = None;
+                        call.take().into_iter().for_each(|c| c.over("the device was not reached: given up"));
                         ports.truncate(1);
                     } else {
                         // another port here is no help to a device whose own port changes, and would mislead its many
@@ -653,6 +682,9 @@ async fn pair(sh: Arc<Shared>, key: String) {
                         if let Some(w) = c.ways.first().filter(|_| tries && steady && search.is_none()).filter(rested) {
                             search = Turn::take(&sh.turn).and_then(|t| Search::new(w, t, now).ok()).map(|s| (ports[0].no, s));
                             say!("search begins: {}", search.is_some());
+                            if search.is_some() {
+                                c.tale.step("search begun at");
+                            }
                         }
                         if old >= RENEW && !c.renewed && !tries {
                             c.renewed = true;

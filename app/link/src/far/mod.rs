@@ -25,6 +25,7 @@ pub mod port;
 pub mod question;
 pub mod quic;
 pub mod record;
+pub mod tries;
 
 /// Stays false until the security review is through and the owner says yes.
 pub const FAR: bool = false;

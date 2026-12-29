@@ -4,6 +4,7 @@ use super::lookup::Lookup;
 use super::many::{self, Hit};
 use super::port::{expect, places, Got, Meet, Port};
 use super::record::{Keys, Note, Say, Side, Way};
+use super::tries::Tale;
 use super::{day, gate, gate::Place, lock, outside, pipe, quic, Allowed, Clock, DAY};
 use crate::remote::Own;
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpStream};
@@ -123,7 +124,16 @@ type Told = SyncSender<Result<(TcpStream, SocketAddr), No>>;
 
 async fn run(ok: Allowed, book: Book, pin: String, own: Own, how: (Duration, bool, Clock), tell: Told) {
     let time = how.2.clone();
-    let r = find(&ok, book, &pin, &own, how).await;
+    let mut tale = Tale::new(book.dir(), "device", time.now());
+    let r = find(&ok, book, &pin, &own, how, &mut tale).await;
+    tale.over(match &r {
+        Ok(_) => "a line",
+        Err(No::Pair) => "this device can't read or write its file: given up",
+        Err(No::Lookup) => "no lookup node answered: given up",
+        Err(No::Said(_)) => "the home says that it is turned off",
+        Err(No::Line) => "the home was not heard: given up",
+        Err(No::Stopped) => "stopped",
+    });
     let (_port, book, c, send, recv) = match r {
         Ok(l) => l,
         Err(no) => return drop(tell.send(Err(no))),
@@ -186,7 +196,7 @@ async fn note(l: &Lookup, secret: &[u8; 32], at: i64, heard: i64, read: bool) ->
 
 type Found = (Port, Mutex<Book>, quinn::Connection, quinn::SendStream, quinn::RecvStream);
 
-async fn find(ok: &Allowed, mut book: Book, pin: &str, own: &Own, (wait, many, time): (Duration, bool, Clock)) -> Result<Found, No> {
+async fn find(ok: &Allowed, mut book: Book, pin: &str, own: &Own, (wait, many, time): (Duration, bool, Clock), tale: &mut Tale) -> Result<Found, No> {
     let mut p = book.get(pin).cloned().ok_or(No::Pair)?;
     let now = time.now();
     // the day whose places are used: this clock's, until the home's note shows another
@@ -304,6 +314,7 @@ async fn find(ok: &Allowed, mut book: Book, pin: &str, own: &Own, (wait, many, t
         let nobody = !wide && matches!(&news, Some(News::Near(_, l)) if l.is_empty());
         if !spoken && (nobody || (silent && if answer { !back } else { !wide && answers == 0 })) {
             say!("{}", if answer { "the network is back" } else { "nobody answers: all nodes" });
+            tale.step(if answer { "the network is back at" } else { "no lookup node had answered by" });
             (walks, look) = (JoinSet::new(), None);
             (ltx, lrx) = mpsc::channel(64);
             start(&mut walks, &ltx, if answer && some { FIRST } else { usize::MAX });
@@ -330,6 +341,7 @@ async fn find(ok: &Allowed, mut book: Book, pin: &str, own: &Own, (wait, many, t
             Some(News::Port(Got::Word { no: 0, from, .. })) => {
                 say!("word from {from}");
                 spoken = true;
+                tale.step("home heard at");
                 if !greeted.contains(&(0, from)) && greeted.len() < 4 {
                     greeted.push((0, from));
                     greet(&mut jobs, 0, &port.end, greeting.clone(), from);
@@ -338,6 +350,7 @@ async fn find(ok: &Allowed, mut book: Book, pin: &str, own: &Own, (wait, many, t
             // that socket goes to QUIC. The home is told at once, so that it stops trying
             Some(News::Hit(Hit(s, from))) => {
                 spoken = true;
+                tale.step("home heard at one of many ports at");
                 let no = hits.len() as u32 + 1;
                 say!("hit {no} from {from}");
                 if let Some((q, c)) = (hits.len() < 4).then(|| open(s, no).ok()).flatten() {
@@ -415,6 +428,7 @@ async fn find(ok: &Allowed, mut book: Book, pin: &str, own: &Own, (wait, many, t
                             (leaving, left, fetching, fetched) = (false, None, None, Some(Instant::now()));
                             seen.push(at);
                         }
+                        tale.step("home's note found at");
                         homes.extend(places(&note.ways));
                         say!("home at {:?}", note.ways);
                         homes = homes.split_off(homes.len().saturating_sub(3));
@@ -440,6 +454,7 @@ async fn find(ok: &Allowed, mut book: Book, pin: &str, own: &Own, (wait, many, t
                     left = None;
                 } else {
                     unheard = Some(Instant::now());
+                    tale.step("call left at");
                 }
             }
             None => {
@@ -460,6 +475,7 @@ async fn find(ok: &Allowed, mut book: Book, pin: &str, own: &Own, (wait, many, t
                 let changes = left.as_ref().map_or(false, |w| !w.kept);
                 if many && socks.is_none() && !leaving && changes && old >= wait && !aim.borrow().ip().is_unspecified() {
                     say!("many ports to {}", *aim.borrow());
+                    tale.step("many ports opened at");
                     let (ok2, home, word, router2) = (ok.clone(), *aim.borrow(), mine.word(number), router.clone());
                     jobs.spawn(async move {
                         let yes = many::answers_itself(&ok2, home, &word).await;
@@ -478,6 +494,7 @@ async fn find(ok: &Allowed, mut book: Book, pin: &str, own: &Own, (wait, many, t
                 }
             }
         }
+        tale.port(port.way().as_ref());
         let Some(l) = &look else { continue };
         if !walking && (poor || (answers < 3 && old >= Duration::from_secs(3))) {
             walking = true;

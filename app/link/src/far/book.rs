@@ -111,6 +111,7 @@ impl Book {
         }
         Ok(Book { page, path })
     }
+    pub fn dir(&self) -> &Path { self.path.parent().unwrap_or(Path::new("")) }
     pub fn pairs(&self) -> &[Pair] { &self.page.pairs }
     pub fn get(&self, key: &str) -> Option<&Pair> { self.page.pairs.iter().find(|p| p.key == key) }
     pub fn known(&self) -> &[SocketAddrV4] { &self.page.known }
