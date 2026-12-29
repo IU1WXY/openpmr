@@ -136,7 +136,7 @@ While a device is connected, every page of the app says who. Turn the knob or ch
 
 This part isn't in the app yet. It is written and switched off, and this section says how it will work once it is on, on Linux first. Windows is planned and has never been tried. <!-- far::FAR -->
 
-The app at home gets a tick for each device, "May connect from away". It is off until you set it, and only a device paired with a version that has this can have it. From then on Connect on that device looks for the radio on the network it is on, and after 1.5 seconds from away as well. That takes about a minute at the most. The computer at home has to be on and awake, with the app open and sharing on.
+The app at home gets a tick for each device, "May connect from away". It is off until you set it, and only a device paired with a version that has this at both ends can have it. From then on Connect on that device looks for the radio on the network it is on, and after 1.5 seconds from away as well. That takes about a minute at the most. The computer at home has to be on and awake, with the app open and sharing on.
 
 - Whoever has a device with that tick, or a copy of its app's folder, can listen and tune from anywhere until you press Remove. If a device is lost or stolen, press Remove beside it at once: its way in ends there and then. While one is connected, its row says "Connected now, from away."
 - No device can transmit from away, just as at home. <!-- TX -->

@@ -628,3 +628,39 @@ fn a_stranger_who_says_one_byte_at_a_time_does_not_hold_the_device() {
     let f = road::line(&at, &"ab".repeat(32), &own).err().expect("no line");
     assert!(f.again && t0.elapsed() < Duration::from_secs(12), "{:?}", t0.elapsed());
 }
+
+/// Linux is on and Windows isn't, or the device has an older program: it can never come from away, so no tick is offered for
+/// it, no secret waits at home, and nothing is ever asked for it in the lookup network.
+#[test]
+fn a_device_whose_program_has_no_line_from_away_gets_no_tick() {
+    let p = Pairing::new();
+    assert_eq!(p.tick(), Some(false), "one that has it does");
+    ON_HERE.set(false);
+    let (d, s) = (Dir::new(), p.r.code(true).map(|_| p.r.status(&p.h.0).unwrap()).unwrap());
+    let own = Own::load(Some(&d.0)).unwrap();
+    let (_, _, note) = road::pair(&format!("127.0.0.1:{}", s.port), &s.code, "windows", &own, &d.0).unwrap_or_else(|f| panic!("{}", f.why));
+    ON_HERE.set(true);
+    assert_eq!(note, None, "nothing went wrong");
+    let waits = || book(&p.h, DEVICES).iter().any(|x| x.key == own.pin());
+    let t0 = Instant::now(); // its name comes after the answer
+    while waits() && t0.elapsed() < Duration::from_secs(3) {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let s = p.r.status(&p.h.0).unwrap();
+    let it = s.devices.iter().find(|x| x.rec.key_hash == own.pin()).expect("the pairing stands");
+    assert!(!waits() && it.away.is_none() && s.code_fate == "used", "{:?} {}", it.away, s.code_fate);
+}
+
+/// A line from away comes in by this computer's own address. That must not make every program that knocks from here one of the
+/// addresses for which seats are kept, and which no limit for strangers holds (`MAX_FAR`).
+#[test]
+fn a_line_from_away_makes_no_address_a_paired_devices() {
+    let p = Pairing::ticked();
+    p.share(false);
+    p.share(true); // a new start: nobody has come from anywhere yet
+    let mut l = (0..3).find_map(|_| p.call().ok()).expect("a line");
+    let r = p.talk(&mut l);
+    assert!(p.r.status(&p.h.0).unwrap().devices[0].far);
+    assert!(lock(&lock(&p.r.server).as_ref().unwrap().sh.homes).is_empty());
+    drop(r);
+}

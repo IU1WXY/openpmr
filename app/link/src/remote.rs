@@ -315,6 +315,10 @@ pub struct Ask {
     /// With the name: `NO_AWAY`, or nothing.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub why: String,
+    /// With the name: this device's own program has the line from away too, and kept what it needs. Each system is switched on
+    /// by itself (`far::FAR`), and an older program knows nothing of it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub far: bool,
 }
 /// Beside a pairing that stands: the end that says it could not save what the line from away needs.
 pub const NO_AWAY: &str = "no away";
@@ -1145,7 +1149,10 @@ fn serve(seat: &Seat, doors: Doors, tcp: TcpStream) {
     // one that was cut off counts as a stranger
     if lock(&sh.store).find(&key_hash).map_or(false, |p| !p.cut) {
         seat.known();
-        lock(&sh.homes).insert(seat.ip);
+        // the pipe's address is this computer's own: a line from away gives nobody here the seats of a paired device
+        if seat.away.is_none() {
+            lock(&sh.homes).insert(seat.ip);
+        }
     }
     let mut wc = tungstenite::protocol::WebSocketConfig::default();
     wc.max_message_size = Some(MAX_MESSAGE);
@@ -1165,8 +1172,11 @@ fn serve(seat: &Seat, doors: Doors, tcp: TcpStream) {
                 return;
             }
             if let Some(n) = ask(&mut ws).filter(|n| n.op == "name") {
-                if sh.road && n.why == NO_AWAY {
+                // no tick for a device that could never use it, and no question for it in the lookup network
+                if sh.road && !n.far {
                     let _ = lock(&sh.far).as_ref().map(|h| h.forget(&key_hash));
+                }
+                if sh.road && n.why == NO_AWAY {
                     sh.no_away();
                 }
                 let mut st = lock(&sh.store);
@@ -1399,7 +1409,7 @@ impl Remote {
         }
         hmac::verify(&from_home, b"home", &unhex(&got.code).ok_or("bad answer")?).map_err(|_| "not the computer with the code")?;
         let why = if keep(&hex(&home), &got) { "" } else { NO_AWAY };
-        let last = Ask { op: "name".into(), name: name.into(), why: why.into(), ..Ask::default() };
+        let last = Ask { op: "name".into(), name: name.into(), why: why.into(), far: why.is_empty() && crate::far::allowed().is_some(), ..Ask::default() };
         self.ws.send(Message::Text(serde_json::to_string(&last).map_err(|e| e.to_string())?)).map_err(|e| e.to_string())?;
         Ok((hex(&home), got))
     }

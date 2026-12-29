@@ -1116,3 +1116,21 @@ fn sixteen_liars_at_the_head_of_a_book_dont_hide_the_home() {
     let l = (0..2).find_map(|_| t.call().ok());
     assert!(says(&mut l.expect("a line"), b"here"));
 }
+
+/// The time is over, and the word that says so meets a lookup library that has ended. The device's task must outlive that: the
+/// page says "until ..." again once the time is begun again, and somebody has to be there.
+#[test]
+fn a_fault_in_the_last_word_doesnt_end_the_devices_task() {
+    let t = two(echo(), true);
+    let h = t.home.as_ref().unwrap();
+    h.set_stay(6).unwrap();
+    assert!(says(&mut t.call().unwrap(), b"here"));
+    h.sh.fault.store(4, Ordering::SeqCst);
+    h.sh.clock.0.fetch_add(6 * 3600, Ordering::SeqCst);
+    until("the last word", 20, || h.sh.fault.load(Ordering::SeqCst) == 0);
+    std::thread::sleep(Duration::from_secs(1));
+    h.sh.clock.0.store(0, Ordering::SeqCst);
+    h.set_stay(24).unwrap();
+    let mut l = (0..3).find_map(|_| t.call().ok()).expect("a line again");
+    assert!(says(&mut l, b"again"));
+}

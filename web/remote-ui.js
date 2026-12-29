@@ -69,7 +69,7 @@
   'Whoever has such a device, or a copy of its app\'s folder, can listen and tune from anywhere. If one is lost or stolen, press Remove beside it here at once: its way in ends there and then.',
   '"Cut them off" takes this tick off every device, also off one that was not here for a long time. Set it again for those that may.'];
   const AWAY_TROUBLE = 'Connecting from away could not start on this computer. Turn sharing off and on again. If that doesn\'t help, remove the devices that use it and pair them again at home.';
-  const AWAY_OLD = 'Connecting from away: pair it again at home to use this.';
+  const AWAY_OLD = 'Connecting from away: the app on the device has to have this too, so far on Linux only. Then pair it again at home to use this.';
   // "Stay reachable from away" (book.rs): hours, 0 for always.
   const STAYS = [[6, '6 hours'], [24, '24 hours'], [168, '7 days'], [0, 'Always']];
   function stayText(s) {

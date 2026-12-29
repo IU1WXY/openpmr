@@ -106,7 +106,7 @@ struct Shared {
     /// A test has the system give no socket.
     #[cfg(test)]
     shut: AtomicBool,
-    /// A test breaks a device's task: 1 the task itself, 2 one of its jobs, 3 its socket.
+    /// A test breaks a device's task: 1 the task itself, 2 one of its jobs, 3 its socket; 4 the next last word.
     #[cfg(test)]
     fault: AtomicUsize,
 }
@@ -308,7 +308,13 @@ async fn rest(sh: &Shared) {
     }
 }
 
-async fn last_word(sh: &Shared, secret: &[u8; 32], say: Say, n: i64) {
+/// A fault in it, as when the lookup library has ended, ends nothing else: a device's own task says it too.
+async fn last_word(sh: &Shared, secret: &[u8; 32], say: Say, n: i64) { let _ = whole(leave_word(sh, secret, say, n)).await; }
+async fn leave_word(sh: &Shared, secret: &[u8; 32], say: Say, n: i64) {
+    #[cfg(test)]
+    if sh.fault.compare_exchange(4, 0, Ordering::AcqRel, Ordering::Acquire).is_ok() {
+        panic!("a test's fault");
+    }
     let Some((at, l)) = sh.looks.lock().await.iter().max_by_key(|l| l.0).cloned() else { return };
     let k = Keys::of(secret, Side::Home, at);
     if let Ok(b) = k.seal(&Note { say, ways: vec![] }, n) {
@@ -912,7 +918,7 @@ async fn pair(sh: Arc<Shared>, key: String) -> Ended {
             }
         }
         #[cfg(test)]
-        match sh.fault.swap(0, Ordering::AcqRel) {
+        match if sh.fault.load(Ordering::Acquire) < 4 { sh.fault.swap(0, Ordering::AcqRel) } else { 0 } {
             1 => panic!("a test's fault"),
             2 => drop(jobs.spawn(async { panic!("a test's fault") })),
             3 => ports[0].end.close(0u32.into(), b""),
