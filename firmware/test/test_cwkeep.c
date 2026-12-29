@@ -795,6 +795,77 @@ static void words(void)
         CHECK(nair == 2 && (double)(air[1].a - air[0].b) * 2 / 3 > 420);
     }
 }
+/* cw-tail: a paddle touched inside the gap after an element. n: the elements of paddle l first, 5 of them well past the key-up */
+static const uint8_t PK[] = { CW_KEYER_MODE_IAM_B, CW_KEYER_MODE_IAM_A, CW_KEYER_MODE_ULTIMATE };
+static double el_ms(int l, int wpm) { return (l == 2 ? 1 : 3) * 1200.0 / wpm + 6; }     /* its edges make an element 6 ms longer, the gap shorter */
+static double gap_at(int l, int wpm, int n) { return (n - 1) * (el_ms(l, wpm) + 1200.0 / wpm - 6) + el_ms(l, wpm); }
+static void hold(int l, double from, double to) { E[nE++] = (edge_t){ from, (uint8_t)l, 1 }; E[nE++] = (edge_t){ to, (uint8_t)l, 0 }; }
+static void by_time(void)
+{
+    for (int i = 1; i < nE; i++) for (int j = i; j && E[j].t < E[j - 1].t; j--) { const edge_t e = E[j]; E[j] = E[j - 1]; E[j - 1] = e; }
+}
+/* n elements of paddle l, then more of the other and this in turn (last_wins: of the other), evenly spaced; TX ends the CW delay after, and that is all */
+static bool last_wins;
+static void keyed(int l, int wpm, int n, int more)
+{
+    by_time(); t0 = now(); run(5000);
+    CHECK(nair == n + more && keyups == 1 && ts.txrx_mode == TRX_MODE_RX && !keep.on);
+    for (int i = 0; i < nair && i < n + more; i++) {
+        const int p = i < n || ((i - n) % 2 && !last_wins) ? l : 3 - l;
+        CHECK(fabs((double)(air[i].b - air[i].a) * 2 / 3 - el_ms(p, wpm)) < 4);
+        if (i) CHECK(fabs((double)(air[i].a - air[i - 1].b) * 2 / 3 - (1200.0 / wpm - 6)) < 4);
+    }
+    /* 40 ms a step after the hand's last gap; the air is behind the hand by the key-up and the main loop's look */
+    CHECK(fabs((double)(tx_dn - last_c) * 2 / 3 - (8 * 40 + 1200.0 / wpm - 6 - S_ms - MUTE_MS - 6 + U_ms)) < 14 && ps.port_state == 0 && ps.cw_state == CW_IDLE);
+    later(1);
+}
+static void gaps(void)
+{
+    static const uint8_t W[] = { 12, 20, 30 };
+    for (int k = 0; k < 3; k++) for (int w = 0; w < 3; w++) for (int l = 1; l <= 2; l++) for (int n = 1; n <= 5; n += 4) for (int rev = 0; rev < 2; rev++) {
+        const int wpm = W[w];
+        const uint8_t a = (uint8_t)(rev ? 3 - l : l), o = (uint8_t)(3 - a);   /* the lines, the paddles reversed or not */
+        const double g = gap_at(l, wpm, n), gap = 1200.0 / wpm - 6, mid = g - el_ms(l, wpm) / 2;
+#define ROW(...) snprintf(what, sizeof what, __VA_ARGS__), ready(PK[k], wpm, 8), ts.cw_paddle_reverse = (uint8_t)rev
+        for (double at = 2; at + 5 < gap; at += gap / 6) for (double len = 2; at + len + 2 < gap; len += gap / 4) {
+            ROW("a tap of %.0f ms %.0f ms into the gap after %d of paddle %d, %s, %d wpm", len, at, n, l, kname[PK[k]], wpm);
+            hold(a, 0, mid); hold(o, g + at, g + at + len); keyed(l, wpm, n, 1);
+        }
+        for (double at = 2; at + 3 < gap; at += gap / 6) {
+            ROW("one paddle let go %.0f ms into the gap after %d of paddle %d, %s, %d wpm", at, n, l, kname[PK[k]], wpm);
+            hold(a, 0, g + at); keyed(l, wpm, n, 0);
+            ROW("a squeeze let go %.0f ms into the gap after %d of paddle %d, %s, %d wpm", at, n, l, kname[PK[k]], wpm);
+            hold(a, 0, g + at); hold(o, mid, g + at); keyed(l, wpm, n, k < 2);   /* iambic: one more, A too; ultimatic: none */
+        }
+        ROW("a squeeze let go in the last of %d of paddle %d, %s, %d wpm", n, l, kname[PK[k]], wpm);
+        hold(a, 0, mid + 10); hold(o, mid, mid + 10); keyed(l, wpm, n, k == 0);   /* what B is for */
+        ROW("a squeeze held on for 3 more after %d of paddle %d, %s, %d wpm", n, l, kname[PK[k]], wpm);
+        last_wins = k == 2;                                                        /* iambic: in turn */
+        const double E1 = el_ms(3 - l, wpm), E2 = last_wins ? E1 : el_ms(l, wpm), up = g + gap + E1 + gap + E2 + gap + 10;
+        hold(a, 0, up); hold(o, mid, up); keyed(l, wpm, n, k == 0 ? 4 : 3);        /* let go in the 3rd: B sends one more */
+        last_wins = false;
+        for (int d = 1; d < 60; d += 7) {
+            ROW("a stop %d ms after a tap in the gap after %d of paddle %d, %s, %d wpm", d, n, l, kname[PK[k]], wpm);
+            hold(a, 0, mid); hold(o, g + 3, g + 9); by_time();
+            t0 = now(); stop_at = t0 + g + 9 + d; hook = stop_hook; run(2000); hook = NULL; stop_at = 1e18;
+            CHECK(nair <= n + 1 && !stuck() && !keep.on);
+            later(1);
+        }
+    }
+    /* the letters and the space between words, from a hand that taps in the gaps and one that doesn't */
+    for (int k = 0; k < 3; k++) for (int w = 0; w < 3; w++) for (int tap_ = 0; tap_ < 2; tap_++) {
+        const int wpm = W[w], rev = 0; const double u = 1200.0 / wpm;
+        ROW("A N, %s, %d wpm, %s", kname[PK[k]], wpm, tap_ ? "tapped in the gaps" : "in time");
+        const double b = 12.5 * u;   /* A is 5 units, the space 7.5: the keyer writes it at 7 */
+        hold(2, 0, u / 2); hold(1, tap_ ? u + 10 : 2 * u, tap_ ? u + 20 : 3 * u);
+        hold(1, b, b + u); hold(2, b + (tap_ ? 3 * u + 10 : 4 * u), b + (tap_ ? 3 * u + 20 : 4.5 * u));
+        t0 = now(); run(b + 25 * u + 3000);
+        CHECK(nair == 4 && strcmp(sent, "A N ") == 0);
+        ROW("TEST TEST EE, %s, %d wpm", kname[PK[k]], wpm);
+        t0 = now(); run(script("TEST TEST EE", u, true) + 20 * u + 3000);
+        CHECK(strcmp(sent, "TEST TEST EE ") == 0);
+    }
+}
 static int report(void)
 {
     for (int p = 0; p < 2; p++) for (int d = 0; d <= 8; d += 4) for (int w = 0; w < 3; w++) {
@@ -847,6 +918,7 @@ int main(int c, char **v)
     stop_after_a_save();
     while_it_waits();
     words();
+    gaps();
     printf("cw keep: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }

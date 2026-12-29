@@ -111,6 +111,7 @@ typedef struct PaddleState
 	uint32_t   sm_tbl_ptr;
 
 	uint32_t   ultim;
+	uint32_t   gap_take; // ultimatic: the paddle a tap in this gap counts from
 
 	uint32_t   cw_char;
 	uint32_t   sending_char;
@@ -701,6 +702,19 @@ static void CwGen_CheckPaddleState(void)
    }
 }
 
+/* The gap after an element, on each pass: a tap of the other paddle that is over before the gap is counts too, as on the
+ * stock. Ultimatic (the stock has none) takes it only from a paddle that was up when the gap began: both let go in the
+ * gap send nothing more. On the last pass what is down counts, in every mode. */
+static void CwGen_CheckGap(void)
+{
+    const uint32_t was = ps.port_state;
+    CwGen_CheckPaddleState();
+    if (ts.cw_keyer_mode == CW_KEYER_MODE_ULTIMATE && ps.key_timer > 1)
+    {
+        ps.port_state = was | (ps.port_state & ps.gap_take);
+    }
+}
+
 static void CwGen_CheckDigiBufferState(void)
 {
 	uint8_t c;
@@ -1120,6 +1134,7 @@ static bool CwGen_ProcessIambic( float32_t* i_buffer, float32_t* q_buffer, uint3
 			{
 				ps.key_timer = ps.pause_time;
 				ps.cw_state  = CW_PAUSE;
+				ps.gap_take  = ps.cw_char % 4 == 2 ? (CwGen_DahRequested() ? 0 : CW_DAH_L) : (CwGen_DitRequested() ? 0 : CW_DIT_L);
 			}
 			else
 			{
@@ -1147,11 +1162,10 @@ static bool CwGen_ProcessIambic( float32_t* i_buffer, float32_t* q_buffer, uint3
 		break;
 		case CW_PAUSE:
 		{
+			CwGen_CheckGap();
 			ps.key_timer--;
 			if(ps.key_timer == 0)
 			{
-                CwGen_CheckPaddleState();
-
 				if (ts.cw_keyer_mode == CW_KEYER_MODE_IAM_A || ts.cw_keyer_mode == CW_KEYER_MODE_IAM_B)
 				{
 					if (ps.port_state & CW_DIT_PROC)
@@ -1171,7 +1185,7 @@ static bool CwGen_ProcessIambic( float32_t* i_buffer, float32_t* q_buffer, uint3
 				else // CW_KEYER_MODE_ULTIMATE
 				{
 					CwGen_TestFirstPaddle();
-                    if((ps.port_state & CW_DAH_L) && ps.ultim == 0)
+                    if((ps.port_state & CW_DAH_L) && (ps.ultim == 0 || !CwGen_DahRequested())) // up again: a tap in the gap
                     {
                         ps.port_state &= ~(CW_DIT_L + CW_DIT_PROC);
                         ps.cw_state   = CW_DAH_CHECK;
