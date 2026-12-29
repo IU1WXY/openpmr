@@ -219,7 +219,15 @@ fn the_app_closes_and_its_last_word_gets_out() {
     let a = at.clone();
     let mut t = two(Arc::new(move |tcp, _| lock(&a).push(tcp)), true);
     let mut l = t.call().unwrap();
-    let mut link = lock(&at).pop().unwrap();
+    // the home hands its end over a moment after the device has its own
+    let t0 = Instant::now();
+    let mut link = loop {
+        if let Some(l) = lock(&at).pop() {
+            break l;
+        }
+        assert!(t0.elapsed() < Duration::from_secs(5));
+        std::thread::sleep(Duration::from_millis(5));
+    };
     // the link's last word and its end, and the app closes in the same moment
     link.write_all(b"closing").unwrap();
     drop(link);
@@ -265,6 +273,24 @@ fn the_tick_round_the_vpn_is_off_until_set_and_stays() {
     t.home = None;
     assert!(round(&t));
     assert!(Book::load(&t.h.0, DEVICES).unwrap().pairs()[0].away, "and the other tick is as it was");
+}
+
+/// The disk takes nothing: the lines past the VPN end all the same, and nothing is begun in their place.
+#[cfg(unix)]
+#[test]
+fn the_tick_round_goes_off_on_a_full_disk_too() {
+    use std::os::unix::fs::PermissionsExt;
+    let t = two(echo(), true);
+    let h = t.home.as_ref().unwrap();
+    h.go_round(true).unwrap();
+    let mut l = t.call().unwrap();
+    assert!(says(&mut l, b"round"));
+    let may = |m| std::fs::set_permissions(&t.h.0, std::fs::Permissions::from_mode(m)).unwrap();
+    may(0o500);
+    let r = h.go_round(false);
+    let after = says(&mut l, b"after");
+    may(0o700);
+    assert!(r.is_err() && !after);
 }
 
 #[test]
