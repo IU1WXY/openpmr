@@ -874,6 +874,7 @@ main#app .view table, main#app output, .scale { font-variant-numeric: tabular-nu
 .tape .t-down { left: 0; border-right: 1px solid var(--rule); } .tape .t-up { right: 0; border-left: 1px solid var(--rule); }
 .tape .t-back { background: var(--fill); color: var(--on-fill); } .tape .t-back[data-side=left] { left: 5rem; } .tape .t-back[data-side=right] { right: 5rem; }
 :root[data-held] #app .dash-top { display: none; }
+:root[data-held] body.held #app #ctl { display: flex; flex-wrap: wrap; }   /* no strip on top there to open the note from: it stays */
 #app :is(#ft8-f, #ft8-rmode, #ft8-meter, #js8-f, #js8-rmode, #js8-meter, #txt-f, #txt-rmode, #txt-meter, #cwd-f, #cwd-rmode, #cwd-meter, #pic-f, #pic-rmode, #pic-meter) { display: none; }   /* the band says it on every page */
 .bar, .bar a { background: var(--sheet); font-family: var(--semi); font-weight: 600; }
 .bar a[aria-current] { background: var(--fill); color: var(--on-fill); }
