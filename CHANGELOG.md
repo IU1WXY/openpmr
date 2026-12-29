@@ -61,6 +61,10 @@
 - The app updates a radio in one way over the cable: the radio's own updater, which every build from test.3 on has. The older way, through the chip's own USB updater, is gone, and with it the driver on Windows and the password window for a system rule on Linux. No test of it on a radio was ever recorded. With no radio connected, or one on an older build, the app says so and shows the steps for a USB stick. A radio on the stock firmware takes the stick too, as before. Tested on a computer.
 - Picking another firmware file while a write is already running no longer changes what the app reports when that write finishes. Before, doing so could make a write that actually went through be announced as a failed restart, or name the wrong firmware. The bytes written were always the ones the write began with. By @IU1WXY (#442)
 
+### Keys
+
+- A long press now counts after 1 second of holding a key. Before, it took 1.5 seconds. Tested on a computer.
+
 ## 1.0-beta1-test.16 - 2026-12-26
 
 The fifteenth firmware build for testers, not a release. TX Lock is on in this build when your radio has no TX Lock setting saved yet. Read "Read this before you update" in [the release notes](docs/public/release-notes-test16.md) first: this build is bigger than test.15, so from test.14 or older put test.15 on first, or use a USB stick. Update the app along with the radio.
