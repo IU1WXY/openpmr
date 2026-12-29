@@ -101,12 +101,13 @@ fn whatever_strangers_from_away_hold_a_new_device_at_home_gets_a_seat() {
     // Three addresses hold all they can, and go on asking.
     let more: Vec<_> = (0..3 * MAX_STRANGERS).map(|i| silent(&s, 1 + (i % 3) as u8)).collect();
     assert!(soon(|| s.full() == "far" && far(&s) == [2, 3, 3] && s.conns() == MAX_FAR));
-    for _ in 0..6 {
+    assert!(from(&s, 6, &new).and_then(|mut r| r.hello()).is_err(), "from an address of its own away from home there is no seat now");
+    assert!(from(&s, 4, &known).unwrap().hello().unwrap().ok, "one that a paired device has come from needs none of theirs");
+    // (a silent line keeps its seat for 5 s: what is refused is looked at before the slower pairings)
+    for _ in 0..3 {
         s.new_code().unwrap();
         from(&s, HOME, &Own::make().unwrap()).unwrap().pair(&code(&s), "a device").unwrap();
     }
-    assert!(from(&s, 6, &new).and_then(|mut r| r.hello()).is_err(), "from an address of its own away from home there is no seat now");
-    assert!(from(&s, 4, &known).unwrap().hello().unwrap().ok, "one that a paired device has come from needs none of theirs");
     assert_eq!(s.full(), "far");
     drop((alone, more));
     assert!(soon(|| s.conns() == 0) && far(&s).is_empty());
