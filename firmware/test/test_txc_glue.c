@@ -1218,7 +1218,7 @@ int main(void)
         {   /* the drive at 0 through every wait of the move, the same drive back after it */
             ts.tx_power_factor = 0.3f, waits_f = 0.0f, waits_ms = 0, delays = 0;
             CHECK(Pmr171TxCarrier_Move(14255000u) == 0 && waits_f == 0.0f && ts.tx_power_factor == 0.3f, "drive %f in the gap, %f after", (double)waits_f, (double)ts.tx_power_factor);
-            CHECK(waits_ms == TXC_MOVE_MS + TXC_WAIT_MS + TXC_ON_MS, "off the air for %u ms", (unsigned)waits_ms);
+            CHECK(waits_ms == TXC_MOVE_MS + TXC_MOVE_OFF_MS + TXC_ON_MS, "off the air for %u ms", (unsigned)waits_ms);
             CHECK(Pmr171TxCarrier_JustMoved() == 1, "just moved");
             busy_ms = 3u, waits_f = 0.0f;       /* a busy SPI2 is waited out, still at no drive */
             CHECK(Pmr171TxCarrier_Move(14250000u) == 0 && waits_f == 0.0f && ts.tx_power_factor == 0.3f && bk_hz() == 14250000u + if_hz, "a busy bus: drive %f", (double)waits_f);

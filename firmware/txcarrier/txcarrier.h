@@ -47,6 +47,10 @@
 #define TXC_FMPL_TOP       30u        /* steps-30-fix: the store's bound EEPROMCAL_STEPS_TOP, the same on every model (level 30 - step on
                                        * every row of eepromcal_steps; test_txcarrier asserts it); steps-30: steps 26-30 take step 25's target and cap (the stock's 0-20 W setting ends there) */
 #define TXC_LEFT_MS        2000u      /* vu-join: a V/UHF carrier-off write that never went out: tried again this long */
+/* sweep-fix: the one figure for how long a keyed move is off the air before 0x30's TX value, by the IF path and in FM by the chip.
+ * The stock's own, as at a key-up; the public BK4819 drivers wait nothing there, so a radio run may find less is enough */
+#define TXC_MOVE_OFF_MS    TXC_WAIT_MS
+#define TXC_MOVE_OFF_FM_MS TXC_WAIT_FM_HI_MS
 #define TXC_ON_MS          10u        /* sweep-fix: a keyed move: from 0x30's TX value to the drive's return, as the BK4819's public
                                        * drivers wait before their PA; the chip's own lock time is not known */
 #define TXC_UNKEY_TRIES    50u        /* an unkey BK4819 write: tries, 1 ms apart, while SPI2 is busy */
@@ -365,7 +369,7 @@ int txc_invert_sb(uint8_t iq_path);
 /* A TX move while keyed that isn't refused (the stock re-runs its frequency set): the
  * Si5351 TX state (none for FM from 28 MHz), 0x38/0x39 at the new dial, then its transmit-on; none when refused.
  * sweep-fix: the stock's frequency write 0x0805f580 always ends in the transmit-on 0x0805f4ec (0x37, 0x52, 0x30 0, 0x40, 0x43,
- * the wait, 0x30), and its keyed dial move (0x08051174, 0x08046fd4 with ts.txrx_mode) and its sweep's points go through it. By
+ * the wait, 0x30), and its keyed dial move (0x08051174, 0x08046fd4 with ts.txrx_mode) goes through it. By
  * the BK4819's public drivers 0x30's bit 15 starts the VCO's calibration: 0x38/0x39 alone may leave the carrier where it was.
  * Ours switches the carrier off (0x30 0) before the words, the stock after them. 0x36 isn't written: the stock skips it
  * unchanged, and FM's loops write their own. */

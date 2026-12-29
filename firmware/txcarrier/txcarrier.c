@@ -934,7 +934,7 @@ static uint16_t if_pa36(const txc_in_t *in)
 }
 
 /* The stock's transmit-on, 0x0805f4ec, after its PA write: at a key-up and at every frequency set while keyed */
-static void transmit_on(const txc_in_t *in, txc_seq_t *s)
+static void transmit_on(const txc_in_t *in, txc_seq_t *s, uint16_t off_ms)
 {
     const int fm_hi = txc_fm_hi(in);
     bk(s, 0x37, 0x1D0F);
@@ -951,7 +951,7 @@ static void transmit_on(const txc_in_t *in, txc_seq_t *s)
         bk(s, 0x40, 0x0000);
         bk(s, 0x43, 0x0050);
     }
-    op(s, TXC_OP_WAIT, 0, 0, 0, fm_hi ? TXC_WAIT_FM_HI_MS : TXC_WAIT_MS);
+    op(s, TXC_OP_WAIT, 0, 0, 0, off_ms);
     bk(s, 0x30, fm_hi ? 0xC1FEu : 0xC0FAu);
 }
 
@@ -993,7 +993,7 @@ txc_refuse_t txc_key(const txc_in_t *in, txc_seq_t *s)
     bk(s, 0x38, lo);
     bk(s, 0x39, hi);
     bk(s, 0x36, fm_hi ? (uint16_t)in->pa36_fm_hi : if_pa36(in));
-    transmit_on(in, s);
+    transmit_on(in, s, fm_hi ? TXC_WAIT_FM_HI_MS : TXC_WAIT_MS);
     if (!fm_hi)
     {
         op(s, TXC_OP_EXP, 0, 2, 1, 1);
@@ -1082,6 +1082,6 @@ txc_refuse_t txc_retune(const txc_in_t *in, txc_seq_t *s)
     }
     bk(s, 0x38, lo);
     bk(s, 0x39, hi);
-    transmit_on(in, s);
+    transmit_on(in, s, txc_fm_hi(in) ? TXC_MOVE_OFF_FM_MS : TXC_MOVE_OFF_MS);
     return TXC_MAY;
 }
