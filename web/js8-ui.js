@@ -360,7 +360,7 @@
     if (!hz || !control()) { drawLine(); if (hz) say('Take control of the radio first.'); return; }
     const st = state || session.state;
     const own = session.has2(O.Cap2.HAND) && !!(ctl && ctl.mode);   // app-hand: JS8 is on, and the radio keeps its side: the user's pick or USB
-    const usb = own || (!!st && (st.mode === 1 || st.mode === O.RADIO_MODES.indexOf('JS8')));
+    const usb = own || (!!st && (st.mode === 1 || st.mode === O.MODES.indexOf('DIG-U')));
     try { state = await session.setState(Object.assign({ rx_hz: hz, tx_hz: hz, by: O.By.KEY }, usb ? {} : { mode: 1 })); drawLine(); say('Dial ' + mhz(hz) + (usb ? '.' : ', USB.')); }
     catch (e) { drawLine(); say(e.message); }
   };
