@@ -214,7 +214,7 @@ run-sendlimit:
 	@! grep -rl 'Pmr171TxProtect_SendLimit(' --include='*.c' $(dir $(TXPRG_SRC)).. | grep -vE '/pmr171_(txprotect|wspr)_glue\.c$$' \
 	  || { echo "tx-timer-long: only the WSPR sender may call Pmr171TxProtect_SendLimit"; exit 1; }
 
-test: build/test_drivewin build/test_wattstab_bad build/test_band4m build/test_band4m_on build/test_wattset build/test_cat build/test_calhold build/test_txpolicy build/test_txpath build/test_calib build/test_expander build/test_rfpath build/test_keys build/test_spipll build/test_eepromcal build/test_bk4819 build/test_exp4 build/test_tune build/test_board build/test_usbid build/test_meters build/test_codec build/test_spkvol build/test_txprotect build/test_pwrtab build/test_wattstab build/test_txpforce build/test_txrefuse build/test_oproto build/test_opiq build/test_rtsrule build/test_cwprac build/test_opctl build/test_rxpanel build/test_cwpanel build/test_packet build/test_kissport build/test_usbq build/test_beacon build/test_scan build/test_memmap build/test_cwtext build/test_acall build/test_t9 build/test_chanstore build/test_chansets build/test_chanui build/test_arena build/test_datac build/test_wspr build/test_js8 build/test_ft8 build/test_sbflip build/test_fxring build/test_fxclock build/test_fxrun build/test_js8run $(SI5351_T) $(FLASH_T) $(SR_T) $(FAULT_T) $(GLUE_T) $(TXPG_T) $(MTRG_T) $(VOXG_T) $(NB_T) $(APRSG_T) $(SENDG_T) $(PTTS_T) $(CWG_T) $(AGL_T) $(KBDG_T) $(SETSG_T) $(VFOG_T) $(HLOG_T) $(RSTG_T) $(RMG_T) $(ECG_T) $(B11_T) $(MKG_T) $(CKG_T) $(LKG_T) $(STRG_T) $(CATFG_T) $(CATPG_T) $(TUNGR_T) build/test_btmod build/test_btmod_rx build/test_btcat build/test_menuwalk build/test_opports build/test_fmchip build/test_fmapp build/test_musicapp build/test_keyerapp build/test_lights build/test_power build/test_vox build/test_bandpull build/test_navtex build/test_dsc build/test_hell build/test_decrx build/test_gps build/test_mainview build/test_wfrows build/test_uikeys build/test_uikeys_rxonly build/test_uiapps build/test_settings build/test_fwupdate build/test_serupd build/test_diaglink build/test_uimodes build/test_uimodes_rxonly build/test_spidma build/test_scrhold build/test_uitime build/test_cpuload build/test_filtsel build/test_swrsweep build/test_sweepcalc build/test_sat build/test_audiofx build/test_afxcomp build/test_afxbp build/test_cwfilt build/test_pttpin build/test_txswitch build/test_txswitch_fill build/test_keyup_ops build/test_rfp_startup build/test_compass build/test_txcarrier build/test_dmr build/test_bandfollow build/test_chs2 $(CHRG_T) build/test_ft817ee build/test_ft817ee_boot build/test_ft817ee_uhsdr $(RFG_T)
+test: build/test_devpeek build/test_scrread build/test_drivewin build/test_wattstab_bad build/test_band4m build/test_band4m_on build/test_wattset build/test_cat build/test_calhold build/test_txpolicy build/test_txpath build/test_calib build/test_expander build/test_rfpath build/test_keys build/test_spipll build/test_eepromcal build/test_bk4819 build/test_exp4 build/test_tune build/test_board build/test_usbid build/test_meters build/test_codec build/test_spkvol build/test_txprotect build/test_pwrtab build/test_wattstab build/test_txpforce build/test_txrefuse build/test_oproto build/test_opiq build/test_rtsrule build/test_cwprac build/test_opctl build/test_rxpanel build/test_cwpanel build/test_packet build/test_kissport build/test_usbq build/test_beacon build/test_scan build/test_memmap build/test_cwtext build/test_acall build/test_t9 build/test_chanstore build/test_chansets build/test_chanui build/test_arena build/test_datac build/test_wspr build/test_js8 build/test_ft8 build/test_sbflip build/test_fxring build/test_fxclock build/test_fxrun build/test_js8run $(SI5351_T) $(FLASH_T) $(SR_T) $(FAULT_T) $(GLUE_T) $(TXPG_T) $(MTRG_T) $(VOXG_T) $(NB_T) $(APRSG_T) $(SENDG_T) $(PTTS_T) $(CWG_T) $(AGL_T) $(KBDG_T) $(SETSG_T) $(VFOG_T) $(HLOG_T) $(RSTG_T) $(RMG_T) $(ECG_T) $(B11_T) $(MKG_T) $(CKG_T) $(LKG_T) $(STRG_T) $(CATFG_T) $(CATPG_T) $(TUNGR_T) build/test_btmod build/test_btmod_rx build/test_btcat build/test_menuwalk build/test_opports build/test_fmchip build/test_fmapp build/test_musicapp build/test_keyerapp build/test_lights build/test_power build/test_vox build/test_bandpull build/test_navtex build/test_dsc build/test_hell build/test_decrx build/test_gps build/test_mainview build/test_wfrows build/test_uikeys build/test_uikeys_rxonly build/test_uiapps build/test_settings build/test_fwupdate build/test_serupd build/test_diaglink build/test_uimodes build/test_uimodes_rxonly build/test_spidma build/test_scrhold build/test_uitime build/test_cpuload build/test_filtsel build/test_swrsweep build/test_sweepcalc build/test_sat build/test_audiofx build/test_afxcomp build/test_afxbp build/test_cwfilt build/test_pttpin build/test_txswitch build/test_txswitch_fill build/test_keyup_ops build/test_rfp_startup build/test_compass build/test_txcarrier build/test_dmr build/test_bandfollow build/test_chs2 $(CHRG_T) build/test_ft817ee build/test_ft817ee_boot build/test_ft817ee_uhsdr $(RFG_T)
 	./build/test_cat
 	./build/test_calhold
 	./build/test_txpolicy
@@ -273,6 +273,8 @@ test: build/test_drivewin build/test_wattstab_bad build/test_band4m build/test_b
 	./build/test_serupd
 	./build/test_diaglink
 	$(if $(FWUG_T),timeout 300 ./build/test_fwupdate_glue,@echo "fwupdate glue: skipped, no $(FWUG_SRC)")
+	./build/test_devpeek
+	./build/test_scrread
 	./build/test_uimodes
 	./build/test_uimodes_rxonly
 	./build/test_spidma
@@ -881,6 +883,21 @@ build/test_ft817ee_uhsdr: test/test_ft817ee.c build/ft817ee_cases.c | build
 build/test_fwupdate: fwupdate/fwupdate.c test/test_fwupdate.c | build
 	$(CC) $(CFLAGS) -o $@ fwupdate/fwupdate.c test/test_fwupdate.c
 
+# PEEK, with the flag a development build has; the link's own test (test_oproto) is built without it, as a release
+build/test_devpeek: devpeek/devpeek.c devpeek/devpeek.h oproto/oproto.c oproto/oproto.h test/test_devpeek.c | build
+	$(CC) $(CFLAGS) -DPMR171_DEV_PEEK -Idevpeek -Iinclude -o $@ devpeek/devpeek.c oproto/oproto.c test/test_devpeek.c
+# where the probe's screen hold and SCREEN_GET meet in a development image: ui_lcd_hy28.c's own lines
+SCRJ_SRC = ../uhsdr/mchf-eclipse/drivers/ui/lcd/ui_lcd_hy28.c
+SCRJ_GLUE = ../uhsdr/mchf-eclipse/drivers/pmr171
+.PHONY: run-scrjoint
+test: run-scrjoint
+run-scrjoint: build/test_scrjoint
+	./build/test_scrjoint
+build/test_scrjoint: $(SCRJ_SRC) $(SCRJ_GLUE)/pmr171_devpeek_glue.h devpeek/scrread.c scrhold/scrhold.c test/test_scrjoint.c | build
+	awk '/^#define PMR171_PANEL_KEPT/{d=1} /^static void UiLcdHy28_OpenBulkWrite\(/{d=0; f=1} /^uint8_t UiLcdHy28_Pmr171_ScreenRead\(/{f=1} d&&!/^#endif/{print} f{print} f&&/^}/{f=0}' $(SCRJ_SRC) > build/scrjoint_src.c
+	$(CC) $(CFLAGS) -DPMR171_DEV_PEEK -Idevpeek -Iscrhold -I$(SCRJ_GLUE) -DSCRJ_SRC='"$(abspath build/scrjoint_src.c)"' -o $@ devpeek/scrread.c scrhold/scrhold.c test/test_scrjoint.c
+build/test_scrread: devpeek/scrread.c devpeek/scrread.h oproto/oproto.c oproto/oproto.h test/test_scrread.c | build
+	$(CC) $(CFLAGS) -DPMR171_DEV_PEEK -Idevpeek -Iinclude -o $@ devpeek/scrread.c oproto/oproto.c test/test_scrread.c
 build/test_diaglink: fwupdate/diaglink.c fwupdate/diaglink.h fwwriter/fwwriter.c oproto/oproto.h test/test_diaglink.c | build
 	$(CC) $(CFLAGS) -Ifwwriter -Iinclude -o $@ fwupdate/diaglink.c fwwriter/fwwriter.c test/test_diaglink.c
 
@@ -1113,13 +1130,15 @@ build/test_kissport: $(KPT) $(OPR) test/test_kissport.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 # bye-simple: the USB queue with the glue's real routing, gate, CAT hand-off, FT-817 buffer and
 # port_closed, cut out by test/glue_cut.awk (review-264b N5); -DUSBQ_AS_MASTER: no BYE ends the claim
-build/test_usbq: oproto/usbq.c oproto/usbq.h $(KPT) $(OPR) test/test_usbq.c test/glue_cut.awk $(OPG_SRC) $(CATG_SRC) $(FT817_SRC) $(CATDRV_SRC) | build
+build/test_usbq: oproto/usbq.c oproto/usbq.h cat/cat_proto.c $(KPT) $(OPR) test/test_usbq.c test/glue_cut.awk $(OPG_SRC) $(CATG_SRC) $(FT817_SRC) $(CATDRV_SRC) | build
 	awk -f test/glue_cut.awk -v re='^(#define CAT_BUFFER_SIZE|__IO (uint8_t|int32_t) cat_|static uint32_t CatDriver_InterfaceBufferHasData[(]|static int cat_buffer_remove[(]|int CatDriver_InterfaceBufferAddData[(])' $(CATDRV_SRC) > build/usbq_glue.c
-	awk -f test/glue_cut.awk -v re='^(static uint8_t ft817_(tag[[]|run[[]|key_port;)|static volatile uint32_t ft817_(put|fall|new)_n;|static volatile bool ft817_(fell|waited);|static uint32_t ft817_(key_at;|at[[])|static void ft817_drop[(]|static bool ft817_key_rts;|(void|bool) Ft817Cat_(NoteFall|TxOnCat)[(]|bool Ft817Cat_(TakeFall|KeyRts)[(]|uint32_t Ft817Cat_KeyAt[(]|uint8_t Ft817Cat_KeyPort[(]|int Ft817Cat_AddDataOn[(]|uint32_t Ft817Cat_Room[(]|void Ft817Cat_DropPort[(]|void Ft817Cat_DropPtt[(])' $(FT817_SRC) >> build/usbq_glue.c
+	awk -f test/glue_cut.awk -v re='^(static uint8_t ft817_(tag[[]|run[[]|key_port;)|static volatile uint32_t ft817_(put|fall|new)_n;|static volatile bool ft817_(fell|waited);|static uint32_t ft817_(key_at;|at[[])|static void ft817_drop[(]|static bool ft817_key_rts;|(void|bool) Ft817Cat_(NoteFall|TxOnCat)[(]|bool Ft817Cat_(TakeFall|KeyRts|KeyedNext)[(]|uint32_t Ft817Cat_KeyAt[(]|uint8_t Ft817Cat_KeyPort[(]|int Ft817Cat_AddDataOn[(]|uint32_t Ft817Cat_Room[(]|void Ft817Cat_DropPort[(]|void Ft817Cat_DropPtt[(])' $(FT817_SRC) >> build/usbq_glue.c
 	grep -E '^#define PMR171_CAT_IDLE_' $(CATG_SRC) >> build/usbq_glue.c
-	awk -f test/glue_cut.awk -v re='^(static volatile uint32_t (rx_in|cat_fall_at|usb_fall_ms|usb_cat_n);|static uint32_t rx_at[[]|static volatile bool (cat_fell|usb_dtr);|static uint32_t (rx_out|cat_ptt_at|idle_n[^;]*);|static bool idle_was[[]|static enum cat_iface (cat|ft817)_ptt_iface;|static volatile uint32_t rx_first_ms;|static uint32_t pmr_ring_room[(]|static int (pmr_ring_put|ft817_put|cat_fall_take)[(]|static void (cat_take|usb_dropped|cat_dtr_gone|cat_tx_idle|ft817_service)[(]|void Pmr171Cat_Usb(Receive|Lines|Fall)[(]|int Pmr171Cat_Usb(LinkMay|HandOff)[(]|void Pmr171Cat_UsbLost[(])' $(CATG_SRC) >> build/usbq_glue.c
-	awk -f test/glue_cut.awk -v re='^(static (uint32_t|void|bool) (opq_lock|opq_unlock|opq_wants|opq_link|opq_cat|opq_cat_lost|opq_hold|opq_cut|opq_fall|opq_resume|usb_busy|kiss_rx|kiss_access|port_closed|link_closed|usb_pass)[(]|static const struct usbq_io opq_io|int Pmr171Oproto_Usb(Receive|Queued)[(]|void Pmr171Oproto_UsbLines[(])' $(OPG_SRC) >> build/usbq_glue.c
-	$(CC) $(CFLAGS) -DUSBQ_GLUE='"$(abspath build/usbq_glue.c)"' oproto/usbq.c $(KPT) $(OPR) test/test_usbq.c -o $@
+	awk -f test/glue_cut.awk -v re='^(static volatile uint32_t (rx_in|cat_fall_at|usb_fall_ms|usb_cat_n);|static uint32_t rx_at[[]|static volatile bool (cat_fell|usb_dtr);|static uint32_t (rx_out|cat_ptt_at|idle_n[^;]*);|static bool idle_was[[]|static enum cat_iface (cat|ft817)_ptt_iface;|static volatile uint32_t rx_first_ms;|static uint32_t pmr_ring_room[(]|static bool (stock|link)_first[(]|static uint32_t ft817_no_key[(]|static volatile bool usb_ft_off;|static void note_ft_off[(]|static int (pmr_ring_put|ft817_put|cat_fall_take)[(]|static void (cat_take|usb_dropped|cat_dtr_gone|cat_link_gone|cat_tx_idle|ft817_service)[(]|void Pmr171Cat_(Usb(Receive|Lines|Fall|Stop)|PortSilent)[(]|uint32_t Pmr171Cat_LinkAt[(]|int Pmr171Cat_(KeyedOn|Usb(LinkMay|HandOff))[(]|void Pmr171Cat_UsbLost[(])' $(CATG_SRC) >> build/usbq_glue.c
+	awk -f test/glue_cut.awk -v re='^(static bool kiss_edge;|static (uint32_t|void|bool) (kiss_goes_on|opq_lock|opq_unlock|opq_wants|opq_link|opq_cat|opq_cat_len|opq_cat_lost|opq_stop|opq_hold|opq_cut|opq_fall|opq_resume|usb_busy|kiss_rx|kiss_access|port_closed|link_closed|usb_pass)[(]|static const struct usbq_io opq_io|static uint8_t link_hello_why[(]|void Pmr171Oproto_CatStop[(]|int Pmr171Oproto_Usb(Receive|Queued)[(]|void Pmr171Oproto_UsbLines[(])' $(OPG_SRC) >> build/usbq_glue.c
+	tr -d '\r' < $(OPG_SRC) | awk '/^void Pmr171Oproto_Poll[(]/ { f = 1 } f && /^    if [(]!inited[)] [{]$$/ { p = 1 } p { print } p && /^    }$$/ { exit }' > build/usbq_init.c
+	grep -q oproto_link_init build/usbq_init.c
+	$(CC) $(CFLAGS) -DUSBQ_GLUE='"$(abspath build/usbq_glue.c)"' -DUSBQ_INIT='"$(abspath build/usbq_init.c)"' -Icat oproto/usbq.c $(KPT) $(OPR) cat/cat_proto.c test/test_usbq.c -o $@
 # usb-rx-flow: the USB serial port taking packets only when there is room: the real code from the
 # endpoint (usbd_cdc_if.c) to every reader (the stock CAT, FT-817, the link, KISS),
 # cut out as test_usbq's, against a model of the endpoint and the computer
@@ -1133,9 +1152,9 @@ build/test_usbrx_glue: oproto/usbq.c oproto/usbq.h $(KPT) $(OPR) $(CATPAR) test/
 	tr -d '\r' < $(USBDCONF_SRC) | awk -f test/glue_cut.awk -v re='^void HAL_PCD_(Suspend|Resume|Reset)Callback[(]' > build/usbrx_pcd.c
 	tr -d '\r' < $(CDCIF_SRC) | awk -f test/glue_cut.awk -v re='^(uint8_t User[RT]xBufferFS|uint32_t CDC_Tx_(PtrIn|PtrOut|Length) |uint8_t  CDC_Tx_State|static uint16_t CDC_Tx_LastLen|static volatile uint8_t CDC_Rx_Held|static volatile uint32_t CDC_Rx_HeldMs|static void CDC_(Rx_Next|InitiateTransmit|Handle_USBAsynchXfer) ?[(]|void CDC_Rx_(Start|Poll)[(]|int CDC_(Rx_IsHeld|Tx_Wait)[(]|uint32_t CDC_Tx_Free[(]|uint8_t CDC_Transmit_FS[(]|static int8_t +CDC_(Init_FS|Receive_FS|DataIn|SOF) ?[(])' > build/usbrx_cdc.c
 	awk -f test/glue_cut.awk -v re='^(__IO (uint8_t|int32_t) cat_|static (uint8_t|uint32_t) CatDriver_InterfaceBuffer(HasData|GetData)[(]|static int cat_buffer_remove[(]|static void (cat_buffer_reset|cat_driver_sync_data|CatDriver_CatEnableTX|CatDriver_PttOnCommand)[(]|int CatDriver_InterfaceBufferAddData[(])' $(CATDRV_SRC) > build/usbrx_drv.c
-	awk -f test/glue_cut.awk -v re='^(static uint8_t ft817_(tag[[]|run[[]|key_port;)|static volatile uint32_t ft817_(put|fall|new)_n;|static volatile bool ft817_(fell|waited);|static uint32_t ft817_(key_at;|at[[])|static void ft817_drop[(]|static bool ft817_key_rts;|void Ft817Cat_(NoteFall|NoteNew|DropOld|UsbResumed)[(]|bool Ft817Cat_(TakeFall|KeyRts|PttLate|TxOnCat)[(]|uint32_t Ft817Cat_KeyAt[(]|uint8_t Ft817Cat_KeyPort[(]|int Ft817Cat_AddDataOn[(]|uint32_t Ft817Cat_Room[(]|void Ft817Cat_DropPort[(]|void Ft817Cat_DropPtt[(])' $(FT817_SRC) > build/usbrx_ft817.c
-	awk -f test/glue_cut.awk -v re='^(static volatile (uint8_t  rx_buf|uint32_t rx_head)|static volatile uint32_t (usb_cat_n;|rx_in;|rx_first_ms;|cat_fall_at;|usb_fall_ms;|rx_new_head,)|static volatile bool (cat_fell|usb_dtr|pmr_open|usb_new);|static uint32_t (rx_out;|cat_ptt_at;|pmr_last_ms;|rx_chunk_ms;|rx_at[[]|pass_ms,)|int Pmr171Cat_PttLate[(]|static enum cat_iface (cat|ft817)_ptt_iface;|static uint32_t pmr_ring_room[(]|static int (pmr_ring_put|ft817_put|cat_fall_take)[(]|static void (cat_take|usb_dropped|cat_dtr_gone|cat_link_gone|ft817_service|cat_usb_service|pmr_frame_poll|glue_send|glue_set_ptt)[(]|void Pmr171Cat_Usb(Receive|Lines|Fall|Resumed|New)[(]|int Pmr171Cat_Usb(LinkMay|HandOff|Room)[(]|void Pmr171Cat_UsbLost[(]|void CatDriver_HandleProtocol[(]void[)]$$)' $(CATG_SRC) > build/usbrx_cat.c
-	awk -f test/glue_cut.awk -v re='^(static (uint32_t|void|bool) (opq_lock|opq_unlock|opq_wants|opq_link|opq_cat|opq_cat_lost|opq_hold|opq_cut|opq_fall|opq_resume|usb_busy|kiss_rx|kiss_access|port_closed|link_closed|usb_pass)[(]|static const struct usbq_io opq_io|int Pmr171Oproto_Usb(Receive|Queued)[(]|uint32_t Pmr171Oproto_UsbRoom[(]|void Pmr171Oproto_Usb(Lines|Resumed|New)[(])' $(OPG_SRC) > build/usbrx_link.c
+	awk -f test/glue_cut.awk -v re='^(static uint8_t ft817_(tag[[]|run[[]|key_port;)|static volatile uint32_t ft817_(put|fall|new)_n;|static volatile bool ft817_(fell|waited);|static uint32_t ft817_(key_at;|at[[])|static void ft817_drop[(]|static bool ft817_key_rts;|void Ft817Cat_(NoteFall|NoteNew|DropOld|UsbResumed)[(]|bool Ft817Cat_(TakeFall|KeyRts|KeyedNext|PttLate|TxOnCat)[(]|uint32_t Ft817Cat_KeyAt[(]|uint8_t Ft817Cat_KeyPort[(]|int Ft817Cat_AddDataOn[(]|uint32_t Ft817Cat_Room[(]|void Ft817Cat_DropPort[(]|void Ft817Cat_DropPtt[(])' $(FT817_SRC) > build/usbrx_ft817.c
+	awk -f test/glue_cut.awk -v re='^(static volatile (uint8_t  rx_buf|uint32_t rx_head)|static volatile uint32_t (usb_cat_n;|rx_in;|rx_first_ms;|cat_fall_at;|usb_fall_ms;|rx_new_head,)|static volatile bool (cat_fell|usb_dtr|pmr_open|usb_new);|static uint32_t (rx_out;|cat_ptt_at;|pmr_last_ms;|rx_chunk_ms;|rx_at[[]|pass_ms,)|int Pmr171Cat_PttLate[(]|static enum cat_iface (cat|ft817)_ptt_iface;|static uint32_t pmr_ring_room[(]|static bool (stock|link)_first[(]|static uint32_t ft817_no_key[(]|static volatile bool usb_ft_off;|static void note_ft_off[(]|static int (pmr_ring_put|ft817_put|cat_fall_take)[(]|static void (cat_take|usb_dropped|cat_dtr_gone|cat_link_gone|ft817_service|cat_usb_service|pmr_frame_poll|glue_send|glue_set_ptt)[(]|void Pmr171Cat_(Usb(Receive|Lines|Fall|Stop|Resumed|New)|PortSilent)[(]|uint32_t Pmr171Cat_LinkAt[(]|int Pmr171Cat_(KeyedOn|Usb(LinkMay|HandOff|Room))[(]|void Pmr171Cat_UsbLost[(]|void CatDriver_HandleProtocol[(]void[)]$$)' $(CATG_SRC) > build/usbrx_cat.c
+	awk -f test/glue_cut.awk -v re='^(static bool kiss_edge;|static (uint32_t|void|bool) (kiss_goes_on|opq_lock|opq_unlock|opq_wants|opq_link|opq_cat|opq_cat_len|opq_cat_lost|opq_stop|opq_hold|opq_cut|opq_fall|opq_resume|usb_busy|kiss_rx|kiss_access|port_closed|link_closed|usb_pass)[(]|static const struct usbq_io opq_io|static uint8_t link_hello_why[(]|void Pmr171Oproto_CatStop[(]|int Pmr171Oproto_Usb(Receive|Queued)[(]|uint32_t Pmr171Oproto_UsbRoom[(]|void Pmr171Oproto_Usb(Lines|Resumed|New)[(])' $(OPG_SRC) > build/usbrx_link.c
 	cat $(CDCIF_SRC) $(CATDRV_SRC) $(CATG_SRC) | tr -d '\r' | grep -E '^#define (APP_[RT]X_DATA_SIZE|CDC_TX_WAIT_MS|CDC_RX_AGAIN_MS|PTT_LATE_MS|CAT_BUFFER_SIZE|CAT_DRIVER_TIMEOUT|PMR171_RX_SIZE|PMR171_FRAME_IDLE_MS) ' > build/usbrx_defs.h
 	$(CC) $(CFLAGS) -Wno-sign-compare -Icat -Ibuild oproto/usbq.c $(KPT) $(OPR) $(CATPAR) test/test_usbrx_glue.c -o $@
 build/test_beacon: $(BCN) packet/beacon.h test/test_beacon.c | build
@@ -1510,8 +1529,8 @@ build/test_cwtext: $(CWT) test/test_cwtext.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 build/test_acall: acall/acall.c $(CWT) test/test_acall.c | build
 	$(CC) $(CFLAGS) $^ -o $@
-build/test_usbkbd: $(UKB_T) keys/usbkbd.c keys/usbkbd.h test/test_usbkbd.c ../app/src/hub.rs $(wildcard $(dir $(PTTS_SRC))pmr171_*ui*.c $(dir $(PTTS_SRC))pmr171_keys_glue.c) | build
-	$(CC) $(CFLAGS) -DGLUE_DIR='"$(abspath $(dir $(PTTS_SRC)))"' -DHUB_RS='"$(abspath ../app/src/hub.rs)"' -Ikeyscreen -Ikeyslot -Icrypt $(MONO_INC) $(filter %.c %.o,$(filter-out %_glue.c %_ui.c,$^)) -o $@
+build/test_usbkbd: $(UKB_T) keys/usbkbd.c keys/usbkbd.h test/test_usbkbd.c ../app/link/src/hub.rs $(wildcard $(dir $(PTTS_SRC))pmr171_*ui*.c $(dir $(PTTS_SRC))pmr171_keys_glue.c) | build
+	$(CC) $(CFLAGS) -DGLUE_DIR='"$(abspath $(dir $(PTTS_SRC)))"' -DHUB_RS='"$(abspath ../app/link/src/hub.rs)"' -Ikeyscreen -Ikeyslot -Icrypt $(MONO_INC) $(filter %.c %.o,$(filter-out %_glue.c %_ui.c,$^)) -o $@
 build/test_kbdask: $(UKB_T) keys/usbkbd.c keys/usbkbd.h test/test_kbdask.c $(foreach g,usbkbd keys uikeys uiapps oproto,$(UKA_D)/pmr171_$(g)_glue.c) $(UKA_D)/pmr171_keys_glue.h opctl/opctl.h | build
 	sed '/^#include/d;/^extern USBH/d' $(UKA_D)/pmr171_usbkbd_glue.c > build/kbdask_kbd.c
 	awk '/^static unsigned key_screen[(]/{k=1} k{print} k&&/^}/{k=0} /^static keys_state_t km_state;/{p=1} /^(void Pmr171Keys_Init|int Pmr171Keys_MenuHeldAtStart|static uint32_t swd_key)[(]/{s=1} p&&!s{print} s&&/^}/{s=0} /^uint32_t Pmr171Keys_Scan/{q=1} q&&/^}/{exit}' $(UKA_D)/pmr171_keys_glue.c > build/kbdask_scan.c
@@ -2063,10 +2082,10 @@ test: run-dec-glue
 .PHONY: run-dec-glue
 run-dec-glue: $(DECPG_T)
 	$(if $(DECPG_T),timeout 300 ./build/test_dec_glue,@echo "dec glue: skipped, no $(DECG_SRC)")
-build/test_dec_glue: test/test_dec_glue.c test/glue_cut.awk $(DECG_SRC) $(DECRX) $(OPR) $(ARN) hell/font.inc sstv/sstv.h sstv/sstv_ring.h sstv/sstv_send.h | build
-	awk -f test/glue_cut.awk -v re='^(struct sstv_send [{]|static (struct sstv_send [*]volatile T;|volatile uint8_t t_|uint8_t t_mode;|int t_port |uint32_t t_arm_ms;|struct [{] uint8_t state; uint16_t want|bool (ssb_now|t_live)[(]|void sstv_send_tick[(]void[)]$$)|int Pmr171Sstv_Send[(]|void Pmr171Sstv_TxMsg[(]|uint(8|32)_t Pmr171Sstv_Tx(Audio|Fill)[(]|_Bool Pmr171Sstv_OwnKeyUp[(])' $(DECG_SRC) > build/dec_sstv.c
+build/test_dec_glue: test/test_dec_glue.c test/glue_cut.awk $(DECG_SRC) $(DECRX) $(OPR) $(ARN) hell/font.inc sstv/sstv.h sstv/sstv_ring.h sstv/sstv_send.h txrefuse/txrefuse.c txrefuse/txrefuse.h meters/vu_open.h | build
+	awk -f test/glue_cut.awk -v re='^(struct sstv_send [{]|static (struct sstv_send [*]volatile T;|volatile uint8_t t_|uint8_t t_mode;|int t_port |uint32_t t_arm_ms;|struct [{] uint8_t state; uint16_t want|bool (ssb_now|t_live)[(]|uint8_t sstv_mic_only[(]|void sstv_send_tick[(]void[)]$$)|int Pmr171Sstv_Send[(]|void Pmr171Sstv_TxMsg[(]|uint(8|32)_t Pmr171Sstv_Tx(Audio|Fill)[(]|_Bool Pmr171Sstv_OwnKeyUp[(])' $(DECG_SRC) > build/dec_sstv.c
 	awk -f test/glue_cut.awk -v re='^static (void (dec_close|dec_open|push_rec)[(]|const struct decrx_rec [*](kissed|opened);|uint8_t ob[[]|uint16_t obn;|int opass;)' $(DECG_SRC) > build/dec_fns.c
-	$(CC) $(CFLAGS) -Isstv -DDECFNS='"$(abspath build/dec_fns.c)"' -DDECSSTV='"$(abspath build/dec_sstv.c)"' test/test_dec_glue.c $(DECRX) $(OPR) $(ARN) -o $@ -lm
+	$(CC) $(CFLAGS) -Isstv -DDECFNS='"$(abspath build/dec_fns.c)"' -DDECSSTV='"$(abspath build/dec_sstv.c)"' test/test_dec_glue.c $(DECRX) $(OPR) $(ARN) txrefuse/txrefuse.c -o $@ -lm
 
 # fmdec: an FM decoder's sound from before the squelch and the tone squelch, the speaker's as it was (aprs-squelch); its own lines
 FMD_D   ?= ../uhsdr/mchf-eclipse/drivers
@@ -2464,6 +2483,15 @@ test: run-txcglue
 .PHONY: run-txcglue
 run-txcglue: $(TXCG_T)
 	$(if $(TXCG_T),timeout 300 ./build/test_txc_glue,@echo "txc glue: skipped, no $(TXCG_SRC)")
+# vu-open: V/UHF's locks out of the way, for the tests that look at what lies behind them; the locks themselves: test_vu_open and test_vu_ways
+VU_IN = -DTXC_VU_70_CHIP_READY=1u -DPMR171_VU_FM_IF=1 -DPMR171_VU_SB_SOUND=1
+# and the switch off, on the numbers of before anything was read, which those tests were written on: a number typed into vu_bench.h, or a step
+# opened, is for test_vu_open_own and test_vu_ways_own, not for them
+VU_WAS = -DPMR171_VU_OPEN=0 -DVU70_CHIP_REV_LINE=0.0f -DVU70_CHIP_LEAST_W=3.0f -DVU70_HZ_CHIP=432000000u -DVU2M_REV_LINE=0.0f -DVU2M_LEAST_W=2.0f \
+    -DVU70_REV_LINE=0.0f -DVU70_LEAST_W=3.0f -DVU70_SETTLE=250u
+build/test_txcarrier build/test_txcarrier_hold build/test_txc_glue build/test_vu2m build/test_vu70 build/test_vu70g build/test_vu70g2 \
+    build/test_txrxswitch build/test_txrxswitch_dev build/test_txrxswitch_70 build/test_txrxswitch_on: CFLAGS += $(VU_IN) $(VU_WAS)
+build/test_txswitch build/test_meters_glue: CFLAGS += $(VU_WAS)
 # vu-2m-drive: the same file with 2 m's row ready, as it is only once the bench has read what is left
 VU2M_ON = -DTXC_VU_2M_READY=1u
 VU2M_T = $(if $(wildcard $(TXCG_SRC)),build/test_vu2m)
@@ -2481,18 +2509,60 @@ build/test_vu2m: build/test_txc_glue
 VU70_ON = -DTXC_VU_70_IF_READY=1u
 test: run-vu70
 .PHONY: run-vu70
-run-vu70: build/test_vu70 build/test_txswitch_70 $(if $(TXRX_T),build/test_txrxswitch_70) $(if $(wildcard $(TXCG_SRC)),build/test_vu70g build/test_vu70g2)
+run-vu70: build/test_vu70 build/test_txswitch_70 $(if $(TXRX_T),build/test_txrxswitch_70 build/test_txrxswitch_on) $(if $(wildcard $(TXCG_SRC)),build/test_vu70g build/test_vu70g2)
 	./build/test_vu70
 	./build/test_txswitch_70
-	$(if $(TXRX_T),timeout 300 ./build/test_txrxswitch_70)
+	$(if $(TXRX_T),timeout 300 ./build/test_txrxswitch_70 && timeout 300 ./build/test_txrxswitch_on)
 	$(if $(wildcard $(TXCG_SRC)),timeout 300 ./build/test_vu70g && timeout 300 ./build/test_vu70g2,@echo "vu 70 glue: skipped, no $(TXCG_SRC)")
 build/test_vu70: test/test_vu70.c txcarrier/txcarrier.c txcarrier/txcarrier.h meters/meters.c meters/meters.h meters/vu_bench.h $(BK) $(SIP) | build
 	$(CC) $(CFLAGS) $(VU70_ON) -Itxcarrier test/test_vu70.c txcarrier/txcarrier.c meters/meters.c $(BK) $(SIP) -o $@ -lm
 build/test_vu70g build/test_vu70g2: build/test_txc_glue
-	$(CC) $(CFLAGS) -Wno-unused-function -DVU70_ON $(VU70_ON) $(if $(filter %g2,$@),$(VU2M_ON)) -Itest/txcglue_stub -I$(TXCG_INC) -Itxcarrier -DGLUE_SRC='"$(abspath build/txcg_src.c)"' -DRMTUNE='"$(abspath build/txcg_rmtune.c)"' test/test_txc_glue.c txcarrier/txcarrier.c txswitch/txswitch.c txrefuse/txrefuse.c $(BK) $(SIP) -o $@ -lm
+	$(CC) $(CFLAGS) -Wno-unused-function -DVU70_ON $(VU70_ON) $(if $(filter %g2,$@),$(VU2M_ON) -UVU70_SETTLE -DVU70_SETTLE=400u) -Itest/txcglue_stub -I$(TXCG_INC) -Itxcarrier -DGLUE_SRC='"$(abspath build/txcg_src.c)"' -DRMTUNE='"$(abspath build/txcg_rmtune.c)"' test/test_txc_glue.c txcarrier/txcarrier.c txswitch/txswitch.c txrefuse/txrefuse.c $(BK) $(SIP) -o $@ -lm
 # vu-70-mend: the switch glue's drive row by the sound, 70 cm's rows ready
 build/test_txrxswitch_70: build/test_txrxswitch
 	$(CC) $(CFLAGS) -DVU70_ON $(VU70_ON) -DSWITCH='"$(abspath build/txrxswitch_rm.c)"' -DGLUEH='"$(abspath build/txrxswitch_glue.h)"' -DGLUE='"$(abspath build/txrxswitch_glue.c)"' -Itxcarrier test/test_txrxswitch.c txcarrier/txcarrier.c $(BK) $(SIP) $(TXSW) $(EEC) softi2c/softi2c.c $(TXP) txrefuse/txrefuse.c -o $@ -lm
+# vu-open: and with the confirm switch at 1, the 70 cm IF rows still shut: 57 under 432 MHz is then the row's own doing
+build/test_txrxswitch_on: build/test_txrxswitch
+	$(CC) $(CFLAGS) -DPMR171_VU_CONFIRM=3 -DSWITCH='"$(abspath build/txrxswitch_rm.c)"' -DGLUEH='"$(abspath build/txrxswitch_glue.h)"' -DGLUE='"$(abspath build/txrxswitch_glue.c)"' -Itxcarrier test/test_txrxswitch.c txcarrier/txcarrier.c $(BK) $(SIP) $(TXSW) $(EEC) softi2c/softi2c.c $(TXP) txrefuse/txrefuse.c -o $@ -lm
+# vu-open: the one switch at each of its steps, on made-up bench numbers (test/vu_made.inc): what is refused, and key-ups through the drive
+# rule, the meter and the protection; the switch glue wide open; the hold under the top; and, for each number the switch waits on
+# (vu_open.h), a build with that one alone left as nobody has read it, which must stop and say its name
+VU_MADE = -include test/vu_made.inc
+VUO_SRC = test/test_vu_open.c txcarrier/txcarrier.c txswitch/txswitch.c txrefuse/txrefuse.c txprotect/txprotect.c $(TXP)
+VUO_N = 0 1 2 3 4 5 6 7
+VUO_T = $(VUO_N:%=build/test_vu_open%)
+# and the switch as it stands in the file, on the file's own numbers alone
+VUO_OWN = build/test_vu_open_own
+# every way in (the keys, CAT and the FT-817, the links, TUNE, VOX, split and a shift, XIT, a keyed move) at each sum of the steps: test_spur's cut-outs
+VUW_T = $(if $(wildcard $(TXCG_SRC)),$(VUO_N:%=build/test_vu_ways%) build/test_vu_ways_own)
+test: run-vuopen
+.PHONY: run-vuopen test_vu_waits
+run-vuopen: $(VUO_T) $(VUO_OWN) $(VUW_T) build/test_txcarrier_hold $(if $(TXRX_T),build/test_txrxswitch_open) test_vu_waits
+	@for t in $(VUO_T) $(VUO_OWN) $(VUW_T); do timeout 300 ./$$t || exit 1; done
+	./build/test_txcarrier_hold
+	$(if $(TXRX_T),timeout 300 ./build/test_txrxswitch_open)
+$(VUO_T): build/test_vu_open%: $(VUO_SRC) $(MTR) $(BK) $(SIP) test/vu_made.inc meters/vu_bench.h meters/vu_open.h | build
+	$(CC) $(CFLAGS) $(if $(filter 0,$*),,$(VU_MADE)) -DPMR171_VU_OPEN=$* -Itxcarrier $(sort $(filter %.c,$^)) -o $@ -lm
+$(VUO_OWN): $(VUO_SRC) $(MTR) $(BK) $(SIP) meters/vu_bench.h meters/vu_open.h | build
+	$(CC) $(CFLAGS) -Itxcarrier $(sort $(filter %.c,$^)) -o $@ -lm
+$(VUW_T): build/test_vu_ways%: test/test_vu_ways.c test/test_spur.c build/test_spur test/vu_made.inc meters/vu_bench.h meters/vu_open.h $(MTR)
+	$(CC) $(CFLAGS) -Wno-unused-function -DVU_WAYS $(if $(filter _own,$*),,$(if $(filter 0,$*),,$(VU_MADE)) -DPMR171_VU_OPEN=$*) -Itest/txcglue_stub -I$(TXCG_INC) -Itxcarrier -DGLUE_SRC='"$(abspath build/spur_glue.c)"' -DRMTUNE='"$(abspath build/spur_tune.c)"' -DREQS='"$(abspath build/spur_reqs.c)"' -DREQ='"$(abspath build/spur_req.c)"' -DHEAD='"$(abspath build/spur_head.c)"' test/test_vu_ways.c txcarrier/txcarrier.c txswitch/txswitch.c txrefuse/txrefuse.c $(MTR) $(TXP) $(BK) $(SIP) -o $@ -lm
+# the tone burst's key, ui_driver.c's own text
+BRST_SRC = ../uhsdr/mchf-eclipse/drivers/ui/ui_driver.c
+test: $(if $(wildcard $(BRST_SRC)),run-burst)
+.PHONY: run-burst
+run-burst: build/test_burst
+	./build/test_burst
+build/test_burst: test/test_burst.c test/glue_cut.awk $(BRST_SRC) txrefuse/txrefuse.h | build
+	awk -f test/glue_cut.awk -v re='^static void UiAction_ChangeRxFilterOrFmToneBurst[(]' $(BRST_SRC) > build/burst_src.c
+	@grep -q 'tone_burst_active = 1' build/burst_src.c || { echo "burst: the key's text not found in $(BRST_SRC)"; exit 1; }
+	$(CC) $(CFLAGS) -DBURST='"$(abspath build/burst_src.c)"' test/test_burst.c -o $@
+build/test_txcarrier_hold: build/test_txcarrier
+	$(CC) $(CFLAGS) -DVU70_HOLD=1u -Itxcarrier -Imeters txcarrier/txcarrier.c $(BK) $(SIP) $(EXP) $(EEC) $(MTR) test/test_txcarrier.c -o $@ -lm
+build/test_txrxswitch_open: build/test_txrxswitch
+	$(CC) $(CFLAGS) -DVU70_ON $(VU_MADE) $(VU_IN) -DPMR171_VU_OPEN=7 -DSWITCH='"$(abspath build/txrxswitch_rm.c)"' -DGLUEH='"$(abspath build/txrxswitch_glue.h)"' -DGLUE='"$(abspath build/txrxswitch_glue.c)"' -Itxcarrier test/test_txrxswitch.c txcarrier/txcarrier.c $(BK) $(SIP) $(TXSW) $(EEC) softi2c/softi2c.c $(TXP) txrefuse/txrefuse.c -o $@ -lm
+test_vu_waits: | build
+	@sh test/vu_waits.sh "$(CC) $(CFLAGS) -Itxcarrier" "$(VUO_SRC) $(MTR) $(BK) $(SIP)"
 build/test_txswitch_70: $(TXSW) test/test_txswitch.c | build
 	$(CC) $(CFLAGS) -DTXSW_VU_70_OPEN=0x3Fu $^ -o $@
 build/test_txswitch_2m: $(TXSW) test/test_txswitch.c | build
@@ -2677,6 +2747,34 @@ build/test_usbhost_keyed: test/test_usbhost_keyed.c $(UID_SRC) $(USBHK_SRC) $(US
 	@grep -q 'MX_USB_HOST_Process()' build/usbhk/call.c || { echo "usb host keyed: UiDriver_UsbHost not found in ui_driver.c"; exit 1; }
 	@test "$$(grep -c 'MX_USB_HOST_Process();' $(UID_SRC))" = 1 || { echo "usb host keyed: another call to the host in ui_driver.c"; exit 1; }
 	$(CC) $(CFLAGS) -DPMR171_BOARD -D__IO=volatile -Wno-unused-parameter -Wno-sign-compare -Wno-implicit-fallthrough -Ibuild/usbhk -isystem $(USBHK_LIB)/Inc -DUSBHK_C='"$(abspath build/usbhk/call.c)"' test/test_usbhost_keyed.c $(USBHK_SRC) -o $@
+
+# usb-a-wait: the same call over the host core and the keyboard class, with made-up devices and a made-up clock, and the
+# HAL's port interrupt, start and stop and usbh_conf.c's part of the port over made-up registers, under the address sanitizer. The calls that wait (USBH_Delay, HAL_Delay, HAL_HCD_ResetPort) stay out of a pass
+USBHW_HID = $(UID_SRC:drivers/ui/ui_driver.c=drivers/usb/host/class/HID)
+USBHW_SRC = $(addprefix $(USBHW_HID)/Src/,usbh_hid.c usbh_hid_keybd.c usbh_hid_mouse.c usbh_hid_parser.c)
+USBHW_GLUE = $(UID_SRC:drivers/ui/ui_driver.c=basesw/ovi40-h7/Src/usbh_conf.c)
+USBHW_LL = $(UID_SRC:drivers/ui/ui_driver.c=basesw/ovi40-h7/Drivers/STM32H7xx_HAL_Driver/Src/stm32h7xx_ll_usb.c)
+USBHW_HCD = $(USBHW_LL:stm32h7xx_ll_usb.c=stm32h7xx_hal_hcd.c)
+USBHW_BITS = $(UID_SRC:drivers/ui/ui_driver.c=basesw/ovi40-h7/Drivers/CMSIS/Device/ST/STM32H7xx/Include/stm32h743xx.h)
+USBHW_T = $(if $(wildcard $(UID_SRC)),build/test_usbhost_wait)
+test: run-usbhostwait
+# Built with the address sanitizer, so it can't start under ulimit -v either (see run-fxdec-san).
+.PHONY: run-usbhostwait run-usbhostwait-san
+run-usbhostwait: $(USBHW_T)
+	@if [ "$$(ulimit -v)" = unlimited ]; then $(MAKE) -s run-usbhostwait-san; \
+	else echo "usb host wait: not run under an address-space limit; make run-usbhostwait-san runs it"; fi
+run-usbhostwait-san: $(USBHW_T)
+	$(if $(USBHW_T),timeout 300 ./build/test_usbhost_wait,@echo "usb host wait: skipped, no $(UID_SRC)")
+build/test_usbhost_wait: test/test_usbhost_wait.c build/test_usbhost_keyed $(USBHK_SRC) $(USBHW_SRC) $(USBHW_GLUE) $(USBHW_LL) $(USBHW_HCD) $(USBHW_BITS) | build
+	grep -E '^#define +USB_OTG_(HPRT|GINTSTS|GINTMSK|GRSTCTL|GRXSTSP|HCCHAR|HCTSIZ|HCINTMSK|HCFG)_' $(USBHW_BITS) > build/usbhk/bits.h
+	awk '/^(void HAL_HCD_(SOF|Connect|Disconnect)_Callback|(static )?(void|uint8_t|uint32_t|USBH_StatusTypeDef) USBH_LL_(PortReset|PortBits|PortHasDevice|PortIsOn|PortClock|ResetPortStart|ResetPortEnd))[(]/{p=1} p{print} p&&/^}/{p=0}' $(USBHW_GLUE) > build/usbhk/port1.c
+	awk '!/;[ \t]*$$/&&/^(static void USB_StopFlush|HAL_StatusTypeDef USB_(StopHost|HC_StartXfer|InitFSLSPClkSel))[(]/{p=1} p{print} p&&/^}/{p=0}' $(USBHW_LL) > build/usbhk/port2.c
+	awk '!/;[ \t]*$$/&&/^(void HAL_HCD_IRQHandler|static void HCD_(Port_IRQHandler|RXQLVL_IRQHandler|ReadPacket))[ (]/{p=1} p{print} p&&/^}/{p=0}' $(USBHW_HCD) > build/usbhk/port3.c
+	@test "$$(cat build/usbhk/port[123].c | grep -c '^}')" = 18 || { echo "usb host wait: a part of the port's code isn't found"; exit 1; }
+	sed -e 's/^\(void HAL_HCD\|HAL_StatusTypeDef USB\)/static &/' -e 's/USBx_HPRT0 *= /*hprt_w() = /' -e 's/USBx_HPRT0 *&= /*hprt_w() = USBx_HPRT0 \& /' build/usbhk/port2.c build/usbhk/port1.c build/usbhk/port3.c > build/usbhk/port.c
+	@test "$$(cat $(USBHK_SRC) $(USBHW_SRC) | grep -cE '(USBH|HAL)_Delay *[(]')" = 1 || { echo "usb host wait: a wait besides USBH_ReEnumerate's, which nothing calls"; exit 1; }
+	@! grep -q 'HAL_HCD_ResetPort' $(USBHW_GLUE) || { echo "usb host wait: the HAL's port reset waits 100 ms"; exit 1; }
+	$(CC) $(CFLAGS) -DPMR171_BOARD -D__IO=volatile -Wno-unused-parameter -Wno-sign-compare -Wno-implicit-fallthrough -Wno-unused-but-set-variable -Ibuild/usbhk -isystem $(USBHK_LIB)/Inc -isystem $(USBHW_HID)/Inc -DUSBHK_C='"$(abspath build/usbhk/call.c)"' -g -fsanitize=address -DUSBPORT_C='"$(abspath build/usbhk/port.c)"' -DUSBBITS_H='"$(abspath build/usbhk/bits.h)"' test/test_usbhost_wait.c $(USBHK_SRC) $(USBHW_SRC) -o $@
 
 # small-fixes-1: Pmr171Nor_Snapshot's CFG1 put back, cut from the NOR glue, on a stubbed SPI2
 NORG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_nor_glue.c

@@ -24,3 +24,12 @@ test('Serial transport: RTS is set low twice before the writer opens (one call l
   await t.close();
   assert.deepEqual(log.slice(4), ['lines false false', 'close']);
 });
+
+test('Serial transport: closed while another program transmits over the port, the lines are left alone', async () => {
+  const log = [];
+  const t = new SerialTransport(fakePort(log));
+  await t.open();
+  t.shared = true;
+  await t.close();
+  assert.deepEqual(log.slice(4), ['close']);
+});

@@ -55,6 +55,15 @@
     return type === T.TEXT_SEND && f.flags === O.TS.CLEAR && !f.text ? TEXT_IDS[f.target] : null;
   }
 
+  // Why the app at home changes nothing for a paired device now: ERROR 7's detail (app/link/src/hub.rs why), 0xE8 to 0xEC the rows
+  // of STARTS_TX in their order. app/connector/src/main.rs says the same.
+  const row = name => name + ' is on at home. Turn it off there to tune from here.';
+  const AT_HOME = {
+    0xE4: "The computer at home doesn't know yet whether the radio is set to send by itself. Try again in a few seconds.",
+    0xE5: 'The radio at home is sending, or a schedule or automatic replies run there. Stop it from here, or wait until it is done.',
+    0xE6: "The computer at home is updating the radio's firmware. Wait until it is done.",
+    0xE8: row('The CW beacon'), 0xE9: row('The APRS beacon'), 0xEA: row('The KISS TNC'), 0xEB: row('VOX'), 0xEC: row('PTT by USB RTS') };
+
   class Session extends Emitter {
     constructor(transport, opts) {
       super();
@@ -90,14 +99,39 @@
       this.keep = new O.PttKeepAlive(on => this.send(T.PTT, { on }));
     }
 
-    async open() {
+    // The first HELLO. While a CAT program transmits over the same port the radio refuses it (cat-unkey-3): with
+    // opts.wait the page keeps the port open and asks again every 2 s until that over ends ('held' says so once) or the
+    // session is closed (the error has closed: true). The port stays open meanwhile, as opening and closing it moves its
+    // lines, which can end the other program's over. Without, it throws, and its close leaves the lines alone: nobody
+    // asked for that try to end.
+    async open(opts) {
       this.t.onData = b => this.feed(b);
       this.t.onClose = why => this.lost(why);
       await this.t.open();
       this.connected = true;
-      const helloAt = this.now();
-      const ack = await this.request(T.HELLO, { major: O.VERSION.major, minor: O.VERSION.minor,
-        max_payload: O.PAYLOAD_MAX, name: this.name }, [T.HELLO_ACK]);
+      let ack = null, helloAt = 0;
+      for (let told = false; !ack;) {
+        helloAt = this.now();
+        try {
+          ack = await this.request(T.HELLO, { major: O.VERSION.major, minor: O.VERSION.minor,
+            max_payload: O.PAYLOAD_MAX, name: this.name }, [T.HELLO_ACK]);
+        } catch (e) {
+          if (told && !this.connected) throw Object.assign(e, { closed: true });
+          if (e.code !== O.Err.BUSY || e.detail !== O.WHY_CAT_KEYED) throw e;
+          if (!opts || !opts.wait) {
+            this.t.shared = true;
+            throw Object.assign(new Error(O.CAT_KEYED_TEXT + '.'), { code: e.code, detail: e.detail });
+          }
+          if (!told) { told = true; this.emit('held', { text: O.CAT_KEYED_TEXT }); }
+          this.waiting = true;
+          await new Promise(r => {
+            const timer = setTimeout(r, opts.stepMs || 2000);
+            this.askAgain = () => { clearTimeout(timer); r(); };
+          });
+          this.waiting = false;
+          if (!this.connected) throw Object.assign(new Error('Closed while it waited.'), { closed: true });
+        }
+      }
       if (ack.major !== O.VERSION.major) {
         const which = ack.major > O.VERSION.major ? 'this page' : "the radio's firmware";
         await this.close();
@@ -230,6 +264,12 @@
       });
     }
     refusal(type, f) {
+      if (this.t.far && f.code === O.Err.NOT_ON_LINK) {   // the app at home said it, not the radio
+        return Object.assign(new O.OprotoError(f.code, 'Not available from here: ' + (f.detail === 3
+          ? 'this device may only listen. Someone at home can tick "May tune" for it in the app.'
+          : 'over this line the radio can be listened to and tuned.')), { detail: f.detail });
+      }
+      if (this.t.far && f.code === O.Err.BUSY && AT_HOME[f.detail]) return Object.assign(new O.OprotoError(f.code, AT_HOME[f.detail]), { detail: f.detail });
       const e = new O.OprotoError(f.code, 'The radio refused ' + O.NAMES[type] + ': ' + (O.ERRORS[f.code] || 'code ' + f.code) + '.');
       e.detail = f.detail;
       return e;
@@ -370,7 +410,8 @@
     pttOn() { return this.connected && this.has(O.Cap.PTT) && this.keep.press(this.now()); }
     pttOff() { return this.keep.release(); }
     // Another program's stop: PTT off goes out even with no key-up held here, as VOX may be what it means to stop.
-    pttStop() { return this.pttOff() || (this.connected && this.has(O.Cap.PTT) && this.send(T.PTT, { on: 0 }) >= 0); }
+    // Over the line to a radio at home a stop is the one thing about sending that goes through (app/link/src/hub.rs remote_rule).
+    pttStop() { return this.pttOff() || (this.connected && (this.has(O.Cap.PTT) || !!this.t.far) && this.send(T.PTT, { on: 0 }) >= 0); }
     // The stops any link may send for what this page didn't start: PTT off ends an APRS frame, VOX's TX and a tune; the
     // text clears end any link's text, the CW beacon and A-CALL's run (3 is RTTY too). Never a key-up. True when one went.
     stopAny() {
@@ -420,6 +461,19 @@
       this.dropAside('Closed.');
       try { await this.t.close(); } finally { this.emit('close', { why: 'closed' }); }
     }
+    // cat-unkey-3: while open() waits for another program's over: the PTT off of both kinds of CAT program, for one that
+    // is gone and left the radio keyed. Each in a packet of its own, as the radio tells the two kinds apart by a packet's
+    // first bytes. Then it asks again at once. False: nothing to stop, as the wait is over.
+    async stopOther(gapMs) {
+      for (const off of O.CAT_PTT_OFFS) {
+        if (!this.connected || this.radio) return false;
+        await this.t.write(Uint8Array.from(off));
+        await new Promise(r => setTimeout(r, gapMs === undefined ? 50 : gapMs));
+      }
+      if (this.askAgain) this.askAgain();
+      return true;
+    }
+
     lost(why) {
       if (!this.connected) return;
       this.connected = false;
@@ -468,12 +522,13 @@
       try { await this.writer.ready; this.writer.releaseLock(); } catch (e) { /* port gone */ }
       try { await this.reader.cancel(); } catch (e) { /* port gone */ }
       await this.reading;
-      try { await this.port.setSignals({ dataTerminalReady: false, requestToSend: false }); } catch (e) { /* port gone */ }
+      // shared: another program transmits over this port and a try nobody waited on ends: DTR falling would end that over
+      if (!this.shared) try { await this.port.setSignals({ dataTerminalReady: false, requestToSend: false }); } catch (e) { /* port gone */ }
       try { await this.port.close(); } catch (e) { /* port gone */ }
     }
   }
 
-  // The OpenPMR app's own serial bridge (app/src/serial.rs), used in place of Web Serial when the page runs in the app.
+  // The OpenPMR app's own serial bridge (app/link/src/serial.rs), used in place of Web Serial when the page runs in the app.
   // The bridge finds the radio by its USB ids (no chooser unless there are two) and opens the port with DTR on and RTS
   // off before it answers, so before the first write. `bridge` is Tauri's core (invoke, Channel), or a fake in tests.
   const radioError = msg => Object.assign(new Error(msg), { name: 'NotFoundError' });
@@ -482,9 +537,10 @@
     static supported() { return !!NativeTransport.bridge(); }
     static find(bridge) { return (bridge || NativeTransport.bridge()).invoke('serial_find'); }
     // choose(ports) picks one of two or more, or returns nothing to cancel.
-    static async pick(choose, bridge) {
+    // homes: the names of the radios at home this device is paired with (home-ui.js).
+    static async pick(choose, bridge, homes) {
       const b = bridge || NativeTransport.bridge();
-      const ports = await b.invoke('serial_find');
+      const ports = (await b.invoke('serial_find')).concat((homes || []).map(n => ({ home: n, vid: 'home', pid: n })));
       if (!ports.length) throw radioError('No radio found on USB');
       const port = ports.length === 1 ? ports[0] : await choose(ports);
       if (!port) throw radioError('No radio picked');
@@ -493,19 +549,22 @@
     constructor(port, baudRate, bridge) {
       this.port = port; this.baudRate = baudRate || 115200; this.bridge = bridge || NativeTransport.bridge();
       this.info = { usbVendorId: port.vid, usbProductId: port.pid };
-      this.label = 'USB serial, ' + port.path;
-      this.hubPings = true; // the app's hub (app/src/hub.rs) owns the port and keeps the session open
+      this.far = !!port.home;   // over the line to the app at home (app/link/src/road.rs), which decides what may be done from here
+      this.label = this.far ? 'radio at home (' + port.home + ')' : 'USB serial, ' + port.path;
+      this.hubPings = true; // the app's hub (app/link/src/hub.rs) owns the port and keeps the session open
     }
     async open() {
       const b = this.bridge, data = new b.Channel(), events = new b.Channel();
       data.onmessage = m => { if (!this.closing && this.onData) this.onData(m instanceof ArrayBuffer ? new Uint8Array(m) : Uint8Array.from(m)); };
-      events.onmessage = e => { if (e && e.kind === 'lost') this.lost(); };
+      events.onmessage = e => { if (e && e.kind === 'lost') { this.why = e.why; this.lost(e.again === false ? 'home: ' + e.why : 'lost'); } };
       this.closing = this.gone = false; this.sent = Promise.resolve();
-      this.id = await b.invoke('hub_open', { path: this.port.path, baud: this.baudRate, dtr: true, rts: false, data, events });
+      // The app says why a line can't be opened and whether trying again makes sense: over, for the page's own tries
+      const no = e => { throw Object.assign(new Error((e && (e.why || e.message)) || String(e)), { over: !!e && e.again === false }); };
+      this.id = this.far ? await b.invoke('home_open', { name: this.port.home, data, events }).catch(no) : await b.invoke('hub_open', { path: this.port.path, baud: this.baudRate, dtr: true, rts: false, data, events });
     }
-    lost() {
+    lost(why) {
       if (this.closing) return;
-      if (this.onClose) this.onClose('lost');
+      if (this.onClose) this.onClose(why || 'lost');
       this.close().catch(() => {}); // frees the port, so Connect works again
     }
     write(bytes) {
@@ -574,7 +633,7 @@
     return parts.join(', ');
   }
 
-  const api = { Emitter, Session, SerialTransport, NativeTransport, dropsLine, dropsNews, cryptLine, hopLine };
+  const api = { Emitter, Session, SerialTransport, NativeTransport, dropsLine, dropsNews, cryptLine, hopLine, AT_HOME };
   root.OprotoLink = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

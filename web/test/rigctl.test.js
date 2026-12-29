@@ -1,5 +1,5 @@
 'use strict';
-// rigctl.js: the page's answers to the app's rigctld server (app/src/rigctld.rs), on the demo radio and a stub session.
+// rigctl.js: the page's answers to the app's rigctld server (app/link/src/rigctld.rs), on the demo radio and a stub session.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const O = require('../oproto.js');

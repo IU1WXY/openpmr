@@ -101,6 +101,38 @@ The PMR-171 doesn't keep everything such a file can hold. A DCS code and a tunin
 
 <!-- source: web/channels.js notKept, docs/protocol.md CHAN_INFO -->
 
+## Your other devices
+
+The desktop app can share its radio with your other devices, on the same network or a private network of your own. The other device runs the same app.
+
+1. Open Settings › This app › My other devices and tick "Let my other devices use this radio". It is off until you do.
+2. Pair at home, with both devices on the same Wi-Fi or cable network. Press "Add a device". On the other device, open Connection, My radio at home, type the address shown at home and the 8 digits, give it a name and press Pair. The code works once, for 5 minutes, and dies after three wrong tries. Somebody else on the network can use up those tries, so a code can die though you typed it right: show a new one.
+3. A new device can listen: frequency, meters, waterfall, received text, channels and the sound. Tick "May tune" to let it change the frequency, mode, filter, volume and squelch.
+
+Pairing works on the home network only, and no setting changes that. A device that comes over a VPN or a private network between your devices, from another network behind your router, or from the internet is refused, even with the right code, and the code stays good. The device says why. Where only the computer at home can tell, the app there says that one asked.
+
+One way in from outside looks like home: a VPN that ends in your router, or a box or a program on another computer at home that passes a line on, when what comes through has an address of your home network. The code is the only guard there. Press "Add a device" only when you are about to pair, and "Put the code away" if you don't.
+
+Two devices on one phone's hotspot count as together, but the one that makes the hotspot can't be one of the two. A computer that reaches its network through a virtual switch or a network bridge, as computers with virtual machines do, is refused too: use a plain Wi-Fi or cable connection for the pairing.
+
+Once paired, the device can connect over your private network too. If the computer at home has another address there, type the radio's name and the new address under My radio at home on the device, leave the code empty and press Pair.
+
+From then on, Connect on the other device offers the radio by that name. What isn't available from there says so: it works at the computer that has the radio. A line that breaks is tried again by itself, and so is one that ended because the app at home was closed or its computer restarted. One that a person ended at home isn't: the switch turned off, "Cut them off", or Remove.
+
+Play, under "Listen in the app", plays what the radio at home hears. The sound is made small for the line. After a line that broke has come back, press Play again. It is up to a second late, more on a bad line than on a good one. "Sound" there has Normal and Better: Better loses less of weak signals and uses about 11 MB more an hour. FT8 decoded by a program on the other device misses some of the weakest stations, so for those read the radio's own decodes, which come over as text. No sound goes the other way: there is no microphone in this.
+
+Stop works from every paired device, also one that only listens: it ends what the radio is sending, whoever started it. The app at home shows which device did and when, on every page, until you press Close. A PTT key somebody holds down on the radio itself may be out of its reach.
+
+No device can start a transmission, tune the antenna, change any other setting, write channels, or restart, update or back up the radio. <!-- TX -->
+
+A device that may tune can't while the radio at home is sending, during a firmware update, while a program is connected under Other programs, or while one of these is on: CW beacon, APRS beacon, KISS TNC, VOX, PTT by USB RTS. Both ends say which it is. A voice keyer loop or an automatic call that was running before you turned the switch on shows only at its next key-up; the device loses control then. <!-- TX -->
+
+While the switch is on, the computer answers on every network it joins, a café's too. Only the devices you paired get in. They receive all the text the radio does, messages sent to you included.
+
+While a device is connected, every page of the app says who. Turn the knob or change something on the radio itself, or press Ask for control in the app, and control is yours again. The device gets none for 5 seconds after a change on the radio, 60 seconds after a transmission started at the computer, and 125 seconds after one the radio made itself, by its PTT key, the voice keyer or an automatic call. The device shows how long is left. If nobody has changed anything at the computer for a minute, a device that may tune can take control. "Cut them off" ends every connection, and those devices stay out until you press "Let back in". Remove forgets a device for good.
+
+<!-- source: docs/reports/remote-link.md, docs/reports/remote-sound.md -->
+
 ## Other programs: the hub and rigctld
 
 The desktop app owns the radio's USB link and shares it. It lends control to one holder at a time, and sends PTT off when whatever keyed the radio goes away. <!-- TX -->

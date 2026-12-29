@@ -1826,6 +1826,13 @@ void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
 #endif
     if(txrx_mode == TRX_MODE_TX)
     {
+#if defined(PMR171_BOARD) && defined(PMR171_CAT)
+        if (ts.txrx_mode != TRX_MODE_TX)
+        {
+            // own-source: once a key-up, before its checks and before the codec: both ask for the source (vu-open: 80). A refusal drops it below
+            pmr171_own_src = tune_mode ? 0 : Pmr171Ft8_OwnKeyUp();
+        }
+#endif
         // FIXME: Not very robust code, make sure Validate always returns TUNE_IMPOSSIBLE in case of issues
         tx_ok = RadioManagement_ValidateFrequencyForTX(tune_new) != OSC_TUNE_IMPOSSIBLE;
 #ifdef PMR171_BOARD
@@ -2053,9 +2060,6 @@ void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
             // We mute the audio BEFORE we activate the PTT.
             // This is necessary since U3 is switched the instant that we do so,
             // rerouting audio paths and causing all sorts of disruption including CLICKs and squeaks.
-#if defined(PMR171_BOARD) && defined(PMR171_CAT)
-            pmr171_own_src = tune_mode ? 0 : Pmr171Ft8_OwnKeyUp(); // own-source: before anything below asks for the source
-#endif
             Codec_PrepareTx(ts.txrx_mode); // 5ms
 #ifdef PMR171_BOARD
             codec_tx = true;
@@ -3775,3 +3779,9 @@ uint64_t RadioManagement_Transverter_GetFreq(const uint32_t dial_freq, const uin
 
     return dial_freq * ts.xverter_mode + offset_offset * offset_multiplier;
 }
+
+#ifdef PMR171_DEV_PEEK
+#include "../pmr171/pmr171_devpeek_glue.h"
+/* PEEK never reads these: the coupling factors, this unit's calibration */
+DPK_NO(swrm);
+#endif

@@ -7849,6 +7849,14 @@ static void UiAction_ChangeRxFilterOrFmToneBurst()
 	}
 	else if((ts.txrx_mode == TRX_MODE_TX) && (ts.dmod_mode == DEMOD_FM))
 	{
+#if defined(PMR171_BOARD) && !defined(PMR171_RX_ONLY)
+		// vu-open: the BK4819 makes narrow FM from the microphone itself (6 m, 70 cm), and the burst's tone never reaches it
+		if(ts.fm_tone_burst_mode != FM_TONE_BURST_OFF && Pmr171TxCarrier_FmByChip(RadioManagement_GetTXDialFrequency()))
+		{
+			Pmr171UiKeys_Note("No tone burst here in narrow FM");
+			return;
+		}
+#endif
 		if(ts.fm_tone_burst_mode != FM_TONE_BURST_OFF)	 	// is tone burst mode enabled?
 		{
 			ads.fm_conf.tone_burst_active = 1;					// activate the tone burst
@@ -8467,16 +8475,16 @@ extern USBH_HandleTypeDef hUsbHostHS;
 #include "pmr171_txswitch_glue.h"
 #endif
 
-// usb-keyed: ST's host waits inside its own steps, and the main loop with it: 300 ms when anything is plugged in (200 ms and
-// the port's reset, 100 ms), 100 ms more once the reset is over, 2 ms in the reading. An unkey would be late by that, and the
-// SWR check would find no fresh reading. So while keyed, or while an unkey isn't done, no step runs: a plug is taken after it.
-// Two steps go on, as neither waits: a keyboard already in use, whose F2 ends the over its F1 began, and a pull. ST's host
-// takes a new plug only once the pull is done, so a device that drops and comes back in one over would stay dead. A key-up
-// can't fall inside a wait begun in receive, as the main loop alone keys this radio: it comes after the wait.
+// usb-a-wait: no step of the USB-A port's host waits (usbh_core.c, USBH_Waited): each returns at once, and the 200, 100, 100
+// and 2 ms a new device needs are counted by the clock. ST's code stood still for them, and an unkey was late by that.
+// usb-keyed: while keyed, or while an unkey isn't done, no step runs, so nothing new begins: a plug is taken after it, and a
+// device being read waits. Three steps go on, none of which starts anything: a keyboard already in use, whose TAB ends the over
+// it began; a pull, as ST's host takes a new plug only once the pull is done; and the end of a port reset begun in receive, one
+// write to the port.
 static void UiDriver_UsbHost(void)
 {
 #ifdef PMR171_BOARD
-    if (hUsbHostHS.gState != HOST_CLASS && hUsbHostHS.gState != HOST_DEV_DISCONNECTED
+    if (hUsbHostHS.gState != HOST_CLASS && hUsbHostHS.gState != HOST_DEV_DISCONNECTED && hUsbHostHS.WaitOn != USBH_WAIT_RESET
         && (Pmr171TxRefuse_Keyed() || Pmr171TxSwitch_Keyed() || ts.tx_stop_req))
     {
         return;

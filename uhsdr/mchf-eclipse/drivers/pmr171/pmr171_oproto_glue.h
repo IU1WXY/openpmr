@@ -37,6 +37,7 @@ void Pmr171Oproto_IqTap(const float *i, const float *q, unsigned n);
 void Pmr171Oproto_PassStart(void);   /* review-pf2b: a main-loop pass begins; the poll's per-pass caps reset at its next call */
 /* The link holds a key request (counted as CAT PTT, as the watchdogs expect). */
 int  Pmr171Oproto_PttActive(void);
+void Pmr171Oproto_CatStop(int port);   /* cat-unkey-3: a CAT PTT off came on port 0 USB or 1 Bluetooth: the link's key-up there ends */
 /* The serial update's UPDATE_STATE pushed on port (0 USB, 1 Bluetooth): the confirm closed or refused. */
 void Pmr171Oproto_UpdateState(int port, uint8_t state, uint8_t reason);
 int  Pmr171Oproto_Holds(int port);       /* the same, and no line drop waiting for the next pass */

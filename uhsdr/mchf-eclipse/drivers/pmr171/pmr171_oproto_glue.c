@@ -176,22 +176,67 @@ static void opq_unlock(uint32_t pm) { __set_PRIMASK(pm); }
 /* master's gate for a fresh packet: ours (C3 5A, or the decoder mid-frame) or KISS's, and the
  * CAT not in a frame of its own. The interrupt asks while nothing of ours is queued (the main
  * loop then leaves the decoder and kp[0] alone); the main loop asks for a packet behind a BYE. */
+static bool kiss_edge;                      /* the last byte drained ended a KISS frame and a full USB packet with it */
+/* cat-unkey-5: that FEND may open the next frame too: this packet, the next one, goes on with it. Only a packet a
+ * frame's rest can be: its FEND is in it, or it is full. Never one with an FT-817 PTT off before that FEND. */
+static bool kiss_goes_on(const uint8_t *p, size_t n, uint32_t now)
+{
+    const bool edge = kiss_edge && now - kp[0].last_ms < KISS_PORT_IDLE_MS;
+    kiss_edge = false;
+    if (!edge || p[0] == KISS_FEND || p[0] == 0xA5)
+        return false;
+    size_t i = 0, zeros = 0;
+    for (; i < n && p[i] != KISS_FEND; i++) {
+        if (p[i] == 0x88 && zeros >= 4u)
+            return false;
+        zeros = p[i] == 0 ? zeros + 1u : 0;
+    }
+    kp[0].in = i < n || n == USBQ_PKT;
+    return kp[0].in;
+}
 static bool opq_wants(void *ctx, const uint8_t *p, size_t n, uint32_t now)
 {
     (void)ctx;
-    return Pmr171Cat_UsbLinkMay() && (oproto_link_wants(&ports[0].link, p, n, now) || kiss_port_wants(&kp[0], p, n, now));
+    return Pmr171Cat_UsbLinkMay() && (oproto_link_wants(&ports[0].link, p, n, now) || kiss_goes_on(p, n, now) || kiss_port_wants(&kp[0], p, n, now));
 }
-static void opq_link(void *ctx, uint8_t b, bool gap, uint32_t rx_ms)
+static bool opq_link(void *ctx, uint8_t b, bool gap, uint32_t rx_ms)
 {
     (void)ctx;
     if (gap)                                /* bytes lost before this one: the open KISS frame goes */
         kiss_port_cut(&kp[0]);
-    if (kiss_port_take(&kp[0], oproto_dec_busy(&P->link.dec, rx_ms), b, rx_ms, kiss_rx, &ports[0]) < 0)
+    const uint32_t bad = kp[0].dec.dropped, whole = P->link.dec.frames;
+    const int r = kiss_port_take(&kp[0], oproto_dec_busy(&P->link.dec, rx_ms), b, rx_ms, kiss_rx, &ports[0]);
+    if (r < 0)
         oproto_link_rx(&P->link, &b, 1, rx_ms);
+    else if (r == 0 && kp[0].dec.dropped == bad)
+        P->link.heard_ms = rx_ms;           /* cat-unkey-3: a whole KISS frame keeps the session open, as one of ours */
+    /* cat-unkey-5: the FEND that ended it may open the next frame too: what follows is KISS's up to the next FEND, in
+     * the packets behind this one as well */
+    const uint32_t nx = opq.tail;
+    const bool last = nx == opq.pass_head || (opq.start[nx >> 3] & (1u << (nx & 7u))) != 0;   /* of its packet */
+    kiss_edge = r == 0 && last && (nx + USBQ_RING - opq.pkt_at) % USBQ_RING == USBQ_PKT;
+    if (r == 0 && !last && opq.buf[nx] != OPROTO_SYNC0)
+        kp[0].in = true;
+    return P->link.dec.frames != whole;
 }
-static bool opq_cat(void *ctx, const uint8_t *p, size_t n) { (void)ctx; return Pmr171Cat_UsbHandOff(p, (uint32_t)n, opq.pkt_ms) != 0; }
+static bool opq_cat(void *ctx, const uint8_t *p, size_t n, bool behind) { (void)ctx; return Pmr171Cat_UsbHandOff(p, (uint32_t)n, opq.pkt_ms, behind) != 0; }
 static void opq_cat_lost(void *ctx) { (void)ctx; Pmr171Cat_UsbLost(); }
-static bool opq_hold(void *ctx) { (void)ctx; return port_hold(P); }
+static uint32_t opq_cat_len(void *ctx, const uint8_t *p, uint32_t n) { (void)ctx; return Pmr171Cat_LinkAt(p, n); }
+/* cat-unkey-3: a CAT program's PTT off in the queue ends what the link and the CAT keyed over USB */
+static void opq_stop(void *ctx, bool first)
+{
+    (void)ctx;
+    Pmr171Oproto_CatStop(0);
+    if (first || Pmr171Cat_KeyedOn(0, 0))
+        Pmr171Cat_UsbStop();
+}
+/* cat-unkey-3: and a frame of ours or KISS's behind a stock CAT frame just handed over waits for the CAT to read that one */
+static bool opq_hold(void *ctx)
+{
+    (void)ctx;
+    const uint8_t b = opq.buf[opq.tail];
+    return port_hold(P) || (opq.cat_last && (b == OPROTO_SYNC0 || b == KISS_FEND) && !Pmr171Cat_UsbLinkMay());
+}
 static void opq_cut(void *ctx) { (void)ctx; kiss_port_cut(&kp[0]); oproto_dec_cut(&ports[0].link.dec); }   /* the frames opq_wants reads */
 static void opq_fall(void *ctx) { (void)ctx; Pmr171Cat_UsbFall(); }
 /* usb-rx-flow: the packet at rx_ms came late because the port wasn't taking any: a frame it goes on
@@ -202,7 +247,7 @@ static void opq_resume(void *ctx, uint32_t rx_ms)
     ports[0].link.dec.last_ms = rx_ms;
     kp[0].last_ms = rx_ms;
 }
-static const struct usbq_io opq_io = { NULL, opq_lock, opq_unlock, opq_wants, opq_link, opq_cat, opq_hold, opq_cat_lost, opq_cut, opq_fall, opq_resume };
+static const struct usbq_io opq_io = { NULL, opq_lock, opq_unlock, opq_wants, opq_link, opq_cat, opq_hold, opq_cat_lost, opq_cut, opq_fall, opq_resume, opq_stop, opq_cat_len };
 /* ours or KISS's frame is open, or was when the port stopped taking packets: its rest is to come */
 static bool usb_busy(uint32_t now)
 {
@@ -1276,6 +1321,13 @@ static void rxa_told(uint8_t rate)
 #endif
 
 static dl_hash_t dl_hash;                /* diag-link: DIAG_GET section 3, a slice each poll */
+#ifdef PMR171_DEV_PEEK
+#include "pmr171_devpeek_glue.h"
+/* PEEK never reads these: a KEY_SET's frame passes through them, the KISS decoders when its start was lost */
+DPK_NO(ports); DPK_NO(opq); DPK_NO(kp);
+DPK_NO(upd_hash); DPK_NO(dl_hash);   /* a hash keeps the last 64 bytes it was given: of any flash sector, the stored keys' too */
+static struct { bool on; uint8_t seq; uint16_t x, y, w, h; } scr_ask;   /* screen-usb: a SCREEN_GET, read at the next pass */
+#endif
 static uint8_t dl_hash_port, dl_hash_seq;
 
 /* the port's session ends (HELLO, BYE, closed): its pushes, and a sector's hash it asked for (review-358 L8) */
@@ -1290,6 +1342,9 @@ static void streams_off(void)
     if (dl_hash_port == (uint8_t)(P - ports)) dl_hash.busy = 0;
     (void)Pmr171Tuner_Stop((int)(P - ports));   /* ctl-tune: its tune goes, as its PTT; here, as a HELLO and a CONTROL
                                                  * read in one poll leave tune_owner_check nothing to see */
+#ifdef PMR171_DEV_PEEK
+    if (P == &ports[0]) scr_ask.on = false;
+#endif
 }
 
 /* diag-link: the radio's insides and a restart over the link (docs/protocol.md, DIAG_GET and RESTART) */
@@ -1368,6 +1423,52 @@ static BANK2_CODE void diag_hash_poll(void)
 }
 
 /* Bank 1: the save writes the store */
+#ifdef PMR171_DEV_PEEK
+/* dev-peek: RAM and a few registers, read only, in the main loop, answered at once, keyed too (docs/protocol.md, PEEK) */
+static void peek_get(const struct oproto_msg *m, uint8_t seq)
+{
+    static uint8_t out[OPROTO_PAYLOAD_MAX];
+    DPK_NO(out);
+    struct oproto_msg a = { .type = OP_PEEK_DATA };
+    if (P != &ports[0]) { send_error_why(OPE_LINK_REFUSED, OP_PEEK, seq, OPROTO_WHY_NOT_USB); return; }
+    const uint8_t why = Pmr171DevPeek_Answer(m->u.peek.data, m->u.peek.len, out, P->link.client_max, &a.u.peek.len);
+    if (why) { send_error_why(OPE_BAD_VALUE, OP_PEEK, seq, why); return; }
+    a.u.peek.data = out;
+    reply_send(&a, seq);
+}
+
+/* screen-usb (docs/protocol.md, SCREEN_GET): the panel's own pixels. A message may arrive between two parts of a pass,
+ * so the panel is read where a pass begins (Pmr171Oproto_Poll): no draw is open there, one read a pass. */
+static void screen_get(const struct oproto_msg *m, uint8_t seq)
+{
+    if (P != &ports[0]) { send_error_why(OPE_LINK_REFUSED, OP_SCREEN_GET, seq, OPROTO_WHY_NOT_USB); return; }
+    if (scr_ask.on) { send_error_why(OPE_BUSY, OP_SCREEN_GET, seq, DPK_SCR_WAITING); return; }
+    const uint8_t why = dpk_scr_check(m->u.screen.x, m->u.screen.y, m->u.screen.w, m->u.screen.h, P->link.client_max);
+    if (why) { send_error_why(OPE_BAD_VALUE, OP_SCREEN_GET, seq, why); return; }
+    scr_ask.x = m->u.screen.x; scr_ask.y = m->u.screen.y; scr_ask.w = m->u.screen.w; scr_ask.h = m->u.screen.h;
+    scr_ask.seq = seq;
+    scr_ask.on = true;
+}
+
+static void screen_poll(void)
+{
+    static uint8_t scr_px[OPROTO_PAYLOAD_MAX - OPROTO_SCREEN_HEAD];
+    _Static_assert(DPK_SCR_HEAD == OPROTO_SCREEN_HEAD, "scrread.h's head is SCREEN_DATA's");
+    dl_env_t e;
+    scr_ask.on = false;
+    P = &ports[0];
+    if (!P->link.hello) return;
+    diag_env(&e, true);
+    uint8_t why = e.keyed || ts.ptt_req ? DPK_SCR_TX : e.pending ? DPK_SCR_TUNING : e.asking ? DPK_SCR_UPDATE : DPK_SCR_OK;
+    struct oproto_msg a = { .type = OP_SCREEN_DATA };
+    if (!why) why = UiLcdHy28_Pmr171_ScreenRead(scr_ask.x, scr_ask.y, scr_ask.w, scr_ask.h, scr_px, &a.u.screen.draws);
+    if (why) { send_error_why(OPE_BUSY, OP_SCREEN_GET, scr_ask.seq, why); return; }
+    a.u.screen.x = scr_ask.x; a.u.screen.y = scr_ask.y; a.u.screen.w = scr_ask.w; a.u.screen.h = scr_ask.h;
+    a.u.screen.len = (uint16_t)(2u * scr_ask.w * scr_ask.h); a.u.screen.px = scr_px;
+    reply_send(&a, scr_ask.seq);
+}
+#endif
+
 static void restart_get(const struct oproto_msg *m, uint8_t seq)
 {
     dl_env_t e;
@@ -1843,6 +1944,14 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
     case OP_RESTART:
         restart_get(m, seq);
         break;
+#ifdef PMR171_DEV_PEEK
+    case OP_PEEK:
+        peek_get(m, seq);
+        break;
+    case OP_SCREEN_GET:
+        screen_get(m, seq);
+        break;
+#endif
     case OP_UPDATE_GET:                     /* idle; the hash, when a size is given, over main loop passes */
         if (!m->u.upd_get.has_size) {       /* the notice up after a BEGIN: confirm, so the app waits on it */
             static uint16_t held;           /* the image doesn't change while the app runs: read once */
@@ -2002,6 +2111,9 @@ static uint32_t link_caps(void *ctx, uint32_t caps)
 {
     struct op_port *p = ctx;                  /* link_ack reads caps2 after this call */
     p->link.caps2 = caps2_now(p->link.kind);
+#ifdef PMR171_DEV_PEEK
+    if (p == &ports[0]) p->link.caps2 |= OPROTO_CAP2_PEEK | OPROTO_CAP2_SCREEN;   /* the USB cable's alone, at every HELLO */
+#endif
     caps |= OPROTO_CAP_UPD11;                 /* layout-11: this image's writer takes sectors 1-11 */
     return Pmr171Chan_IsChs2() ? caps | OPROTO_CAP_CHS2 : caps & ~OPROTO_CAP_CHS2;
 }
@@ -2156,6 +2268,24 @@ static void streams_poll(uint32_t now)
 }
 
 /* ---- the main loop --------------------------------------------------------------- */
+/* cat-unkey-3: a CAT program's PTT off came on this port: a key-up of the link's there ends with it */
+void Pmr171Oproto_CatStop(int port)
+{
+    if (inited && port >= 0 && port < OP_PORTS)
+        run(opctl_stopped(&ports[port].ctl, &ports[port].link, HAL_GetTick()));
+}
+/* cat-unkey-3: a HELLO on a port whose CAT program transmits is refused, so that program's PTT off still reaches the
+ * CAT: on USB the port isn't claimed, and what is queued behind the HELLO is judged afresh, as behind a BYE */
+static uint8_t link_hello_why(void *ctx)
+{
+    struct op_port *const p = ctx;
+    const bool usb = p == &ports[0];
+    if (!Pmr171Cat_KeyedOn(usb ? 0 : 1, usb && rtsrule_holds(&rts, p->link.now_ms)))
+        return 0;
+    if (usb && !p->link.hello)
+        usbq_bye(&opq, &opq_io);
+    return OPE_WHY_CAT_KEYED;
+}
 /* The port closed (and perhaps opened again): the session ends, a new HELLO is needed. */
 static void port_closed(struct op_port *p, uint32_t count)
 {
@@ -2216,6 +2346,9 @@ void Pmr171Oproto_BtKissDrop(void) { kiss_port_unset(&kp[1]); }
 void Pmr171Oproto_KissOut(const uint8_t *f, uint16_t n)
 {
     static uint8_t out[KISS_ENC_MAX(OPROTO_PACKET_MAX)];
+#ifdef PMR171_DEV_PEEK
+    DPK_NO(out);                                /* an opened message */
+#endif
     if (!inited) return;
     const size_t k = kiss_encode(0, KISS_DATA, f, n, out, sizeof out);
     for (int i = 0; i < OP_PORTS; i++) {
@@ -2268,6 +2401,7 @@ static void bt_pass(uint32_t now)
     struct op_port *const b = &ports[1];
     if (b->link.hello && now - bt_rx_ms >= RTSRULE_IDLE_MS) {
         bt_drops++;                         /* no frame for 5 s: gone, as USB's idle rule */
+        Pmr171Cat_PortSilent(1);            /* cat-unkey-3: and a CAT key-up that came on it */
         Pmr171Bt_MicDrop();                 /* and the mic PTT with it, asked again (link-fixes B) */
     }
     if (bt_drops != b->ctl.lines) {
@@ -2290,7 +2424,10 @@ static void usb_pass(uint32_t now)
     /* a byte at a time, the rest waiting at the cap; the bytes and their packet's time together */
     const uint32_t rx_ms = usbq_pass(&opq, &opq_io, &op_rx_ms);
     kiss_access(&kp[0]);
-    if (rtsrule_idle(&rts, rx_ms, now)) {
+    /* cat-unkey-3: only whole frames keep the session, so a CAT program's packets don't; with some still queued
+     * (a SET_VALUE under way), the last packet's time, as those aren't read yet */
+    const bool session = !opq.byed;
+    if (rtsrule_idle(&rts, opq.tail != opq.pass_head ? rx_ms : P->link.heard_ms, now)) {
         const uint32_t primask = __get_PRIMASK();   /* no frame for 5 s: closed, as DTR falling (HUPCL off) */
         __disable_irq();
         rtsrule_close(&rts);                /* bytes go to the CAT again; RTS keys after a new DTR rise */
@@ -2298,6 +2435,8 @@ static void usb_pass(uint32_t now)
         usbq_close_idle(&opq, &opq_io);     /* review-264d M1: as DTR falling, at the head rx_ms came with */
         __set_PRIMASK(primask);
         link_closed();
+        if (session)                        /* not the claim a BYE left behind: the port is the CAT's by then */
+            Pmr171Cat_PortSilent(0);
     }
     usbq_settle(&opq, &opq_io, usb_busy(now));
 }
@@ -2324,6 +2463,7 @@ void Pmr171Oproto_Poll(int connected)
                             | OPROTO_CAP_UPDATE | OPROTO_CAP_SETTAB, &handlers, &ports[i]);   /* bit 28: the serial update passed on the radio (6 Dec 2026) */
             ports[i].link.release = Pmr171_FirmwareName();   /* HELLO_ACK's release name (1.3) */
             ports[i].link.caps2 = caps2_now(ports[i].link.kind);
+            ports[i].link.hello_why = link_hello_why;
             opctl_init(&ports[i].ctl);
             opctl_share(&ports[i].ctl, port_ctl, OP_PORTS);
             kiss_port_init(&kp[i]);
@@ -2334,6 +2474,9 @@ void Pmr171Oproto_Poll(int connected)
     }
     if (pass_due) {
         pass_due = false;
+#ifdef PMR171_DEV_PEEK
+        if (scr_ask.on) screen_poll();   /* one read a pass: about 3 ms */
+#endif
         pass_begin();
     }
     for (int i = 0; i < OP_PORTS; i++)      /* usb-control: Allow on the cable alone (port 0); Bluetooth keeps the prompt */

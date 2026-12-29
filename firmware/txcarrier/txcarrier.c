@@ -146,25 +146,61 @@ static const txc_vuc_t vu_2m_curve[] = { VU2M_DRIVE };
  * TXC_VU_2M_READY stays 0, so 2 m is refused (57), until the bench has read what a step does to the forward reading, sound
  * from the computer, and reflected's counts a watt (docs/reports/vu-2m-drive.md) */
 #ifndef TXC_VU_2M_READY
-#define TXC_VU_2M_READY 0u
+#define TXC_VU_2M_READY ((PMR171_VU_OPEN & VU_2M_SB) ? 1u : 0u)
 #endif
 #define TXC_VU_2M_IF TXC_VU_2M_READY, VU2M_F_START, VU2M_F_LAST, VU2M_LO_G, VU2M_HI_G, vu_2m_curve, sizeof vu_2m_curve / sizeof vu_2m_curve[0]
 /* 2 m by the BK4819's own FM gave nothing or 8.9 W and up, at any level: no power control, so it keys by the IF path.
  * 70 cm's image by the IF path is 22-24 dB down, the stock's too, so narrow FM there keeps the BK4819's own.
  * vu-70-side: the rest of 70 cm by the IF path, its three curves each up to the next one's frequency (vu_bench.h).  TXC_VU_70_IF_READY
  * stays 0 until the bench has read its stray lines against the stock's and reflected's counts a watt: with it 0 these rows are as if
- * they weren't here (docs/reports/vu-70-side.md).  Room for 2 m's narrow FM by the chip: a TXC_VU_NARROW row of its own */
+ * they weren't here (docs/reports/vu-70-side.md).  Room for 2 m's narrow FM by the chip: a TXC_VU_NARROW row of its own.
+ * vu-last-mends: under VU70_HZ_CHIP the BK4819's lowest level is over the band's top, so narrow FM goes by the IF path there too, by a
+ * row of its own; with TXC_VU_70_IF_READY 0 no sound has a ready row there, and that end of the band is refused (57) */
 #ifndef TXC_VU_70_IF_READY
-#define TXC_VU_70_IF_READY 0u
+#define TXC_VU_70_IF_READY ((PMR171_VU_OPEN & VU_70_SB) ? 1u : 0u)
 #endif
+/* vu-open: and the BK4819's own row there, by its own step: with it 0 narrow FM is refused too (57), whatever the confirm switch says */
+#ifndef TXC_VU_70_CHIP_READY
+#define TXC_VU_70_CHIP_READY ((PMR171_VU_OPEN & VU_70_FM) ? 1u : 0u)
+#endif
+/* vu-open: an open step with a number nobody has read, one that can't be right, or a stray signal over the stock's stops the build, here */
+#define VU_READ(bit, name, was, row, as_is) _Static_assert(!(PMR171_VU_OPEN & (bit)) || (as_is) || (name) != (was), #name " still waits on the bench: " row);
+VU_WAITS(VU_READ)
+#undef VU_READ
+#define VU_PAIR(bit, rev, fwd, least) \
+    _Static_assert(!(PMR171_VU_OPEN & (bit)) || ((rev) >= 0.7f * (fwd) && (rev) <= 1.35f * (fwd)), #rev " is out of reason beside " #fwd); \
+    _Static_assert(!(PMR171_VU_OPEN & (bit)) || (least) * (rev) >= 9.0f * 7.0f, #least " is too low to show SWR 2"); \
+    _Static_assert(!(PMR171_VU_OPEN & (bit)) || (least) < 4.0f, #least ": no room under the 6 W stop");
+VU_PAIRS(VU_PAIR)
+#undef VU_PAIR
+_Static_assert(VU70_HZ_CHIP > VU70_HZ_A && VU70_HZ_CHIP < VU70_HZ_B, "VU70_HZ_CHIP is out of reason: 430 to 446 MHz");
+_Static_assert(!(PMR171_VU_OPEN & VU_70_FM) || VU70_EDGE_W * 1.23f < TXC_VU_CAP_W, "VU70_EDGE_W is too high: VU70_HZ_CHIP has to go up");
+_Static_assert(!(PMR171_VU_OPEN & VU_70_FM) || VU70_EDGE_HZ == VU70_HZ_CHIP, "VU70_EDGE_W was read at another frequency than VU70_HZ_CHIP: read it again");
+_Static_assert(VU2M_SETTLE >= 100u && VU2M_SETTLE <= 1000u, "VU2M_SETTLE is out of reason: 100 to 1000 ms");
+_Static_assert(VU70_SETTLE >= 100u && VU70_SETTLE <= 1000u, "VU70_SETTLE is out of reason: 100 to 1000 ms");
+uint32_t txc_vuf_settle_ms(uint32_t hz) { return hz >= VU70_HZ_A ? VU70_SETTLE : VU2M_SETTLE; }
+#define VU_STRAY(bit, ours, watts, stock, row) \
+    _Static_assert(!(PMR171_VU_OPEN & (bit)) || ((ours) > VU_NOT_READ && (stock) > VU_NOT_READ), #ours " beside " #stock " is not read: " row); \
+    _Static_assert(!(PMR171_VU_OPEN & (bit)) || (ours) <= (stock), #ours " is over " #stock ": " row); \
+    _Static_assert(!(PMR171_VU_OPEN & (bit)) || (ours) >= (stock) - 20.0f, #ours " is over 20 dB under " #stock ", the 40 dB left out or dBc? " row); \
+    _Static_assert(!(PMR171_VU_OPEN & (bit) & VU_70_FM) || (watts) >= VU70_CHIP_LEAST_W, #ours " was read under the least watts of narrow FM: " row);
+VU_STRAYS(VU_STRAY)
+#undef VU_STRAY
+#define VU_AIM_2M(bit, ours, watts, stock, row) + ((bit) == VU_2M_SB && (watts) >= TXC_VUF_AIM_W)
+#define VU_AIM_70(bit, ours, watts, stock, row) + ((bit) == VU_70_SB && (watts) >= TXC_VUF_AIM_W)
+_Static_assert(0 VU_STRAYS(VU_AIM_2M) > 0, "2 m in sideband has no stray signal at the watts it aims at");
+_Static_assert(0 VU_STRAYS(VU_AIM_70) > 0, "70 cm in sideband has no stray signal at the watts it aims at");
+#undef VU_AIM_2M
+#undef VU_AIM_70
 static const txc_vuc_t vu_70_a[] = { VU70_DRIVE_A }, vu_70_b[] = { VU70_DRIVE_B }, vu_70_c[] = { VU70_DRIVE_C };
-#define VU70_IF(lo, hi, start, last, c) { 6u, 2u, TXC_VU_70, TXC_VU_REST, lo, hi, VU70_LEAST_W, TXC_VU_IF, TXC_VU_70_IF_READY, start, last, 1.0f, 1.0f, c, sizeof c / sizeof c[0] }
+#define VU70_IF(what, lo, hi, start, last, c) { 6u, 2u, TXC_VU_70, what, lo, hi, VU70_LEAST_W, TXC_VU_IF, TXC_VU_70_IF_READY, start, last, 1.0f, 1.0f, c, sizeof c / sizeof c[0] }
 static const txc_vu_t vu_bands[] = {            /* the least watts: 1.8 and 3.0 W worked out, with reflected's counts a watt as forward's */
     { 6u, 2u, TXC_VU_2M, TXC_VU_ALL, 144000000u, 148000000u, VU2M_LEAST_W, TXC_VU_IF, TXC_VU_2M_IF },     /* 6: the PMR-171 (TXSW_PMR171) */
-    { 6u, 2u, TXC_VU_70, TXC_VU_NARROW, 430000000u, 450000000u, 3.0f, TXC_VU_CHIP, 1u, 0.0f, 0.0f, 0.0f, 0.0f, NULL, 0u },
-    VU70_IF(VU70_HZ_A, VU70_HZ_B - 1u, VU70_START_A, VU70_LAST_A, vu_70_a),
-    VU70_IF(VU70_HZ_B, VU70_HZ_C - 1u, VU70_START_B, VU70_LAST_B, vu_70_b),
-    VU70_IF(VU70_HZ_C, VU70_HZ_END, VU70_START_C, VU70_LAST_C, vu_70_c),
+    { 6u, 2u, TXC_VU_70, TXC_VU_NARROW, VU70_HZ_CHIP, VU70_HZ_END, VU70_CHIP_LEAST_W, TXC_VU_CHIP, TXC_VU_70_CHIP_READY, 0.0f, 0.0f, 0.0f, 0.0f, NULL, 0u },
+    VU70_IF(TXC_VU_NARROW, VU70_HZ_A, VU70_HZ_CHIP - 1u, VU70_START_A, VU70_LAST_A, vu_70_a),
+    VU70_IF(TXC_VU_REST, VU70_HZ_A, VU70_HZ_B - 1u, VU70_START_A, VU70_LAST_A, vu_70_a),
+    VU70_IF(TXC_VU_REST, VU70_HZ_B, VU70_HZ_C - 1u, VU70_START_B, VU70_LAST_B, vu_70_b),
+    VU70_IF(TXC_VU_REST, VU70_HZ_C, VU70_HZ_END, VU70_START_C, VU70_LAST_C, vu_70_c),
 };
 
 const txc_vu_t *txc_vu_row(uint8_t model, uint8_t variant, uint32_t hz, int narrow)
@@ -301,7 +337,7 @@ static const struct { uint8_t model, variant, band; float w; } vu_tops[] = {
 };
 /* The watts the BK4819's own narrow FM gave at each of its levels, read near one frequency; 0: not read yet */
 static const struct { uint8_t model, variant, band; uint32_t hz; float w; } vu_chip_w[] = {
-    { 6u, 2u, TXC_VU_70, 430010000u, 5.45f },   /* level 0; vu-bench row 12, 26 Dec 2026 */
+    { 6u, 2u, TXC_VU_70, 430010000u, 5.45f },   /* level 0; vu-bench row 12, 26 Dec 2026.  Over the top: no narrow FM by it there (VU70_HZ_CHIP) */
     { 6u, 2u, TXC_VU_70, 446000000u, 2.13f },   /* level 0, the same row */
     { 6u, 2u, TXC_VU_70, 446000000u, 3.86f },   /* level 1; docs/reports/vu-drive.md, as the next two */
     { 6u, 2u, TXC_VU_70, 446000000u, 5.7f },    /* level 2 */
@@ -429,8 +465,10 @@ uint8_t txc_vu_next(txc_vu_loop_t *l, float target_w, float fwd_w)
         l->top = l->own;
     l->target_w = target_w;
     const _Bool under = !(fwd_w >= l->least_w), seen = fwd_w >= TXC_VU_SEEN_W;     /* not a number: under, and not seen */
-    const _Bool more = under && seen && !l->capped && l->level < l->own;
-    l->stuck = !under || more ? 0u : l->stuck < TXC_VU_STUCK ? (uint8_t)(l->stuck + 1u) : l->stuck;
+    /* vu-open: the next level would pass the band's top: stay, and it isn't too little */
+    const _Bool held = VU70_HOLD != 0u && under && seen && !l->capped && l->level < l->own && fwd_w * TXC_VU_UP > TXC_VU_TOP_W;
+    const _Bool more = under && seen && !l->capped && l->level < l->own && !held;
+    l->stuck = !under || more || held ? 0u : l->stuck < TXC_VU_STUCK ? (uint8_t)(l->stuck + 1u) : l->stuck;
     if (l->stuck >= TXC_VU_STUCK)
         l->low = 1u;
     if (fwd_w >= TXC_VU_CAP_W) {
@@ -642,7 +680,7 @@ void txc_vul_add(txc_vul_t *u, const txc_vu_t *b, uint32_t hz, float f, float w)
     const unsigned k = (unsigned)(fd / TXC_VUL_DB);
     if (k >= TXC_VUL_N)
         return;
-    if (u->b != b)
+    if (u->b == NULL || u->b->curve != b->curve)    /* vu-open: by the curve: under 432 MHz narrow FM has a row of its own on the rest's */
         *u = (txc_vul_t){ .b = b };             /* vu-70-side: another curve's cells say nothing of this one */
     const float part = 1.0f / (float)(u->n[k] + 1u);
     u->f_db[k] += (fd - u->f_db[k]) * part;
@@ -658,7 +696,7 @@ int txc_vul_fit(txc_vul_t *u, const txc_vu_t *b, float *drive)
     for (unsigned k = 0; k < TXC_VUL_N; k++)
         n += u->n[k] != 0u;
     *drive = 1.0f;
-    if (n == 0u || u->b != b)
+    if (n == 0u || u->b == NULL || u->b->curve != b->curve)
         return 0;
     for (float d = -TXC_VUL_MOST; d <= TXC_VUL_MOST; d += 0.125f) {
         float sum = 0.0f, sq = 0.0f;
@@ -829,6 +867,16 @@ txc_refuse_t txc_refused(const txc_in_t *in)
     if (in->mode != TXC_SSB && in->mode != TXC_AM && in->mode != TXC_FM && in->mode != TXC_CW && in->mode != TXC_DIGI)
     {
         return TXC_NK_MODE;
+    }
+    /* vu-open: FM by the IF path on 2 m and 70 cm, in no step; told as what stands in the way where narrow FM keys, else as the mode (70) */
+    if (!PMR171_VU_FM_IF && in->vu_path == TXC_VU_IF && in->mode == TXC_FM)
+    {
+        return !TXC_VU_70_CHIP_READY || in->dial_hz < VU70_HZ_CHIP ? TXC_NK_VU : in->dsp_sound ? TXC_NK_VU_MIC : TXC_NK_VU_NARROW;
+    }
+    /* and sideband there from any sound but the microphone's (80) */
+    if (!PMR171_VU_SB_SOUND && in->vu_path == TXC_VU_IF && in->mode == TXC_SSB && in->dsp_sound)
+    {
+        return TXC_NK_VU_MIC;
     }
     if (in->vu_path == TXC_VU_CHIP && !txc_fm_hi(in))
     {

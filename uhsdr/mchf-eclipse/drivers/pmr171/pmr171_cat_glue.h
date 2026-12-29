@@ -44,7 +44,7 @@ int  Pmr171Cat_PttLate(uint8_t port, uint32_t at_ms, int fell, int keyed);
  * key-up asked for on USB before it. */
 void Pmr171Cat_UsbLines(uint16_t wValue);
 int  Pmr171Cat_UsbLinkMay(void);                              /* bye-simple: main loop, behind a BYE */
-int  Pmr171Cat_UsbHandOff(const uint8_t *buf, uint32_t len, uint32_t at_ms);   /* a packet behind a BYE that isn't ours; 0: no room */
+int  Pmr171Cat_UsbHandOff(const uint8_t *buf, uint32_t len, uint32_t at_ms, int behind);   /* a packet behind a BYE that isn't ours; 0: no room */
 void Pmr171Cat_UsbFall(void);                                  /* usbq-fall: the drain reached a DTR fall */
 void Pmr171Cat_UsbLost(void);                                  /* USB bytes behind a BYE were lost */
 void Pmr171Cat_ServiceMid(void);   /* parity-fix-2: USB CAT bytes answered mid-pass (main loop only) */
@@ -98,4 +98,10 @@ void Pmr171Cat_SetSplit(int on);   /* dead-keys: the SPLIT key, through glue_set
  * it, else nonzero (NACK) and nothing written (mw_ee_write). cat_ptt: the FT-817 driver's own PTT. */
 int Pmr171Cat_EeWrite(uint16_t slot, uint16_t value, int cat_ptt);
 #define FT817_PORT_MIXED 0xFFu   /* Ft817Cat_CmdPort: the command's five bytes came on more than one link */
+#define PMR171_FT817_ROOM 511u   /* the FT-817 driver's buffer when empty (CAT_BUFFER_SIZE - 1) */
+/* cat-unkey-3: a CAT program and a link session on one port (0 USB, 1 Bluetooth) */
+uint32_t Pmr171Cat_LinkAt(const uint8_t *p, uint32_t n);   /* where in a CAT packet a frame of ours or KISS's begins; n: nowhere */
+int  Pmr171Cat_KeyedOn(int bt, int rts_held);   /* a CAT program transmits over it */
+void Pmr171Cat_UsbStop(void);                   /* its PTT off came inside the session on USB */
+void Pmr171Cat_PortSilent(int bt);              /* the session ended with 5 s of silence */
 #endif /* PMR171_CAT_GLUE_H */
