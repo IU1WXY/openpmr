@@ -2170,7 +2170,9 @@ static void swr_graph(void)
     const uint32_t mk = s.mk > bw ? bw : s.mk;
     rect(24 + (int)((uint64_t)mk * 290u / (bw ? bw : 1)), 60, 1, 140, col(c->fg));
     const sws_t *w = swr_run();
-    if (w)
+    if (w && sws_flat(w))   /* sweep-fix: the bottom line says it too */
+        text(160, 134, "The same SWR at every point: no curve.", col(c->dim), bg, F11, 1);
+    else if (w)
     {
         int px = -1, py = 0;
         for (unsigned i = 0; i < w->cfg.points; i++)
@@ -2275,11 +2277,14 @@ static void draw_swr(void)
     rect(0, 16, W, 36, bg);   /* the head under the strip's 16 rows */
     swr_mk_x = W;
     char v[8] = "--", f[16];
-    if (w && w->best_swr != SWS_UNREAD)
+    const _Bool flat = w && sws_flat(w);
+    if (w && w->best_swr != SWS_UNREAD && !flat)
         swr_x100(v, sizeof v, w->best_swr);
     text(4, 44, v, col(c->amb), bg, F28B, 0);
     text(72, 29, "best SWR", col(c->dim), bg, F11, 0);
-    if (w && w->best_swr != SWS_UNREAD)
+    if (flat)
+        snprintf(t, sizeof t, "not trusted");
+    else if (w && w->best_swr != SWS_UNREAD)
     {
         swr_hz(f, sizeof f, sws_freq(w, w->best_idx));
         snprintf(t, sizeof t, "at %s", f);

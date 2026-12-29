@@ -979,6 +979,48 @@ static int vu_level_0(void)
 #define TXC_MOVE_MS 2u
 _Static_assert(TXC_MOVE_MS * IQ_INTERRUPT_FREQ >= 2u * 1000u, "vu-watts: two sound blocks at least");
 
+/* sweep-fix: a keyed move as the stock's (txc_retune): off the air for its transmit-on's 150 ms (FM by the chip 200), so the
+ * drive goes to 0 first and comes back once the carrier is on again. A write waits out a busy SPI2 as the unkey's do: the
+ * carrier is off. One that never goes out leaves the drive at 0 and the caller unkeys. The caller's loop stands still meanwhile, as
+ * at a key-up: no meter read falls in the gap, and the TX timer counts it as keyed. */
+static uint32_t txc_moved_ms;    /* the drive's return after the last one */
+static uint8_t txc_moved;
+static int txc_move_run(void)
+{
+    const float drive = ts.tx_power_factor;
+    ts.tx_power_factor = 0.0f;
+    HAL_Delay(TXC_MOVE_MS);
+    for (unsigned i = 0; i < txc_seq.n; i++)
+    {
+        unsigned t = 0;
+        while (txc_once(&txc_seq.op[i], 1) != 0)
+        {
+            if (++t >= TXC_UNKEY_TRIES)
+            {
+                pmr171_txc_fails++;
+                return 1;
+            }
+            HAL_Delay(1);
+        }
+    }
+    HAL_Delay(TXC_ON_MS);
+    ts.tx_power_factor = drive;
+    txc_moved_ms = HAL_GetTick();
+    txc_moved = 1;
+    return 0;
+}
+
+/* sweep-fix: 1 for the first TXC_ON_MS after a keyed move's drive is back: a detector still coming up isn't a carrier with no
+ * power (Pmr171Meters_UpdatePowerAndVSWR). Only that guard asks; the SWR and watt trips take every read */
+int Pmr171TxCarrier_JustMoved(void)
+{
+    if (txc_moved && HAL_GetTick() - txc_moved_ms >= TXC_ON_MS)
+    {
+        txc_moved = 0;
+    }
+    return txc_moved;
+}
+
 int Pmr171TxCarrier_Move(uint32_t hz)
 {
     txc_in_t in;
@@ -992,7 +1034,7 @@ int Pmr171TxCarrier_Move(uint32_t hz)
         return 1;
     }
     /* tx-review-4 finding 5: a TX move the checks let through re-runs the frequency set,
-     * as the stock does: the Si5351 TX state, then 0x38/0x39 at the new dial */
+     * as the stock does: the Si5351 TX state, 0x38/0x39 at the new dial and its transmit-on (sweep-fix) */
     const int far = txc_vu_far(txc_read_hz, hz);
     if (!txc_fill(&in, hz) || txc_retune(&in, &txc_seq) != TXC_MAY || (far && txc_vu_on && vu_level_0()))
     {
@@ -1029,7 +1071,7 @@ int Pmr171TxCarrier_Move(uint32_t hz)
     /* tx-review-5 finding 3: a write that failed (0x38 out, 0x39 not) leaves the BK4819 between two
      * frequencies at drive: every move is refused from here (MoveRefused), so the caller's off-band
      * path runs the full unkey at once, not the next PTT pass */
-    txc_move_failed = txc_run(0, txc_seq.n, 1, 1) != 0;
+    txc_move_failed = txc_move_run() != 0;
     txc_vu_moved(&txc_vu);      /* the levels give other watts there */
     txc_vuf_ms = HAL_GetTick();
     txc_vu_now.w = 0.0f;

@@ -157,13 +157,13 @@ static void test_cfg(void)
 
 static void test_formula(void)
 {
-    CHECK(sws_swr_x100(0.2f, 0.0f) == SWS_UNREAD, "under 0.25 W unread");
-    CHECK(sws_swr_x100(NAN, 0.0f) == SWS_UNREAD, "NaN unread");
-    CHECK(sws_swr_x100(0.25f, 0.0f) == 100, "0.25 W reads: 1.00");
-    CHECK(sws_swr_x100(1.0f, 1.0f / 9.0f) == 200, "rho 1/3: 2.00, got %u", sws_swr_x100(1.0f, 1.0f / 9.0f));
-    CHECK(sws_swr_x100(1.0f, 0.25f) == 300, "rho 1/2: 3.00, got %u", sws_swr_x100(1.0f, 0.25f));
-    CHECK(sws_swr_x100(1.0f, 1.0f) == SWS_SWR_INF && sws_swr_x100(1.0f, 2.0f) == SWS_SWR_INF, "rev >= fwd: inf");
-    CHECK(sws_swr_x100(1.0f, -0.1f) == 100, "negative rev is 0");
+    CHECK(sws_swr_x100(0.2f, 0.0f, SWS_MIN_CALC_W) == SWS_UNREAD, "under 0.25 W unread");
+    CHECK(sws_swr_x100(NAN, 0.0f, SWS_MIN_CALC_W) == SWS_UNREAD, "NaN unread");
+    CHECK(sws_swr_x100(0.25f, 0.0f, SWS_MIN_CALC_W) == 100, "0.25 W reads: 1.00");
+    CHECK(sws_swr_x100(1.0f, 1.0f / 9.0f, SWS_MIN_CALC_W) == 200, "rho 1/3: 2.00, got %u", sws_swr_x100(1.0f, 1.0f / 9.0f, SWS_MIN_CALC_W));
+    CHECK(sws_swr_x100(1.0f, 0.25f, SWS_MIN_CALC_W) == 300, "rho 1/2: 3.00, got %u", sws_swr_x100(1.0f, 0.25f, SWS_MIN_CALC_W));
+    CHECK(sws_swr_x100(1.0f, 1.0f, SWS_MIN_CALC_W) == SWS_SWR_INF && sws_swr_x100(1.0f, 2.0f, SWS_MIN_CALC_W) == SWS_SWR_INF, "rev >= fwd: inf");
+    CHECK(sws_swr_x100(1.0f, -0.1f, SWS_MIN_CALC_W) == 100, "negative rev is 0");
 }
 
 static void test_sweep(void)
@@ -618,7 +618,7 @@ static unsigned cad_run(int honour_restart, unsigned reads, unsigned land_every,
         meters_t r; meters_init(&r, METERS_PMR171, METERS_ANY_VARIANT);
         for (unsigned k = 0; k < METERS_PWR_SAMPLES; k++)
             (void)meters_feed_pwr_trip(&r, 900, cad_rev(i), 100, 100, 100, 100);
-        const uint16_t want = sws_swr_x100(r.pwr.fwd_w, r.pwr.rev_w);
+        const uint16_t want = sws_swr_x100(r.pwr.fwd_w, r.pwr.rev_w, SWS_MIN_CALC_W);
         CHECK(want != SWS_UNREAD && want != SWS_SWR_INF, "point %u's own SWR readable: %u", i, want);
         *unread += s.swr[i] == SWS_UNREAD;
         bad += s.swr[i] != want;

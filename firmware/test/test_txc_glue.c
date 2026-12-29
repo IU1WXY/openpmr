@@ -65,7 +65,8 @@ static uint8_t var_a = 1, var_b = 0;
 int Pmr171RfPath_GetVariant(rfp_variant_t *v) { memset(v, 0, sizeof *v); v->a = var_a; v->b = var_b; return 1; }
 bool RadioManagement_IsTxAtZeroIF(uint8_t d, uint8_t g) { (void)d; (void)g; return zero_if; }   /* cw-fix: CW translated on the PMR-171 */
 static uint32_t wait_ms; static unsigned wait_ev; static float wait_f;   /* vu-watts: the last wait, the writes before it and the factor then */
-void HAL_Delay(uint32_t ms) { delays++; wait_ms = ms, wait_ev = nev, wait_f = ts.tx_power_factor; busy_ms = busy_ms > ms ? busy_ms - ms : 0; }
+static float waits_f; static uint32_t waits_ms;    /* sweep-fix: the most drive at any wait, and the waits together */
+void HAL_Delay(uint32_t ms) { delays++, waits_ms += ms; if (ts.tx_power_factor > waits_f) waits_f = ts.tx_power_factor; wait_ms = ms, wait_ev = nev, wait_f = ts.tx_power_factor; busy_ms = busy_ms > ms ? busy_ms - ms : 0; }
 int Pmr171Si5351_Write(uint8_t reg, const uint8_t *val, size_t len) { (void)val; if (si_fail) { si_fail--; return 1; } ev(EV_SI, reg, (unsigned)len); return 0; }
 int Pmr171Bk_WriteKeyed(uint8_t reg, uint16_t v, int keyed)
 {
@@ -894,7 +895,7 @@ static void t_vu70(void)
         ts.dmod_mode = hf[k].mode;
         CHECK(Pmr171TxCarrier_Key(hf[k].key) == 0 && !txc_vu_on, "HF %u: keyed", k);
         nev = 0, wait_ms = 0, txc_fmpl_36 = (int32_t)l1;    /* 0x36 at more than level 0 */
-        CHECK(Pmr171TxCarrier_Move(hf[k].to) == 0 && find(EV_BK, 0x36, 0xFFFFFu, 0) < 0 && find(EV_BK, 0x38, 0xFFFFFu, 0) >= 0 && wait_ms == 0u, "HF %u: 0x36 written, or a wait", k);
+        CHECK(Pmr171TxCarrier_Move(hf[k].to) == 0 && find(EV_BK, 0x36, 0xFFFFFu, 0) < 0 && find(EV_BK, 0x38, 0xFFFFFu, 0) >= 0, "HF %u: 0x36 written", k);
         Pmr171TxCarrier_Abort(rx_tune);
     }
     ts.flags2 = 0, ts.tx_audio_source = TX_AUDIO_MIC, ts.dmod_mode = DEMOD_USB;
@@ -1208,10 +1209,20 @@ int main(void)
         CHECK(Pmr171TxCarrier_Move(14200000u) == 0 && nev == 0, "no move: nothing written");
         CHECK(Pmr171TxCarrier_Move(14250000u) == 0, "move to 14.25");
         const int i38 = find(EV_BK, 0x38, 0xFFFFFu, 0);
-        CHECK(count(EV_SI) == txc_seq.si.n && txc_seq.si.n > 0 && evs[0].ev == EV_SI && i38 > 0
+        CHECK(count(EV_SI) == txc_seq.si.n && txc_seq.si.n > 0 && evs[1].ev == EV_SI && i38 > 0
               && find(EV_SI, 0xFFFFu, 0xFFFFFu, (unsigned)i38) < 0, "move: the Si5351 first, then 0x38/0x39");
+        /* sweep-fix: the carrier off first, the words, then the stock's transmit-on, its last write the carrier on */
+        CHECK(find(EV_BK, 0x30, 0, 0) == 0 && find(EV_BK, 0x30, 0, (unsigned)i38) > i38 && find(EV_BK, 0x30, 0xC0FA, 0) == (int)nev - 1, "move: 0x30 off, the words, off and on again");
         CHECK(bk_hz() == 14250000u - 12000u + if_hz + 12000u, "move: BK4819 at %lu, the imported IF", (unsigned long)bk_hz());
-        CHECK(count(EV_BK) == 2u && count(EV_EXP) == 0u, "move: only 0x38/0x39");
+        CHECK(count(EV_BK) == 9u && find(EV_BK, 0x36, 0xFFFFFu, 0) < 0 && count(EV_EXP) == 0u, "move: %u writes, or an expander", count(EV_BK));
+        {   /* the drive at 0 through every wait of the move, the same drive back after it */
+            ts.tx_power_factor = 0.3f, waits_f = 0.0f, waits_ms = 0, delays = 0;
+            CHECK(Pmr171TxCarrier_Move(14255000u) == 0 && waits_f == 0.0f && ts.tx_power_factor == 0.3f, "drive %f in the gap, %f after", (double)waits_f, (double)ts.tx_power_factor);
+            CHECK(waits_ms == TXC_MOVE_MS + TXC_WAIT_MS + TXC_ON_MS, "off the air for %u ms", (unsigned)waits_ms);
+            CHECK(Pmr171TxCarrier_JustMoved() == 1, "just moved");
+            busy_ms = 3u, waits_f = 0.0f;       /* a busy SPI2 is waited out, still at no drive */
+            CHECK(Pmr171TxCarrier_Move(14250000u) == 0 && waits_f == 0.0f && ts.tx_power_factor == 0.3f && bk_hz() == 14250000u + if_hz, "a busy bus: drive %f", (double)waits_f);
+        }
         CHECK(!Pmr171TxCarrier_MoveRefused(14260000u), "an AM move may go on");
         ts.dmod_mode = DEMOD_CW;
         nev = 0;
@@ -1275,7 +1286,7 @@ int main(void)
         CHECK(Pmr171TxCarrier_Key(14200000u) == 0, "key");
         nev = 0;
         si_fail = 1000000u;     /* the move's Si5351 TX state doesn't go out */
-        CHECK(Pmr171TxCarrier_Move(14250000u) != 0 && nev == 0, "failed move: 1, nothing written");
+        CHECK(Pmr171TxCarrier_Move(14250000u) != 0 && nev == 1u && find(EV_BK, 0x30, 0, 0) == 0 && ts.tx_power_factor == 0.0f, "failed move: 1, the carrier off, no drive");
         si_fail = 0;
         CHECK(Pmr171TxCarrier_MoveRefused(14250000u) && Pmr171TxCarrier_MoveRefused(14200000u), "failed move: every move refused");
         unkey();
@@ -1284,6 +1295,7 @@ int main(void)
         busy_ms = 1000000u;     /* 0x38/0x39 dropped */
         CHECK(Pmr171TxCarrier_Move(14300000u) != 0 && count(EV_BK) == 0u && Pmr171TxCarrier_MoveRefused(14300000u),
               "dropped 0x38: refused, the caller unkeys");
+        CHECK(ts.tx_power_factor == 0.0f, "and no drive until the next key-up: %f", (double)ts.tx_power_factor);
         busy_ms = 0;
         unkey();
         CHECK(Pmr171TxCarrier_Key(14200000u) == 0 && Pmr171TxCarrier_Move(14350000u) == 0

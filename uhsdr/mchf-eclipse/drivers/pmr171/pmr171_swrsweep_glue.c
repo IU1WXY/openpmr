@@ -2,8 +2,8 @@
  * PMR-171: the SWR sweep's glue.  The carrier is UHSDR's tune, keyed through
  * RadioManagement_Tune (the TX policy's key-up check and txprotect, as any
  * key-up) at the lowest power step.  While a point's forward power is too low
- * for an SWR the engine asks for a step more, keyed (sweep-power): up to the
- * tuner's tune step, never over the step a key-up would use now; each point is asked of the TX policy before it
+ * for an SWR the engine asks for a step more, keyed (sweep-power): up to the sweep's own
+ * step, about 5 W, whatever power is set (sweep-fix); each point is asked of the TX policy before it
  * is tuned; txprotect's scan flag is set only while the sweep is keyed. Over the lowest step the SWR trip
  * acts as in a tune, over 10:1 for 25 results in a row, and ends the sweep (Pmr171SwrSweep_Raised).
  * As the stock's key helper (0x08057234, the tune's too): each key-up in CW, the
@@ -35,6 +35,7 @@ static sws_t sw;
 static bool active, changed, scan, stop_req;
 static volatile bool rd_new;
 static volatile float rd_fwd, rd_rev;
+static float rest_w;                 /* reflected in receive, the last result: the detector's rest */
 static uint8_t saved_level, level;   /* the user's tune level; the sweep's own now */
 static uint8_t step_now;             /* its power step, 0 not in steps */
 static uint32_t saved_freq, last_ms;
@@ -119,6 +120,7 @@ const char *Pmr171SwrSweep_Start(uint32_t lo, uint32_t hi, _Bool live)
     sws_cfg_t c;
     sws_cfg_default(&c, lo, hi);
     c.live = live;
+    c.rest_w = rest_w;
     /* the policy checks a CW point at the dial plus and minus the sidetone and 750 Hz (check()): the ends
      * move inward by that, so a sweep over a band's edges isn't refused at its first point */
     e = sws_cfg_inset(&c, sws_cw_margin_hz(ts.cw_sidetone_freq));
@@ -160,6 +162,8 @@ void Pmr171SwrSweep_Reading(float fwd_w, float rev_w)
     rd_fwd = fwd_w;
     rd_rev = rev_w;
     rd_new = true;
+    if (ts.txrx_mode != TRX_MODE_TX)
+        rest_w = rev_w;
 }
 
 void Pmr171SwrSweep_Tick(uint32_t ms)
@@ -279,7 +283,7 @@ const char *Pmr171SwrSweep_EndText(void)
         return NULL;
     switch (sw.stop) {
     case SWS_STOP_NONE:    return NULL;
-    case SWS_STOP_DONE:    return sws_stop_text(sw.stop);
+    case SWS_STOP_DONE:    return sws_flat(&sw) ? SWS_FLAT_TEXT : sws_stop_text(sw.stop);
     case SWS_STOP_KEY:     return "Sweep stopped";
     case SWS_STOP_POLICY:  return txr_text(spur_off ? TXR_SPUR : txr_from_txp(sw.refused));
     case SWS_STOP_PROTECT: return txr_text(txr_from_txpr(sw.tripped));

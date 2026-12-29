@@ -18,6 +18,7 @@ void sws_cfg_default(sws_cfg_t *c, uint32_t lo_hz, uint32_t hi_hz)
     c->dwell_ms = SWS_DWELL_DEFAULT_MS;
     c->live = 0;
     c->rise_max = 0;
+    c->rest_w = 0.0f;
 }
 
 static uint32_t point_hz(const sws_cfg_t *c, uint16_t i)
@@ -128,9 +129,15 @@ uint32_t sws_freq(const sws_t *s, uint16_t i)
     return point_hz(&s->cfg, i);
 }
 
-uint16_t sws_swr_x100(float fwd_w, float rev_w)
+float sws_least_w(float rest_w)
 {
-    if (!(fwd_w >= SWS_MIN_CALC_W)) return SWS_UNREAD;   /* NaN too */
+    const float w = SWS_REST_X * rest_w;
+    return !(w > 0.0f) || w > SWS_MIN_CALC_W ? SWS_MIN_CALC_W : w < SWS_LEAST_W ? SWS_LEAST_W : w;   /* NaN: the most */
+}
+
+uint16_t sws_swr_x100(float fwd_w, float rev_w, float least_w)
+{
+    if (!(fwd_w >= least_w)) return SWS_UNREAD;   /* NaN too */
     if (!(rev_w > 0.0f)) rev_w = 0.0f;
     const float rho = sqrtf(rev_w / fwd_w);
     if (rho >= 1.0f) return SWS_SWR_INF;
@@ -152,6 +159,28 @@ static void best_update(sws_t *s)
             s->best_idx = i;
         }
     }
+}
+
+_Bool sws_flat(const sws_t *s)
+{
+    const sws_cfg_t *c = &s->cfg;
+    const unsigned n = c->points / 5u;
+    if (sws_running(s) || s->sweeps == 0u || c->live || n == 0u || !(c->rest_w > 0.0f) || !(s->fwd_min >= SWS_REST_X * c->rest_w)
+        || (uint64_t)(c->hi_hz - c->lo_hz) * SWS_FLAT_WIDTH < c->lo_hz)
+        return 0;
+    uint32_t lo = 0, hi = 0;
+    for (unsigned g = 0; g < 5u; g++)
+    {
+        uint32_t sum = 0;
+        for (unsigned i = g * n; i < (g + 1u) * n; i++)
+        {
+            if (s->swr[i] < SWS_FLAT_SWR || s->swr[i] == SWS_SWR_INF) return 0;   /* unread is 0 */
+            sum += s->swr[i];
+        }
+        if (g == 0u || sum < lo) lo = sum;
+        if (sum > hi) hi = sum;
+    }
+    return (uint64_t)(hi - lo) * 100u <= (uint64_t)lo * SWS_FLAT_PCT;
 }
 
 sws_err_t sws_start(sws_t *s, const sws_cfg_t *c, const sws_port_t *port)
@@ -316,9 +345,9 @@ void sws_tick(sws_t *s, const sws_in_t *in, sws_out_t *o)
             return;
         }
         /* sweep-power: too little forward power for an SWR: this point again a step up, settled and averaged afresh. A
-         * reading that failed (NaN) isn't a low one */
+         * reading that failed (NaN) isn't a low one. sweep-fix: at the first point only, then the power stays */
         const float fwd = s->fwd_sum / s->n_read;
-        if (fwd < SWS_MIN_CALC_W && s->rise < s->cfg.rise_max && !in->no_rise)
+        if (s->idx == 0u && s->sweeps == 0u && fwd < SWS_MIN_CALC_W && s->rise < s->cfg.rise_max && !in->no_rise)
         {
             o->rise = ++s->rise;
             o->changed = 1;
@@ -329,7 +358,8 @@ void sws_tick(sws_t *s, const sws_in_t *in, sws_out_t *o)
             return;
         }
         if (s->phase_ms < s->cfg.dwell_ms) return;
-        s->swr[s->idx] = sws_swr_x100(s->fwd_sum / s->n_read, s->rev_sum / s->n_read);
+        s->swr[s->idx] = sws_swr_x100(fwd, s->rev_sum / s->n_read, sws_least_w(s->cfg.rest_w));
+        if (s->idx == 0u || !(fwd >= s->fwd_min)) s->fwd_min = fwd;
         o->changed = 1;
         if (++s->idx >= s->cfg.points)
         {
