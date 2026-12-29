@@ -71,16 +71,18 @@ typedef struct {
  * radio's own rest is read in receive on the band, both detectors, and a keyed result is moved by the difference before anything
  * is worked out from it: the cuts, the table and the watts all stand on the radio's own rest.  After an unkey, a band change or the
  * start METERS_VU_REST_TAIL results say nothing (about 0.5 s); then the mean of METERS_VU_REST_RUN in a row is the rest, and so on as long as it
- * receives.  No rest, and the key-up is refused (85), while a detector's results are more than METERS_VU_REST_SPREAD apart, or one is
- * outside METERS_VU_REST_LO to _HI: what two radios have read, 45 to 68, so a dead detector is no rest, and power from outside
- * can't lift one far.  Nor is a rest taken more than METERS_VU_REST_OVER over the lowest read since the start: taken too high it
+ * receives.  No rest, and the key-up is refused (85), while the means of a run's two halves are more than METERS_VU_REST_SPREAD apart, the
+ * run's mean is outside METERS_VU_REST_LO to _HI, or one result is METERS_VU_REST_FAR outside them: a dead detector is no rest, and power
+ * from outside can't lift one far.  Means are judged, not results: one radio's results in receive go from 43 to 68 by noise alone
+ * (707 read, sd 4), and ten of those in a row are seldom within 8.  Nor is a rest taken more than METERS_VU_REST_OVER over the lowest read since the start: taken too high it
  * hides a bad SWR, too low it shows one too soon.  Over a short unkey the last rest stays */
 #define METERS_VU_REST_LO    45.0f
 #define METERS_VU_REST_HI    68.0f
-#define METERS_VU_REST_SPREAD 8.0f    /* as far apart as the bench's radio has read at rest, 56 to 64 */
+#define METERS_VU_REST_SPREAD 8.0f    /* between the means of a run's halves */
+#define METERS_VU_REST_FAR   15.0f
 #define METERS_VU_REST_OVER  4.0f
 #define METERS_VU_REST_TAIL  10u
-#define METERS_VU_REST_RUN   10u
+#define METERS_VU_REST_RUN   20u     /* even */
 #define METERS_VU_REV_REST   66.0f   /* reflected at or under this is the rest and its noise: none */
 #define METERS_VU_SWR_MIN_W  0.5f    /* forward under this gives no SWR */
 #define METERS_VU_FAULT_W    1.0f    /* reflected from here up with forward under METERS_VU_SWR_MIN_W: a fault, the most */
@@ -308,7 +310,7 @@ typedef struct {
     uint8_t vu_rev_n, vu_rev_at;
     struct {                       /* vu-70fm-rest: [0] forward, [1] reflected */
         float at[2], least[2];     /* the rest taken off; the lowest read since the start, 0 none */
-        float sum[2], lo[2], hi[2];     /* the run now */
+        float sum[2], half[2];     /* the run now, and its first half */
         uint32_t band;             /* the row's lo_hz it was read on; 0 none */
         uint8_t tail, run;
         bool ok;

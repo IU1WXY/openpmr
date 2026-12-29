@@ -490,23 +490,24 @@ static void vu_rest_track(meters_t *m, const meters_vu_t *v, float fwd_avg, floa
         m->vu_rest.tail++;
         return;
     }
+    const bool first = m->vu_rest.run == 0u, last = ++m->vu_rest.run >= METERS_VU_REST_RUN;
     bool good = true;
     for (unsigned i = 0; i < 2u; i++) {
-        if (m->vu_rest.run == 0u) {
-            m->vu_rest.sum[i] = 0.0f;
-            m->vu_rest.lo[i] = m->vu_rest.hi[i] = c[i];
+        m->vu_rest.sum[i] = first ? c[i] : m->vu_rest.sum[i] + c[i];
+        if (m->vu_rest.run == METERS_VU_REST_RUN / 2u)
+            m->vu_rest.half[i] = m->vu_rest.sum[i];
+        good = good && c[i] >= METERS_VU_REST_LO - METERS_VU_REST_FAR && c[i] <= METERS_VU_REST_HI + METERS_VU_REST_FAR;
+        if (last) {
+            const float a = m->vu_rest.sum[i] / METERS_VU_REST_RUN, d = (m->vu_rest.sum[i] - 2.0f * m->vu_rest.half[i]) / (METERS_VU_REST_RUN / 2u);
+            good = good && a >= METERS_VU_REST_LO && a <= METERS_VU_REST_HI && d <= METERS_VU_REST_SPREAD && d >= -METERS_VU_REST_SPREAD;
         }
-        m->vu_rest.sum[i] += c[i];
-        if (c[i] < m->vu_rest.lo[i]) m->vu_rest.lo[i] = c[i];
-        if (c[i] > m->vu_rest.hi[i]) m->vu_rest.hi[i] = c[i];
-        good = good && c[i] >= METERS_VU_REST_LO && c[i] <= METERS_VU_REST_HI && m->vu_rest.hi[i] - m->vu_rest.lo[i] <= METERS_VU_REST_SPREAD;
     }
     if (!good) {
         m->vu_rest.ok = false;
         m->vu_rest.run = 0;
         return;
     }
-    if (++m->vu_rest.run < METERS_VU_REST_RUN)
+    if (!last)
         return;
     m->vu_rest.run = 0;
     for (unsigned i = 0; i < 2u; i++) {

@@ -36,8 +36,8 @@
 
 ## 4. The radio's own rest (`3eb95b833`, `3602979d2`)
 A review found that the meter took 60 counts off both detectors on every radio. One resting at 48 would have tripped at 2 only from SWR 3.3. Now:
-- **Each radio reads its own rest** in receive on the band: ten results after an unkey, a band change or the start say nothing (about 0.5 s), then the mean of ten is the rest, again and again. A short unkey keeps the last one. A keyed result is moved by the difference, so the cuts (66, 72), 2 m's table and the watts all stand on it. In receive nothing moves.
-- **Refused, code 85, "TX off: meter not ready, wait":** no rest on this band yet, two results of a run over 8 counts apart (the bench's radio read 56 to 64), or one outside 45 to 68. That window is what two radios have read at rest on HF: a dead detector is under it, and it bounds what power from outside can lift. A wider one has no reading behind it.
+- **Each radio reads its own rest** in receive on the band: ten results after an unkey, a band change or the start say nothing (about 0.5 s), then the mean of twenty is the rest (about 1 s), again and again. A short unkey keeps the last one. A keyed result is moved by the difference, so the cuts (66, 72), 2 m's table and the watts all stand on it. In receive nothing moves.
+- **Refused, code 85, "TX off: meter not ready, wait":** no rest on this band yet (about 1.5 s after a band change), the means of a run's two halves over 8 counts apart, the run's mean outside 45 to 68, or one result 15 counts outside that. Means are judged, not results: one radio's results at rest go from 43 to 68 by noise alone (707 read, spread 4), and single results judged so would have refused much of the time. That window is what two radios have read at rest on HF: a dead detector is under it, and it bounds what power from outside can lift. A wider one has no reading behind it.
 - **At most 4 counts over the lowest rest since the start come off,** as a rest lifted by a nearby transmitter would hide a bad SWR. A rest that truly rises by 10 still reads as none.
 - **A key-up with no rest,** which nothing lets through, reads against 45: too much reflected, never too little.
 
@@ -51,7 +51,7 @@ The real SWR the trip acts from, the lowest and highest over rests of 45 to 68, 
 | 4 higher | 1.52 to 1.72 (1.48 to 1.74) | 2.36 to 2.78 (2.30 to 2.88) |
 | 8 higher | 1.00 to 1.24: a good load ends | 1.98 to 2.36 (1.92 to 2.44) |
 
-**Not known: whether the rest is the same while keyed.** The code can't see a difference: lower, the trip comes late, as in the table; higher, good loads end. **The reading that shows it,** on 446.000: `run.py diag` after a 3 s key-up into the good load, reflected's half of "steady" less reflected's half of "rest". At SWR 1.05 and 3 W only 0.05 counts are real, so all of it is the rest's own move. For forward: levels 0 and 1 with the analyzer's watts, the straight line back to 0 W, less "rest". Both radios, three key-ups each. Two counts or less: nothing to do. More: a fixed number for it before bit 1.
+**Not known: whether the rest is the same while keyed.** The code can't see a difference: lower, the trip comes late, as in the table; higher, good loads end. **The reading that shows it,** on 446.000: `run.py diag` after a 3 s key-up into the good load, reflected's half of "steady" less reflected's half of "rest". At SWR 1.05 and 3 W only 0.05 counts are real, so all of it is the rest's own move. For forward: levels 0 and 1 with the analyzer's watts, the straight line back to 0 W, less "rest". Three key-ups can't tell two counts from the noise: ten on each radio, against 100 results in receive (`pmr171_txlast` word 19, every 50 ms). The bench's 35 keyed pairs in hand read 60.6 on average. Two counts or less: nothing to do. More: a fixed number for it before bit 1.
 Also not known: whether the rest drifts with warmth, and whether a radio that rests elsewhere has the same counts a watt.
 
 **The review's other findings**
@@ -63,7 +63,7 @@ Also not known: whether the rest drifts with warmth, and whether a radio that re
 
 ## 5. Row 13, and the last hour
 **It must read,** on 446.000, own FM, into the known bad load: "rest" and "steady", both detectors, at levels 0 and 1, and the SWR a VNA shows at the radio's end. Into the good load reflected stays near its rest. At 3:1, with detectors alike, 16 counts over it, then 30; at 2:1, 7, then 13.
-1. `VU70_CHIP_REV_LINE` = 30 x (reflected less its rest) / ((forward less its rest) x rho²), rho = (SWR - 1) / (SWR + 1), **all from the same key-up**: into the bad load the watts may not be the good load's. Both levels agree within a tenth, or it is read again. The build takes 21 to 40.5.
+1. `VU70_CHIP_REV_LINE` = 30 x (reflected less its rest) / ((forward less its rest) x rho²), rho = (SWR - 1) / (SWR + 1), **all from the same key-up**: into the bad load the watts may not be the good load's. Both levels agree within a tenth, or it is read again; and it is worked out from their difference too, 30 x (r1 - r0) / ((f1 - f0) x rho²), where a wrong rest drops out. The build takes 21 to 40.5.
 2. `VU70_CHIP_LEAST_W` = 63 / that number, and a tenth more: 30 gives 2.31 W. Under 23.7 counts it passes 2.92 W, and the build stops until `VU70_FM_449_DBM` is -15.9 and its watts 5.02.
 3. `PMR171_VU_OPEN` 1. `rm -f build/test_*` first: some test programs aren't rebuilt when only the switch's header changes. Then `make run-vuopen run-vu70 run-vu2m` and the tests of section 6.
 4. The words, the transmit review, the build, the merge check. Unmerged until O1 to O3 pass on its own image. **O3 at trip 3 too, with a load over 3.1; O7 at 14.4 and 14.8 V too** ([vu-open.md](vu-open.md)).
@@ -71,7 +71,7 @@ Also not known: whether the rest drifts with warmth, and whether a radio that re
 **Asked for in the same sitting, one short key-up each:** level 0 at 442.000; 435.000, level 0, at 14.8 V.
 
 ## 6. Results
-On `3602979d2`; the commits after it are docs.
+On `3602979d2`. After it the rest is judged by means (a second reader's finding): the nine test programs that use the meter passed again, ARM syntax 56 files, 0 errors; the rest waits for the merge check.
 - `make run-vuopen run-vu70 run-vu2m` and 24 more programs that use a changed file: 27 of 27 passed. `test_usbctl` on the refusals 9 passed (a sandbox with no devices), `web/test/oproto.test.js` 23 passed. ARM syntax, normal and receive-only: 48 files each, 0 errors.
 - **At 0, beside master (bfdb8ee96):** the real glue at 1,754 frequencies in 15 sounds, by six ways: every key-up and every reason the same. One answer differs: an own send in FM from 430 to 432 MHz (70, now 80). 790,933 meter results, HF keyed and not, V/UHF in receive: bit for bit the same. The 6 W stop's new line shows only while keyed on V/UHF, or with the frequency unknown.
 - **Broken copies:** 29 guards undone once each, all caught; the first run let three by, and their tests were mended.

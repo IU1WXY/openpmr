@@ -1100,7 +1100,7 @@ static void vu_rest_test(const meters_vu_t *v7, const meters_vu_t *v2, int table
 {
     static meters_t m;
     const meters_vu_t *i7 = meters_vu_if(METERS_PMR171, 2u, 446000000u);
-    CHECK(METERS_VU_REST_TAIL == 10u && METERS_VU_REST_RUN == 10u, "about 0.5 s of tail and 0.5 s of reading");
+    CHECK(METERS_VU_REST_TAIL == 10u && METERS_VU_REST_RUN == 20u, "about 0.5 s of tail and 1 s of reading");
     /* when it is read: not before the tail and the run, not off V/UHF, not on the other band; over an unkey and the path's change it stays */
     meters_init(&m, METERS_PMR171, METERS_ANY_VARIANT);
     vu_rest_at(&m, v7, 48.0f, 50.0f, VU_REST_N - 1u);
@@ -1128,7 +1128,7 @@ static void vu_rest_test(const meters_vu_t *v7, const meters_vu_t *v2, int table
         meters_init(&m, METERS_PMR171, METERS_ANY_VARIANT);
         vu_rest_at(&m, v7, 60.0f, 60.0f, VU_REST_N);
         vu_one(&m, bad[c].f, bad[c].r);
-        const int one = meters_vu_rested(&m, v7), near = bad[c].f >= 45.0f && bad[c].r >= 45.0f && bad[c].f <= 68.0f && bad[c].r <= 68.0f;
+        const int one = meters_vu_rested(&m, v7), near = bad[c].f >= 30.0f && bad[c].r >= 30.0f && bad[c].f <= 83.0f && bad[c].r <= 83.0f;
         for (unsigned i = 0; i < 4u * METERS_VU_REST_RUN; i++) vu_one(&m, bad[c].f, bad[c].r);
         CHECK(one == near && meters_vu_rested(&m, v7) == (bad[c].ok != 0), "rest %f, %f: %d, then %d", (double)bad[c].f, (double)bad[c].r, one, meters_vu_rested(&m, v7));
     }
@@ -1137,9 +1137,27 @@ static void vu_rest_test(const meters_vu_t *v7, const meters_vu_t *v2, int table
         vu_rest_at(&m, v7, 60.0f, 60.0f, METERS_VU_REST_TAIL);
         for (unsigned k = 0; k < METERS_VU_REST_RUN; k++) vu_one(&m, i ? 60.0f : k & 1u ? 64.0f : 56.0f, i ? k & 1u ? 64.0f : 56.0f : 60.0f);
         CHECK(meters_vu_rested(&m, v7) && fabsf(m.vu_rest.at[i] - 60.0f) < 0.01f, "8 apart: their mean, %f", (double)m.vu_rest.at[i]);
-        for (unsigned k = 0; k < 40u; k++) vu_one(&m, i ? 60.0f : k & 1u ? 64.4f : 56.0f, i ? k & 1u ? 64.4f : 56.0f : 60.0f);
+        const unsigned h = METERS_VU_REST_RUN / 2u;
+        for (unsigned k = 0; k < 2u * h; k++) vu_one(&m, i ? 60.0f : k < h ? 56.0f : 64.0f, i ? k < h ? 56.0f : 64.0f : 60.0f);
+        CHECK(meters_vu_rested(&m, v7), "its halves 8 apart: steady");
+        for (unsigned k = 0; k < 2u * h; k++) vu_one(&m, i ? 60.0f : k < h ? 64.4f : 56.0f, i ? k < h ? 64.4f : 56.0f : 60.0f);
         CHECK(!meters_vu_rested(&m, v7), "more than 8 apart: not steady");
     }
+    /* the noise a real radio's results have in receive, 43 to 68 with sd 4 and its tail downwards: there is a rest, near the mean, all but always */
+    meters_init(&m, METERS_PMR171, METERS_ANY_VARIANT);
+    uint32_t x = 2463534242u;
+    unsigned none = 0;
+    float low = 99.0f, high = 0.0f;
+    for (unsigned n = 0; n < 40000u; n++) {
+        static const float dip[16] = { 3, 3, 2, 2, 2, 2, 1, 1, 1, 0, 0, -1, -2, -4, -6, -11 };
+        x ^= x << 13, x ^= x >> 17, x ^= x << 5;
+        vu_rest_at(&m, v7, 62.0f + dip[x >> 8 & 15u], 62.0f + dip[x >> 16 & 15u], 1u);
+        if (n < VU_REST_N) continue;
+        none += !meters_vu_rested(&m, v7);
+        if (m.vu_rest.at[1] < low) low = m.vu_rest.at[1];
+        if (m.vu_rest.at[1] > high) high = m.vu_rest.at[1];
+    }
+    CHECK(none < 400u && low > 57.0f && high < 66.0f, "real noise: no rest in %u of 40000 results, taken as %f to %f", none, (double)low, (double)high);
     /* failing reads: not known; under a key-up its own stays */
     for (unsigned keyed = 0; keyed < 2u; keyed++) {
         meters_init(&m, METERS_PMR171, METERS_ANY_VARIANT);
