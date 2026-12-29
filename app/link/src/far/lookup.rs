@@ -1,0 +1,74 @@
+//! This road's client of BitTorrent's public lookup network. It asks and leaves notes; it answers nobody, also when the
+//! library turns into a server by itself, which it does after a quarter of an hour where strangers can reach it.
+use super::{outside, Allowed};
+use mainline::{async_dht::AsyncDht, Config, Dht, Id, MutableItem, RequestFilter, RequestSpecific, ServerSettings};
+use std::io;
+use std::net::{SocketAddr, SocketAddrV4};
+use std::time::Duration;
+
+/// First contacts of two open-source projects, asked for only while no node is known.
+pub const NAMES: [(&str, u16); 2] = [("dht.libtorrent.org", 25401), ("dht.transmissionbt.com", 6881)];
+
+#[derive(Clone, Debug)]
+struct Nobody;
+impl RequestFilter for Nobody {
+    fn allow_request(&self, _: &RequestSpecific, _: SocketAddrV4) -> bool { false }
+}
+
+fn settings(first: Vec<SocketAddrV4>) -> Config {
+    Config {
+        bootstrap: Some(first), // never the library's own list
+        port: Some(0),          // never 6881, which it takes unless told
+        server_mode: false,
+        server_settings: ServerSettings { filter: Box::new(Nobody), ..ServerSettings::default() },
+        ..Config::default()
+    }
+}
+
+pub struct Lookup(AsyncDht);
+
+impl Lookup {
+    /// `known`: nodes from earlier. With none, the two names.
+    pub async fn start(_: &Allowed, known: &[SocketAddrV4]) -> io::Result<Lookup> {
+        let mut first: Vec<SocketAddrV4> = known.iter().copied().filter(|a| outside(*a)).collect();
+        if first.is_empty() {
+            for n in NAMES {
+                let found = tokio::time::timeout(Duration::from_secs(5), tokio::net::lookup_host(n)).await;
+                first.extend(found.into_iter().flatten().flatten().filter_map(|a| if let SocketAddr::V4(a) = a { Some(a) } else { None }).filter(|a| outside(*a)));
+            }
+        }
+        if first.is_empty() {
+            // with an empty list the library would take in any stranger that asks it
+            return Err(io::Error::new(io::ErrorKind::NotFound, "no lookup node is known"));
+        }
+        Ok(Lookup(Dht::new(settings(first))?.as_async()))
+    }
+
+    /// The nodes nearest to a place that answered, nearest first.
+    pub async fn near(&self, place: Id) -> Vec<SocketAddrV4> {
+        let mut l = self.0.get_closest_nodes(place).await.to_vec();
+        l.sort_by_key(|n| *n.id().xor(&place).as_bytes());
+        l.iter().map(|n| n.address()).filter(|a| outside(*a)).collect()
+    }
+    /// Signs the sealed note and leaves it with the nodes nearest to its place.
+    pub async fn leave(&self, keys: &super::record::Keys, sealed: &[u8], number: i64) -> Result<(), String> {
+        self.0.put_mutable(MutableItem::new(keys.sign.clone(), sealed, number, None), None).await.map(|_| ()).map_err(|e| e.to_string())
+    }
+    /// The first note above `above` that the library found and checked, with its number.
+    pub async fn newer(&self, public: &[u8; 32], above: i64) -> Option<(i64, Vec<u8>)> {
+        use futures_core::Stream;
+        let mut l = Box::pin(self.0.get_mutable(public, None, Some(above.max(0))));
+        loop {
+            let i = std::future::poll_fn(|cx| l.as_mut().poll_next(cx)).await?;
+            if i.seq() > above {
+                return Some((i.seq(), i.value().to_vec()));
+            }
+        }
+    }
+    /// Nodes that answered lately, for the next start.
+    pub async fn known(&self) -> Vec<SocketAddrV4> { self.0.to_bootstrap().await.iter().filter_map(|a| a.parse().ok()).filter(|a| outside(*a)).collect() }
+}
+
+#[cfg(test)]
+#[path = "lookup_tests.rs"]
+pub(super) mod tests;

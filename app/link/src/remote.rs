@@ -88,7 +88,7 @@ const EXPORTER: &[u8] = b"EXPORTER-openpmr-remote-pair-1";
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> { m.lock().unwrap_or_else(|e| e.into_inner()) }
 
 pub fn hex(b: &[u8]) -> String { b.iter().map(|x| format!("{x:02x}")).collect() }
-fn unhex(s: &str) -> Option<Vec<u8>> {
+pub(crate) fn unhex(s: &str) -> Option<Vec<u8>> {
     if s.len() % 2 != 0 || !s.is_ascii() {
         return None;
     }
@@ -179,7 +179,7 @@ impl Own {
             Err(e) => Err(e),
         }
     }
-    fn parts(&self) -> io::Result<(CertificateDer<'static>, PrivateKeyDer<'static>)> {
+    pub(crate) fn parts(&self) -> io::Result<(CertificateDer<'static>, PrivateKeyDer<'static>)> {
         let bad = || io::Error::other(format!("{KEY} can't be read"));
         let (c, k) = (unhex(&self.cert).ok_or_else(bad)?, unhex(&self.key).ok_or_else(bad)?);
         Ok((CertificateDer::from(c), PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(k))))
@@ -293,7 +293,7 @@ impl Config {
 /// ring, not aws-lc-rs: aws-lc-rs needs CMake and a C toolchain to build. rustls marks ring's provider deprecated
 /// because it has no post-quantum key exchange (docs/reports/remote-lan.md says so).
 #[allow(deprecated)]
-fn provider() -> Arc<CryptoProvider> { Arc::new(rustls::crypto::ring::default_provider()) }
+pub(crate) fn provider() -> Arc<CryptoProvider> { Arc::new(rustls::crypto::ring::default_provider()) }
 
 /// What a device says first, and in a pairing.
 #[derive(Serialize, Deserialize, Debug, Clone, Default)]
@@ -396,6 +396,9 @@ struct Shared {
 /// The running server. Dropping it stops it and drops every device.
 pub struct Server {
     sh: Arc<Shared>,
+    tls: Arc<ServerConfig>,
+    /// The line from away; none while `far::FAR` is false.
+    far: Option<crate::far::home::Home>,
     addr: SocketAddr,
     th: Option<JoinHandle<()>>,
 }
@@ -593,7 +596,7 @@ impl Server {
         tls.send_tls13_tickets = 0;
         tls.session_storage = Arc::new(rustls::server::NoServerSessionStorage {});
         let tls = Arc::new(tls);
-        let s2 = sh.clone();
+        let (s2, tls2) = (sh.clone(), tls.clone());
         let th = std::thread::Builder::new().name("remote-accept".into()).spawn(move || {
             while !s2.stop.load(Ordering::Relaxed) {
                 if let Some(h) = lock(&s2.slot).as_ref().filter(|h| !h.is_far()) {
@@ -612,7 +615,7 @@ impl Server {
                             c.0 += 1;
                             *c.1.entry(ip).or_insert(0) += 1;
                         }
-                        let seat = Seat { sh: s2.clone(), ip, stranger: Cell::new(true) };
+                        let seat = Seat { sh: s2.clone(), ip, stranger: Cell::new(true), away: None };
                         let t3 = tls.clone();
                         // A thread that can't start drops the seat with the closure.
                         let _ = std::thread::Builder::new().name("remote-conn".into()).spawn(move || serve(&seat, t3, tcp));
@@ -621,7 +624,28 @@ impl Server {
                 }
             }
         })?;
-        Ok(Server { sh, addr, th: Some(th) })
+        let mut s = Server { sh, addr, th: Some(th), tls: tls2, far: None };
+        if let (Some(ok), Some(d)) = (crate::far::allowed(), s.sh.cfg.dir.as_deref()) {
+            s.far = crate::far::home::Home::start(ok, d, own, Arc::new(s.from_away())).ok();
+        }
+        Ok(s)
+    }
+    /// A line from away, whose other end has shown the certificate with this SHA-256: a guest like any other from here on.
+    pub fn from_away(&self) -> impl Fn(TcpStream, [u8; 32]) + Send + Sync + 'static {
+        let (sh, tls) = (self.sh.clone(), self.tls.clone());
+        move |tcp, key| {
+            let ip = IpAddr::from([127, 0, 0, 1]);
+            {
+                let mut c = lock(&sh.conns);
+                if sh.stop.load(Ordering::Relaxed) || c.0 >= MAX_CONNS {
+                    return;
+                }
+                c.0 += 1;
+                *c.1.entry(ip).or_insert(0) += 1;
+            }
+            let (seat, tls) = (Seat { sh: sh.clone(), ip, stranger: Cell::new(true), away: Some(key) }, tls.clone());
+            let _ = std::thread::Builder::new().name("remote-away".into()).spawn(move || serve(&seat, tls, tcp));
+        }
     }
     pub fn addr(&self) -> SocketAddr { self.addr }
     /// The SHA-256 of the certificate, hex: what a device pins.
@@ -679,6 +703,8 @@ struct Seat {
     sh: Arc<Shared>,
     ip: IpAddr,
     stranger: Cell<bool>,
+    /// On the line from away (far/): the key the device has already shown outside. Nothing is paired there.
+    away: Option<[u8; 32]>,
 }
 
 impl Seat {
@@ -985,6 +1011,9 @@ fn serve(seat: &Seat, tls: Arc<ServerConfig>, tcp: TcpStream) {
         }
     }
     let Some(key) = s.conn.peer_certificates().and_then(|c| c.first()).map(|c| sha256(c.as_ref())) else { return };
+    if seat.away.map_or(false, |k| k != key) {
+        return;
+    }
     let key_hash = hex(&key);
     // one that was cut off counts as a stranger
     if lock(&sh.store).find(&key_hash).map_or(false, |p| !p.cut) {
@@ -999,7 +1028,7 @@ fn serve(seat: &Seat, tls: Arc<ServerConfig>, tcp: TcpStream) {
     let mut hello = Answer { ok: true, ..Answer::default() };
     match first.op.as_str() {
         "hello" => {}
-        "pair" => {
+        "pair" if seat.away.is_none() => {
             ws.get_ref().sock.until.set(Some(Instant::now() + PAIR_TIME));
             let Some(a) = pair(seat, &mut ws, &key, &first) else { return };
             seat.known();
@@ -1124,9 +1153,9 @@ fn pump(ws: &mut WebSocket<Tls>, hub: &Hub, id: u32, out: &Outbox, end: &Mutex<O
 /// The device's side of the pin: the server's certificate must hash to the pin, or to anything while pairing, where the
 /// code itself says whether it is the right computer; its signatures are checked as usual.
 #[derive(Debug)]
-struct Pin {
-    want: Option<[u8; 32]>,
-    p: Arc<CryptoProvider>,
+pub(crate) struct Pin {
+    pub(crate) want: Option<[u8; 32]>,
+    pub(crate) p: Arc<CryptoProvider>,
 }
 
 impl ServerCertVerifier for Pin {

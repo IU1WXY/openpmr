@@ -1,0 +1,212 @@
+use super::book::{Book, Pair};
+use super::question::{ask, read, Told};
+use super::record::*;
+use super::*;
+use std::net::{Ipv4Addr, SocketAddrV4};
+use std::time::{Duration, Instant};
+
+pub(crate) struct Dir(pub std::path::PathBuf);
+impl Dir {
+    pub fn new() -> Dir {
+        let d = std::env::temp_dir().join(format!("far-{}", crate::remote::hex(&random::<8>().unwrap())));
+        std::fs::create_dir(&d).unwrap();
+        Dir(d)
+    }
+}
+impl Drop for Dir {
+    fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.0); }
+}
+
+/// Numbers that look random and are the same in every run.
+pub(crate) struct Dice(pub u64);
+impl Dice {
+    pub fn next(&mut self) -> u64 {
+        (self.0 ^= self.0 << 13, self.0 ^= self.0 >> 7, self.0 ^= self.0 << 17);
+        self.0
+    }
+    pub fn bytes(&mut self, n: usize) -> Vec<u8> { (0..n).map(|_| self.next() as u8).collect() }
+}
+
+fn at(s: &str) -> SocketAddrV4 { s.parse().unwrap() }
+
+#[test]
+fn the_road_is_switched_off() {
+    const { assert!(!FAR, "off until the security review is through and the owner says yes") };
+    assert!(allowed().is_none());
+}
+
+/// Every socket of this road is opened in one of three places, and two of them ask for an `Allowed`; the third is the
+/// pipe, which never leaves the computer.
+#[test]
+fn nothing_else_opens_a_socket() {
+    let src = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/src/far"));
+    let mut l = Vec::new();
+    for f in std::fs::read_dir(src).unwrap().map(|f| f.unwrap().path()) {
+        let name = f.file_name().unwrap().to_str().unwrap().to_string();
+        if name.ends_with("_tests.rs") || name == "lab.rs" {
+            continue;
+        }
+        let text = std::fs::read_to_string(&f).unwrap();
+        for mark in ["UdpSocket::bind", "Dht::new", "Dht::builder", "Dht::client", "TcpListener::bind", "TcpStream::connect", ".connect(", "lookup_host", "Allowed(())"] {
+            l.extend(text.matches(mark).map(|m| format!("{name} {m}")));
+        }
+    }
+    l.sort();
+    assert_eq!(l, ["gate.rs UdpSocket::bind", "lookup.rs Dht::new", "lookup.rs lookup_host", "mod.rs Allowed(())", "mod.rs Allowed(())", "pipe.rs .connect(", "pipe.rs TcpListener::bind"]);
+}
+
+#[test]
+fn a_note_opens_only_with_its_secret_its_side_and_its_number() {
+    let (s, other) = ([7; 32], [8; 32]);
+    let k = Keys::of(&s, Side::Device);
+    let n = Note { say: Say::Call, ways: vec![Way { ip: Ipv4Addr::new(20, 1, 2, 3), ports: vec![4000, 5000], kept: false }] };
+    let b = k.seal(&n, 5).unwrap();
+    assert_eq!(b.len(), SEALED);
+    assert_eq!(k.open(&b, 5), Some(n.clone()));
+    assert_eq!(k.open(&b, 6), None, "an old note under a new number");
+    assert_eq!(Keys::of(&other, Side::Device).open(&b, 5), None);
+    assert_eq!(Keys::of(&s, Side::Home).open(&b, 5), None);
+    assert_ne!(Keys::of(&s, Side::Home).place(), k.place());
+    for i in 0..b.len() {
+        let mut x = b.clone();
+        x[i] ^= 1;
+        assert_eq!(k.open(&x, 5), None, "byte {i} changed");
+    }
+    assert_ne!(k.seal(&n, 5).unwrap(), b, "the same words never look the same twice");
+    let off = k.seal(&Note { say: Say::Off, ways: vec![] }, 6).unwrap();
+    assert_eq!(off.len(), SEALED, "always as long, whatever it says");
+}
+
+#[test]
+fn a_note_names_only_the_open_internet() {
+    let k = Keys::of(&[7; 32], Side::Device);
+    let one = |ip: [u8; 4], ports: Vec<u16>, kept| k.open(&k.seal(&Note { say: Say::Call, ways: vec![Way { ip: ip.into(), ports, kept }] }, 1).unwrap(), 1).is_some();
+    assert!(one([20, 1, 2, 3], vec![4000], true));
+    assert!(one([20, 1, 2, 3], (4000..4008).collect(), false));
+    for ip in [[10, 0, 0, 1], [192, 168, 1, 1], [172, 16, 0, 1], [100, 64, 0, 1], [169, 254, 1, 1], [224, 0, 0, 1], [255; 4], [0; 4]] {
+        assert!(!one(ip, vec![4000], true), "{ip:?}");
+    }
+    for bad in [vec![], vec![0], vec![53], vec![1023]] {
+        assert!(!one([20, 1, 2, 3], bad.clone(), false), "{bad:?}");
+    }
+    assert!(!one([20, 1, 2, 3], vec![4000, 4001], true), "kept, and two ports");
+}
+
+#[test]
+fn a_word_is_the_pairs_and_goes_one_way() {
+    let k = Keys::of(&[7; 32], Side::Device);
+    let w = k.word(9);
+    assert_eq!(w[0] & 0x40, 0, "no QUIC packet starts so");
+    assert_eq!(k.is_word(&w), Some(9));
+    assert_eq!(Keys::of(&[7; 32], Side::Home).is_word(&w), None);
+    assert_eq!(Keys::of(&[8; 32], Side::Device).is_word(&w), None);
+    for i in 0..w.len() {
+        let mut x = w;
+        x[i] ^= 1;
+        assert_eq!(k.is_word(&x), None);
+    }
+}
+
+#[test]
+fn numbers_only_rise_also_after_a_restart_and_a_backup() {
+    let d = Dir::new();
+    let mut b = Book::load(&d.0, "b.json").unwrap();
+    b.put(Pair::new("a").unwrap()).unwrap();
+    assert!(!b.get("a").unwrap().away, "off until ticked");
+    assert_eq!(b.next("a", 1000, 0).unwrap(), 1000);
+    assert_eq!(b.next("a", 1000, 0).unwrap(), 1001);
+    assert_eq!(b.next("a", 10, 0).unwrap(), 1002, "a clock that went back");
+    assert_eq!(b.next("a", 10, 5000).unwrap(), 5001, "seen in the network, from before a backup");
+    assert!(b.next("a", 10, i64::MAX).is_err());
+    assert!(b.counts("a", 7).unwrap());
+    let mut b = Book::load(&d.0, "b.json").unwrap();
+    assert_eq!(b.next("a", 10, 0).unwrap(), 5002);
+    assert!(!b.counts("a", 7).unwrap(), "the same call again, after a restart");
+    assert!(!b.counts("a", 6).unwrap());
+    assert!(b.counts("a", 8).unwrap());
+    assert!(b.counts("nobody", 8).is_ok_and(|c| !c));
+    b.remove("a").unwrap();
+    assert!(!std::fs::read_to_string(d.0.join("b.json")).unwrap().contains("secret"), "the secret goes with the pair");
+    std::fs::write(d.0.join("b.json"), b"{").unwrap();
+    assert!(Book::load(&d.0, "b.json").is_err(), "a broken book is no empty book");
+}
+#[cfg(unix)]
+#[test]
+fn a_number_that_is_not_on_disk_does_not_count() {
+    let d = Dir::new();
+    let mut b = Book::load(&d.0, "b.json").unwrap();
+    b.put(Pair::new("a").unwrap()).unwrap();
+    std::fs::remove_dir_all(&d.0).unwrap();
+    assert!(b.next("a", 1000, 0).is_err());
+    assert!(b.counts("a", 7).is_err());
+    assert_eq!((b.get("a").unwrap().sent, b.get("a").unwrap().heard), (0, 0));
+}
+
+fn answer(no: u32, ip: Option<&str>, note: Option<i64>) -> Vec<u8> {
+    let mut b = b"d".to_vec();
+    if let Some(a) = ip.map(at) {
+        b.extend(b"2:ip6:");
+        b.extend(a.ip().octets());
+        b.extend(a.port().to_be_bytes());
+    }
+    b.extend(b"1:rd2:id20:aaaaaaaaaaaaaaaaaaaa");
+    if let Some(n) = note {
+        b.extend(format!("3:seqi{n}e3:sig64:").bytes());
+        b.extend([1; 64]);
+    }
+    b.extend(b"e1:t4:");
+    b.extend(no.to_be_bytes());
+    b.extend(b"1:y1:re");
+    b
+}
+
+#[test]
+fn the_question_reads_three_marks_and_nothing_else() {
+    let q = ask(&[1; 20], &[2; 20], 77, 5);
+    assert!(q.windows(8).any(|w| w == b"3:seqi77") && q.windows(6).any(|w| w == b"2:roi1") && q.len() < 120);
+    let a = read(&answer(5, Some("20.1.2.3:4000"), Some(78)), 5).unwrap();
+    assert_eq!((a.me, a.note), (Some(at("20.1.2.3:4000")), Some(78)));
+    assert_eq!(read(&answer(5, None, None), 5).unwrap().note, None);
+    assert_eq!(read(&answer(5, None, None), 6), None, "the answer to another question");
+    assert_eq!(read(&answer(5, Some("192.168.1.1:4000"), None), 5).unwrap().me, None);
+    assert_eq!(read(b"", 5), None);
+    // cut short, changed and made up: no panic, and nothing out of range
+    let (full, mut dice) = (answer(5, Some("20.1.2.3:4000"), Some(i64::MAX)), Dice(1));
+    for i in 0..200_000 {
+        let mut b = full.clone();
+        b.truncate(dice.next() as usize % (full.len() + 1));
+        for _ in 0..i % 4 {
+            if !b.is_empty() {
+                let k = dice.next() as usize % b.len();
+                b[k] = dice.next() as u8;
+            }
+        }
+        if let Some(a) = read(&b, 5) {
+            assert!(a.me.map_or(true, outside) && a.note.map_or(true, |n| n >= 0));
+        }
+    }
+}
+
+#[test]
+fn one_node_can_not_lie_about_the_address() {
+    let now = Instant::now();
+    let node = |i: u8| SocketAddrV4::new([30, 0, 0, i].into(), 6881);
+    let mut t = Told::default();
+    t.add(node(1), at("20.1.2.3:4000"), now);
+    assert_eq!(t.way(now), None, "one alone");
+    t.add(node(2), at("9.9.9.9:4000"), now);
+    assert_eq!(t.way(now), None);
+    t.add(node(3), at("20.1.2.3:4000"), now);
+    assert_eq!(t.way(now), Some(Way { ip: [20, 1, 2, 3].into(), ports: vec![4000], kept: true }), "the liar has no say");
+    t.add(node(4), at("20.1.2.3:4001"), now);
+    assert!(!t.way(now).unwrap().kept, "two of three");
+    t.add(node(5), at("20.1.2.3:4000"), now);
+    assert!(t.way(now).unwrap().kept, "three of four");
+    let later = now + Duration::from_secs(41);
+    assert_eq!(t.way(later), None, "old words");
+    for i in 0..12 {
+        t.add(node(i), SocketAddrV4::new([20, 1, 2, 3].into(), 5000 + i as u16), later);
+    }
+    let w = t.way(later).unwrap();
+    assert!(!w.kept && w.ports.len() == PORTS);
+}
