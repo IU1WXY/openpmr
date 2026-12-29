@@ -961,7 +961,7 @@ fn the_radios_sound_goes_to_who_asked_and_ends_with_it() {
     assert!(soon(|| rig.count(t::SUBSCRIBE, Some(5)) == 1), "it reaches the radio");
     std::thread::sleep(Duration::from_millis(30));
     let ((got, bytes), none) = std::thread::scope(|sc| {
-        let (a, b) = (sc.spawn(|| sounds(&mut d, Duration::from_millis(600))), sc.spawn(|| sounds(&mut e, Duration::from_millis(600))));
+        let (a, b) = (sc.spawn(|| sounds(&mut d, Duration::from_millis(1500))), sc.spawn(|| sounds(&mut e, Duration::from_millis(1500))));
         play(1);
         (a.join().unwrap(), b.join().unwrap())
     });

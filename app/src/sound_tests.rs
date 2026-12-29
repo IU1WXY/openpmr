@@ -119,6 +119,8 @@ fn a_line_that_ends_is_silent_soon_and_never_repeats() {
     let last = p.last().unwrap();
     assert!(last.0 < 1980.0 + 50.0 + START + 130.0, "{}", last.0);
     assert!(loud(&last.1) < loud(&p[50].1) / 4.0, "it fades: {}", loud(&last.1));
+    let peak = |s: &[i16]| s.iter().map(|v| i32::from(*v).abs()).max().unwrap();
+    assert!(peak(&last.1[230..]) * 10 < peak(&last.1), "to nothing: {} of {}", peak(&last.1[230..]), peak(&last.1));
     assert_eq!(b.next(), None, "and its thread sleeps");
 }
 

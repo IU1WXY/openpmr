@@ -23,11 +23,13 @@ CAPS = 1 | 2 | 4 | 8 | 16 | 1 << 8 | 1 << 10    # state, meters, PTT, spectrum, 
 ROWS = {4154: [15, 0, 30], 16688: [3, 0, 20]}   # volume, FM squelch
 
 
+TONES = (600, 900, 1200, 1500, 1800)
+
 
 def beeps():
-    """A second of the radio's sound: 0.1 s of 1 kHz, then faint noise. 12 kHz, 16-bit."""
+    """The radio's sound: each second 0.1 s of a tone, one of TONES in turn, then faint noise. 12 kHz, 16-bit."""
     dice = random.Random(1)
-    return struct.pack("<12000h", *(int(8000 * math.sin(i * math.tau / 12)) if i < 1200 else dice.randint(-30, 30) for i in range(12000)))
+    return b"".join(struct.pack("<h", int(8000 * math.sin(i * math.tau * hz / 12000)) if i < 1200 else dice.randint(-30, 30)) for hz in TONES for i in range(12000))
 
 
 def crc(data):
@@ -56,7 +58,7 @@ class Radio:
         self.deaf = False                       # a key held down on the radio itself: no link's PTT off ends it
         # its receive sound: what it hears, over and over; the frame it is at, the frames made, when the last one was
         self.pcm, self.at, self.made, self.made_at = beeps(), 0, 0, time.monotonic()
-        self.starts = []                        # when `pcm` began from the start, each time
+        self.starts = []                        # when each second of `pcm` began, and which it is
         self.log = []                           # (time, kind, payload) of every frame that came
 
     def say(self, kind, payload=b"", seq=None):
@@ -156,8 +158,8 @@ class Radio:
             if self.keyed:                      # no sound while it sends, and its counter waits
                 continue
             self.made += 1
-            if self.at == 0:
-                self.starts.append(now)
+            if self.at % 50 == 0:
+                self.starts.append((now, self.at // 50))
             piece = self.pcm[480 * self.at:480 * self.at + 480]
             self.at = self.at + 1 if 480 * (self.at + 2) <= len(self.pcm) else 0
             if self.open and self.streams.get(5, (0, 0))[0]:

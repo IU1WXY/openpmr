@@ -6,7 +6,7 @@
 CONNECTOR is the built program. HOME-TEST is the app's test program (app/target/debug/deps/openpmr-*), whose ignored test
 `road::tests::home_end` plays the computer at home. CHECK.PY is tools/radio-connector/check.py. The line goes over Road, a
 pretended bad line with a delay that can stall and break. --net adds the sound over a line that really loses packets
-(netem): run it as root of a network of its own, `unshare -rn sh -c "ip link set lo up && python3 run.py ... --net"`. --ears is a
+(netem): run it as root of networks of its own, `unshare -rn sh -c "ip link set lo up && python3 run.py ... --net"`. --ears is a
 folder ears.py built its decoders in: FT8 recordings are then read from the far sound. Ends with the counts; 0 when nothing failed.
 """
 import argparse
@@ -98,9 +98,9 @@ class Road:
 class Home:
     """The app at home, without its window, on the simulated radio."""
 
-    def __init__(self, program, port, folder):
+    def __init__(self, program, port, folder, bind="127.0.0.1"):
         self.p = subprocess.Popen([program, "road::tests::home_end", "--exact", "--ignored", "--nocapture"], stdin=subprocess.PIPE,
-                                  stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, env={**os.environ, "HOME_PORT": port, "HOME_DIR": folder})
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, env={**os.environ, "HOME_PORT": port, "HOME_DIR": folder, "HOME_BIND": bind})
         self.port = int(self.line())
 
     def line(self):
@@ -122,8 +122,8 @@ class Home:
 class Talk:
     """The connector as Dashboard runs it."""
 
-    def __init__(self, program, folder, settings, words=()):
-        self.p = subprocess.Popen([program, *words], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    def __init__(self, program, folder, settings, words=(), inside=()):
+        self.p = subprocess.Popen([*inside, program, *words], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         self.got, self.n, self.cond = [], 0, threading.Condition()
         threading.Thread(target=self.read, daemon=True).start()
         self.hello = self.ask(type="hello", speaks=1, program="run.py", settings=settings, language="en", units=["km"], folder=folder)
@@ -190,7 +190,7 @@ class Row:
     """One case: a radio of its own, and what it needs around it."""
     good, bad = 0, []
 
-    def __init__(self, name, a, delay=0.12, home=True):
+    def __init__(self, name, a, delay=0.12, home=True, bind="127.0.0.1"):
         self.name, self.a, self.talks, self.home, self.road = name, a, [], None, None
         self.folder = pathlib.Path(tempfile.mkdtemp(prefix="openpmr-run-"))
         (self.folder / "home").mkdir()
@@ -198,7 +198,7 @@ class Row:
         self.radio = sim_radio.Radio()
         threading.Thread(target=self.radio.run, daemon=True).start()
         if home:
-            self.home = Home(a.home, self.radio.port, str(self.folder / "home"))
+            self.home = Home(a.home, self.radio.port, str(self.folder / "home"), bind)
             self.road = Road(self.home.port, delay)
 
     def __enter__(self):
@@ -463,10 +463,15 @@ class Ear:
         self.good = all(m["rate"] == 12000 and len(p) == 240 for (_, m), p in zip(got, self.pcm))
         self.silent = max(0.0, 1 - len(got) * 0.02 / (self.t1 - t0))
         loud = [sum(abs(v) for v in p) / 240 > 1500 for p in self.pcm]
-        rises = [at for i, at in enumerate(self.at) if loud[i] and not (i and loud[i - 1])]
+        rises = []                              # each beep that begins here, and which it is, by its pitch
+        for i in range(len(loud) - 3):
+            if loud[i] and not (i and loud[i - 1]):
+                p = self.pcm[i + 1] + self.pcm[i + 2]
+                hz = sum(1 for a, b in zip(p, p[1:]) if (a < 0) != (b < 0)) * 12000 / 2 / len(p)
+                rises.append((self.at[i], min(range(5), key=lambda k: abs(sim_radio.TONES[k] - hz))))
         self.late, self.missing = [], 0         # each beep that the radio began, at the far end
-        for s in [s for s in r.radio.starts if t0 <= s < self.t1 - 2]:
-            here = [x - s for x in rises if 0 <= x - s < 2]
+        for s, k in [s for s in r.radio.starts if t0 <= s[0] < self.t1 - 2]:
+            here = [x - s for x, which in rises if which == k and 0 <= x - s < 4]
             if here:
                 self.late.append(here[0])
             else:
@@ -580,8 +585,36 @@ def sound(a):
         r.ok(soon(lambda: told(r) == 0), "not wanted any more: the radio is told")
 
 
-def tc(*words):
-    return subprocess.run(["tc", *words], capture_output=True, text=True)
+class Net:
+    """Three computers' networks in this one's kernel: home, a router whose way out loses and delays packets, and the
+    device. The delay is the router's, not the sender's: TCP lets few packets wait in its own computer."""
+
+    def __init__(self):
+        self.held = [subprocess.Popen(["unshare", "-n", "cat"], stdin=subprocess.PIPE) for _ in range(2)]
+        me = os.readlink("/proc/self/ns/net")
+        soon(lambda: all(os.readlink(f"/proc/{p.pid}/ns/net") != me for p in self.held))
+        self.router, self.far = (["nsenter", "-t", str(p.pid), "-n"] for p in self.held)
+        r, f = (str(p.pid) for p in self.held)
+        for w in (["ip", "link", "add", "h0", "type", "veth", "peer", "name", "h1", "netns", r],
+                  [*self.router, "ip", "link", "add", "d1", "type", "veth", "peer", "name", "d0", "netns", f],
+                  ["ip", "addr", "add", "10.9.1.1/24", "dev", "h0"], [*self.router, "ip", "addr", "add", "10.9.1.2/24", "dev", "h1"],
+                  [*self.router, "ip", "addr", "add", "10.9.2.2/24", "dev", "d1"], [*self.far, "ip", "addr", "add", "10.9.2.1/24", "dev", "d0"],
+                  ["ip", "link", "set", "h0", "up"], [*self.router, "ip", "link", "set", "h1", "up"], [*self.router, "ip", "link", "set", "d1", "up"],
+                  [*self.far, "ip", "link", "set", "d0", "up"], ["ip", "route", "add", "10.9.2.0/24", "via", "10.9.1.2"],
+                  [*self.far, "ip", "route", "add", "default", "via", "10.9.2.2"], [*self.router, "sysctl", "-qw", "net.ipv4.ip_forward=1"]):
+            subprocess.run(w, check=True)
+
+    def line(self, ms, loss):
+        for d in ("h1", "d1"):
+            subprocess.run([*self.router, "tc", "qdisc", "replace", "dev", d, "root", "netem", "delay", f"{ms}ms", "loss", f"{loss}%", "limit", "10000"], check=True)
+
+    def bytes(self):
+        return sum(json.loads(subprocess.run([*self.router, "tc", "-s", "-j", "qdisc", "show", "dev", d], capture_output=True, text=True).stdout)[0]["bytes"] for d in ("h1", "d1"))
+
+    def end(self):
+        for p in self.held:
+            p.kill()
+            p.wait()
 
 
 def ticks(p):
@@ -591,7 +624,7 @@ def ticks(p):
 
 
 def lossy(a):
-    """The line without Road: real TCP over a lo that loses packets and delays each by the same time, both ways."""
+    """The line without Road: real TCP through a router that loses packets and delays each by the same time, both ways."""
     if not a.net:
         return print("the sound with real lost packets: not run (no --net)")
     airs = []
@@ -603,26 +636,25 @@ def lossy(a):
             with wave.open(str(f)) as w:
                 airs.append(w.readframes(w.getnframes()))
         was = [ears.ft8(work, x) for x in airs]
-    for ms, loss in ((0, 0), (20, 0), (20, 1), (20, 5), (20, 10), (300, 0), (300, 1)):
-        with Row(f"the sound at {ms} ms each way, {loss} % lost", a) as r:
-            q = tc("qdisc", "replace", "dev", "lo", "root", "netem", "delay", f"{ms}ms", "loss", f"{loss}%", "limit", "10000")
-            r.ok(q.returncode == 0, "the bad line is made" + q.stderr)
-            r.road.port = r.home.port
-            c = r.talk(r.home.do("code"))
+    net = Net()
+    for ms, loss in [x for x in ((0, 0), (20, 0), (20, 1), (20, 5), (20, 10), (300, 0), (300, 1)) if not a.line or a.line == f"{x[0]},{x[1]}"]:
+        with Row(f"the sound at {ms} ms each way, {loss} % lost", a, bind="10.9.1.1") as r:
+            net.line(ms, loss)
+            c = Talk(a.connector, str(r.folder / "far"), {"road": HOME, "address": f"10.9.1.1:{r.home.port}", "code": r.home.do("code")}, inside=net.far)
+            r.talks.append(c)
             r.ok(bool(c.radio(seconds=20)), "paired")
             time.sleep(2)
-            wire = lambda: json.loads(tc("-s", "-j", "qdisc", "show", "dev", "lo").stdout)[0]["bytes"]
             time.sleep(3)
-            cpu, b0, t0 = [ticks(r.home.p), ticks(c.p)], wire(), time.monotonic()
+            cpu, b0, t0 = [ticks(r.home.p), ticks(c.p)], net.bytes(), time.monotonic()
             time.sleep(10)
-            idle = (wire() - b0) / (time.monotonic() - t0)
+            idle = (net.bytes() - b0) / (time.monotonic() - t0)
             still = [(ticks(p) - x) / (time.monotonic() - t0) for p, x in zip((r.home.p, c.p), cpu)]
             c.ask(20, type="want", list=["sound"])
             time.sleep(5)
-            cpu, b0, t0 = [ticks(r.home.p), ticks(c.p)], wire(), time.monotonic()
+            cpu, b0, t0 = [ticks(r.home.p), ticks(c.p)], net.bytes(), time.monotonic()
             time.sleep(a.seconds)
             busy = [(ticks(p) - x) / (time.monotonic() - t0) for p, x in zip((r.home.p, c.p), cpu)]
-            rate = (wire() - b0) / (time.monotonic() - t0) - idle
+            rate = (net.bytes() - b0) / (time.monotonic() - t0) - idle
             e = Ear(r, c, t0)
             print(f"         {e}")
             print(f"         {rate * 60 / 1000:.0f} kB a minute on the wire, both ways, {rate * 3600 / 1e6:.0f} MB an hour; "
@@ -637,7 +669,7 @@ def lossy(a):
                     time.sleep(len(x) / 24000 + 1.5)
                     kept += len(ears.ft8(work, b"".join(p.tobytes() for p in Ear(r, c, t0).pcm)[:360_000]) & w)
                 print(f"         FT8: {kept} of {sum(map(len, was))} messages read from the far sound", flush=True)
-        tc("qdisc", "del", "dev", "lo", "root")
+    net.end()
 
 
 def checker(a):
@@ -676,6 +708,7 @@ if __name__ == "__main__":
     q.add_argument("--verbose", action="store_true")
     q.add_argument("--net", action="store_true")
     q.add_argument("--ears")
+    q.add_argument("--line", help="one of --net's lines alone, as 20,5: ms each way and the share lost")
     q.add_argument("--seconds", type=float, default=40)
     args = q.parse_args()
     args.connector = str(pathlib.Path(args.connector).resolve())
