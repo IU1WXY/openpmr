@@ -41,15 +41,11 @@ Three broken copies of the page (grey words too dark, the wide scope back on a p
 - `framed.js` refuses to run inside a frame, so there is no test page around ours: the layout check and the picture script set on the page's root what Dashboard sets.
 
 ## FT8 by keyboard only (tried in a browser with the demo radio)
-Two faults could send, and were on the page before this job:
+The first two faults could send, and were on the page before this job:
 - Enter on a line, or new lines while you were on one, drew the list again and lost the focus to the page. The next Space then keyed PTT. The focus now goes back to the same line, or to the list when that line is gone. JS8's list of stations has the same mend.
 - A held Enter on Now sent five times in the trial. It sends once now, and so does Enable TX. **JS8's Send, CQ and Heartbeat were not tried and have no such guard.**
-
-The rest:
 - A list is one stop of Tab; the arrows, Home and End go through its lines. The arrows no longer tune the dial there. 19 stops on the page, 51 before, in the order list, tools, waterfall, station, messages, Enable TX.
-- Messages: the arrows light one, Tab goes on to its Now. The other Now keys are reached by lighting their message.
-- Waterfall: left and right move RX by 10 Hz, with Shift by 100. TX is the field under "Calls, grids and TX offset".
-- The mark of the focus is inside the line or key, so nothing cuts it off, and shows on the picked line too. No stop was covered at 1280x800, 1280x568, 1024x600 and 820x1180.
+- Messages: the arrows light one, Tab goes on to its Now. The other Now keys are reached by lighting their message. Waterfall: left and right move RX by 10 Hz, with Shift by 100. The mark of the focus is inside the line or key, so nothing cuts it off, and shows on the picked line too. No stop was covered at 1280x800, 1280x568, 1024x600 and 820x1180.
 
 ## For the transmit reader
 No lock or hold rule was changed. In `08c356d3d` the seven send keys of FT8 ignore a repeated Enter or Space, and a list keeps the focus (`lists.js`: `keep`, `rove`, `once`). What moved:
@@ -69,8 +65,7 @@ No lock or hold rule was changed. In `08c356d3d` the seven send keys of FT8 igno
 ## Tests
 - All web tests in three groups on `08c356d3d`: 276, 290 and 481 passed, 0 failed.
 - The layout check at every size on `08c356d3d`: pass in 360 cases of 20 views. New there: the list keeps the focus after a pick, and five messages show inside Dashboard.
-- New: `units.test.js`, `list-keys.test.js`.
-- New: `held-page.test.js`. Changed: `held-note.test.js` (the note has a key inside Dashboard now) and `text-dash.test.js` (loads `lists.js`, as the page does).
+- New: `units.test.js`, `list-keys.test.js`, `held-page.test.js`. Changed: `held-note.test.js` (the note has a key inside Dashboard now) and `text-dash.test.js` (loads `lists.js`, as the page does).
 - Pictures: `look-mock/v6/` (`dash-ft8`, `dash-ft8-edit`, `dash-js8`, `dash-radio`, `dash-orange`, `phone-ft8`, `phone-js8`, `small-ft8`, `small-radio`, and the 1280x800 ones), made-up stations.
 
 ## Not checked
