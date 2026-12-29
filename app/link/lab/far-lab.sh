@@ -23,6 +23,11 @@
 # The home behind a VPN that changes its port, and the tick "round the VPN" on:
 #   vpn, vpn-hotspot  a call                       vpn-moves        as hotspot-moves
 #   vpn-off, vpn-blocks   without the tick, and with a VPN that blocks everything else: no line
+# With CONNECTOR=, the finished connector as the device and the app without its window at home (../../connector/tests/away.py). It is a
+# copy built with FAR and MANY true, which only this lab may run:
+#   con-steady, con-hotspot, con-hotspot-moves   as above
+#   con-steady-stop, con-hotspot-stop       ended 0.7, 4 and 9 s into the search: not one packet may follow
+#   con-steady-closed, con-hotspot-closed   the app at home closed for 60 s in the middle of a line
 #   off               the program as everybody gets it, with a device ticked: not one packet may go out
 #   stray             shows that the recorder works
 set -euo pipefail
@@ -35,6 +40,7 @@ if [ "$1" != row ]; then
 fi
 prog=$2; row=$4; log=$3/$row; kind=${row%.*}
 mkdir -p "$log"
+con=; case $kind in con-*) con=1 kind=${kind#con-};; esac
 has() { case $kind in $1) return 0;; esac; return 1; }
 mobile=; if has 'hotspot*' || has 'vpn-hotspot' || has 'vpn-moves' || has 'vpn-off'; then mobile=1; fi
 hold=0 still=0 none=
@@ -122,6 +128,14 @@ tohim() { n pc iptables -nvxL known | awk '$3 == "RETURN" && ($9 == "36.51.100.2
 be board board > "$log/board" 2>&1 < /dev/null &
 for _ in $(seq 100); do [ -s /run/far/board ] && break; sleep 0.1; done
 be tab pair > "$log/pair" 2>&1
+if [ -n "$con" ]; then
+  n tab iptables -I known -d 192.168.1.20 -p tcp -j RETURN # the address at home, tried first from everywhere
+  if has 'hotspot*'; then export FAR_MANY=1; fi
+  python3 "$(dirname "$me")/../../connector/tests/away.py" "$prog" "$CONNECTOR" "$kind" /run/far > "$log/device" 2>&1 < /dev/null && r=ok || r=FAIL
+  s="$(strays pc) $(strays tab)"; [ "$s" = "0 0" ] || r=FAIL
+  echo "$r $row: strays $s; device sent $(sent tab), got $(got tab) (packets, bytes); $(tail -1 "$log/device")"
+  exit
+fi
 wait=0 calls=1
 case $kind in steady-open-late) wait=9;; again*|hotspot-again) calls=3;; esac
 if [ "$kind" = off ]; then

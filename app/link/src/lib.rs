@@ -3,6 +3,7 @@
 pub mod far;
 pub mod hub;
 mod near;
+pub mod reach;
 pub mod remote;
 pub mod rigctld;
 pub mod road;

@@ -306,7 +306,12 @@ pub struct Ask {
     /// SPAKE2's message, then the confirmation, hex.
     #[serde(default)]
     pub code: String,
+    /// With the name: `NO_AWAY`, or nothing.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub why: String,
 }
+/// Beside a pairing that stands: the end that says it could not save what the line from away needs.
+pub const NO_AWAY: &str = "no away";
 
 /// The computer's answer, and its last word when it ends a session: `why` is "cut", "removed", "off" (the switch, by a
 /// person), "closing" (the app closes, or its computer goes down: the device tries again by itself), "no radio",
@@ -399,6 +404,8 @@ struct Shared {
     word: Mutex<&'static str>,
     /// The device that last ended what the radio was sending, by name, and when (`Config::wall`).
     stopped: Mutex<Option<(String, u64)>>,
+    /// Whether there is such a thing as the line from away here (`far::FAR`).
+    road: bool,
     /// The line from away; none while `far::FAR` is false. Taken out when the server stops.
     far: Mutex<Option<crate::far::home::Home>>,
 }
@@ -487,6 +494,11 @@ impl Shared {
     }
     fn passed(&self, ip: IpAddr) { lock(&self.failed).remove(&ip); }
 
+    /// The pairing stands, and the device can't come from away: the page says so.
+    fn no_away(&self) -> &'static str {
+        *lock(&self.fate) = "half";
+        NO_AWAY
+    }
     fn new_code(&self) -> io::Result<()> {
         let digits = new_digits()?;
         let no = {
@@ -605,6 +617,7 @@ impl Server {
             stop: AtomicBool::new(false),
             word: Mutex::new("closing"),
             stopped: Mutex::new(None),
+            road: crate::far::allowed().is_some(),
             far: Mutex::new(None),
         });
         let door = |near: bool| {
@@ -992,7 +1005,8 @@ fn pair(seat: &Seat, near: bool, ws: &mut WebSocket<Tls>, key: &[u8; 32], first:
     }
     // Both devices are on this network and the code was right: here, and only here, the secret for the line from away.
     let far = lock(&sh.far).as_ref().and_then(|h| h.paired(&hex(key)).ok());
-    Some(Answer { ok: true, level: Some(level), code, far, ..Answer::default() })
+    let why = if sh.road && far.is_none() { sh.no_away() } else { "" };
+    Some(Answer { ok: true, level: Some(level), code, far, why: why.into() })
 }
 
 /// The device is here now: written at most every `SEEN_EVERY`.
@@ -1047,7 +1061,8 @@ fn serve(seat: &Seat, doors: Doors, tcp: TcpStream) {
     let tcp = Timed { tcp, until: Cell::new(Some(Instant::now() + FIRST)), look: Cell::new(None), quick: Cell::new(false) };
     // The pipe's own connection inside this computer says nothing about where the device is: from away never by the door
     // that a code opens, and "pair" is refused below as well.
-    let Ok(conn) = ServerConnection::new(if near && seat.away.is_none() { doors.near } else { doors.far }) else { return };
+    let conn = if seat.away.is_some() { ServerConnection::new(doors.far) } else { ServerConnection::new(if near { doors.near } else { doors.far }) };
+    let Ok(conn) = conn else { return };
     let mut s = StreamOwned::new(conn, tcp);
     while s.conn.is_handshaking() {
         if s.conn.complete_io(&mut s.sock).is_err() {
@@ -1082,6 +1097,10 @@ fn serve(seat: &Seat, doors: Doors, tcp: TcpStream) {
                 return;
             }
             if let Some(n) = ask(&mut ws).filter(|n| n.op == "name") {
+                if sh.road && n.why == NO_AWAY {
+                    let _ = lock(&sh.far).as_ref().map(|h| h.forget(&key_hash));
+                    sh.no_away();
+                }
                 let mut st = lock(&sh.store);
                 let name = st.free_name(&key_hash, &clean_name(&n.name));
                 if !sh.stop.load(Ordering::Relaxed) {
@@ -1270,7 +1289,10 @@ impl Remote {
     }
     pub fn hello(&mut self) -> Result<Answer, String> { self.ask(&Ask { op: "hello".into(), ..Ask::default() }) }
     /// Pairs with the code shown at the computer: its pin to keep, and what this device may do.
-    pub fn pair(&mut self, digits: &str, name: &str) -> Result<(String, Answer), String> {
+    pub fn pair(&mut self, digits: &str, name: &str) -> Result<(String, Answer), String> { self.pair_and(digits, name, &mut |_, _| true) }
+    /// `keep` gets the pin and the answer before the computer hears the last word; false: what the line from away needs
+    /// could not be kept.
+    pub fn pair_and(&mut self, digits: &str, name: &str, keep: &mut dyn FnMut(&str, &Answer) -> bool) -> Result<(String, Answer), String> {
         let c = &self.ws.get_ref().conn;
         let session: [u8; 32] = c.export_keying_material([0u8; 32], EXPORTER, None).map_err(|e| e.to_string())?;
         let home = sha256(c.peer_certificates().and_then(|c| c.first()).ok_or("no certificate")?.as_ref());
@@ -1289,7 +1311,8 @@ impl Remote {
             return Err(got.why);
         }
         hmac::verify(&from_home, b"home", &unhex(&got.code).ok_or("bad answer")?).map_err(|_| "not the computer with the code")?;
-        let last = Ask { op: "name".into(), name: name.into(), ..Ask::default() };
+        let why = if keep(&hex(&home), &got) { "" } else { NO_AWAY };
+        let last = Ask { op: "name".into(), name: name.into(), why: why.into(), ..Ask::default() };
         self.ws.send(Message::Text(serde_json::to_string(&last).map_err(|e| e.to_string())?)).map_err(|e| e.to_string())?;
         Ok((hex(&home), got))
     }
@@ -1357,13 +1380,13 @@ impl Remote {
 /// This computer's address as another device on its network sees it: the one the system would send from, or with a VPN up
 /// the home network's, over which a device pairs. Nothing is sent.
 fn address() -> Option<IpAddr> {
-    let sent_from = || {
-        let s = UdpSocket::bind("0.0.0.0:0").ok()?;
-        s.connect("192.0.2.1:9").ok()?;
-        s.local_addr().ok().map(|a| a.ip()).filter(|ip| lan(*ip) && !ip.is_loopback())
-    };
     let ip = sent_from();
     crate::near::address(ip).map(IpAddr::V4).or(ip)
+}
+fn sent_from() -> Option<IpAddr> {
+    let s = UdpSocket::bind("0.0.0.0:0").ok()?;
+    s.connect("192.0.2.1:9").ok()?;
+    s.local_addr().ok().map(|a| a.ip()).filter(|ip| lan(*ip) && !ip.is_loopback())
 }
 
 /// Ends the line from away of one device: its line, its socket, its question and its secret, before this returns. It has
@@ -1405,6 +1428,12 @@ pub struct Status {
     /// Why no device may tune now (`Hub::holds_off`).
     pub holds_off: String,
     pub devices: Vec<Seen>,
+    /// The line from away, "ready" or "trouble" (it could not start); not there while `far::FAR` is false.
+    #[serde(skip_serializing_if = "str::is_empty")]
+    pub away: &'static str,
+    /// The tick "round the VPN"; there only while a VPN carries this computer's way out, or the tick is on.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub round: Option<bool>,
 }
 
 /// A device as the page lists it.
@@ -1418,6 +1447,9 @@ pub struct Seen {
     /// The tick "May connect from away"; none for a device without a secret for it, and none while `far::FAR` is false.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub away: Option<bool>,
+    /// What came of the tick "round the VPN" for it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub round: Option<crate::far::home::Round>,
 }
 
 impl Remotes {
@@ -1509,13 +1541,24 @@ impl Remotes {
         let st = self.store(dir)?;
         let server = lock(&self.server);
         let g = lock(&st);
-        if on && g.find(who).map_or(true, |p| p.cut) {
-            return Err("cut".into());
+        match g.find(who) {
+            None if on => return Err("no such pair".into()),
+            Some(p) if on && p.cut => return Err("cut".into()),
+            _ => {}
         }
         if let Some(h) = server.as_ref().map(|s| lock(&s.sh.far)).as_ref().and_then(|h| h.as_ref()) {
             return h.away(who, on).map_err(|e| e.to_string());
         }
         FarBook::load(dir, DEVICES).and_then(|mut b| b.set(who, |p| p.away = on)).map_err(|e| e.to_string())
+    }
+    /// The tick "round the VPN", for all devices; off until the person at the computer sets it.
+    pub fn go_round(&self, dir: &Path, on: bool) -> Result<(), String> {
+        crate::far::allowed().ok_or("off")?;
+        let server = lock(&self.server);
+        if let Some(h) = server.as_ref().map(|s| lock(&s.sh.far)).as_ref().and_then(|h| h.as_ref()) {
+            return h.go_round(on).map_err(|e| e.to_string());
+        }
+        FarBook::load(dir, DEVICES).and_then(|mut b| b.set_round(on)).map_err(|e| e.to_string())
     }
     pub fn remove(&self, dir: &Path, who: &str) -> Result<(), String> { self.change(dir, who, None, Some("removed")) }
     pub fn level(&self, dir: &Path, who: &str, level: Level) -> Result<(), String> { self.change(dir, who, Some(&|p| p.level = level), None) }
@@ -1560,12 +1603,21 @@ impl Remotes {
         let (code, fate) = server.as_ref().map_or((None, ""), |s| s.code());
         let stopped = server.as_ref().map(|s| s.stopped()).unwrap_or_default();
         let g = lock(&st);
-        let ticks = match server.as_ref().map(|s| lock(&s.sh.far)).as_ref().and_then(|h| h.as_ref()) {
-            Some(h) => h.ticks(),
-            None if crate::far::allowed().is_some() => FarBook::load(dir, DEVICES).map(|b| b.pairs().iter().map(|p| (p.key.clone(), p.away)).collect()).unwrap_or_default(),
-            None => HashMap::new(),
+        let mut rounds = HashMap::new();
+        let (ticks, round, away) = match server.as_ref().map(|s| lock(&s.sh.far)).as_ref().and_then(|h| h.as_ref()) {
+            Some(h) => {
+                rounds.extend(g.list().into_iter().filter_map(|p| Some((h.round(&p.key_hash)?, p.key_hash))).map(|(r, k)| (k, r)));
+                (h.ticks(), h.round_on(), "ready")
+            }
+            None if crate::far::allowed().is_some() => {
+                let b = FarBook::load(dir, DEVICES);
+                let away = if b.is_err() || server.is_some() { "trouble" } else { "ready" };
+                b.map(|b| (b.pairs().iter().map(|p| (p.key.clone(), p.away)).collect(), b.round(), away)).unwrap_or((HashMap::new(), false, away))
+            }
+            None => (HashMap::new(), false, ""),
         };
-        let devices = g.list().into_iter().map(|rec| Seen { away: ticks.get(&rec.key_hash).copied(), here: here.contains(&rec.key_hash), tuning: holds.as_ref() == Some(&rec.key_hash), rec });
+        let round = (!away.is_empty() && (round || crate::near::vpn(sent_from()))).then_some(round);
+        let devices = g.list().into_iter().map(|rec| Seen { away: ticks.get(&rec.key_hash).copied(), round: rounds.get(&rec.key_hash).copied(), here: here.contains(&rec.key_hash), tuning: holds.as_ref() == Some(&rec.key_hash), rec });
         Ok(Status {
             on: g.on(),
             address: server.as_ref().and_then(|_| address()).map(|a| a.to_string()).unwrap_or_default(),
@@ -1579,6 +1631,8 @@ impl Remotes {
             stopped_s: stopped.1,
             holds_off: server.as_ref().map(|s| s.holds_off()).unwrap_or_default(),
             devices: devices.collect(),
+            away,
+            round,
         })
     }
 }

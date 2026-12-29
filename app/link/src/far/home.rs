@@ -43,7 +43,8 @@ const ROUND_AGAIN: Duration = Duration::from_secs(60);
 const ROUND_LATER: Duration = Duration::from_secs(600);
 
 /// What came of the tick "round the VPN", for a device's line.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Round {
     /// The line goes past the VPN, by the real network card.
     Past,
@@ -145,6 +146,12 @@ impl Home {
             keys.iter().for_each(|k| self.begin(k));
         }
         done
+    }
+    pub fn round_on(&self) -> bool { lock(&self.sh.book).round() }
+    /// A device that has just been paired could not keep its secret: gone here too, with nothing to tell it.
+    pub fn forget(&self, key: &str) -> io::Result<()> {
+        self.halt(key);
+        lock(&self.sh.book).remove(key)
     }
     /// What came of that tick for a device; None while the ordinary way out is good enough, or nobody has looked yet.
     pub fn round(&self, key: &str) -> Option<Round> { lock(&self.sh.round).get(key).copied() }

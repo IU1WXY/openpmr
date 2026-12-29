@@ -81,6 +81,16 @@ pub fn way_out() -> Option<u32> {
 fn leads_out(cards: &[Card], gateways: &[Ipv4Addr]) -> Option<u32> {
     cards.iter().find(|c| c.real && c.nets.iter().any(|n| gateways.iter().any(|g| within(*g, n.0, n.1)))).map(|c| c.no)
 }
+/// Whether a VPN carries this computer's way out: `sent_from`, the address the system sends from, is on a card that isn't
+/// a real one, while a real one leads out of the home.
+pub fn vpn(sent_from: Option<IpAddr>) -> bool {
+    let (Some((cards, gateways)), Some(me)) = (system::cards(), sent_from) else { return false };
+    by_vpn(&cards, &gateways, me)
+}
+fn by_vpn(cards: &[Card], gateways: &[Ipv4Addr], me: IpAddr) -> bool {
+    let no = with(cards, me);
+    leads_out(cards, gateways).is_some() && cards.iter().any(|c| Some(c.no) == no && !c.real)
+}
 /// Everything this socket sends goes out by that card, whatever a VPN has put in front of it.
 pub fn keep_to(s: &std::net::UdpSocket, card: u32) -> std::io::Result<()> { system::keep_to(s, card) }
 

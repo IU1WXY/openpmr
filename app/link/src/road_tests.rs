@@ -78,7 +78,7 @@ fn what_ends_by_a_persons_hand_is_not_tried_again() {
 }
 
 /// Not a test: the home app without its window, for connector/tests/run.py. HOME_PORT is the simulated radio's port,
-/// HOME_DIR a folder, HOME_BIND the address it listens on (127.0.0.1). Orders on standard input: code, tune, listen, cut, let, remove, off, on, close and open (the
+/// HOME_DIR a folder, HOME_BIND the address it listens on (127.0.0.1). Orders on standard input: code, tune, listen, away (its tick), cut, let, remove, off, on, close and open (the
 /// app, its switch left on), who (stopped a sending), far (one that isn't near asked to pair), page (the person at the page asks for control), quit. Answers a line each.
 #[test]
 #[ignore]
@@ -90,6 +90,9 @@ fn home_end() {
         let mut o = std::io::stderr();
         writeln!(o, "home: {s}").unwrap();
     };
+    if std::env::var_os("HOME_AWAY").is_some() {
+        far::ON_HERE.set(true); // the sealed lab's (../lab/far-lab.sh): the line from away, for this test program alone
+    }
     let dir = std::path::PathBuf::from(dir);
     let road = cable(&port, 115_200, true, false).unwrap();
     let page = road.hub.attach(Role::Local, Box::new(|d| matches!(d, Delivery::Bytes(_) | Delivery::Lost(_))));
@@ -119,6 +122,7 @@ fn home_end() {
             }
             "tune" => each(&|k| r.level(&dir, k, Level::Tune)),
             "listen" => each(&|k| r.level(&dir, k, Level::Listen)),
+            "away" => each(&|k| r.away(&dir, k, true)),
             "cut" => r.cut(&dir).unwrap(),
             "let" => each(&|k| r.let_in(&dir, k)),
             "remove" => each(&|k| r.remove(&dir, k)),

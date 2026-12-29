@@ -8,7 +8,7 @@
 // list for paired devices (hub::remote_rule), and over the line the computer at home holds it to the same one.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
-use openpmr_link::{hub, remote, rigctld, road, serial, sound};
+use openpmr_link::{hub, reach, remote, rigctld, road, serial, sound};
 
 use hub::{t, Decoder, Delivery, Frame, Hub, Level, Role, CONTROL, ERR_BUSY, ERR_LINK_REFUSED, ERR_LISTEN_ONLY, REASON_OTHER, REASON_TAKEN_BACK, STREAM_AUDIO};
 use road::{later, never, Fault};
@@ -72,6 +72,9 @@ enum Ev {
     Down(u32, Fault),
     Frame(u32, Frame),
     Lost(u32),
+    /// What is done to reach a radio at home; and a sentence for the person.
+    Step(u32, reach::Step),
+    Note(u32, &'static str),
 }
 
 /// Lines for Dashboard, written by a thread of their own. When it reads too slowly, streams are dropped, nothing else.
@@ -158,8 +161,8 @@ struct Settings {
     folder: Option<PathBuf>,
 }
 
-/// Opens the road that `s` names. It may take many seconds.
-fn open(s: &Settings) -> Result<road::Road, Fault> {
+/// Opens the road that `s` names. It may take a minute, or until `stop` is set.
+fn open(s: &Settings, pace: &reach::Pace, stop: &reach::Stop, tell: &dyn Fn(Result<reach::Step, &'static str>)) -> Result<road::Road, Fault> {
     if !s.home {
         let path = match s.port.trim() {
             "" => {
@@ -180,13 +183,16 @@ fn open(s: &Settings) -> Result<road::Road, Fault> {
         _ if mark.is_empty() => return Err(never("This device isn't paired yet. Show a code in the app on the computer at home, and type it in this radio's settings.")),
         _ => {
             let me = format!("Dashboard on {}", road::my_name());
-            let (pin, _) = road::pair(&s.address, &s.code, &me, &own, dir)?;
+            let (pin, _, note) = road::pair(&s.address, &s.code, &me, &own, dir)?;
             let h = road::Home { name: HOME.into(), address: s.address.trim().into(), pin, code: mark };
             road::keep_home(dir, h.clone()).map_err(never)?;
+            if let Some(note) = note {
+                tell(Err(note));
+            }
             h
         }
     };
-    road::line(&home.address, &home.pin, &own)
+    pace.reach(&home, &own, dir, stop, &|s| tell(Ok(s)))
 }
 
 /// A change Dashboard asked for, until the radio's answer. `seq`: sent; None waits for control.
@@ -225,6 +231,7 @@ struct Up {
     streams: HashMap<u8, Vec<u8>>,
     /// `radio` was said.
     told: bool,
+    since: Instant,
 }
 
 struct Con {
@@ -237,6 +244,11 @@ struct Con {
     up: Option<Up>,
     try_at: Option<Instant>,
     fails: usize,
+    /// Ends the attempt that runs now.
+    stop: reach::Stop,
+    pace: Arc<reach::Pace>,
+    /// This device may look for its home from away: `road` is said.
+    looks: bool,
     /// Why there is no radio, as last said.
     why: String,
     over: Option<String>,
@@ -283,7 +295,7 @@ const LISTENS: &str = "This device may only listen. Someone at the computer at h
 impl Con {
     fn new(out: Arc<Out>, tx: Sender<Ev>, listen: bool) -> Con {
         Con {
-            out, tx, listen, met: false, set: Settings::default(), gen: 0, up: None, try_at: None, fails: 0, why: String::new(), over: None,
+            out, tx, listen, met: false, set: Settings::default(), gen: 0, up: None, try_at: None, fails: 0, stop: reach::Stop::default(), pace: Arc::default(), looks: false, why: String::new(), over: None,
             want: BTreeMap::new(), n: HashMap::new(), row_at: None, supply_at: None, sound_no: None, sound_again: None, pend: Vec::new(), press: 0, key: None, stopping: Vec::new(), word: None,
             ended: None, moved_by: None, rows: BTreeMap::new(), line: String::new(), seq: 0,
         }
@@ -376,8 +388,11 @@ impl Con {
         self.gen += 1;
         self.try_at = None;
         let (gen, set, tx, listen) = (self.gen, self.set.clone(), self.tx.clone(), self.listen);
+        self.stop = reach::Stop::default();
+        let (stop, pace) = (self.stop.clone(), self.pace.clone());
         std::thread::spawn(move || {
-            let up = match open(&set) {
+            let tell = |s: Result<reach::Step, &'static str>| drop(tx.send(s.map_or_else(|n| Ev::Note(gen, n), |s| Ev::Step(gen, s))));
+            let up = match open(&set, &pace, &stop, &tell) {
                 Ok(r) => r,
                 Err(f) => return drop(tx.send(Ev::Down(gen, f))),
             };
@@ -405,7 +420,29 @@ impl Con {
             let _ = tx.send(Ev::Up(gen, up, client));
         });
     }
+    /// `road`: the way to a radio at home, for a device that may look for it from away. `radio` says the same in words, for
+    /// a program that doesn't know this message.
+    fn say_road(&self, way: Option<&str>, state: &str, text: &str, more: Value) {
+        let mut v = json!({"type": "road", "at": at(), "way": way, "state": state, "text": text});
+        if let (Some(v), Value::Object(m)) = (v.as_object_mut(), more) {
+            v.extend(m);
+        }
+        self.tell(v);
+    }
+    fn step(&mut self, s: reach::Step) {
+        self.looks = true;
+        match s {
+            reach::Step::Home(most) => self.say_road(Some("home"), "looking", "Looking for the computer at home on this network.", json!({"most": most.as_secs_f64()})),
+            reach::Step::Away(most) => {
+                self.say_road(Some("away"), "looking", reach::LOOKING, json!({"most": most.as_secs_f64()}));
+                self.why = reach::LOOKING.into();
+                self.say_radio();
+            }
+        }
+    }
     fn down(&mut self, f: Fault) {
+        // a line from away that has stood for a while is called again at once: the device has moved to another network
+        let moved = self.up.as_ref().map_or(false, |u| u.told && u.road.away && u.since.elapsed() >= Duration::from_secs(10));
         let told = self.up.take().map(|u| {
             // off this thread: closing a hub writes to a port that may be stuck
             std::thread::spawn(move || u.road.hub.close());
@@ -436,9 +473,16 @@ impl Con {
             self.fails = 0;
         }
         if f.again {
-            self.try_at = Some(Instant::now() + Duration::from_secs(PAUSES[self.fails.min(PAUSES.len() - 1)]));
-            self.fails += 1;
+            let pause = if moved { 0 } else { PAUSES[self.fails.min(PAUSES.len() - 1)] };
+            self.try_at = Some(Instant::now() + Duration::from_secs(pause));
+            self.fails += usize::from(!moved);
+            if self.looks {
+                self.say_road(None, "none", &f.why, json!({"again": pause}));
+            }
         } else {
+            if self.looks {
+                self.say_road(None, "none", &f.why, json!({}));
+            }
             self.tell(json!({"type": "note", "text": f.why}));
             self.over = Some(f.why);
         }
@@ -448,7 +492,11 @@ impl Con {
         if let Some(f) = over {
             return self.down(f); // it closed before it was here
         }
-        self.up = Some(Up { road, client, ack: Vec::new(), now: None, control: false, asked: None, streams: HashMap::new(), told: false });
+        if self.looks {
+            let (way, text) = if road.away { ("away", "Connected from away, straight to the computer at home.") } else { ("home", "Connected on this network.") };
+            self.say_road(Some(way), "there", text, json!({}));
+        }
+        self.up = Some(Up { road, client, ack: Vec::new(), now: None, control: false, asked: None, streams: HashMap::new(), told: false, since: Instant::now() });
         self.send(t::HELLO, &hello());
         self.try_at = Some(Instant::now() + ANSWER); // silence: see tick
     }
@@ -975,6 +1023,8 @@ impl Con {
                 Ok(Ev::Up(_, r, _)) => r.hub.close(),
                 Ok(Ev::Down(g, f)) if g == self.gen => self.down(f),
                 Ok(Ev::Frame(g, f)) if g == self.gen => self.frame(f),
+                Ok(Ev::Step(g, s)) if g == self.gen && self.up.is_none() => self.step(s),
+                Ok(Ev::Note(g, text)) if g == self.gen => self.tell(json!({"type": "note", "text": text})),
                 Ok(Ev::Lost(g)) if g == self.gen && self.up.is_some() => {
                     let f = self.up.as_ref().and_then(|u| u.road.end.lock().unwrap().clone());
                     self.down(f.unwrap_or_else(|| later(road::BROKE)));
@@ -986,12 +1036,17 @@ impl Con {
                 break; // on purpose: Dashboard starts it again when a person wants it
             }
         }
+        self.stop.store(true, std::sync::atomic::Ordering::SeqCst); // nothing goes on calling
         if let Some(u) = self.up.take() {
             let hub: Arc<Hub> = u.road.hub; // its close unkeys, says BYE and lets the port go
+            let (away, done) = (u.road.away, u.road.done);
             let (tx, rx) = channel();
             std::thread::spawn(move || {
                 hub.close();
                 std::thread::sleep(Duration::from_millis(100)); // the line's last frames
+                while away && !done.load(std::sync::atomic::Ordering::Relaxed) {
+                    std::thread::sleep(Duration::from_millis(20)); // and the direct line's own end, 1.5 s at the most
+                }
                 let _ = tx.send(());
             });
             let _ = rx.recv_timeout(Duration::from_secs(2));

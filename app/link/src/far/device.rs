@@ -8,7 +8,8 @@ use super::{clock, gate, gate::Place, lock, outside, pipe, quic, Allowed};
 use crate::remote::Own;
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpStream};
 use std::path::Path;
-use std::sync::mpsc::{sync_channel, SyncSender};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{channel, sync_channel, Receiver, RecvTimeoutError, SyncSender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
@@ -25,6 +26,8 @@ pub enum No {
     Said(Say),
     /// The home was not heard of, or no way in was found.
     Line,
+    /// Ended from here.
+    Stopped,
 }
 
 /// A line: the socket for `Remote::over`. It ends when that socket closes, or when this is dropped.
@@ -32,6 +35,12 @@ pub struct Line {
     pub tcp: Option<TcpStream>,
     pub home: SocketAddr,
     rt: Option<tokio::runtime::Runtime>,
+    /// Ends when the line's own task has.
+    done: Receiver<()>,
+}
+impl Line {
+    /// The socket is closed: a moment for what is still on its way to the home, the end of the line with it.
+    pub fn over(self) { let _ = self.done.recv_timeout(Duration::from_millis(1500)); }
 }
 impl Drop for Line {
     // a runtime dropped as it is, inside another one, is a panic
@@ -46,14 +55,38 @@ const LONG: Duration = Duration::from_secs(60);
 const AGAIN: Duration = Duration::from_secs(12);
 
 /// Calls the home with this pin. `wait`: how long the device keeps silent towards the home's address (none but in a test).
-pub fn call(ok: &Allowed, dir: &Path, pin: &str, own: &Own, wait: Duration) -> Result<Line, No> {
+pub fn call(ok: &Allowed, dir: &Path, pin: &str, own: &Own, wait: Duration) -> Result<Line, No> { call_until(ok, dir, pin, own, wait, &AtomicBool::new(false)) }
+
+/// How long a call lasts at the most.
+pub fn longest() -> Duration { if many::on() { LONG } else { super::home::CALL } }
+
+/// The same, until `stop` is set: then every socket of it is closed when this returns.
+pub fn call_until(ok: &Allowed, dir: &Path, pin: &str, own: &Own, wait: Duration, stop: &AtomicBool) -> Result<Line, No> {
     let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(1).thread_name("far-line").enable_all().build().map_err(|_| No::Line)?;
     let (tx, rx) = sync_channel(1);
     let (ok, book, pin, own) = (ok.clone(), Book::load(dir, HOMES).map_err(|_| No::Pair)?, pin.to_string(), own.clone());
     let many = many::on();
-    rt.spawn(async move { run(ok, book, pin, own, (wait, many), tx).await });
-    match rx.recv().unwrap_or(Err(No::Line)) {
-        Ok((tcp, home)) => Ok(Line { tcp: Some(tcp), home, rt: Some(rt) }),
+    let (end, done) = channel::<()>();
+    rt.spawn(async move {
+        let _end = end;
+        run(ok, book, pin, own, (wait, many), tx).await
+    });
+    let got = loop {
+        if stop.load(Ordering::SeqCst) {
+            break Err(No::Stopped);
+        }
+        match rx.recv_timeout(Duration::from_millis(20)) {
+            Ok(r) => break r,
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => break Err(No::Line),
+        }
+    };
+    match got {
+        Ok((tcp, home)) => Ok(Line { tcp: Some(tcp), home, rt: Some(rt), done }),
+        Err(No::Stopped) => {
+            rt.shutdown_timeout(Duration::from_millis(500));
+            Err(No::Stopped)
+        }
         Err(no) => {
             rt.shutdown_background();
             Err(no)
