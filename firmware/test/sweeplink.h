@@ -141,12 +141,14 @@ static void sweep_link(void)
     CHECK(cl[0].code == 0 && cl[0].run == OPROTO_SWEEP_RUNS && cl[0].flags == OPROTO_SWEEP_F_LINK && cl[0].id == (uint8_t)(before_n + 1u), "taken, and the answer says it runs");
     CHECK(!ts.tune && keyups == 0u, "the message itself keys nothing");
     unsigned n = 0;
+    bool again = false, waited = false;
     while (Pmr171SwrSweep_Running() && n++ < 3000u) {
         link_pass();
-        if (n == 200u) ask(0, OPROTO_SWEEP_START);                 /* a second start while it runs changes nothing */
-        if (n == 220u) no_room = true;
-        if (n == 260u) no_room = false;
+        if (w->idx == 5u && !again) { again = true; ask(0, OPROTO_SWEEP_START); CHECK(cl[0].code == 0 && Pmr171SwrSweep_Running(), "a second start while it runs changes nothing"); }
+        no_room = w->idx >= 8u && w->idx < 12u;
+        waited |= no_room;
     }
+    CHECK(again && waited, "both happened while it ran");
     CHECK(cl[0].code == 0 && Pmr171SwrSweep_Count() == cl[0].id && w->stop == SWS_STOP_DONE, "a second start: answered, the sweep goes on to its end");
     for (int i = 0; i < 6; i++) link_pass();
     for (int c = 0; c < OP_PORTS; c++) {
