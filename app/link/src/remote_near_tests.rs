@@ -208,3 +208,54 @@ fn both_ends_say_what_to_do() {
     assert!(crate::near::APART.starts_with(rule));
     assert!(include_str!("../../../web/remote-ui.js").contains(rule));
 }
+
+/// The system's look at the cards hangs, for the page and for every connection that comes in: whoever wants the devices
+/// out waits for none of it.
+#[test]
+fn every_way_to_shut_the_devices_out_works_while_the_look_hangs() {
+    use std::sync::mpsc::channel;
+    let rig = Rig::new();
+    let dir = std::env::temp_dir().join(format!("openpmr-hang-{}", std::process::id()));
+    let r = Arc::new(Remotes::default());
+    let bind: SocketAddr = "127.0.0.1:0".parse().unwrap();
+    r.switch(rig.slot(), &dir, bind, true).unwrap();
+    let ((go, wait), (started, began), (done, end)) = (channel::<()>(), channel(), channel());
+    let (r2, d2) = (r.clone(), dir.clone());
+    let look = std::thread::spawn(move || {
+        LOOK.with(|l| {
+            *l.borrow_mut() = Some(Rc::new(move || {
+                let _ = started.send(());
+                let _ = wait.recv();
+                None
+            }))
+        });
+        r2.status(&d2).unwrap().on
+    });
+    began.recv_timeout(W).unwrap();
+    let at = lock(&r.server).as_ref().unwrap().addr();
+    let _held: Vec<_> = (0..30u8)
+        .map(|i| {
+            let k = socket2::Socket::new(socket2::Domain::IPV4, socket2::Type::STREAM, None).unwrap();
+            k.bind(&SocketAddr::from(([127, 9, 7, 7 + i / 8], 0)).into()).unwrap();
+            k.connect(&at.into()).unwrap();
+            k
+        })
+        .collect();
+    assert!(soon(|| lock(&r.server).as_ref().unwrap().conns() == MAX_CONNS - KEPT), "every seat is held by a look that hangs");
+    let (r3, d3, slot) = (r.clone(), dir.clone(), rig.slot());
+    std::thread::spawn(move || {
+        r3.code(true).unwrap();
+        r3.cut(&d3).unwrap();
+        r3.remove(&d3, "nobody").unwrap();
+        r3.code(false).unwrap();
+        r3.stop_seen();
+        r3.switch(slot, &d3, bind, false).unwrap();
+        let _ = done.send(());
+    });
+    let ok = end.recv_timeout(Duration::from_secs(2)).is_ok();
+    go.send(()).unwrap();
+    let on = look.join().unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(ok, "one of them waited for the system");
+    assert!(!on, "the answer that came late says that the switch is off");
+}
