@@ -61,13 +61,12 @@
 
 The app's code is ee0739be3. After it came words, and a second merge of `master` (10ba8f5fb, 911b0d812: the new look), which changed no file under `app/`. Its two conflicts: `CHANGELOG.md` keeps all lines, the interface's `design.md` keeps `master's` sentence on `state` and this branch's after it. The runs before far-join are in this file's history.
 
-- **All of the link's tests:** not yet on the last commit; 333 passed, 0 failed, 6 ignored on bba1170d0. The app's `cargo check`: right. The page's own test: 18 passed, 0 failed. **All the web tests** on 10ba8f5fb, beside a merge check: 1063 passed, 2 failed, both of the update page (an update an older app began; back to the stock with the tick off). They are in `serial-update.test.js`, which loads `link.js` and `index.html`, and this branch changes both. So they may be this branch's fault: why they failed is not known, and they haven't been run again.
+- **On a52f7a493, one thing at a time:** all of the link's tests: 333 passed, 0 failed, 6 ignored. The app's `cargo check`: right. `serial-update.test.js`: 58 passed, 0 failed. Before that, on 10ba8f5fb and beside a merge check, all the web tests gave 1063 passed and 2 failed, both in that file (an update an older app began; back to the stock with the tick off). Alone they pass, so the load is the likely cause; it isn't proved.
 - **A run that lied:** the first one on ee0739be3 failed the test of 300 nodes, as cargo had handed it the lookup library of a copy without the mend. Every source is touched before each build since then.
-- **`run.py` as everybody gets it,** with `check.py`: not yet on the last commit; 209 right and 1 failed on bba1170d0, a check that asked for the old `state`, since corrected.
+- **`run.py` as everybody gets it,** with `check.py`, on a52f7a493: 210 right, 0 failed.
 - **With Linux switched on, in a copy** (one line, and the three assertions that it is off): `--internet` names both uses; `line_works` 31 right, `line_ends` 14, `home_closes` 7, `codes` 9, `line_breaks` 14, 0 failed. The copy's connector was built before ee0739be3, which changed no more for it than a question about the network. With the line on, a home that isn't at its address is first said to be looked for from away; `run.py` follows that.
-- **The lab,** this build, no stray packet in any row: not yet.
+- **The lab,** a52f7a493: 13 rows right (`both-open-late` 1, 3, 5, 7 and 9, `both-open` 1 and 2, `steady-open`, `hotspot`, `again`, `other`, `off`, `stray`). Switched off, the home sent nothing.
 - **Not run:** the full host suite, the rows of the lab with the connector, `hotspot-idle`, `*midnight` and `clock-*` again, the page in a browser. **Not known:** whether the joined Windows half compiles, until the pull request's workflow has run.
-- **Next:** `~/.cache/tmp/far-join-job/go7.sh` runs all of this once more, one thing at a time, when no merge check runs, those two web tests last. It is stopped now and nothing waits.
 
 ## Before the line may be switched on
 
