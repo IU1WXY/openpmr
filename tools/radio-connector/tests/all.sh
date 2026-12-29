@@ -1,6 +1,6 @@
 #!/bin/bash
-# Everything once, on radios that don't exist. Needs python3, Hamlib's rigctl and rigctld, cc and node. The groups run side by side,
-# about 4 minutes; then the copies with mistakes, about 13 more, which the word quick leaves out. The last line says how many failed.
+# Everything once, on radios that don't exist. Needs python3, Hamlib's rigctl and rigctld, cc and node. The groups run four at a
+# time, since the limits are in real seconds; then the copies with mistakes, about 15 minutes, which the word quick leaves out. The last line says how many failed.
 # A simulated PMR-171, from OpenPMR's repository (it needs cc and make, no radio and no cable):
 #   make -C firmware build/catsim
 #   RADIO_SIM="$PWD/firmware/build/catsim 280" RADIO_SIM_MODEL=40001 bash tools/radio-connector/tests/all.sh quick
@@ -14,6 +14,7 @@ trap 'rm -rf "${out:?}"' EXIT
 n=100
 group() {                               # a title, and what to run; each with a port of its own
     n=$((n + 1))
+    while [ "$(jobs -rp | wc -l)" -ge 4 ]; do wait -n; done
     { echo "== $1"; RADIO_PORT=$((4400 + n)) ${RADIO_SANDBOX:-} timeout 280 "${@:2}" || { r=$?; echo "== FAILED: $1, exit $r"; echo > "$out/$n.failed"; }; } > "$out/$n" 2>&1 < /dev/null &
 }
 echo "== $(date -u '+%d %b %Y %H:%M UTC'), $(rigctl --version | head -1 | cut -d' ' -f1-3), $(python3 --version)"
