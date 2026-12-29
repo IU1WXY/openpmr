@@ -45,7 +45,7 @@ What to know:
 | TX off: no TX while hopping | Turn hopping off. |
 | TX off: Crypt can't seal mode | Encryption can't be used in this mode. |
 | TX off: FM IF path not known | FM below 30 MHz is known only on PMR-171 board variant A 2. |
-| TX off: FM path changes here | You tuned across 30 MHz while keyed in FM. Key again. |
+| TX off: FM path changes here | While keyed in FM you tuned across 30 MHz, or between HF, 2 m and 70 cm. Key again. |
 | TX off: DMR TX not traced yet | DMR transmit isn't built. |
 | TX off: busy, press again | Something else was using the radio. Press again. |
 | TX off: can't tune that freq | The radio couldn't set that frequency. |

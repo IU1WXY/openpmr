@@ -276,11 +276,14 @@ int Pmr171Ft8_SetStation(const uint8_t *t, uint16_t n)
  * asked before a run starts, its code (70) to the links and the screen: an FT8 or FT4 run in USB or LSB on 2 m or
  * 70 cm would otherwise start, and the chain refuse each of its key-ups. */
 uint32_t Pmr171UiKeys_KeyUpHz(void);   /* pmr171_uikeys_glue.c (fix-333-13): the TX dial plus XIT, as the key-up */
+uint8_t Pmr171TxCarrier_OwnNo(uint32_t hz);   /* pmr171_txcarrier_glue.c: 80 where the band sends the microphone's sound alone */
 static int vu_mode_no(void)
 {
-    const int no = Pmr171TxSwitch_VuModeRefused(Pmr171UiKeys_KeyUpHz(), ts.dmod_mode);
-    if (!no) return 0;
-    Pmr171TxRefuse_Note(txr_from_txp((txp_result_t)no));   /* vu-2m-fix: 76 on 2 m */
+    const uint32_t hz = Pmr171UiKeys_KeyUpHz();
+    const int no = Pmr171TxSwitch_VuModeRefused(hz, ts.dmod_mode);
+    const uint8_t own = no ? 0u : Pmr171TxCarrier_OwnNo(hz);
+    if (!no && !own) return 0;
+    Pmr171TxRefuse_Note(no ? txr_from_txp((txp_result_t)no) : own);   /* vu-2m-fix: 76 on 2 m */
     return 1;
 }
 

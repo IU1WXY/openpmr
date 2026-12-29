@@ -7849,6 +7849,14 @@ static void UiAction_ChangeRxFilterOrFmToneBurst()
 	}
 	else if((ts.txrx_mode == TRX_MODE_TX) && (ts.dmod_mode == DEMOD_FM))
 	{
+#if defined(PMR171_BOARD) && !defined(PMR171_RX_ONLY)
+		// vu-open: the BK4819 makes narrow FM from the microphone itself (6 m, 70 cm), and the burst's tone never reaches it
+		if(ts.fm_tone_burst_mode != FM_TONE_BURST_OFF && Pmr171TxCarrier_FmByChip(RadioManagement_GetTXDialFrequency()))
+		{
+			Pmr171UiKeys_Note("No tone burst here in narrow FM");
+			return;
+		}
+#endif
 		if(ts.fm_tone_burst_mode != FM_TONE_BURST_OFF)	 	// is tone burst mode enabled?
 		{
 			ads.fm_conf.tone_burst_active = 1;					// activate the tone burst
