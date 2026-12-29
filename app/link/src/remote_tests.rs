@@ -493,7 +493,8 @@ fn of_ptt_only_off_goes_through() {
         for n in (0..=1032).filter(|n| *n != 1) {
             assert!(remote_rule(REMOTE_MAY_SEND, level, t::PTT, &vec![0; n]).is_some(), "{level:?} {n} bytes");
         }
-        for (ty, p) in crate::hub::stops().iter().skip(1) {
+        // the SWR sweep's stop alone passes too: an_swr_sweep_is_never_started_from_afar_its_stop_and_curve_pass
+        for (ty, p) in crate::hub::stops().iter().skip(1).filter(|s| s.0 != t::SWEEP) {
             assert!(remote_rule(REMOTE_MAY_SEND, level, *ty, p).is_some(), "{level:?} {ty:#04x}");
         }
     }

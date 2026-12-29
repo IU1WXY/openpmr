@@ -101,6 +101,7 @@ test('the marks: over the scale, not read, not trusted; a point of another sweep
   const st = { op: 3, run: 1, end: 0, flags: 1, id: 9, done: 0, total: 3, lo_hz: 7000000, hi_hz: 7300000, watts: 5, text: '' };
   run.frame(st, -1);
   run.frame({ op: 4, id: 8, first: 0, points: [[1, 1]] }, -1);
+  assert.equal(run.count(), 0, "another sweep's point is not drawn");
   run.frame({ op: 4, id: 9, first: 0, points: [[7000000, 0xFFFF], [7150000, 0], [7300000, 1200]] }, -1);
   assert.deepEqual(run.sweep().points.map(p => p.swr), [Infinity, null, 1200]);
   run.frame(Object.assign({}, st, { run: 2, end: 1, flags: 3, done: 3, text: "SWR doesn't change: curve not trusted" }), -1);
