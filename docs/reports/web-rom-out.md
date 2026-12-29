@@ -21,7 +21,7 @@
 ## Our own writer is unchanged
 - In `serial-update.js` only `pathFor`'s second answer, `canRead` and comments differ: `git diff 70ff8c683 -- web/serial-update.js`.
 - `node --test web/test/`: 978 of 978 on 70ff8c683, 942 of 942 on 0d46ec499 (this report is the only commit after it).
-- 46 names gone, 10 new. Of the 46, 39 tested `dfu.js` or `dfu-flow.js` alone, 3 more the ROM route from other files (the backup handed to it, its two questions), and 4 are renamed. Three assertions went with deleted code: `canRead` twice, and the ROM flow's refusal of a stock file (the ordinary write's own refusal is still tested).
+- 46 names gone, 10 new. Of the 46, 39 were in `dfu.test.js` (3 are back in `fwimage.test.js` under new names, without their ROM parts), 3 more tested the ROM route from other files (the backup handed to it, its two questions), and 4 are renamed. Three assertions went with deleted code: `canRead` twice, and the ROM flow's refusal of a stock file (the ordinary write's own refusal is still tested).
 - `dfu.test.js`'s tests of shared code are in `web/test/fwimage.test.js`: image checks, test-image list, backup verdicts, which backups are offered and kept, built-in firmware.
 - Broken on purpose in a copy, all 7 caught: the three parts of #442's file guard, the route, the steps, the old note, a damaged built-in firmware.
 - A new test fails if the page, `app/src`, the start scripts or the manual name the ROM route again.
