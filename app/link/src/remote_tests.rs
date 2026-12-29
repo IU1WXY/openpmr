@@ -444,7 +444,7 @@ fn the_key_and_records_survive_a_restart_for_their_owner_only() {
 #[test]
 fn every_type_is_refused_but_the_list() {
     assert!(!REMOTE_MAY_SEND, "sending from a paired device is the owner's word to give (docs/reports/remote-link.md)");
-    const LISTENS: &[&str] = &["HELLO", "BYE", "PING", "PONG", "STATE_GET", "MEM_GET", "CHAN_INFO_GET", "CHAN_READ", "SUBSCRIBE", "SET_GET", "CONTROL", "PTT"]; // PTT off alone: the test after this one
+    const LISTENS: &[&str] = &["HELLO", "BYE", "PING", "PONG", "STATE_GET", "MEM_GET", "CHAN_INFO_GET", "CHAN_READ", "SUBSCRIBE", "SET_GET", "CONTROL", "PTT", "SWEEP"]; // PTT off alone, the SWR sweep's stop and its curve alone: the tests after this one
     const TUNES: &[&str] = &["STATE_SET", "SET_VALUE"];
     let js = include_str!("../../../web/oproto.js");
     let body = js.split("const T = {").nth(1).and_then(|s| s.split("};").next()).expect("oproto.js T");

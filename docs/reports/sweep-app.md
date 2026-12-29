@@ -26,14 +26,15 @@
 
 **An expectation changed because the behaviour did:** `sweep.test.js` held that the sweep page sends nothing to the radio. It now holds that SWEEP is all it sends, from one place, a start only from the key. `test_helloack_glue` expects the new bit. `remote_tests.rs` held that PTT off is the only stop that passes from afar; the sweep's stop passes now, as the brief asks.
 
+The hub's tests (`cargo test -p openpmr-link`): 219 passed, 0 failed, 4 ignored. The first run failed one, the list of all that a paired device may send: the sweep's stop and its curve are on it now. The firmware build: rc 0; `test_tuneoff` 3647, `test_linkburst_glue` 1041, `test_helloack_glue` 112 checks, 0 failed.
+
 ## Not run
-- The app's Rust tests, new ones among them: no build folder for them exists and the rules allow no new one. **The hub's code has not been compiled.** `cd app && ../tools/capped.sh 8G timeout 2400 cargo test -p openpmr-link` (the crate's name as in `app/link/Cargo.toml`), through `heavy.sh`.
-- The full suite and the panel simulator. The firmware build is in the build queue.
+- The connector's `run.py` with this branch's hub.
+- The full suite and the panel simulator.
 - On a radio: nothing.
 
 ## Not on this branch
 - `app/connector/src/page.rs` (the page inside Dashboard): put 0xDD with first byte 1 in its refusal list, with a test; 0 and 2 pass. `hub::stops()` now holds the sweep's stop as well: whatever counts that list there changes by one.
 
 ## Next
-1. The Rust tests, then the firmware build's result.
-2. The transmit review, then a radio run with `sweep-fix`'s: from the app, 40 m, one press; stop half way; pull the cable half way and watch the unkey.
+1. The transmit review, then a radio run with `sweep-fix`'s: from the app, 40 m, one press; stop half way; pull the cable half way and watch the unkey.
