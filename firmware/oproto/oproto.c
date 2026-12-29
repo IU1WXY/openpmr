@@ -95,6 +95,8 @@ static bool upd_begin_ok(uint32_t size, uint8_t flags)
     return size >= 1u && size <= (flags ? OPROTO_UPD_STOCK_END : OPROTO_UPD_END);
 }
 
+static bool sweep_rows_ok(uint16_t len) { return len && len % OPROTO_SWEEP_ROW == 0u && len <= OPROTO_SWEEP_ROWS * OPROTO_SWEEP_ROW; }
+
 int oproto_msg_encode(const struct oproto_msg *m, uint8_t *p, size_t cap)
 {
     struct wr w = { p, cap, 0, 0 };
@@ -479,6 +481,20 @@ int oproto_msg_encode(const struct oproto_msg *m, uint8_t *p, size_t cap)
         w16(&w, m->u.wspr_state.last_swr); w16(&w, m->u.wspr_state.tone); w16(&w, m->u.wspr_state.air_hz); w16(&w, m->u.wspr_state.sent);
         w16(&w, m->u.wspr_state.next_s); w32(&w, m->u.wspr_state.end_s);
         wbytes(&w, m->u.wspr_state.text, m->u.wspr_state.len);
+        break;
+    case OP_SWEEP:
+        w8(&w, m->u.sweep.op);
+        if (m->u.sweep.op == OPROTO_SWEEP_STATE) {
+            if (m->u.sweep.len > OPROTO_SWEEP_TEXT_MAX) return -1;
+            w8(&w, m->u.sweep.run); w8(&w, m->u.sweep.end); w8(&w, m->u.sweep.flags); w8(&w, m->u.sweep.id);
+            w16(&w, m->u.sweep.done); w16(&w, m->u.sweep.total); w32(&w, m->u.sweep.lo_hz); w32(&w, m->u.sweep.hi_hz);
+            w8(&w, m->u.sweep.watts);
+        } else if (m->u.sweep.op == OPROTO_SWEEP_POINTS) {
+            if (!sweep_rows_ok(m->u.sweep.len)) return -1;
+            w8(&w, m->u.sweep.id); w16(&w, m->u.sweep.first);
+        } else
+            break;
+        wbytes(&w, m->u.sweep.data, m->u.sweep.len);
         break;
     case OP_JS8_CTL:
         w8(&w, m->u.js8_ctl.mode); w16(&w, (uint16_t)m->u.js8_ctl.offset_ms);
@@ -1157,6 +1173,24 @@ int oproto_msg_decode(uint8_t type, const uint8_t *p, size_t n, struct oproto_ms
         m->u.wspr_state.text = rrest(&r, &m->u.wspr_state.len);
         if (m->u.wspr_state.run > 3u || m->u.wspr_state.len > OPROTO_WSPR_TEXT_MAX) return OPE_BAD_VALUE;
         break;
+    case OP_SWEEP:
+        m->u.sweep.op = r8(&r);
+        if (r.bad) return OPE_BAD_LENGTH;
+        if (m->u.sweep.op > OPROTO_SWEEP_POINTS) return OPE_BAD_VALUE;
+        if (m->u.sweep.op == OPROTO_SWEEP_STATE) {
+            m->u.sweep.run = r8(&r); m->u.sweep.end = r8(&r); m->u.sweep.flags = r8(&r); m->u.sweep.id = r8(&r);
+            m->u.sweep.done = r16(&r); m->u.sweep.total = r16(&r); m->u.sweep.lo_hz = r32(&r); m->u.sweep.hi_hz = r32(&r);
+            m->u.sweep.watts = r8(&r);
+            if (r.bad) return OPE_BAD_LENGTH;
+            m->u.sweep.data = rrest(&r, &m->u.sweep.len);
+            if (m->u.sweep.run > OPROTO_SWEEP_ENDED || m->u.sweep.len > OPROTO_SWEEP_TEXT_MAX) return OPE_BAD_VALUE;
+        } else if (m->u.sweep.op == OPROTO_SWEEP_POINTS) {
+            m->u.sweep.id = r8(&r); m->u.sweep.first = r16(&r);
+            if (r.bad) return OPE_BAD_LENGTH;
+            m->u.sweep.data = rrest(&r, &m->u.sweep.len);
+            if (!sweep_rows_ok(m->u.sweep.len)) return OPE_BAD_LENGTH;
+        }
+        break;
     case OP_JS8_CTL:
         m->u.js8_ctl.mode = r8(&r); m->u.js8_ctl.offset_ms = (int16_t)r16(&r);
         FIXED_OK();
@@ -1432,7 +1466,7 @@ uint8_t oproto_type_from(uint8_t type)
 #endif
         return 2;
     case OP_PING: case OP_PONG: case OP_ERROR: case OP_AUDIO: case OP_PACKET: case OP_JS8_TABLE: case OP_JS8_CTL:
-    case OP_KEY_LIST: case OP_SAT_LIST: case OP_TUNER_MEM: case OP_RESTART:
+    case OP_KEY_LIST: case OP_SAT_LIST: case OP_TUNER_MEM: case OP_RESTART: case OP_SWEEP:
         return 3;
     default:
         return 0;
@@ -1457,6 +1491,8 @@ bool oproto_needs_control(const struct oproto_msg *m)
         return m->u.scan_ctl.action != OPROTO_SCAN_STOP;
     case OP_WSPR_CTL:  /* wspr-send-3: a stop needs no control */
         return m->u.wspr_ctl.action != OPROTO_WSPR_STOP;
+    case OP_SWEEP:       /* sweep-app: only a start needs it */
+        return m->u.sweep.op == OPROTO_SWEEP_START;
     case OP_TUNER_CTL:   /* ctl-tune: a stop needs no control */
         return m->u.tuner_ctl.action != OPROTO_TUNE_STOP;
     case OP_SSTV_PUT:
