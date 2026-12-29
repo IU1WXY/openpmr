@@ -967,6 +967,7 @@ main#app .view table, main#app output, .scale { font-variant-numeric: tabular-nu
 #app .dec.me { background: none; } #app .dec.me .tag { background: var(--fill); color: var(--on-fill); border-color: var(--fill); }
 #app .dec.cq .msg { color: inherit; font-weight: 500; }
 #app .m-list ol :is(.dec, .hrow).on, #app .m-list ol :is(.dec, .hrow).on > .q { background: var(--fill); color: var(--on-fill); } #app .m-list ol .dec.on .tag { background: none; color: var(--on-fill); border-color: var(--on-fill); }
+@media (max-width: 72rem) { #app .m-tray label:has(> #ft8-band, > #ft8-mode) { font-size: 0; gap: 0; } }
 #app .m-tray { display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--s2); margin: 0; padding: 2px var(--s2) 2px var(--s3); min-height: 48px; border: 0; border-top: 1px solid var(--edge); border-radius: 0; background: var(--field); font: 500 0.9375rem var(--semi); }
 #app .m-tray.sending { box-shadow: none; }
 .m-tray .m-count { flex: 1 1 11rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink2); } .m-tray .m-count b { color: var(--ink); }

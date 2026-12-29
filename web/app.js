@@ -363,13 +363,9 @@
   }
   // look-build-3: with control and nothing wrong, the note on control takes no room: "You have control" in the strip on
   // top opens it, with its keys. Any other access shows the note by itself, as before.
-  function showHeld() {
-    const body = document.body, held = !!(session && session.connected && session.access === O.Access.CONTROL);
-    if (!body || !body.classList) return;
-    body.classList.toggle('held', held);
-    if (!held) { body.classList.toggle('ctl-open', false); $('dash-ctl').setAttribute('aria-expanded', 'false'); }
-  }
-  $('dash-ctl').onclick = () => { const on = !document.body.classList.contains('ctl-open'); document.body.classList.toggle('ctl-open', on); $('dash-ctl').setAttribute('aria-expanded', String(on)); };
+  // S.dock (strip.js) marks the page held.
+  function openNote(on) { document.body.classList.toggle('ctl-open', on); $('dash-ctl').setAttribute('aria-expanded', String(on)); }
+  $('dash-ctl').onclick = () => openNote(!document.body.classList.contains('ctl-open'));
   function showAccess({ access, reason, wait }) {
     ui.access.hidden = access === O.Access.CONTROL;
     ui.ask.hidden = access !== O.Access.LISTEN;
@@ -405,13 +401,12 @@
     ui.mode.title = why;
   }
   function enableControls() {
-    showHeld();
     const on = control();
     showModeWhy();
     for (const el of [ui.freq, ui.mode, ui.sideband, ui.filter, ui.power, ui.up, ui.down]) el.disabled = !on;
     if (session && session.t.far) ui.power.disabled = true;   // the power is set at home
     if (ui.sideband.options.length < 2) ui.sideband.disabled = true;   // AM and FM: no sideband to pick
-    S.dock(document.body, on);   // app-strip: the notices folded while control is held
+    S.dock(document.body, on); if (!on) openNote(false);   // app-strip: the notices folded while control is held
     S.refresh(document);   // nav-strip: the phone's Mode, Filter and Power buttons show what the controls hold
     ui.ptt.disabled = !(on && session.has(O.Cap.PTT)) && !txHub.sending();   // the one stop needs no control
     for (const k in rxEl) if (rxEl[k].input) rxEl[k].input.disabled = !(on && session.has(O.Cap.SETTINGS));   // ctl-rx
