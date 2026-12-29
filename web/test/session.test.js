@@ -184,15 +184,80 @@ test('the page waiting for another program: Stop transmitting, and what it says'
   const el = hidden => ({ hidden }), ui = { connect: el(false), demo: el(false), disconnect: el(true), 'cat-stop': el(true) }, said = [];
   let stops = 0, open = true;
   const session = { async stopOther() { stops++; return open; } };
-  const make = src => new Function('ui', 'say', 'session', 'return ' + src)(ui, t => said.push(t), session);
+  const make = src => new Function('ui', 'say', 'session', 'let heldShown = false, stopNext = false;' + app.match(/\n  const STUCK_TEXT = [\s\S]*?;\n/)[0] + 'return ' + src)(ui, t => said.push(t), session);
   make(held[1])({ text: O.CAT_KEYED_TEXT });
   assert.deepEqual([ui.connect.hidden, ui.disconnect.hidden, ui['cat-stop'].hidden], [true, false, false]);
   assert.match(said[0], /^Another program is transmitting over this cable\. .*press Stop transmitting or pull the USB cable: with the radio's TX timer off/);
+  assert.match(said[0], /Disconnect stops the wait and lowers the cable's DTR line, which ends the other program's transmission too, except in CW\.$/);
   await make(click[1])();
   assert.equal(stops, 1);
   assert.match(said[1], /^Sent the radio both kinds of PTT off/);
   open = false;            // the wait ended meanwhile: nothing sent, nothing said
   await make(click[1])();
   assert.equal(said.length, 2);
-  assert.equal(app.split("ui['cat-stop'].hidden = true").length, 3, 'hidden once connected, and once closed');
+  assert.equal(app.split("ui['cat-stop'].hidden = true").length, 3, 'hidden once connected, and by the buttons');
+});
+
+// cat-unkey-5: the page's automatic tries, with app.js's own code for a failed try, the reconnect, the button and the wait's end
+test('an automatic reconnect refused while another program transmits: why, Stop transmitting, and the tries go on', async () => {
+  const app = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'app.js'), 'utf8'), R = require('../relink.js');
+  const cut = re => { const m = app.match(re); assert.ok(m, String(re)); return m[1]; };
+  const failed = cut(/\n    (\} catch \(e\) \{\n      if \(e && e\.closed\) return;[\s\S]*?\n    \})\n/);
+  const tries = cut(/\n(  const reconnect = R\.once\([\s\S]*?\n  function showHeld\([\s\S]*?\n  \})\n/);
+  const take = cut(/\n(  const take = [\s\S]*?\n  \} \}\);)\n/), click = cut(/\n  ui\['cat-stop'\]\.onclick = (async \(\) => \{[\s\S]*?\n  \});\n/);
+  const keep = cut(/\n    (ui\['cat-stop'\]\.hidden = !\(hush && heldShown\);)/);
+  assert.match(app, /R\.rejoin\(\{[^}]*busy: \(\) => heldShown \}\)/);
+  const said = [], ui = { 'cat-stop': { hidden: true } }, last = { usbVendorId: 1, usbProductId: 2 }, radio = { busy: true, here: true, raw: [], stops: true };
+  const page = new Function('R', 'O', 'ui', 'say', 'Session', 'radio', 'last', `
+    let session = null, quietWhy = '', hush = true, lastPort = last, stopped = 0;
+    const listPorts = () => (radio.here ? [last] : []), stopAuto = () => { stopped++; };
+    async function connect(useDemo, port, opts = {}) {
+      let s = null;
+      s = session = new Session({ shared: false, async open() {}, async close() {}, write(b) {
+        if (b[0] !== 0xC3) { radio.raw.push(b.length); if (radio.stops && radio.raw.length === 2) radio.busy = false; return; }
+        const f = new O.Decoder().feed(b)[0];
+        if (f.type === O.T.HELLO) { const no = radio.busy; setImmediate(() => s.feed(no
+          ? O.encode(O.T.ERROR, f.seq, { code: 7, about_type: O.T.HELLO, about_seq: f.seq, detail: 1 })
+          : O.encode(O.T.HELLO_ACK, f.seq, { major: 1, minor: 6, max_payload: 1024, model: 6, variant: 0, caps: 0, access: 0 }))); }
+      } }, { name: 'node test' });
+      session.on('close', () => { session = null; ${keep} });
+      try {
+        await session.open({ wait: !opts.quiet });
+        ui['cat-stop'].hidden = true;
+      ${failed}
+    }
+${tries}
+${take}
+    return { reconnect, take, click: ${click}, busy: () => heldShown, session: () => session, stopNext: () => stopNext };`)(R, O, ui, t => said.push(t), Session, radio, last);
+  assert.equal(await page.reconnect(), false);
+  assert.equal(ui['cat-stop'].hidden, false);
+  assert.match(said[0], /^Another program is transmitting over this cable\. This page tries again every 2 seconds.*press Stop transmitting.*Disconnect stops the tries\.$/);
+  let hides = 0, h = false;
+  Object.defineProperty(ui['cat-stop'], 'hidden', { get: () => h, set: v => { hides += v; h = v; } });
+  assert.equal(await page.reconnect(), false);
+  assert.deepEqual([said.length, hides, page.busy()], [1, 0, true], 'said once, and the button stays through the next try');
+  radio.here = false;            // the cable pulled: neither is true any more
+  assert.equal(await page.reconnect(), false);
+  assert.deepEqual([h, page.busy(), said.length], [true, false, 2]);
+  await page.click();            // nothing refused: no stop is kept for a later try
+  assert.deepEqual([radio.raw, page.stopNext()], [[], false]);
+  radio.here = true;
+  await page.reconnect();
+  radio.stops = false;           // a stop that doesn't end it: sent, said, and the button stays
+  await page.click();
+  assert.deepEqual([radio.raw, h, page.stopNext()], [[5, 9], false, false]);
+  assert.match(said[said.length - 1], /^Sent the radio both kinds of PTT off/);
+  radio.raw = []; radio.stops = true;
+  const running = page.reconnect();   // pressed while a try runs
+  await page.click();
+  await running;
+  assert.deepEqual(radio.raw, [5, 9]);
+  assert.equal(await page.reconnect(), true);
+  assert.deepEqual([h, page.busy(), page.session().connected], [true, false, true]);
+  await page.session().close();
+  radio.busy = true;
+  await page.reconnect();
+  assert.equal(h, false);
+  await page.take();             // Disconnect
+  assert.deepEqual([h, page.busy()], [true, false]);
 });

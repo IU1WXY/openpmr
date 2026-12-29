@@ -67,6 +67,14 @@ test('rejoin: the radio never back: gone, nothing asked', async () => {
   assert.equal(await R.rejoin({ ...h.o, had: true, why: 'lost', capMs: 3000 }), 'gone');
   assert.equal(h.asked.length, 0);
 });
+test('rejoin: refused as another program transmits: the tries go on past the cap until that ends (cat-unkey-5)', async () => {
+  let t = 0, tries = 0, busy = true;
+  const port = { getInfo: () => ({ usbVendorId: 1, usbProductId: 2 }) };
+  const o = { why: 'lost', had: false, last: { usbVendorId: 1, usbProductId: 2 }, ports: () => [port], capMs: 60000, now: () => t, busy: () => busy,
+    sleep: async ms => { t += ms; if (t > 1e6) throw new Error('never back'); }, reconnect: async () => { tries++; busy = t < 200000; return !busy; } };
+  assert.equal(await R.rejoin(o), 'back');
+  assert.ok(t >= 200000 && t < 210000 && tries > 90, t + ' ms, ' + tries + ' tries');
+});
 test('rejoin: control already given back by the radio: not asked twice', async () => {
   const h = held(2500, 2);
   assert.equal(await R.rejoin({ ...h.o, had: true, why: 'lost' }), 'asked');
