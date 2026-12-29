@@ -261,6 +261,8 @@ def line_works(a):
         c.ask(type="want", list=["meter", {"stream": "spectrum", "points": 200, "per_second": 10}, "heard", "supply"])
         for kind in ("meter", "spectrum", "heard", "supply"):
             r.ok(bool(c.wait(lambda m, k=kind: m["type"] == k)), f"{kind} comes over the line")
+        first = [m["hz"] for _, m in list(c.got) if m["type"] == "state"][:3]
+        r.ok(bool(first) and all(first), f"no state before the radio has said where it is: {first}")
         t0 = time.monotonic()
         time.sleep(4)
         rows = sum(1 for at, m in list(c.got) if m["type"] == "spectrum" and at > t0)

@@ -252,6 +252,8 @@ struct Con {
     up: Option<Up>,
     try_at: Option<Instant>,
     fails: usize,
+    /// The last `state` said where the radio is.
+    placed: std::cell::Cell<bool>,
     /// Ends the attempt that runs now.
     stop: reach::Stop,
     pace: Arc<reach::Pace>,
@@ -303,7 +305,7 @@ const LISTENS: &str = "This device may only listen. Someone at the computer at h
 impl Con {
     fn new(out: Arc<Out>, tx: Sender<Ev>, listen: bool) -> Con {
         Con {
-            out, tx, listen, met: false, set: Settings::default(), gen: 0, up: None, try_at: None, fails: 0, stop: reach::Stop::default(), pace: Arc::default(), looks: false, why: String::new(), over: None,
+            out, tx, listen, met: false, set: Settings::default(), gen: 0, up: None, try_at: None, fails: 0, placed: Default::default(), stop: reach::Stop::default(), pace: Arc::default(), looks: false, why: String::new(), over: None,
             want: BTreeMap::new(), n: HashMap::new(), row_at: None, supply_at: None, sound_no: None, sound_again: None, pend: Vec::new(), press: 0, key: None, stopping: Vec::new(), word: None,
             ended: None, moved_by: None, rows: BTreeMap::new(), line: String::new(), seq: 0,
         }
@@ -371,9 +373,12 @@ impl Con {
         };
         CONTROLS.iter().filter_map(row).collect()
     }
+    /// Nothing before the radio has said where it is. When it is gone after that, once that nothing is sent any more.
     fn say_state(&self) {
-        let Some(n) = self.now() else {
-            return self.tell(json!({"type": "state", "at": at(), "hz": 0, "mode": "", "sending": false}));
+        let now = self.now();
+        let had = self.placed.replace(now.is_some());
+        let Some(n) = now else {
+            return if had { self.tell(json!({"type": "state", "at": at(), "hz": 0, "mode": "", "sending": false})) };
         };
         let mut s = json!({"type": "state", "at": at(), "hz": n.hz, "mode": MODES.get(n.mode).unwrap_or(&""), "width": n.width, "sending": n.sending});
         if n.sending {
@@ -1072,10 +1077,24 @@ fn hello() -> Vec<u8> {
     p
 }
 
+/// What this connector reaches on the internet, for "internet" in its connector.json, which Dashboard shows before a person
+/// says yes. The program says it itself, since the line from away is switched on for each system alone. Nothing while it is off.
+const INTERNET: [&str; 2] = ["your computer at home, straight, when you are away", "BitTorrent's public lookup network, to find it"];
+fn internet() -> &'static [&'static str] { if openpmr_link::far::FAR { &INTERNET } else { &[] } }
+#[test]
+fn while_the_line_from_away_is_off_nothing_names_the_internet() {
+    assert_eq!(internet().is_empty(), !openpmr_link::far::FAR);
+    assert!(!include_str!("../connector.json").contains("\"internet\""), "pack.sh writes it from --internet, once");
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|a| a == "--version") {
         println!("openpmr-connector {}", env!("CARGO_PKG_VERSION"));
+        return;
+    }
+    if args.iter().any(|a| a == "--internet") {
+        println!("{}", json!(internet()));
         return;
     }
     let (tx, rx) = channel();
