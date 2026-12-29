@@ -21,6 +21,10 @@ use tokio::task::{AbortHandle, JoinSet};
 /// One node every so often.
 pub const ASK_EVERY: Duration = Duration::from_millis(3300);
 const NOTE_EVERY: Duration = Duration::from_secs(3600);
+/// A device for which no socket can be opened is tried again after so long.
+const SOCKET_AGAIN: Duration = Duration::from_secs(if cfg!(test) { 2 } else { 30 });
+/// A call whose number can't be written, as on a full disk, is read again after so long, then after twice that, and so on.
+const DISK_AGAIN: Duration = Duration::from_secs(5);
 /// How often a word goes out in a call, and how long a call is tried.
 pub const WORD_EVERY: Duration = Duration::from_millis(250);
 pub const CALL: Duration = Duration::from_secs(40);
@@ -52,7 +56,7 @@ const OVER: Duration = Duration::from_secs(600);
 /// The app closes: the lines have so long to get their last word out.
 const LAST: Duration = Duration::from_millis(700);
 
-/// What came of the tick "round the VPN", for a device's line.
+/// What came of the tick "round the VPN", for a device's line, or why it has none.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Round {
@@ -65,6 +69,8 @@ pub enum Round {
     NoHelp,
     /// No network card was found, or the system doesn't let a program choose one.
     NoCard,
+    /// With or without that tick: no socket could be opened for this device. It is tried again.
+    NoSocket,
 }
 
 /// Hands a line to the link: the socket, and the key the device showed outside.
@@ -84,9 +90,14 @@ struct Shared {
     round: Mutex<HashMap<String, Round>>,
     /// Lines that carry something now.
     lines: Arc<AtomicUsize>,
+    /// Last words on their way.
+    words: Arc<AtomicUsize>,
+    /// A test has the system give no socket.
+    #[cfg(test)]
+    shut: AtomicBool,
 }
 
-/// Counts a line for as long as it is kept.
+/// Counts a line, or a last word, for as long as it is kept.
 struct Counted(Arc<AtomicUsize>);
 impl Counted {
     fn new(n: &Arc<AtomicUsize>) -> Counted {
@@ -109,7 +120,9 @@ impl Home {
         let book = Book::load(dir, DEVICES)?;
         let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(1).thread_name("far-home").enable_all().build()?;
         let away: Vec<String> = book.pairs().iter().filter(|p| p.away).map(|p| p.key.clone()).collect();
-        let sh = Arc::new(Shared { ok, own, book: Mutex::new(book), inlet, clock: Clock::new(), looks: tokio::sync::Mutex::default(), many: many::on(), turn: Arc::default(), round: Mutex::default(), lines: Arc::default() });
+        let sh = Arc::new(Shared { ok, own, book: Mutex::new(book), inlet, clock: Clock::new(), looks: tokio::sync::Mutex::default(), many: many::on(), turn: Arc::default(), round: Mutex::default(), lines: Arc::default(), words: Arc::default(),
+            #[cfg(test)]
+            shut: AtomicBool::new(false) });
         let h = Home { sh, rt: Some(rt), pairs: Mutex::default() };
         away.iter().for_each(|k| h.begin(k));
         Ok(h)
@@ -121,6 +134,10 @@ impl Home {
         let p = Pair::new(key)?;
         let mut b = lock(&self.sh.book);
         b.put(p.clone())?;
+        if let Some(rt) = &self.rt {
+            let sh = self.sh.clone();
+            rt.spawn(async move { rest(&sh).await });
+        }
         Ok(Handed { secret: p.secret, nodes: b.known().iter().copied().take(HAND).collect() })
     }
     /// The ticks, by key.
@@ -191,6 +208,7 @@ impl Home {
     pub fn end(&self, key: &str, say: Say) -> io::Result<()> {
         // the running part first: it ends also when the disk then says no
         self.halt(key);
+        let on_its_way = Counted::new(&self.sh.words);
         let word = {
             let mut b = lock(&self.sh.book);
             let p = b.get(key).cloned();
@@ -204,11 +222,8 @@ impl Home {
                 if let Some((p, n)) = word {
                     last_word(&sh, &p.secret, say, n).await;
                 }
-                // nobody may connect from away any more: the lookup library ends too, and with it its greetings to the nodes
-                let mut l = sh.looks.lock().await;
-                if !lock(&sh.book).pairs().iter().any(|p| p.away) {
-                    l.clear();
-                }
+                drop(on_its_way);
+                rest(&sh).await;
             });
         }
         Ok(())
@@ -262,6 +277,15 @@ fn over(l: Vec<AbortHandle>) {
     }
 }
 
+/// When nobody may connect from away any more, and every last word is out, the lookup library ends, and with it its
+/// greetings to the nodes. The next tick starts a new one (`look`).
+async fn rest(sh: &Shared) {
+    let mut l = sh.looks.lock().await;
+    if sh.words.load(Ordering::Acquire) == 0 && !lock(&sh.book).pairs().iter().any(|p| p.away) {
+        l.clear();
+    }
+}
+
 async fn last_word(sh: &Shared, secret: &[u8; 32], say: Say, n: i64) {
     let Some((at, l)) = sh.looks.lock().await.iter().max_by_key(|l| l.0).cloned() else { return };
     let k = Keys::of(secret, Side::Home, at);
@@ -272,6 +296,32 @@ async fn last_word(sh: &Shared, secret: &[u8; 32], say: Say, n: i64) {
 
 impl Drop for Home {
     fn drop(&mut self) { self.stop(None); }
+}
+
+/// When a note went out, by both clocks: the first stands still while a Linux or macOS computer sleeps, the second jumps
+/// when somebody sets it. The nodes may drop a note after two hours of their time.
+#[derive(Clone, Copy)]
+struct Since(Instant, i64);
+impl Since {
+    fn old(self, now: Instant, s: i64) -> bool { now.duration_since(self.0) >= NOTE_EVERY || s.abs_diff(self.1) >= NOTE_EVERY.as_secs() }
+}
+
+/// What a node rang for.
+enum Rung {
+    Call(i64, Note),
+    /// No call, or none that counts: the node rang falsely.
+    Falsely,
+    /// A true call, whose number can't be written, as on a full disk. It opens nothing, and the node did no wrong.
+    Unwritten,
+}
+fn weigh(book: &Mutex<Book>, key: &str, keys: &Keys, found: Option<(i64, Vec<u8>)>) -> Rung {
+    let call = found.and_then(|(n, v)| keys.open(&v, n).filter(|x| x.say == Say::Call).map(|x| (n, x)));
+    let Some((n, x)) = call else { return Rung::Falsely };
+    match lock(book).counts(key, n) {
+        Ok(true) => Rung::Call(n, x),
+        Ok(false) => Rung::Falsely,
+        Err(_) => Rung::Unwritten,
+    }
 }
 
 struct Call {
@@ -346,6 +396,10 @@ async fn pair(sh: Arc<Shared>, key: String) {
     }
     let mut made = 0;
     let open = |made: &mut u32, card: Option<u32>| -> io::Result<Port> {
+        #[cfg(test)]
+        if sh.shut.load(Ordering::Acquire) {
+            return Err(io::Error::other("no socket for a test"));
+        }
         *made += 1;
         let (s2, k2) = (sh.clone(), key.clone());
         let may: quic::May = Arc::new(move |h: &str| h == k2 && lock(&s2.book).get(h).map_or(false, |p| p.away));
@@ -355,15 +409,22 @@ async fn pair(sh: Arc<Shared>, key: String) {
         p.tasks.spawn(async move { accept(no, end, door, k, tx).await });
         Ok(p)
     };
-    let mut ports = match open(&mut made, None) {
-        Ok(p) => vec![p],
-        Err(_) => return,
+    let mut ports = loop {
+        match open(&mut made, None) {
+            Ok(p) => break vec![p],
+            Err(_) => {
+                lock(&sh.round).insert(key.clone(), Round::NoSocket);
+                tokio::time::sleep(SOCKET_AGAIN).await;
+            }
+        }
     };
+    lock(&sh.round).retain(|k, r| *k != key || *r != Round::NoSocket);
     let mut meet = Meet::new(if p.meet_day == today { p.meet.clone() } else { Vec::new() });
     let (mut near, mut answered) = (Vec::new(), HashMap::new());
     let (mut walking, mut choosing): (bool, Option<Instant>) = (false, None);
     let (mut walks, mut next_walk) = (0u32, Instant::now());
     let (mut heard, mut fetching) = (p.heard, false);
+    let (mut full, mut next_fetch) = (0u32, Instant::now());
     let mut call: Option<Call> = None;
     // the third: ends when nothing of the line is left
     let mut line: Option<(usize, quinn::Connection, tokio::sync::oneshot::Receiver<()>)> = None;
@@ -375,7 +436,7 @@ async fn pair(sh: Arc<Shared>, key: String) {
     let mut ask_past = Instant::now();
     let mut pace = tokio::time::interval(many::PACE);
     pace.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-    let mut note: Option<(Way, Instant)> = None;
+    let mut note: Option<(Way, Since)> = None;
     let mut leaving: Option<Way> = None;
     let mut asked: Option<Instant> = None;
     let mut tick = tokio::time::interval(WORD_EVERY);
@@ -421,7 +482,7 @@ async fn pair(sh: Arc<Shared>, key: String) {
                 if let Some(p) = ports.iter().chain(past.iter().map(|p| &p.0)).find(|p| p.no == no) {
                     p.heard(from, &a);
                 }
-                if a.note.map_or(false, |n| n > heard) && !fetching {
+                if a.note.map_or(false, |n| n > heard) && !fetching && now >= next_fetch {
                     fetching = true;
                     let (sh, tx, above) = (sh.clone(), tx.clone(), heard);
                     jobs.spawn(async move {
@@ -457,11 +518,10 @@ async fn pair(sh: Arc<Shared>, key: String) {
             Some(News::Note { of: keys, rung, found }) => {
                 say!("rung by {rung}, found {:?}", found.as_ref().map(|f| f.0));
                 fetching = false;
-                let good = found.and_then(|(n, v)| keys.open(&v, n).filter(|x| x.say == Say::Call).map(|x| (n, x)));
-                match good {
-                    Some((n, x)) if lock(&sh.book).counts(&key, n).unwrap_or(false) => {
+                match weigh(&sh.book, &key, &keys, found) {
+                    Rung::Call(n, x) => {
                         say!("call {n} {:?}", x.ways);
-                        heard = n;
+                        (heard, full) = (n, 0);
                         let mut l = places(&x.ways);
                         // the line that stands goes on until the new one is there
                         l.extend(line.iter().filter_map(|(_, c, _)| of(c.remote_address())));
@@ -483,14 +543,19 @@ async fn pair(sh: Arc<Shared>, key: String) {
                         }
                         call = Some(Call { number: n, ways: x.ways, began, until: now + CALL, renewed, shy });
                     }
-                    _ if keys.day == today => meet.false_alarm(rung),
-                    _ => before.iter_mut().for_each(|b| b.meet.false_alarm(rung)),
+                    Rung::Unwritten => {
+                        say!("a call that can't be written down");
+                        next_fetch = now + DISK_AGAIN * (1 << full);
+                        full = (full + 1).min(6);
+                    }
+                    Rung::Falsely if keys.day == today => meet.false_alarm(rung),
+                    Rung::Falsely => before.iter_mut().for_each(|b| b.meet.false_alarm(rung)),
                 }
             }
             Some(News::Left(_, good)) => {
                 say!("own note {leaving:?} {good}");
                 if let Some(w) = leaving.take().filter(|_| good) {
-                    note = Some((w, now));
+                    note = Some((w, Since(now, sh.clock.now())));
                 }
             }
             Some(News::Line { no, c, send, recv }) => {
@@ -685,7 +750,7 @@ async fn pair(sh: Arc<Shared>, key: String) {
                         line.iter().for_each(|(_, c, _)| tell(&mut jobs, c, today, &meet.nodes));
                     }
                 }
-                let stale = |w: &Way| note.as_ref().map_or(true, |(o, t)| t.elapsed() >= NOTE_EVERY || o.ip != w.ip || o.kept != w.kept || (w.kept && o.ports != w.ports));
+                let stale = |w: &Way| note.as_ref().map_or(true, |(o, t)| t.old(now, sh.clock.now()) || o.ip != w.ip || o.kept != w.kept || (w.kept && o.ports != w.ports));
                 wrote.retain(|t| t.elapsed() < Duration::from_secs(3600));
                 let paced = wrote.len() < NOTES || wrote.last().map_or(true, |t| t.elapsed() >= NOTES_THEN);
                 if let Some(w) = way.filter(|w| paced && leaving.is_none() && stale(w)) {

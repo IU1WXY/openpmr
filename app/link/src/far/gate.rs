@@ -10,6 +10,7 @@ use std::collections::HashMap;
 use std::io::{self, IoSliceMut};
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
 use std::pin::Pin;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::task::{ready, Context, Poll};
 use std::time::{Duration, Instant};
@@ -26,6 +27,8 @@ const ANSWER: usize = 1500;
 const EVENTS: usize = 128;
 /// WSAENETRESET: at the next read Windows says that a packet sent before passed its last router, as every short one does.
 const NET_RESET: i32 = 10052;
+/// So many such errors with nothing between them, not even an empty read, are the socket's own.
+const FAULTS: u32 = 1000;
 /// How many routers a short packet passes: the home's own, and a second one behind it. It ends at the next, in the
 /// provider's network, long before the other end's router.
 pub(super) const SHORT: u32 = 3;
@@ -120,6 +123,8 @@ pub struct Door {
     full: u32,
     table: Mutex<Table>,
     events: mpsc::Sender<Event>,
+    /// Errors passed over since the last read that was none.
+    faults: AtomicU32,
 }
 impl std::fmt::Debug for Door {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str("Door") }
@@ -142,7 +147,7 @@ impl Door {
     pub fn around(s: std::net::UdpSocket) -> io::Result<(Arc<Door>, mpsc::Receiver<Event>)> {
         let (raw, full) = (s.try_clone()?, s.ttl()?);
         let (events, rx) = mpsc::channel(EVENTS);
-        Ok((Arc::new(Door { inner: TokioRuntime.wrap_udp_socket(s)?, raw, full, table: Mutex::default(), events }), rx))
+        Ok((Arc::new(Door { inner: TokioRuntime.wrap_udp_socket(s)?, raw, full, table: Mutex::default(), events, faults: AtomicU32::new(0) }), rx))
     }
 
     /// Lets the pair's other end in from `places` for `life`, or for as long as its line stands (None). False when 16
@@ -234,11 +239,20 @@ impl AsyncUdpSocket for Door {
     fn poll_recv(&self, cx: &mut Context, bufs: &mut [IoSliceMut<'_>], meta: &mut [RecvMeta]) -> Poll<io::Result<usize>> {
         // a flood gives the other tasks their turn after so many reads
         for _ in 0..32 {
-            let n = match ready!(self.inner.poll_recv(cx, bufs, meta)) {
-                Ok(n) => n,
+            let r = self.inner.poll_recv(cx, bufs, meta);
+            let n = match r {
                 // about one packet sent before, not about this socket: QUIC would take the second for its end
-                Err(e) if e.kind() == io::ErrorKind::ConnectionReset || e.raw_os_error() == Some(NET_RESET) => continue,
-                Err(e) => return Poll::Ready(Err(e)),
+                Poll::Ready(Err(e)) if e.kind() == io::ErrorKind::ConnectionReset || e.raw_os_error() == Some(NET_RESET) => {
+                    if self.faults.fetch_add(1, Ordering::Relaxed) < FAULTS {
+                        continue;
+                    }
+                    // one that stays; by its own name QUIC would read on and on without a pause
+                    return Poll::Ready(Err(io::Error::other(e)));
+                }
+                r => {
+                    self.faults.store(0, Ordering::Relaxed);
+                    ready!(r)?
+                }
             };
             let mut kept = 0;
             for i in 0..n {

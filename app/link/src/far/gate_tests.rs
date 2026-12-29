@@ -237,10 +237,37 @@ mod faults {
         let s = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
         let (events, _rx) = mpsc::channel(EVENTS);
         let faults = vec![io::Error::from_raw_os_error(10052), io::ErrorKind::ConnectionReset.into()];
-        let d = Door { inner: Arc::new(Faulty(Mutex::new(faults))), raw: s, full: 64, table: Mutex::default(), events };
+        let d = Door { inner: Arc::new(Faulty(Mutex::new(faults))), raw: s, full: 64, table: Mutex::default(), events, faults: AtomicU32::new(0) };
         let mut b = [0; 2000];
         let (mut bufs, mut meta) = ([IoSliceMut::new(&mut b)], [RecvMeta::default()]);
         let r = d.poll_recv(&mut Context::from_waker(std::task::Waker::noop()), &mut bufs, &mut meta);
         assert!(matches!(r, Poll::Pending), "{r:?}");
+    }
+
+    /// Passed over for ever, an error that stays would keep a processor busy and the program none the wiser.
+    #[test]
+    fn an_error_that_stays_ends_the_socket_and_many_with_pauses_dont() {
+        let s = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let (events, _rx) = mpsc::channel(EVENTS);
+        let inner = Arc::new(Faulty(Mutex::default()));
+        let d = Door { inner: inner.clone(), raw: s, full: 64, table: Mutex::default(), events, faults: AtomicU32::new(0) };
+        let fill = |n| *lock(&inner.0) = (0..n).map(|i| if i % 2 == 0 { io::Error::from_raw_os_error(10052) } else { io::ErrorKind::ConnectionReset.into() }).collect();
+        let read = || {
+            let mut b = [0; 2000];
+            let (mut bufs, mut meta) = ([IoSliceMut::new(&mut b)], [RecvMeta::default()]);
+            match d.poll_recv(&mut Context::from_waker(std::task::Waker::noop()), &mut bufs, &mut meta) {
+                Poll::Ready(r) => Some(r.map_err(|e| e.kind())),
+                Poll::Pending => None,
+            }
+        };
+        for _ in 0..5 {
+            fill(FAULTS - 1);
+            assert!((0..100).all(|_| read().is_none()), "errors with an empty read after them");
+            assert!(lock(&inner.0).is_empty());
+        }
+        fill(5 * FAULTS);
+        let r = (0..1000).find_map(|_| read());
+        assert_eq!(r, Some(Err(io::ErrorKind::Other)), "by no name that QUIC passes over");
+        assert_eq!(lock(&inner.0).len() as u32, 4 * FAULTS - 1);
     }
 }

@@ -63,7 +63,8 @@
   const ROUNDS = { past: 'Its connection from away goes round the VPN.',
     blocked: 'The VPN on this computer blocks every other way out, so this device can\'t connect from away while the VPN is on.',
     nohelp: 'Going round the VPN didn\'t help: this network changes the way in as well, so this device may not get in from away.',
-    nocard: 'No way round the VPN was found: this computer shows no network card of its own that leads out.' };
+    nocard: 'No way round the VPN was found: this computer shows no network card of its own that leads out.',
+    nosocket: 'This computer couldn\'t open a network connection for this device, so it can\'t get in from away. The app tries again every half minute.' };
   // The app's refusals of the two ticks (Remotes::away and go_round), with what to do.
   const AWAY_NO = { off: 'This app doesn\'t connect devices from away. The device can still connect on the home network.',
     cut: 'This device was cut off. Press Let back in, then pair it again at home to use this.',

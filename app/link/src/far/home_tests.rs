@@ -791,3 +791,131 @@ fn the_last_tick_off_ends_the_lookup_library() {
     let mut l = t.call().unwrap();
     assert!(says(&mut l, b"again"));
 }
+
+/// Two devices lose the tick in the same moment: the first last word that is out doesn't take the library from the second.
+#[test]
+fn the_lookup_library_stays_until_every_last_word_is_out() {
+    let t = two(echo(), true);
+    drop(t.call().unwrap());
+    let h = t.home.as_ref().unwrap();
+    let empty = || h.sh.looks.blocking_lock().is_empty();
+    let other = Counted::new(&h.sh.words);
+    h.away(&t.own.pin(), false).unwrap();
+    until("the first word is out", 20, || h.sh.words.load(Ordering::Acquire) == 1);
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(!empty(), "the second word has nobody to say it");
+    drop(other);
+    h.rt.as_ref().unwrap().block_on(rest(&h.sh));
+    assert!(empty());
+}
+
+/// Paired anew, the tick is off again: that too may have been the last one.
+#[test]
+fn a_new_pairing_of_the_only_ticked_device_ends_the_library_too() {
+    let t = two(echo(), true);
+    drop(t.call().unwrap());
+    let h = t.home.as_ref().unwrap();
+    h.paired(&t.own.pin()).unwrap();
+    until("the library ends", 20, || h.sh.looks.blocking_lock().is_empty());
+}
+
+fn until(what: &str, s: u64, f: impl Fn() -> bool) {
+    let t0 = Instant::now();
+    while !f() {
+        assert!(t0.elapsed() < Duration::from_secs(s), "{what}: not within {s} s");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// The first of the two clocks stands still while the computer sleeps, the second jumps when it is set.
+#[test]
+fn a_note_is_old_by_either_clock() {
+    let (t, s) = (Instant::now(), 1_800_000_000);
+    let (n, hour) = (Since(t, s), 3600);
+    let after = |a: u64, b: i64| n.old(t + Duration::from_secs(a), s + b);
+    assert!(!after(0, 0) && !after(3599, 3599) && !after(60, -60));
+    assert!(after(hour, 0), "the clock was set back by an hour");
+    assert!(after(1, hour as i64), "asleep for an hour");
+    assert!(after(1, -(hour as i64)), "a clock that was an hour ahead until now");
+}
+
+/// An hour's sleep, as the home sees it: only the clock's second goes on. At noon, as a new day brings a new note anyway.
+#[test]
+fn after_sleep_the_home_leaves_its_note_again() {
+    SKEW.set(DAY / 2 - clock().rem_euclid(DAY));
+    let t = two(echo(), true);
+    SKEW.set(0);
+    let sh = &t.home.as_ref().unwrap().sh;
+    let who = t.own.pin();
+    let sent = || lock(&sh.book).get(&who).unwrap().sent;
+    until("a first note", 30, || sent() > 0);
+    let forward = |s| {
+        std::thread::sleep(Duration::from_secs(5)); // a note that wasn't taken goes out again by then
+        let n = sent();
+        sh.clock.0.fetch_add(s, Ordering::SeqCst);
+        n
+    };
+    let n = forward(1800);
+    assert_eq!(forward(1900), n, "half an hour isn't enough");
+    until("the note again", 10, || sent() >= n + 3600);
+}
+
+/// The folder can be read and not written, as on a full disk.
+#[cfg(unix)]
+fn mode(d: &Dir, m: u32) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&d.0, std::fs::Permissions::from_mode(m)).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn a_full_disk_is_not_the_nodes_fault() {
+    let d = Dir::new();
+    let p = Pair::new("a").unwrap();
+    let k = Keys::of(&p.secret, Side::Device, 0);
+    let mut b = Book::load(&d.0, DEVICES).unwrap();
+    b.put(p).unwrap();
+    let b = Mutex::new(b);
+    let note = |say, n| k.seal(&Note { say, ways: vec![Way { ip: [20, 1, 1, 1].into(), ports: vec![5000], kept: true }] }, n).ok().map(|v| (n, v));
+    mode(&d, 0o500);
+    let r = weigh(&b, "a", &k, note(Say::Call, 7));
+    let (none, no_call) = (weigh(&b, "a", &k, None), weigh(&b, "a", &k, note(Say::Off, 8)));
+    mode(&d, 0o700);
+    assert!(matches!(r, Rung::Unwritten));
+    assert!(matches!(none, Rung::Falsely) && matches!(no_call, Rung::Falsely));
+    assert!(matches!(weigh(&b, "a", &k, note(Say::Call, 7)), Rung::Call(7, _)), "with room again the same call counts");
+    assert!(matches!(weigh(&b, "a", &k, note(Say::Call, 7)), Rung::Falsely), "once");
+}
+
+/// And in a call that is going on: nobody gets in while the number can't be written, and the device does as soon as it can.
+#[cfg(unix)]
+#[test]
+fn a_call_gets_in_once_the_disk_has_room() {
+    let t = two(echo(), true);
+    drop(t.call().unwrap());
+    let t0 = Instant::now();
+    mode(&t.h, 0o500);
+    let l = std::thread::scope(|s| {
+        s.spawn(|| {
+            std::thread::sleep(Duration::from_secs(10));
+            mode(&t.h, 0o700);
+        });
+        t.call()
+    });
+    println!("a line {:?} after the disk was full", t0.elapsed());
+    assert!(says(&mut l.unwrap(), b"hello"));
+    assert!(t0.elapsed() >= Duration::from_secs(10));
+}
+
+#[test]
+fn a_device_without_a_socket_is_told_of_and_tried_again() {
+    let t = two(echo(), false);
+    let h = t.home.as_ref().unwrap();
+    let who = t.own.pin();
+    h.sh.shut.store(true, Ordering::Release);
+    h.away(&who, true).unwrap();
+    until("the page hears of it", 5, || h.round(&who) == Some(Round::NoSocket));
+    h.sh.shut.store(false, Ordering::Release);
+    until("the next try", 10, || h.round(&who).is_none());
+    assert!(says(&mut t.call().unwrap(), b"hello"));
+}
