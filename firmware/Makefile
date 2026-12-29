@@ -214,7 +214,7 @@ run-sendlimit:
 	@! grep -rl 'Pmr171TxProtect_SendLimit(' --include='*.c' $(dir $(TXPRG_SRC)).. | grep -vE '/pmr171_(txprotect|wspr)_glue\.c$$' \
 	  || { echo "tx-timer-long: only the WSPR sender may call Pmr171TxProtect_SendLimit"; exit 1; }
 
-test: build/test_drivewin build/test_wattstab_bad build/test_band4m build/test_band4m_on build/test_wattset build/test_cat build/test_calhold build/test_txpolicy build/test_txpath build/test_calib build/test_expander build/test_rfpath build/test_keys build/test_spipll build/test_eepromcal build/test_bk4819 build/test_exp4 build/test_tune build/test_board build/test_usbid build/test_meters build/test_codec build/test_spkvol build/test_txprotect build/test_pwrtab build/test_wattstab build/test_txpforce build/test_txrefuse build/test_oproto build/test_rtsrule build/test_cwprac build/test_opctl build/test_rxpanel build/test_cwpanel build/test_packet build/test_kissport build/test_usbq build/test_beacon build/test_scan build/test_memmap build/test_cwtext build/test_acall build/test_t9 build/test_chanstore build/test_chansets build/test_chanui build/test_arena build/test_datac build/test_wspr build/test_js8 build/test_ft8 build/test_sbflip build/test_fxring build/test_fxclock build/test_fxrun build/test_js8run $(SI5351_T) $(FLASH_T) $(SR_T) $(FAULT_T) $(GLUE_T) $(TXPG_T) $(MTRG_T) $(VOXG_T) $(NB_T) $(APRSG_T) $(SENDG_T) $(PTTS_T) $(CWG_T) $(AGL_T) $(KBDG_T) $(SETSG_T) $(VFOG_T) $(HLOG_T) $(RSTG_T) $(RMG_T) $(ECG_T) $(B11_T) $(MKG_T) $(CKG_T) $(LKG_T) $(STRG_T) $(CATFG_T) $(CATPG_T) $(TUNGR_T) build/test_btmod build/test_btmod_rx build/test_btcat build/test_menuwalk build/test_opports build/test_fmchip build/test_fmapp build/test_musicapp build/test_keyerapp build/test_lights build/test_power build/test_vox build/test_bandpull build/test_navtex build/test_dsc build/test_hell build/test_decrx build/test_gps build/test_mainview build/test_wfrows build/test_uikeys build/test_uikeys_rxonly build/test_uiapps build/test_settings build/test_fwupdate build/test_serupd build/test_diaglink build/test_uimodes build/test_uimodes_rxonly build/test_spidma build/test_scrhold build/test_uitime build/test_cpuload build/test_filtsel build/test_swrsweep build/test_sweepcalc build/test_sat build/test_audiofx build/test_afxcomp build/test_afxbp build/test_cwfilt build/test_pttpin build/test_txswitch build/test_txswitch_fill build/test_keyup_ops build/test_rfp_startup build/test_compass build/test_txcarrier build/test_dmr build/test_bandfollow build/test_chs2 $(CHRG_T) build/test_ft817ee build/test_ft817ee_boot build/test_ft817ee_uhsdr $(RFG_T)
+test: build/test_devpeek build/test_scrread build/test_drivewin build/test_wattstab_bad build/test_band4m build/test_band4m_on build/test_wattset build/test_cat build/test_calhold build/test_txpolicy build/test_txpath build/test_calib build/test_expander build/test_rfpath build/test_keys build/test_spipll build/test_eepromcal build/test_bk4819 build/test_exp4 build/test_tune build/test_board build/test_usbid build/test_meters build/test_codec build/test_spkvol build/test_txprotect build/test_pwrtab build/test_wattstab build/test_txpforce build/test_txrefuse build/test_oproto build/test_rtsrule build/test_cwprac build/test_opctl build/test_rxpanel build/test_cwpanel build/test_packet build/test_kissport build/test_usbq build/test_beacon build/test_scan build/test_memmap build/test_cwtext build/test_acall build/test_t9 build/test_chanstore build/test_chansets build/test_chanui build/test_arena build/test_datac build/test_wspr build/test_js8 build/test_ft8 build/test_sbflip build/test_fxring build/test_fxclock build/test_fxrun build/test_js8run $(SI5351_T) $(FLASH_T) $(SR_T) $(FAULT_T) $(GLUE_T) $(TXPG_T) $(MTRG_T) $(VOXG_T) $(NB_T) $(APRSG_T) $(SENDG_T) $(PTTS_T) $(CWG_T) $(AGL_T) $(KBDG_T) $(SETSG_T) $(VFOG_T) $(HLOG_T) $(RSTG_T) $(RMG_T) $(ECG_T) $(B11_T) $(MKG_T) $(CKG_T) $(LKG_T) $(STRG_T) $(CATFG_T) $(CATPG_T) $(TUNGR_T) build/test_btmod build/test_btmod_rx build/test_btcat build/test_menuwalk build/test_opports build/test_fmchip build/test_fmapp build/test_musicapp build/test_keyerapp build/test_lights build/test_power build/test_vox build/test_bandpull build/test_navtex build/test_dsc build/test_hell build/test_decrx build/test_gps build/test_mainview build/test_wfrows build/test_uikeys build/test_uikeys_rxonly build/test_uiapps build/test_settings build/test_fwupdate build/test_serupd build/test_diaglink build/test_uimodes build/test_uimodes_rxonly build/test_spidma build/test_scrhold build/test_uitime build/test_cpuload build/test_filtsel build/test_swrsweep build/test_sweepcalc build/test_sat build/test_audiofx build/test_afxcomp build/test_afxbp build/test_cwfilt build/test_pttpin build/test_txswitch build/test_txswitch_fill build/test_keyup_ops build/test_rfp_startup build/test_compass build/test_txcarrier build/test_dmr build/test_bandfollow build/test_chs2 $(CHRG_T) build/test_ft817ee build/test_ft817ee_boot build/test_ft817ee_uhsdr $(RFG_T)
 	./build/test_cat
 	./build/test_calhold
 	./build/test_txpolicy
@@ -272,6 +272,8 @@ test: build/test_drivewin build/test_wattstab_bad build/test_band4m build/test_b
 	./build/test_serupd
 	./build/test_diaglink
 	$(if $(FWUG_T),timeout 300 ./build/test_fwupdate_glue,@echo "fwupdate glue: skipped, no $(FWUG_SRC)")
+	./build/test_devpeek
+	./build/test_scrread
 	./build/test_uimodes
 	./build/test_uimodes_rxonly
 	./build/test_spidma
@@ -879,6 +881,21 @@ build/test_ft817ee_uhsdr: test/test_ft817ee.c build/ft817ee_cases.c | build
 build/test_fwupdate: fwupdate/fwupdate.c test/test_fwupdate.c | build
 	$(CC) $(CFLAGS) -o $@ fwupdate/fwupdate.c test/test_fwupdate.c
 
+# PEEK, with the flag a development build has; the link's own test (test_oproto) is built without it, as a release
+build/test_devpeek: devpeek/devpeek.c devpeek/devpeek.h oproto/oproto.c oproto/oproto.h test/test_devpeek.c | build
+	$(CC) $(CFLAGS) -DPMR171_DEV_PEEK -Idevpeek -Iinclude -o $@ devpeek/devpeek.c oproto/oproto.c test/test_devpeek.c
+# where the probe's screen hold and SCREEN_GET meet in a development image: ui_lcd_hy28.c's own lines
+SCRJ_SRC = ../uhsdr/mchf-eclipse/drivers/ui/lcd/ui_lcd_hy28.c
+SCRJ_GLUE = ../uhsdr/mchf-eclipse/drivers/pmr171
+.PHONY: run-scrjoint
+test: run-scrjoint
+run-scrjoint: build/test_scrjoint
+	./build/test_scrjoint
+build/test_scrjoint: $(SCRJ_SRC) $(SCRJ_GLUE)/pmr171_devpeek_glue.h devpeek/scrread.c scrhold/scrhold.c test/test_scrjoint.c | build
+	awk '/^#define PMR171_PANEL_KEPT/{d=1} /^static void UiLcdHy28_OpenBulkWrite\(/{d=0; f=1} /^uint8_t UiLcdHy28_Pmr171_ScreenRead\(/{f=1} d&&!/^#endif/{print} f{print} f&&/^}/{f=0}' $(SCRJ_SRC) > build/scrjoint_src.c
+	$(CC) $(CFLAGS) -DPMR171_DEV_PEEK -Idevpeek -Iscrhold -I$(SCRJ_GLUE) -DSCRJ_SRC='"$(abspath build/scrjoint_src.c)"' -o $@ devpeek/scrread.c scrhold/scrhold.c test/test_scrjoint.c
+build/test_scrread: devpeek/scrread.c devpeek/scrread.h oproto/oproto.c oproto/oproto.h test/test_scrread.c | build
+	$(CC) $(CFLAGS) -DPMR171_DEV_PEEK -Idevpeek -Iinclude -o $@ devpeek/scrread.c oproto/oproto.c test/test_scrread.c
 build/test_diaglink: fwupdate/diaglink.c fwupdate/diaglink.h fwwriter/fwwriter.c oproto/oproto.h test/test_diaglink.c | build
 	$(CC) $(CFLAGS) -Ifwwriter -Iinclude -o $@ fwupdate/diaglink.c fwwriter/fwwriter.c test/test_diaglink.c
 
@@ -2670,6 +2687,30 @@ build/test_usbhost_keyed: test/test_usbhost_keyed.c $(UID_SRC) $(USBHK_SRC) $(US
 	@grep -q 'MX_USB_HOST_Process()' build/usbhk/call.c || { echo "usb host keyed: UiDriver_UsbHost not found in ui_driver.c"; exit 1; }
 	@test "$$(grep -c 'MX_USB_HOST_Process();' $(UID_SRC))" = 1 || { echo "usb host keyed: another call to the host in ui_driver.c"; exit 1; }
 	$(CC) $(CFLAGS) -DPMR171_BOARD -D__IO=volatile -Wno-unused-parameter -Wno-sign-compare -Wno-implicit-fallthrough -Ibuild/usbhk -isystem $(USBHK_LIB)/Inc -DUSBHK_C='"$(abspath build/usbhk/call.c)"' test/test_usbhost_keyed.c $(USBHK_SRC) -o $@
+
+# usb-a-wait: the same call over the host core and the keyboard class, with made-up devices and a made-up clock, and the
+# HAL's port interrupt, start and stop and usbh_conf.c's part of the port over made-up registers, under the address sanitizer. The calls that wait (USBH_Delay, HAL_Delay, HAL_HCD_ResetPort) stay out of a pass
+USBHW_HID = $(UID_SRC:drivers/ui/ui_driver.c=drivers/usb/host/class/HID)
+USBHW_SRC = $(addprefix $(USBHW_HID)/Src/,usbh_hid.c usbh_hid_keybd.c usbh_hid_mouse.c usbh_hid_parser.c)
+USBHW_GLUE = $(UID_SRC:drivers/ui/ui_driver.c=basesw/ovi40-h7/Src/usbh_conf.c)
+USBHW_LL = $(UID_SRC:drivers/ui/ui_driver.c=basesw/ovi40-h7/Drivers/STM32H7xx_HAL_Driver/Src/stm32h7xx_ll_usb.c)
+USBHW_HCD = $(USBHW_LL:stm32h7xx_ll_usb.c=stm32h7xx_hal_hcd.c)
+USBHW_BITS = $(UID_SRC:drivers/ui/ui_driver.c=basesw/ovi40-h7/Drivers/CMSIS/Device/ST/STM32H7xx/Include/stm32h743xx.h)
+USBHW_T = $(if $(wildcard $(UID_SRC)),build/test_usbhost_wait)
+test: run-usbhostwait
+.PHONY: run-usbhostwait
+run-usbhostwait: $(USBHW_T)
+	$(if $(USBHW_T),timeout 300 ./build/test_usbhost_wait,@echo "usb host wait: skipped, no $(UID_SRC)")
+build/test_usbhost_wait: test/test_usbhost_wait.c build/test_usbhost_keyed $(USBHK_SRC) $(USBHW_SRC) $(USBHW_GLUE) $(USBHW_LL) $(USBHW_HCD) $(USBHW_BITS) | build
+	grep -E '^#define +USB_OTG_(HPRT|GINTSTS|GINTMSK|GRSTCTL|GRXSTSP|HCCHAR|HCTSIZ|HCINTMSK|HCFG)_' $(USBHW_BITS) > build/usbhk/bits.h
+	awk '/^(void HAL_HCD_(SOF|Connect|Disconnect)_Callback|(static )?(void|uint8_t|uint32_t|USBH_StatusTypeDef) USBH_LL_(PortReset|PortBits|PortHasDevice|PortIsOn|PortClock|ResetPortStart|ResetPortEnd))[(]/{p=1} p{print} p&&/^}/{p=0}' $(USBHW_GLUE) > build/usbhk/port1.c
+	awk '!/;[ \t]*$$/&&/^(static void USB_StopFlush|HAL_StatusTypeDef USB_(StopHost|HC_StartXfer|InitFSLSPClkSel))[(]/{p=1} p{print} p&&/^}/{p=0}' $(USBHW_LL) > build/usbhk/port2.c
+	awk '!/;[ \t]*$$/&&/^(void HAL_HCD_IRQHandler|static void HCD_(Port_IRQHandler|RXQLVL_IRQHandler|ReadPacket))[ (]/{p=1} p{print} p&&/^}/{p=0}' $(USBHW_HCD) > build/usbhk/port3.c
+	@test "$$(cat build/usbhk/port[123].c | grep -c '^}')" = 18 || { echo "usb host wait: a part of the port's code isn't found"; exit 1; }
+	sed -e 's/^\(void HAL_HCD\|HAL_StatusTypeDef USB\)/static &/' -e 's/USBx_HPRT0 *= /*hprt_w() = /' -e 's/USBx_HPRT0 *&= /*hprt_w() = USBx_HPRT0 \& /' build/usbhk/port2.c build/usbhk/port1.c build/usbhk/port3.c > build/usbhk/port.c
+	@test "$$(cat $(USBHK_SRC) $(USBHW_SRC) | grep -cE '(USBH|HAL)_Delay *[(]')" = 1 || { echo "usb host wait: a wait besides USBH_ReEnumerate's, which nothing calls"; exit 1; }
+	@! grep -q 'HAL_HCD_ResetPort' $(USBHW_GLUE) || { echo "usb host wait: the HAL's port reset waits 100 ms"; exit 1; }
+	$(CC) $(CFLAGS) -DPMR171_BOARD -D__IO=volatile -Wno-unused-parameter -Wno-sign-compare -Wno-implicit-fallthrough -Wno-unused-but-set-variable -Ibuild/usbhk -isystem $(USBHK_LIB)/Inc -isystem $(USBHW_HID)/Inc -DUSBHK_C='"$(abspath build/usbhk/call.c)"' -g -fsanitize=address -DUSBPORT_C='"$(abspath build/usbhk/port.c)"' -DUSBBITS_H='"$(abspath build/usbhk/bits.h)"' test/test_usbhost_wait.c $(USBHK_SRC) $(USBHW_SRC) -o $@
 
 # small-fixes-1: Pmr171Nor_Snapshot's CFG1 put back, cut from the NOR glue, on a stubbed SPI2
 NORG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_nor_glue.c
