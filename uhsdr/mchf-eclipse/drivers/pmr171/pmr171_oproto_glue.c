@@ -2240,6 +2240,7 @@ static void streams_poll(uint32_t now)
             iq.centre = df.tune_new + freq_delta()  /* 0 Hz of the I/Q in rx_hz's terms: the LO, off the dial by the shift */
                 + (uint32_t)(ts.dmod_mode == DEMOD_CW ? RadioManagement_GetCWDialOffset() : 0)
                 + (uint32_t)AudioDriver_GetTranslateFreq();
+        opiq_polled(&iq, now);
         (void)opiq_pump(&iq, &P->link, port_room(), OPIQ_SLOTS, tx || rxa.held);
     }
 #endif

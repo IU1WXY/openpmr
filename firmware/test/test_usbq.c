@@ -1023,7 +1023,7 @@ static void set_up(void)
 #define OP_RXA_CAPS(k) 0u
 #define Pmr171Tuner_Present() false
 #define Pmr171_FirmwareName() "test"
-#define caps2_now() 0u
+#define caps2_now(kind) 0u
 #define opctl_init(c) (*(c) = (struct opctl){ 0 })
 #define opctl_share(c, get, n) ((void)(c))
 #define rtsrule_init(r) ((void)(r))

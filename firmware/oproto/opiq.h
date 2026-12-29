@@ -45,7 +45,10 @@ struct opiq {
     volatile uint8_t cut;           /* set by the main loop: the tap starts a new frame */
     uint8_t block;                  /* blocks in the frame being filled */
     uint16_t counter;               /* frames made, sent or dropped */
-    uint32_t full, sent;            /* frames lost to a full ring; frames sent */
+    uint32_t full, sent;            /* since the last start: frames lost to a full ring; frames sent */
+    uint32_t polled, away;          /* when the main loop last came by; the longest it stayed away, ms.  Frames lost with away
+                                     * under the ring's 107: the cable or the computer was slow, not the main loop */
+    uint8_t came;
 };
 
 /* On or off (a SUBSCRIBE, a BYE or a closed port); on empties the ring.  Main loop only. */
@@ -58,6 +61,8 @@ void opiq_cut(struct opiq *a);
 /* Main loop: sends up to max whole frames on l while room (the port's free bytes) leaves OPIQ_KEEP; with quiet (the
  * radio sends, a backup runs) it sends none and lets go what waits.  Returns the frames sent. */
 unsigned opiq_pump(struct opiq *a, struct oproto_link *l, size_t room, unsigned max, bool quiet);
+/* Main loop, before each opiq_pump: it came by at now (ms). */
+void opiq_polled(struct opiq *a, uint32_t now);
 /* The second capability word's bit for a link of this kind: not Bluetooth (11 520 B/s). */
 uint32_t opiq_caps(uint8_t kind);
 /* A SUBSCRIBE to stream 7: OPE_OK with *out SUBSCRIBED's rate (OPIQ_RATE, or 0: a stop, or a link without it), or

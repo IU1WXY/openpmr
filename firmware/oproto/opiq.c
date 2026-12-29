@@ -15,8 +15,18 @@ void opiq_set(struct opiq *a, bool on)
     a->tail = a->head = 0;
     a->block = 0;
     a->cut = 0;
+    if (on)                             /* what the last run lost stays to be read until the next one starts */
+        a->full = a->sent = a->away = a->came = 0;
     OPIQ_BARRIER();
     a->on = on ? 1u : 0u;
+}
+
+void opiq_polled(struct opiq *a, uint32_t now)
+{
+    if (a->came && now - a->polled > a->away)
+        a->away = now - a->polled;
+    a->came = 1;
+    a->polled = now;
 }
 
 void opiq_cut(struct opiq *a)

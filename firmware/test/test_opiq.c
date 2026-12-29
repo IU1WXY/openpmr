@@ -100,6 +100,18 @@ int main(void)
     reads();
     CHECK(frames == 24 && nums[22] == 22 && nums[23] == 26, "the counter tells the three lost");
 
+    /* what lost them: the main loop away, or a computer that reads late */
+    fresh();
+    opiq_polled(&a, 0xFFFFFFF0u); fill(26); opiq_polled(&a, 0xFFFFFFF0u + 121u);
+    CHECK(a.full == 3 && a.away == 121, "a pass of 121 ms, over the clock's own wrap");
+    opiq_set(&a, false);
+    CHECK(a.full == 3 && a.away == 121, "kept after the stop");
+    opiq_set(&a, true);
+    CHECK(a.full == 0 && a.away == 0, "from nothing at a start");
+    used = size - 100u;
+    for (unsigned k = 0; k < 30; k++) { opiq_polled(&a, 5000u + k * 5u); opiq_pump(&a, &l, room(NULL), 24, false); fill(1); }
+    CHECK(a.full == 7 && a.away == 5, "nobody reads: lost with the loop coming by");
+
     /* a second as the radio does it: a block each 2/3 ms, a load out every 3 ms, the loop at 100 ms once */
     fresh();
     int maxed = 0;
