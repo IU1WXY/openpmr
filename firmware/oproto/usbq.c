@@ -230,14 +230,17 @@ enum { F_NONE, F_SYNC, F_LEN0, F_LEN1, F_BODY, F_KISS, F_MORE };
 /* b belongs to a frame of ours or KISS's, by the marks and lengths the two decoders go by */
 static bool framed(struct usbq_stop *s, uint8_t b, bool start, uint32_t ms)
 {
-    if (s->in == F_MORE && start && s->run < USBQ_PKT) {    /* a write ended there: what follows is no frame's rest */
-        s->in = F_NONE;
+    if (s->in == F_MORE && start && s->run < USBQ_PKT) {    /* a write ended there: what follows is the CAT's, or the */
+        s->in = F_NONE;                                     /* rest of a frame cut there: see cut below */
+        s->cut = s->left != 0;
         if (s->left != 0)
             s->n5 = (uint8_t)(s->left % 5u);
     }
     s->run = start ? 1u : s->run < USBQ_PKT ? s->run + 1u : s->run;
-    if (s->in != F_NONE && (int32_t)(ms - s->at) >= (int32_t)USBQ_FRAME_MS)
+    if ((int32_t)(ms - s->at) >= (int32_t)USBQ_FRAME_MS) {
         s->in = F_NONE;
+        s->cut = false;
+    }
     s->at = ms;
     switch (s->in) {
     case F_LEN0:
@@ -280,7 +283,10 @@ static bool framed(struct usbq_stop *s, uint8_t b, bool start, uint32_t ms)
     }
     if (s->in == F_SYNC && b == OPROTO_SYNC1)
         s->in = F_LEN0;
-    else
+    else if (b == KISS_FEND && s->in == F_NONE && s->cut && !start) {
+        s->in = F_MORE;                         /* it may close the frame cut there: a stop behind it must be heard */
+        s->odd = false;
+    } else
         s->in = b == OPROTO_SYNC0 ? F_SYNC : b == KISS_FEND && s->in == F_NONE ? F_KISS : F_NONE;
     s->left = 0;
     return s->in != F_NONE;

@@ -41,6 +41,7 @@ struct usbq_stop {
     uint8_t  run;                            /* bytes of the packet so far, up to a full one */
     uint16_t left;                           /* of ours: the bytes still to come; KISS: those since the FEND */
     bool     odd;                            /* behind a shared FEND: a command there was a PTT off, and no PTT on since */
+    bool     cut;                            /* a write ended in bytes behind a shared FEND: a frame may be open, the next FEND its end */
     bool     stock, start;                   /* the CAT's packet is the stock's; a packet began since its last byte */
     uint32_t ms, at;                         /* the last CAT byte's arrival, and the last byte's */
 };

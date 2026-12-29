@@ -1319,6 +1319,38 @@ static void fends(uint32_t t)
     host(p, 27, t += 1);
     loop1(t);
     CHECK(!ports[0].ctl.ptt, "fends: a stop joined to a frame that shares the FEND of a full packet");
+    /* a write that isn't full cuts a KISS frame that shares its FEND with the one before, or comes behind that one and a poll:
+     * the next FEND ends it, and the stop joined behind acts */
+    for (int way = 0; way < 2; way++) {
+        size_t n = 0;
+        KEYED_IN_SESSION();
+        p[n++] = 0xC0; p[n++] = 0; p[n++] = 'a'; p[n++] = 0xC0;
+        if (way) { memcpy(p + n, poll, 5); n += 5; p[n++] = 0xC0; }
+        p[n++] = 0; p[n++] = 'b';
+        host(p, n, t += 1);
+        loop1(t);
+        n = 0;
+        p[n++] = 'c'; p[n++] = 'd'; p[n++] = 0xC0;
+        memcpy(p + n, ptt_off, 5); n += 5;
+        host(p, n, t += 1);
+        loop1(t);
+        CHECK(!ports[0].ctl.ptt, "fends: a stop behind a frame that a write cut (%d)", way);
+    }
+    /* 0.6 s on nothing is open: a frame's data joined behind a poll is data */
+    {
+        KEYED_IN_SESSION();
+        p[0] = 0xC0; p[1] = 0; p[2] = 'a'; p[3] = 0xC0;
+        memcpy(p + 4, poll, 5);
+        host(p, 9, t += 1);
+        loop1(t);
+        memcpy(p, poll, 5);
+        p[5] = 0xC0; p[6] = 0; p[7] = 'b';
+        memcpy(p + 8, ptt_off, 5);
+        p[13] = 'c'; p[14] = 0xC0;
+        host(p, 15, t += 600);
+        loop1(t);
+        CHECK(ports[0].ctl.ptt, "fends: a write's cut frame is over after 0.5 s");
+    }
     /* a frame's data with a PTT off in it is still data: in one frame; in the next one, FENDs back to back; behind a
      * poll in the next packet; in a frame of ours right behind a KISS frame; and behind a write that joined a poll to one */
     for (int way = 0; way < 5; way++) {
