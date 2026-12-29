@@ -34,7 +34,7 @@ No handler, lock or hold rule was changed. Moved or restyled:
 - The tape calls the app's own `dragBy`, `tapAt` and `tune`, as the waterfall and the dial do. I didn't try it keyed or with a locked dial.
 
 ## Checks
-- Web tests, all in three groups: 266, 336 and 419 passed, 0 failed, on `6dd6cbe2c`. On `33ebb21f5` six files ran: 58 passed. The full run on the last commit is in the pull request.
+- Web tests, all in three groups: 266, 336 and 419 passed, 0 failed, on `6dd6cbe2c`. On `33ebb21f5`, the last code commit, only six files ran: 58 passed. The full run on it is still to do: I stopped it at 90 seconds, in `iq.test.js`, with 221 results in and none failed, because the computer was busy with a merge check.
 - `tools/layout-check.js`, 1280x800 on `6dd6cbe2c`: 45 failures. 44 are rules for the old layout: "scope not shown" 36, "screen not one box" 4, "a page keeps the strip" 2, "a page does not start under the bar" 2. The new layout has the band on every page and the spectrum on Radio only. The check needs new rules; I left it alone. The other one is JS8's text box, under 44 px.
 - 390x844 on `07938d5e3`: 16 failures, all "ends into the strip": a phone's sheets now open downward from the band. Not run: 1366x768, 1920x1080, 820x1180.
 - Contrast: tested in the table for all eight looks (4.5 to 1), not measured on the drawn page. Keyboard: the tape's keys by test only.
