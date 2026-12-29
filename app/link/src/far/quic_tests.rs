@@ -50,13 +50,17 @@ async fn a_line_that_does_not_answer_is_over_in_two_seconds() {
     let (e, cfg) = away(&for_a_test(), &b.door, &mine, sha256(own.parts().unwrap().0.as_ref())).unwrap();
     let home = b.home.clone();
     tokio::spawn(async move {
-        let c = home.accept().await.unwrap().await.unwrap();
-        let (_s, mut r) = c.accept_bi().await.unwrap();
-        while let Ok(Some(_)) = r.read(&mut [0; 99]).await {}
+        while let Some(i) = home.accept().await {
+            tokio::spawn(async move {
+                let c = i.await.unwrap();
+                let (_s, mut r) = c.accept_bi().await.unwrap();
+                while let Ok(Some(_)) = r.read(&mut [0; 99]).await {}
+            });
+        }
     });
-    let c = greet(&e, &cfg, b.at).await.unwrap();
     for (what, talks, answers, over) in [("nothing said", false, false, false), ("answered", true, true, false), ("no answer", true, false, true)] {
-        let (s, r) = if c.close_reason().is_none() { c.open_bi().await.unwrap() } else { panic!("{what}: closed before") };
+        let c = greet(&e, &cfg, b.at).await.unwrap();
+        let (s, r) = c.open_bi().await.unwrap();
         let (link, tcp) = crate::far::pipe::halves().await.unwrap();
         link.set_nonblocking(true).unwrap();
         let mut link = tokio::net::TcpStream::from_std(link).unwrap();

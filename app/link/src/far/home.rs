@@ -191,6 +191,15 @@ impl Home {
     }
 }
 
+/// The network card for the way past a VPN.
+fn way_out() -> Option<u32> {
+    #[cfg(test)]
+    if let Some(no) = std::env::var("FAR_CARD").ok().and_then(|v| v.parse().ok()) {
+        return Some(no); // the sealed lab's cards aren't hardware
+    }
+    crate::near::way_out()
+}
+
 /// Ends these and waits until they have ended.
 fn over(l: Vec<AbortHandle>) {
     l.iter().for_each(|t| t.abort());
@@ -377,9 +386,8 @@ async fn pair(sh: Arc<Shared>, key: String) {
                         // a device that has heard nothing leaves its call again: from the same address that is one call
                         let same = |c: &Call| c.ways.iter().map(|w| w.ip).eq(x.ways.iter().map(|w| w.ip));
                         let (began, renewed, shy) = call.take().filter(same).map_or((now, false, None), |c| (c.began, c.renewed, c.shy));
-                        if let Some((_, s)) = search.take_if(|(_, s)| !x.ways.iter().any(|w| w.ip == s.ip())) {
-                            say!("search of an old address ended after {:?}", s.began().elapsed());
-                        }
+                        // the device is somewhere else now: nobody is left at the old address
+                        search = search.take().filter(|(_, s)| x.ways.iter().any(|w| w.ip == s.ip()));
                         call = Some(Call { number: n, ways: x.ways, began, until: now + CALL, renewed, shy });
                     }
                     _ => meet.false_alarm(rung),
@@ -476,7 +484,7 @@ async fn pair(sh: Arc<Shared>, key: String) {
                 if round {
                     let changes = way.as_ref().map_or(false, |w| !w.kept);
                     if ports[0].card.is_none() && changes && past.is_none() && line.is_none() && now >= next_past {
-                        past = crate::near::way_out().and_then(|c| open(&mut made, Some(c)).ok()).map(|p| (p, now));
+                        past = way_out().and_then(|c| open(&mut made, Some(c)).ok()).map(|p| (p, now));
                         match &past {
                             Some((p, _)) => meet.nodes.iter().for_each(|n| p.ask(*n, &place, heard)),
                             None => {

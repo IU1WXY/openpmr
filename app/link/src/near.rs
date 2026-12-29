@@ -75,10 +75,6 @@ pub fn reached(tcp: &TcpStream) -> bool {
 /// The network card that leads out of the home without any VPN: real, with a gateway in one of its own subnets. The
 /// first one the system lists; None when there is none, or when the system doesn't say.
 pub fn way_out() -> Option<u32> {
-    #[cfg(test)]
-    if let Some(no) = std::env::var("FAR_CARD").ok().and_then(|v| v.parse().ok()) {
-        return Some(no); // the sealed lab's cards aren't hardware
-    }
     let (cards, gateways) = system::cards()?;
     leads_out(&cards, &gateways)
 }

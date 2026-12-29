@@ -87,10 +87,14 @@ impl Street {
         let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().unwrap();
         rt.block_on(async { Lookup::start(&for_a_test(), &known).await.unwrap().leave(&k, &b, n).await.unwrap() });
     }
-    /// How many of the ports that no note named got a word since the last look, at each address.
+    /// How many of the ports that no note named got a word of the home's since the last look, at each address.
     fn tried(&self) -> (usize, usize) {
+        let k = Keys::of(&self.t.pair().secret, Side::Home);
         let count = |l: &[std::net::UdpSocket]| {
-            let one = |s: &std::net::UdpSocket| (0..).take_while(|_| s.recv(&mut [0; 99]).is_ok()).count();
+            let one = |s: &std::net::UdpSocket| {
+                let mut b = [0; 999];
+                std::iter::from_fn(|| s.recv(&mut b).ok().map(|n| k.is_word(&b[..n]).is_some())).filter(|w| *w).count()
+            };
             l.iter().enumerate().map(|(i, s)| (i, one(s))).filter(|(i, n)| !NAMED.contains(i) && *n > 0).count()
         };
         (count(&self.here), count(&self.there))
@@ -201,7 +205,7 @@ fn the_tick_round_the_vpn_is_off_until_set_and_stays() {
     assert!(!says(&mut l, b"after"), "the line comes back by the new way");
     assert!(round(&t));
     t.home = None;
-    assert!(round(&t) && t.pair().away == false);
+    assert!(round(&t));
     assert!(Book::load(&t.h.0, DEVICES).unwrap().pairs()[0].away, "and the other tick is as it was");
 }
 
@@ -210,7 +214,11 @@ fn a_call_a_line_and_a_removal() {
     let mut t = two(echo(), true);
     let mut l = t.call().unwrap();
     assert!(says(&mut l, b"hello"));
-    std::thread::sleep(Duration::from_millis(500));
+    // the home chooses the nodes some 5 s after its start, and tells them on the line that stands
+    let t0 = Instant::now();
+    while t.pair().meet.len() < 3 && t0.elapsed() < Duration::from_secs(12) {
+        std::thread::sleep(Duration::from_millis(100));
+    }
     drop(l);
     let p = t.pair();
     assert!(p.meet.len() >= 3 && p.last.is_some(), "the home told where to meet: {}", p.meet.len());

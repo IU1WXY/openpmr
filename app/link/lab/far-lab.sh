@@ -164,7 +164,7 @@ if [ $hold != 0 ]; then # a line in use, and what happens to it
   } > "$log/moves" 2>&1 < /dev/null &
   end=$(($(date +%s) + hold))
   while left=$((end - $(date +%s))) && [ $left -gt 0 ]; do
-    n tab env FAR_LAB=hold FAR_HOLD=$left FAR_STILL=$still "$prog" --exact far::lab::run --ignored --nocapture >> "$log/device" 2>&1 < /dev/null &
+    ip netns exec tab env FAR_LAB=hold FAR_HOLD=$left FAR_STILL=$still "$prog" --exact far::lab::run --ignored --nocapture >> "$log/device" 2>&1 < /dev/null &
     echo $! > "$log/pid"; wait $! || true
   done
 else be tab device FAR_WAIT=$wait FAR_CALLS=$calls > "$log/device" 2>&1 || true; fi
