@@ -260,7 +260,8 @@ impl Pace {
             Ok(_) => *p = Past::default(),
             Err(f) if away && f.why == NO_LOOKUP => p.why = Some(f.clone()),
             Err(f) if away && has(dir, &h.pin) => *p = Past { misses: p.misses + 1, last: Some(Instant::now()), why: Some(f.clone()) },
-            Err(f) if !away && f.again => return Err(p.why.clone().unwrap_or(f.clone())),
+            // At home's address alone, and this may be another network, with another computer there: only home itself ends it.
+            Err(f) if !away && (f.again || road::elsewhere(f)) => return Err(Fault { again: true, ..p.why.clone().unwrap_or(f.clone()) }),
             Err(_) => {}
         }
         r
