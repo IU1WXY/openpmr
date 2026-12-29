@@ -88,7 +88,12 @@ def main():
             about = json.load(f)
         check.units()                               # tried once, before the threads
         work = [threading.Thread(target=one, args=(about, listen, how)) for listen in (True, False) for how in ("killed", "logout", "oom", "bye")]
+        for w in work:
+            w.start()
+        for w in work:
+            w.join()
         # a system that has no pidfd_open, or says no to it (Linux before 5.3, some sandboxes): no keeper, but a radio all the same
+        work = []
         for n, (what, instead) in enumerate(((", pidfd_open refused", "def no(*_):\n    raise PermissionError(1, 'no')\nos.pidfd_open = no\n"), (", no pidfd_open", "del os.pidfd_open\n"))):
             copy = shutil.copytree(FOLDER, f"{d}/{n}")
             with open(f"{copy}/connector.py") as f:
