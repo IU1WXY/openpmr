@@ -27,7 +27,6 @@ const HOLD: Duration = Duration::from_millis(1000);
 const ANSWER: Duration = Duration::from_secs(4);
 /// Pauses before the road is tried again; back to the first once a radio was there.
 const PAUSES: [u64; 5] = [3, 5, 10, 30, 60];
-const CABLE: &str = "This computer's cable";
 const HOME: &str = "My radio at home";
 /// The radio's modes (STATE's coding) by the names Hamlib gives them. CW reverse reads as CW (docs/protocol.md §5).
 const MODES: [&str; 8] = ["LSB", "USB", "CW", "CW", "AM", "FM", "PKTLSB", "PKTUSB"];

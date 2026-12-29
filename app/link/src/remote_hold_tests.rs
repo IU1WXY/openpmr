@@ -167,6 +167,19 @@ fn a_hand_shows_under_a_stream_of_the_devices_changes() {
 }
 
 #[test]
+fn a_dial_that_moves_after_a_mode_is_no_hand_twice_a_second_at_most() {
+    let d = Desk::new();
+    d.dev(t::CONTROL, &[1]);
+    for i in 0..3u32 {
+        let m = i as u8 % 2; // it was 1, so each one is another mode
+        d.dev(t::STATE_SET, &[&[0x05][..], &HZ.to_le_bytes(), &[m]].concat());
+        d.push(t::STATE, &state(HZ + 50 * (i + 1), m, 0));
+        assert_eq!(d.holds(), i < 2, "move {i}: the third within a second is somebody at the radio");
+        d.later(Duration::from_millis(100));
+    }
+}
+
+#[test]
 fn a_stop_from_afar_ends_the_pages_tune() {
     let d = Desk::new();
     d.page(t::CONTROL, &[1]);
@@ -299,6 +312,21 @@ fn a_second_device_of_a_name_gets_a_number_and_seen_is_written_once_a_minute() {
     rig.wall.fetch_add(1, Ordering::Relaxed);
     let _d = Dev::again(&s, &own);
     assert_eq!(seen(&own), first + SEEN_EVERY);
+}
+
+#[test]
+fn two_devices_whose_names_never_come_are_told_apart() {
+    let rig = Rig::new();
+    let s = rig.server();
+    let named = [0, 1].map(|_| {
+        let own = Own::make().unwrap();
+        s.new_code().unwrap();
+        let mut r = Remote::connect(s.addr(), None, &own).unwrap();
+        let _ = r.pair(&code(&s), &"x".repeat(MAX_MESSAGE + 1)); // the name comes last, and this one is not taken
+        let name = lock(&s.sh.store).find(&own.pin()).unwrap().name.clone();
+        name
+    });
+    assert_eq!(named, [clean_name(""), clean_name("") + " 2"]);
 }
 
 #[test]

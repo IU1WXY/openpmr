@@ -61,8 +61,9 @@ impl Radio {
                 t::STATE_SET => {
                     if p[0] & 1 != 0 {
                         self.rx = u32::from_le_bytes([p[1], p[2], p[3], p[4]]);
-                    } else if p[0] & 4 != 0 {
-                        self.mode = p[1];
+                    }
+                    if p[0] & 4 != 0 {
+                        self.mode = p[if p[0] & 1 != 0 { 5 } else { 1 }];
                     }
                     Some((t::STATE, state(self.rx, self.mode, 0)))
                 }

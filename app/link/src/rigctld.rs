@@ -897,7 +897,6 @@ pub struct Rigctld {
 }
 
 /// The page's answer wait: its link request times out at 1 s and a key-up's PTT_STATE wait at 1 s.
-const PAGE_WAIT: Duration = Duration::from_millis(1500);
 
 #[cfg(test)]
 #[path = "rigctld_tests.rs"]

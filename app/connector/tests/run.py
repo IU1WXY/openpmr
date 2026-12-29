@@ -4,7 +4,7 @@
     python3 run.py CONNECTOR HOME-TEST [--check CHECK.PY] [--only WORD] [--net] [--ears WORK]
 
 CONNECTOR is the built program: `cargo build -p openpmr-connector` in app/. HOME-TEST is the link's test program, which
-`cargo test -p openpmr-link --no-run` builds and names (app/target/debug/deps/openpmr_link-*); its ignored test
+`cargo test -p openpmr-link --no-run` builds and names (its place differs by cargo's version); its ignored test
 `road::tests::home_end` plays the computer at home. Neither needs Tauri or a web view. CHECK.PY is tools/radio-connector/check.py. The line goes over Road, a
 pretended bad line with a delay that can stall and break. --net adds the sound over a line that really loses packets
 (netem): run it as root of networks of its own, `unshare -rn sh -c "ip link set lo up && python3 run.py ... --net"`. --ears is a
@@ -400,7 +400,7 @@ def limits(a):
         pings = Pings(c)
         r.road.stalled = True                   # nothing arrives and nothing closes: it goes on saying sending until it knows
         t0 = time.monotonic()
-        after_a_break(r, c, t0, "stalled", (BROKE,))
+        after_a_break(r, c, t0, "stalled", ("The computer at home stopped answering.",))
         n, most = pings.end()
         r.ok(most < PING_SENDING, f"{n} pings until then, the longest answer after {most * 1000:.0f} ms")
         pings, tries = Pings(c), r.road.came

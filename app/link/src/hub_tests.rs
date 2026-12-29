@@ -3,6 +3,7 @@
 // routed to their client, the role hook, and rigctld (rigctld.rs's server) through HubLink.
 use super::*;
 use crate::rigctld::Server;
+use std::io::Write;
 use std::io::{BufRead, BufReader};
 use std::net::TcpStream;
 use std::sync::atomic::AtomicU64;
