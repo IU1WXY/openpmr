@@ -126,9 +126,10 @@ static uint32_t cat_ptt_at;                            /* rx_out when our USB ke
 #define PMR171_CAT_IDLE_MS       120000u   /* the quiet time that ends a USB CAT key-up */
 #define PMR171_CAT_IDLE_GRACE_MS 10000u    /* CAT bytes this soon after the key-up don't arm it */
 /* cat-cwtext: in CW DTR is the key, so its falling alone doesn't say the program closed the port. DTR low this long since a
- * fall after a USB key-up, with no CAT byte either, does: the key-up ends. The longest pause of a program that keys by DTR
- * is a word's, 1.7 s at 5 words a minute; 5 s of silence ends a link session too */
-#define PMR171_CAT_IDLE_CW_MS    5000u
+ * fall after a USB key-up, with no CAT byte either, does: the key-up ends. A program that keys by DTR pauses
+ * 1.7 s between words at 5 words a minute, but fldigi with RigCAT also holds its PTT while it waits for typing, and asks the
+ * radio nothing: 15 s leaves its operator time to think */
+#define PMR171_CAT_IDLE_CW_MS    15000u
 static bool cw_fell[2];               /* per path (ours, FT-817): such a fall, DTR low since */
 static uint32_t cw_fall[2];           /* and its count */
 static enum cat_iface cat_text_iface; /* the link CAT 0x08's text came on */
@@ -692,7 +693,7 @@ static void glue_ptt_cmd(bool tx)
 }
 /* cat-cwtext: CAT 0x08's text goes out by the radio's own CW text sender, so by RadioManagement_Request_TxOn and every check
  * of a key-up, under the rules of CAT's PTT. Whole or not at all: refused out of CW, on a character with no Morse code, while
- * anything sends, is keyed or asked for, and when it comes late, as a PTT on does. DTR falling behind it means the program
+ * anything sends, is keyed or asked for, while a scan runs, and when it comes late, as a PTT on does. DTR falling behind it means the program
  * closed the port, in CW too: nobody keys by DTR in a text. It ends by itself; every program's TX off ends it sooner
  * (Pmr171PttStop_ProgramOff) */
 #ifndef PMR171_RX_ONLY

@@ -515,6 +515,20 @@ static void cw_shut(void)
             pass();
             CHECK(cat_keyed() == (kind == 1 || kind == 2 || kind == 5 || kind == 6));
         }
+    /* the time itself: fldigi with RigCAT holds its PTT through a pause in the typing, DTR low, asking nothing. 14 s keeps it */
+    reset();
+    ts.dmod_mode = DEMOD_CW;
+    now_ms = 1000;
+    Pmr171Cat_UsbLines(3);
+    usb_bytes("\xEE", 1);
+    pass();
+    now_ms = 2000;
+    Pmr171Cat_UsbLines(0);
+    for (; now_ms <= 16000; now_ms += 10) pass();
+    CHECK(cat_keyed() && tx_off == 0);
+    now_ms = 17010;
+    pass();
+    CHECK(!cat_keyed() && tx_off == 1);
     /* keyed afresh behind the fall, DTR still low: the new one stays */
     reset();
     ts.dmod_mode = DEMOD_CW;
