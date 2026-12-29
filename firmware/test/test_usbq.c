@@ -1320,8 +1320,8 @@ static void fends(uint32_t t)
     loop1(t);
     CHECK(!ports[0].ctl.ptt, "fends: a stop joined to a frame that shares the FEND of a full packet");
     /* a frame's data with a PTT off in it is still data: in one frame; in the next one, FENDs back to back; behind a
-     * poll in the next packet; and in a frame of ours right behind a KISS frame */
-    for (int way = 0; way < 4; way++) {
+     * poll in the next packet; in a frame of ours right behind a KISS frame; and behind a write that joined a poll to one */
+    for (int way = 0; way < 5; way++) {
         size_t n = 0;
         KEYED_IN_SESSION();
         if (way >= 1) {
@@ -1329,8 +1329,9 @@ static void fends(uint32_t t)
             memcpy(p, one, 4);
             n = 4;
             if (way == 2) { host(p, n, t += 1); memcpy(p, poll, 5); n = 5; }
+            if (way == 4) { memcpy(p + n, poll, 5); host(p, n + 5, t += 1); n = 0; }
         }
-        if (way < 3) {
+        if (way != 3) {
             p[n++] = 0xC0; p[n++] = 0; memcpy(p + n, inner, 7); n += 7; p[n++] = 0xC0;
         } else {
             uint8_t *f = p + n;
