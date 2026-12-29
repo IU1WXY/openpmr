@@ -28,6 +28,7 @@ Numbers in `firmware/meters/vu_bench.h`, lists in `vu_open.h`. The bench reads, 
 | 1 | `VU70_HZ_CHIP`, 432000000 Hz | 42 | a stretch stays shut that needn't | its lowest level is over 5 W there: key-ups end at the 6 W stop |
 | 1 | `VU70_HOLD`, 0 | 42 | 1 for nothing: 2.7 to 3 W stands, SWR 2 shows from about 2.1 | level 0 just under 3 W: level 1 follows, up to 5.4 W |
 | 1 | `VU70_EDGE_W`, 0 W: level 0 at `VU70_HZ_CHIP` itself | 42 | a stretch stays shut that needn't | key-ups at the edge end at the 6 W stop at 13.8 V |
+| 1 | `VU70_EDGE_HZ`, 0 Hz: the frequency `VU70_EDGE_W` and `VU70_FM_EDGE_DBM` were read at, typed in digits | 42 | the build stops unless it is `VU70_HZ_CHIP` | the same |
 | 2 | `VU2M_REV_LINE`, 0 counts a watt | 14 | as bit 1's | as bit 1's |
 | 2 | `VU2M_LEAST_W`, 2.0 W | 14, worked out | 79 ("too little power here") where the drive is short | as bit 1's |
 | 2 | `VU2M_TONES_READ`, 0 | 43 | sideband opens unseen | - |
@@ -39,7 +40,7 @@ Numbers in `firmware/meters/vu_bench.h`, lists in `vu_open.h`. The bench reads, 
 | 4 | `VU70_SETTLE`, 250 ms: the meter's wait and the drive rule's, one number | 41 | a slower climb | power turned down on a high reading, SWR read low that long |
 | 4 | `VU70_TONES_READ`, 0 | G | sideband opens unseen | - |
 
-- **It also stops on a number out of reason:** reflected under 0.7 or over 1.4 times forward's counts a watt; 6 counts or fewer back at SWR 2 and the least watts; a least of 4 W or more; `VU70_HZ_CHIP` not between 430 and 446 MHz; 1.23 times `VU70_EDGE_W` at 6 W or more; a settle time not between 100 and 1000 ms. A wrong number inside those bounds still builds: the review and O1 to O3 are what is left for it. Reflected at half of forward's counts a watt stops the build: every least would double, which the 6 W stop has no room for. On a radio whose reflected detector reads as its forward one, any number inside them still trips on a 3:1.
+- **It also stops on a number out of reason:** reflected under 0.7 or over 1.35 times forward's counts a watt (two detectors alike give 1.3 at most); under 7 counts back at SWR 2 and the least watts, since the meter reads 6 as none; a least of 4 W or more; `VU70_HZ_CHIP` not between 430 and 446 MHz; 1.23 times `VU70_EDGE_W` at 6 W or more; `VU70_HZ_CHIP` moved without its watts read again; a settle time not between 100 and 1000 ms. A wrong number inside those bounds still builds: the review and O1 to O3 are what is left for it. Reflected at half of forward's counts a watt stops the build: every least would double, which the 6 W stop has no room for. On a radio whose reflected detector reads as its forward one, any number inside them still trips on a 3:1.
 - **A number the bench confirms as it stands** keeps its row in the list, with a 1 at its end, and the row and date beside it in `vu_bench.h`.
 
 **The stray signals each step rests on,** dBm at the port of one radio on one bench, ours against the stock's strongest on that band in that mode. Each is the analyzer's figure with its 40 dB attenuator added back, never dBc, and the sweep's file is named beside it in `vu_bench.h` as it is typed in, so the reviewer can open it; the files behind the figures already there aren't named in this repository. The build stops where ours is over, where either isn't read, and where ours is more than 20 dB under the stock's: that is the 40 dB forgotten or dBc typed in, before it is a clean radio. A wrong sign, or the highest of several sweeps that scatter, still passes: the review looks at the sweeps. `test_vu_waits` holds the two stock figures already read a second time. The watts are checked too: sideband needs a row on each band at 3.5 W or more, the most a key-up aims at, and no row of narrow FM is under its least.
@@ -49,6 +50,7 @@ Numbers in `firmware/meters/vu_bench.h`, lists in `vu_open.h`. The bench reads, 
 | 1 | `VU70_FM_EDGE_DBM` | 42, at `VU70_HZ_CHIP` itself, `VU70_EDGE_W` | **not read** | -11.0 (446.000, 6.8 W) |
 | 1 | `VU70_FM_LOW_DBM` | 42, above it to 440 MHz, about 4.85 | **not read** | -11.0 |
 | 1 | `VU70_FM_446_DBM` | 3, 446.000, 3.95 | -17.1 | -11.0 |
+| 1 | `VU70_FM_449_DBM` | 42, 449.990, at the level the radio settles on. Until read the list has `VU70_CHIP_LEAST_W` for its watts: the analyzer's replace it | **not read** | -11.0 |
 | 2 | `VU2M_SB_WEAK_DBM` | the three key-ups asked after row 42, 146.520, 0.32 | **not read** | +4.8 (146.520 USB) |
 | 2 | `VU2M_SB_1W_DBM`, `VU2M_SB_3W_DBM`, `VU2M_SB_5W_DBM` | 27 and 28 Dec, 146.520, 1.18, 2.99, 5.03 | +4.5, +2.5, -2.5 | +4.8 |
 | 2 | `VU2M_SB_LO_1W_DBM`, `VU2M_SB_LO_3W_DBM` | 44, 144.010, 1.2 and 3 | **not read** | +4.8 |
@@ -93,8 +95,10 @@ Numbers in `firmware/meters/vu_bench.h`, lists in `vu_open.h`. The bench reads, 
 - **The radio's own digital sends** (FT8, JS8, WSPR, SSTV, Olivia, Hell) are known as such before the key-up's checks, not after them: in sideband on 2 m and 70 cm they are refused with 80 before PA9 moves, and their own pre-checks (`Pmr171TxCarrier_OwnNo`) say so before a send starts. The walk asks for them as the radio does, by `Pmr171Ft8_OwnKeyUp`, so it sees when the flag is set. From 1.8 to 54 MHz the same walk finds each key-up in USB and LSB answered alike with and without a send, and the pre-check always silent.
 - **The 1750 Hz burst** starts nothing where the BK4819 makes the FM (6 m in narrow FM, 70 cm at bit 1), and says "No tone burst here in narrow FM". It was silent there before, with nothing shown.
 - **A bit lifts "values not known" on its own band alone** (`txsw_missing`).
-- **The second review's mends (28 Dec):** 24 of 24 broken copies caught, each mend undone alone. Two pre-checks have no test of their own, read only: WSPR's and A-CALL's for Hell. Their key-ups are refused by the same walked check.
-- **Not checked:** our stray signals at 449.990 by the BK4819's own FM: no row and no list asks for them, and the review of 28 Dec wants them before bit 1.
+- **The second review's mends (28 Dec):** 24 of 24 broken copies caught, each mend undone alone. WSPR's and A-CALL's pre-checks for Hell got their tests from the third review.
+- **The third review's mends (29 Dec):** SSTV asks the band's own rule first, so with the switch at 0 it says 76's words on 2 m and 70's on 70 cm. A picture armed on HF and then tuned to where sideband is the microphone's alone is dropped with "SSTV dropped: mic only here", so the microphone keys; while the band is shut to every sound it stays armed, as before. A PTT within the main loop's one pass after the dial moved can still be refused once with 80. `VU70_EDGE_HZ`, the two tighter bounds and 449.990 on bit 1's list are in section 2.
+- **Still builds with a wrong number:** a wrong sign, the highest of several sweeps that scatter, and 70 cm's stock typed in too high. The review looks at the sweeps.
+- **Not checked:** which level the BK4819 settles on at 449.990. Level 0 gave 1.46 W there (row 4), under the least.
 
 ## 7. The bench image after its next merge of master
 Today's bench image isn't touched. Once its branch takes this one in, 70 cm is refused there (57), and so are FM by the IF path (70) and sideband from the computer (80): rows 14, 36 to 41, 43 and 44 can't key. It then needs three switches in its build: `PMR171_VU_CONFIRM` 3, `PMR171_VU_FM_IF` 1 and `PMR171_VU_SB_SOUND` 1. Two files conflict in that merge (the review's trial). They belong to the bench image alone, never to a release.
