@@ -175,3 +175,24 @@ test('a HELLO refused while another program transmits: said once, asked again on
   assert.deepEqual(d.raw, [[0, 0, 0, 0, 0x88], [0xA5, 0xA5, 0xA5, 0xA5, 0x04, 0x07, 0x01, 0x99, 0xEA]]);
   assert.equal(d.sent.filter(x => x === O.T.HELLO).length, 2);
 });
+
+// app.js's own handlers, cut out by name: the button shows with the wait, says what it does, and goes when the wait ends
+test('the page waiting for another program: Stop transmitting, and what it says', async () => {
+  const app = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'app.js'), 'utf8');
+  const held = app.match(/\.on\('held', (\(\{ text \}\) => \{[\s\S]*?\n      \})\)\n/), click = app.match(/\n  ui\['cat-stop'\]\.onclick = (async \(\) => \{[\s\S]*?\n  \});\n/);
+  assert.ok(held && click, 'app.js has both');
+  const el = hidden => ({ hidden }), ui = { connect: el(false), demo: el(false), disconnect: el(true), 'cat-stop': el(true) }, said = [];
+  let stops = 0, open = true;
+  const session = { async stopOther() { stops++; return open; } };
+  const make = src => new Function('ui', 'say', 'session', 'return ' + src)(ui, t => said.push(t), session);
+  make(held[1])({ text: O.CAT_KEYED_TEXT });
+  assert.deepEqual([ui.connect.hidden, ui.disconnect.hidden, ui['cat-stop'].hidden], [true, false, false]);
+  assert.match(said[0], /^Another program is transmitting over this cable\. .*press Stop transmitting or pull the USB cable: with the radio's TX timer off/);
+  await make(click[1])();
+  assert.equal(stops, 1);
+  assert.match(said[1], /^Sent the radio both kinds of PTT off/);
+  open = false;            // the wait ended meanwhile: nothing sent, nothing said
+  await make(click[1])();
+  assert.equal(said.length, 2);
+  assert.equal(app.split("ui['cat-stop'].hidden = true").length, 3, 'hidden once connected, and once closed');
+});
