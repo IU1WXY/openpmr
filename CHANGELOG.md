@@ -34,6 +34,7 @@
 - The app and `pmr171 fw update` refuse a firmware file whose end is missing, before anything is erased, and say the download is incomplete. This covers files from 1.0-beta1-test.16 on: older files and the stock's hold no length to check, and are judged as before. Tested on a computer.
 
 - The app handles a dropped USB link more cleanly. A setting you had just changed is no longer re-sent on its own when the radio comes back by itself, and typing in the frequency box as the link drops no longer throws an error in the background. Both were edge cases on the reconnect path. By @IU1WXY (#442)
+- The app updates a radio in one way over the cable: the radio's own updater, which every build from test.3 on has. The older way, through the chip's own USB updater, is gone, and with it the driver on Windows and the password window for a system rule on Linux. No test of it on a radio was ever recorded. With no radio connected, or one on an older build, the app says so and shows the steps for a USB stick. A radio on the stock firmware takes the stick too, as before. Tested on a computer.
 - Picking another firmware file while a write is already running no longer changes what the app reports when that write finishes. Before, doing so could make a write that actually went through be announced as a failed restart, or name the wrong firmware. The bytes written were always the ones the write began with. By @IU1WXY (#442)
 
 ## 1.0-beta1-test.16 - 2026-12-26
