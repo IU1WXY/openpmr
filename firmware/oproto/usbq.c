@@ -1,6 +1,9 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * The USB port's queue for the open protocol: usbq.h. */
 #include "usbq.h"
+#include "cat_proto.h"
+#include "oproto.h"
+#include "kiss.h"
 #include <string.h>
 
 #define BIT(i)        ((uint8_t)(1u << ((i) & 7u)))
@@ -48,6 +51,8 @@ int usbq_put(struct usbq *q, const struct usbq_io *io, const uint8_t *p, uint32_
      * or a BYE is decoded; the BYE leaves rts.hello itself set. */
     if (!q->open && !(claimed && !q->byed) && !io->wants(io->ctx, p, n, now_ms))
         return 0;
+    if (!q->open && !claimed)               /* cat-unkey-3: no session: each packet is judged by itself, as behind a */
+        q->byed = true;                     /* BYE, so a CAT command behind a frame of ours still reaches the CAT */
     q->open = true;
     q->put_ms = now_ms;
     for (uint32_t i = 0; i < n; i++) {
@@ -96,12 +101,44 @@ static void take_stamp(struct usbq *q, uint32_t t, uint32_t rx_ms)
         q->pkt_ms = m;
 }
 
+/* cat-unkey-3: the bytes that came since the last look: true when a CAT PTT off is among them */
+static bool look(struct usbq *q, uint32_t head, uint32_t rx_ms)
+{
+    bool found = false;
+    for (; q->look != head; q->look = (q->look + 1u) % USBQ_RING) {
+        const uint32_t i = q->look;
+        const bool start = HAS(q->start, i);
+        if (start)
+            q->look_ms = rx_ms - (uint16_t)((uint16_t)rx_ms - q->at_ms[i]);
+        if (HAS(q->gap, i) || HAS(q->closed, i))
+            q->stop.in = 0;                 /* the frame it was in ends here */
+        else if (start && HAS(q->late, i))
+            q->stop.at = q->look_ms;        /* usb-rx-flow: the port's own wait isn't the frame's */
+        if (usbq_stop_feed(&q->stop, q->buf[i], start, q->look_ms)) {
+            found = true;
+            q->stop_left = (i + USBQ_RING - q->tail) % USBQ_RING + 1u;
+        }
+    }
+    return found;
+}
+/* n bytes drained: when a stop's last is among them, what was keyed since it was seen ends here, in its turn */
+static void drained(struct usbq *q, const struct usbq_io *io, uint32_t n)
+{
+    if (q->stop_left == 0)
+        return;
+    q->stop_left = q->stop_left > n ? q->stop_left - n : 0;
+    if (q->stop_left == 0)
+        io->stop(io->ctx, false);
+}
+
 uint32_t usbq_pass(struct usbq *q, const struct usbq_io *io, const volatile uint32_t *rx_at)
 {
     const uint32_t pm = io->lock();
     const uint32_t head = q->head, rx_ms = *rx_at;
     io->unlock(pm);
     q->pass_head = head;                    /* bye-simple-3: the idle close judged on rx_ms closes here */
+    if (!q->renew && look(q, head, rx_ms))
+        io->stop(io->ctx, true);
     for (;;) {
         if (q->renew)                       /* fix-376: the rest is from before a new configuration */
             break;
@@ -116,6 +153,7 @@ uint32_t usbq_pass(struct usbq *q, const struct usbq_io *io, const volatile uint
             io->cut(io->ctx);
         }
         if (HAS(q->start, t)) {
+            q->pkt_at = t;
             take_stamp(q, t, rx_ms);
             if (HAS(q->late, t))            /* usb-rx-flow */
                 io->resume(io->ctx, q->pkt_ms);
@@ -131,6 +169,7 @@ uint32_t usbq_pass(struct usbq *q, const struct usbq_io *io, const volatile uint
                     p[n++] = q->buf[i];
                     i = (i + 1u) % USBQ_RING;
                 } while (i != head && n < sizeof p && !HAS(q->start, i));
+                bool joined = false;        /* cat-unkey-3: a frame of ours or KISS's behind the CAT's bytes */
                 if (fresh) {
                     q->cut = false;
                     if (gap)                /* review-264c M2: the frame they cut ends before the gate judges */
@@ -138,12 +177,18 @@ uint32_t usbq_pass(struct usbq *q, const struct usbq_io *io, const volatile uint
                     q->to_cat = !io->wants(io->ctx, p, n, q->pkt_ms);
                 }
                 if (q->to_cat) {
+                    const uint32_t k = io->cat_len(io->ctx, p, (uint32_t)n);
+                    if (k < n) {
+                        joined = true;
+                        n = k;
+                        i = (t + k) % USBQ_RING;
+                    }
                     bool lost = gap;
                     for (uint32_t j = t; j != i; j = (j + 1u) % USBQ_RING)
                         lost |= take_gap(q, io, j);
                     if (lost)               /* bytes cut before it: the CAT side drops its cut command */
                         io->cat_lost(io->ctx);
-                    if (!io->cat(io->ctx, p, n)) {   /* review-264b N1: no room: it waits, queued, and */
+                    if (!io->cat(io->ctx, p, n, !HAS(q->start, t))) {   /* review-264b N1: no room: it waits, queued, and */
                         q->cat_waits++;              /* the drain stops; the driver's pass makes room */
                         q->cat_wait = true;
                         break;
@@ -153,6 +198,9 @@ uint32_t usbq_pass(struct usbq *q, const struct usbq_io *io, const volatile uint
                     q->tail = i;
                     q->cat_wait = false;
                     q->cat_last = true;
+                    if (joined)
+                        q->cut = true;
+                    drained(q, io, (uint32_t)n);
                     continue;
                 }
             }
@@ -163,9 +211,85 @@ uint32_t usbq_pass(struct usbq *q, const struct usbq_io *io, const volatile uint
         if (gap && q->cat_last)             /* the bytes lost may be the CAT packet's tail */
             io->cat_lost(io->ctx);
         q->cat_last = false;
-        io->link(io->ctx, b, gap, q->pkt_ms);   /* a BYE here sets cut: the next byte is a packet's first */
+        /* a BYE here sets cut: the next byte is a packet's first. cat-unkey-3: with no session any whole frame of ours
+         * does, as its length says where it ends. A KISS frame doesn't: two may share the FEND between them, so what
+         * follows can be the next one's data, and never goes to the CAT (a PTT off in it still stops: look). The glue's
+         * link keeps the KISS port open for it, in the packets behind too (cat-unkey-5) */
+        if (io->link(io->ctx, b, gap, q->pkt_ms) && q->byed)
+            q->cut = true;
+        drained(q, io, 1u);
     }
+    if (q->stop_left != 0)                  /* the drain stopped before it: the cap, a SET_VALUE under way */
+        io->stop(io->ctx, false);
     return rx_ms;
+}
+
+/* where usbq_stop is in a frame: outside; behind a C3; at our length's two bytes; in what it counts; in KISS's */
+enum { F_NONE, F_SYNC, F_LEN0, F_LEN1, F_BODY, F_KISS };
+/* b belongs to a frame of ours or KISS's, by the marks and lengths the two decoders go by */
+static bool framed(struct usbq_stop *s, uint8_t b, uint32_t ms)
+{
+    if (s->in != F_NONE && (int32_t)(ms - s->at) >= (int32_t)USBQ_FRAME_MS)
+        s->in = F_NONE;
+    s->at = ms;
+    switch (s->in) {
+    case F_LEN0:
+        s->left = b;
+        s->in = F_LEN1;
+        return true;
+    case F_LEN1:
+        s->left |= (uint16_t)(b << 8);
+        s->in = s->left > OPROTO_PAYLOAD_MAX ? F_NONE : F_BODY;
+        s->left += OPROTO_HEADER - 4u + 2u;     /* the type, the sequence number and the CRC */
+        return true;
+    case F_BODY:
+        if (--s->left == 0)
+            s->in = F_NONE;
+        return true;
+    case F_KISS:
+        if (b != KISS_FEND)
+            s->left = 1;
+        else if (s->left != 0)                  /* else FENDs back to back */
+            s->in = F_NONE;
+        return true;
+    default:
+        break;
+    }
+    if (s->in == F_SYNC && b == OPROTO_SYNC1)
+        s->in = F_LEN0;
+    else
+        s->in = b == OPROTO_SYNC0 ? F_SYNC : b == KISS_FEND && s->in == F_NONE ? F_KISS : F_NONE;
+    s->left = 0;
+    return s->in != F_NONE;
+}
+
+bool usbq_stop_feed(struct usbq_stop *s, uint8_t b, bool start, uint32_t ms)
+{
+    const bool ours = framed(s, b, ms);
+    s->start |= start;
+    if (cat_off_feed(&s->stock_n, b)) {
+        s->n5 = 0;
+        return true;
+    }
+    if (ours)
+        return false;
+    bool off = b == 0x88 && s->zeros == 4;
+    s->zeros = b != 0 ? 0 : s->zeros < 4 ? s->zeros + 1u : 4u;
+    if (s->start && (s->stock || b == 0xA5)) {
+        s->stock = b == 0xA5;
+        s->n5 = 0;
+    }
+    if (ms - s->ms > USBQ_STOP_MS)
+        s->n5 = 0;
+    s->start = false;
+    s->ms = ms;
+    if (!s->stock && ++s->n5 == 5) {
+        s->n5 = 0;
+        off |= b == 0x88;
+    }
+    if (off)
+        s->n5 = 0;
+    return off;
 }
 
 void usbq_settle(struct usbq *q, const struct usbq_io *io, bool busy)
@@ -177,6 +301,7 @@ void usbq_settle(struct usbq *q, const struct usbq_io *io, bool busy)
     if (q->tail == q->head) {
         q->open = false;                    /* and the drain with it: the interrupt routes again */
         q->to_cat = false;
+        q->stop.in = 0;
         lost = HAS(q->gap, q->head);        /* review-264b N3: bytes lost after the last packet: */
         q->gap[q->head >> 3] &= (uint8_t)~BIT(q->head);   /* told now, never carried by a later one */
         if (HAS(q->closed, q->head)) {      /* review-264d M1: a close after the last packet */
@@ -263,5 +388,8 @@ void usbq_reset(struct usbq *q, const struct usbq_io *io)
     q->cut = q->open;
     q->to_cat = false;
     q->resumed = false;
+    memset(&q->stop, 0, sizeof q->stop);    /* cat-unkey-3: a stop among the dropped bytes is forgotten */
+    q->look = q->tail;
+    q->stop_left = 0;
     io->unlock(pm);
 }

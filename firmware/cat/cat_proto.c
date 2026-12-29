@@ -62,6 +62,21 @@ void cat_parser_init(cat_parser_t *p)
     p->pend_byte = 0;
 }
 
+bool cat_off_feed(uint8_t *n, uint8_t b)
+{
+    static const uint8_t off[9] = { CAT_SYNC0, CAT_SYNC0, CAT_SYNC0, CAT_SYNC0, 0x04, 0x07, 0x01, 0x99, 0xEA };
+    if (b == off[*n])
+        ++*n;
+    else if (b != CAT_SYNC0)
+        *n = 0;
+    else if (*n != 4u)                       /* a fifth A5 behind four: the last four still stand */
+        *n = 1u;
+    if (*n < sizeof off)
+        return false;
+    *n = 0;
+    return true;
+}
+
 static bool starts_with(const uint8_t *b, uint8_t v)
 {
     return b[0] == v && b[1] == v && b[2] == v && b[3] == v;
