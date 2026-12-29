@@ -2749,8 +2749,12 @@ USBHW_HCD = $(USBHW_LL:stm32h7xx_ll_usb.c=stm32h7xx_hal_hcd.c)
 USBHW_BITS = $(UID_SRC:drivers/ui/ui_driver.c=basesw/ovi40-h7/Drivers/CMSIS/Device/ST/STM32H7xx/Include/stm32h743xx.h)
 USBHW_T = $(if $(wildcard $(UID_SRC)),build/test_usbhost_wait)
 test: run-usbhostwait
-.PHONY: run-usbhostwait
+# Built with the address sanitizer, so it can't start under ulimit -v either (see run-fxdec-san).
+.PHONY: run-usbhostwait run-usbhostwait-san
 run-usbhostwait: $(USBHW_T)
+	@if [ "$$(ulimit -v)" = unlimited ]; then $(MAKE) -s run-usbhostwait-san; \
+	else echo "usb host wait: not run under an address-space limit; make run-usbhostwait-san runs it"; fi
+run-usbhostwait-san: $(USBHW_T)
 	$(if $(USBHW_T),timeout 300 ./build/test_usbhost_wait,@echo "usb host wait: skipped, no $(UID_SRC)")
 build/test_usbhost_wait: test/test_usbhost_wait.c build/test_usbhost_keyed $(USBHK_SRC) $(USBHW_SRC) $(USBHW_GLUE) $(USBHW_LL) $(USBHW_HCD) $(USBHW_BITS) | build
 	grep -E '^#define +USB_OTG_(HPRT|GINTSTS|GINTMSK|GRSTCTL|GRXSTSP|HCCHAR|HCTSIZ|HCINTMSK|HCFG)_' $(USBHW_BITS) > build/usbhk/bits.h

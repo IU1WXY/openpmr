@@ -31,7 +31,7 @@ Once the radio runs OpenPMR, later builds go on over its USB-C cable.
 
 The radio must read 11.0 V or more, or it says no. The backup goes to your Downloads folder and stays in the app. From a computer without the app: `pmr171 fw update FW-NEW.bin`, which backs up first, then writes and checks.
 
-A radio on a build older than test.3 uses the chip's own updater instead, which needs the WinUSB driver on Windows and a udev rule on Linux (the Linux start script offers it).
+A radio on a build older than test.3 can't be updated over the cable. Use the USB stick: put 1.0-beta1-test.15 on first and start it once, then the newer one. A newer one straight over it erases the radio's settings and encryption keys.
 
 <!-- source: docs/tester-guide.md, README.md -->
 
