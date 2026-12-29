@@ -7,6 +7,7 @@
 #include <string.h>
 #include "uikeys.h"
 #include "uimodes.h"
+#include "uiapps.h"   /* side-lows: the FT8 tile's own rule (ua_ft8_end), real */
 #include "sbflip.h"
 #include "cat_proto.h"   /* sb-digi: CAT_M_DIGI, a channel record's mode (set_cat_mode) */
 #include "cat_dispatch.h"   /* sb-pick: struct cat_rsel, stock CAT's and the link's mode rule */
@@ -715,8 +716,63 @@ static void cw_codes(void)
     ts.vfo_mem_mode &= ~VFO_MEM_MODE_VFO_B;
 }
 
+/* side-lows (known issue 22): every way into CW, from every mode, on the radio's own code, with 7.030 MHz in CW kept wherever the
+ * radio keeps a frequency: the band memories of both VFOs, the digital modes' last dials, the VFO's place before the tile.
+ * The dial stays where it is. Channels, a scan's end and the A/B swap have a frequency of their own and go there */
+static bool Pmr171Tuner_CwHeld(void) { return false; }
+static bool Pmr171SwrSweep_CwHeld(void) { return false; }
+static void Pmr171UiKeys_Stays(uint32_t hz) { (void)hz; }
+#include TILE_FN
+enum { CW_KEY, CW_NEXT, CW_CAT2, CW_CAT3, CW_HAM, CW_FT2, CW_FT3, CW_APP, CW_LINK, CW_WAYS };
+static const char *const cw_way[CW_WAYS] = { "the MODE key or list", "UHSDR's next mode", "CAT, CW", "CAT, CW-R", "Hamlib's frame", "FT-817, CW", "FT-817, CW-R", "a tap in the app", "the link" };
+static void into_cw(int way)
+{
+    switch (way) {
+    case CW_KEY: (void)Pmr171ModeKey_Set(UK_MD_CW); break;
+    case CW_NEXT: for (int i = 0; i < 9 && ts.dmod_mode != DEMOD_CW; i++) UiDriver_ChangeToNextDemodMode(false); break;
+    case CW_CAT2: glue_set_mode(2, 0xFF); break;
+    case CW_CAT3: glue_set_mode(3, 0xFF); break;
+    case CW_HAM: ham_read(); ham[0] = 3; glue_set_mode(ham[0], ham[1]); break;
+    case CW_FT2: ft_mode(2); break;
+    case CW_FT3: ft_mode(3); break;
+    default: Pmr171ModeKey_Hand(way == CW_APP); link_mode(2); Pmr171ModeKey_Hand(0); break;
+    }
+}
+static void cw_dial(void)
+{
+    static const uint32_t at[] = { 3845000u, 7171000u, 14230000u, 21074000u, 50300000u };
+    static const char *const from[] = { "", " after the FT8 tile", " after the FT8 tile, the mode before it CW on 7.030", " after the FT8 tile left by MENU held", " after a restart" };
+    unsigned n = 0, bad = 0;
+    for (unsigned m = 0; m < UK_MODES; m++) for (unsigned d = 0; d < 5u; d++) for (int f = 0; f < 5; f++) for (int way = 0; way < CW_WAYS; way++) {
+        if (m == UK_MD_FDV) continue;
+        sbp_start(m, at[d]); prog_vfos(); ft8t.on = 0;
+        if (f == 2) { (void)Pmr171ModeKey_Set(UK_MD_CW); df.tune_new = 7030000u; ts.band = &bands[0]; }
+        if (f >= 1 && f <= 3) CHECK(ft8_open());
+        if (f == 3) { ft8_back(true); CHECK(df.tune_new == at[d]); }
+        if (f == 4) { (void)Pmr171ModeKey_Now(); sbp_restart(); }
+        for (unsigned v = 0; v < 2u; v++) for (unsigned b = 0; b < 3u; b++) vfo[v].band[b] = (VfoReg){ 7030000u, DEMOD_CW, DigitalMode_None };
+        for (unsigned i = 0; i < UM_DIAL_ROWS; i++) dial_mem[i] = 7030000u;
+        const uint32_t hz = df.tune_new;
+        if (way == CW_NEXT && ts.dmod_mode == DEMOD_CW) continue;
+        into_cw(way); ft8_back(false);
+        const bool ok = ts.dmod_mode == DEMOD_CW && df.tune_new == hz;
+        ft8_back(true);                      /* and MENU held after it, the tile long over */
+        n++;
+        if (!(ok && df.tune_new == hz) && bad++ < 4u) printf("into CW by %s from mode %u%s: %u Hz, not %u\n", cw_way[way], m, from[f], (unsigned)df.tune_new, (unsigned)hz);
+    }
+    CHECK(n > 4000u && bad == 0);
+    printf("into CW: %u ways walked, %u with the dial moved\n", n, bad);
+    /* the one that goes to 7.030, the owner's word: FT8's tile opened from CW there and left by MENU held, nothing touched */
+    sbp_start(UK_MD_CW, 7030000u); CHECK(ft8_open() && df.tune_new == 7074000u);
+    ft8_back(true); CHECK(df.tune_new == 7030000u && ts.dmod_mode == DEMOD_CW);
+    /* the TEXT tile's own CW keeps the dial, in and out */
+    sbp_start(UK_MD_USB, 14230000u); CHECK(text_open() && ts.dmod_mode == DEMOD_CW && df.tune_new == 14230000u);
+    ft8_back(true); CHECK(ts.dmod_mode == DEMOD_USB && df.tune_new == 14230000u);
+}
+
 int main(void)
 {
+    cw_dial();
     sb_pick_tests();
     /* point 1, the 80 m and 40 m SSTV dials (3845, 3735, 7171 kHz; the table says LSB): the owner's rule (#72,
      * 17 Dec 2026): SSTV starts there on the table's LSB until the user's first pick, USB everywhere else. The
