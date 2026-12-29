@@ -94,12 +94,9 @@ void         txr_vu_watt(uint8_t limit_w, float need_w);
 #define TXR_SPUR_6M_HI_HZ  54000000u
 /* vu-2m-drive: and 2 m by the IF path, 144 to 148 MHz.  On the bench (26 Dec 2026, FM by the IF path) the oscillator's line and
  * the dial less twice the TX IF were 13 to 20 dB over what is wanted, and the second harmonic just over.  The row is not for 2 m:
- * nothing in the radio opens it (txr_spur_shut), until the bench shows the lines down; then this goes to 0, or the band out of txr_spur */
+ * nothing in the radio opens it (txr_spur_shut), until the bench shows the lines down; then PMR171_VU_OPEN opens it (vu_open.h) and the band is out of txr_spur */
 #define TXR_SPUR_2M_LO_HZ  144000000u
 #define TXR_SPUR_2M_HI_HZ  148000000u
-#ifndef TXR_SPUR_2M_SHUT
-#define TXR_SPUR_2M_SHUT   1
-#endif
 int txr_spur(uint32_t tx_hz);
 int txr_spur_shut(uint32_t tx_hz);     /* 1: refused with the row on too */
 /* ft8-stall-3: "keyed or tuning", the one test of every "not while sending" refusal or deferral.

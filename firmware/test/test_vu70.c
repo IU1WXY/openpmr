@@ -6,6 +6,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
+#include "vu_bench.h"
 #include "meters.h"
 #include "txcarrier.h"
 
@@ -86,6 +87,15 @@ static void t_rows(void)
     CHECK(txc_vu_row(6, 2, 446000000u, 1) == txc_vu_band(6, 2, 446000000u) && txc_vu_band(6, 2, 446000000u)->path == TXC_VU_CHIP, "narrow FM stays the BK4819's");
     CHECK(row(429999999u) == NULL && row(450000001u) == NULL && txc_vu_row(6, 1, 446000000u, 0) == NULL && txc_vu_row(5, 2, 446000000u, 0) == NULL, "off the band, or another radio");
     CHECK(txc_vu_row(6, 2, 146520000u, 0) == txc_vu_row(6, 2, 146520000u, 1), "2 m has one row");
+    /* vu-last-mends: narrow FM by the BK4819 only where its lowest level, straight in log watts between the two read, is under the band's 5 W,
+     * and under the 6 W stop at 1.23 times the watts; under that by the IF path, on the rest's own numbers */
+    for (uint32_t hz = 430000000u; hz <= 450000000u; hz += 10000u) {
+        const txc_vu_t *n = txc_vu_row(6, 2, hz, 1), *r = row(hz);
+        const float x = hz < 430010000u ? 0.0f : (float)(hz - 430010000u) / 15990000.0f, w = 5.45f * powf(2.13f / 5.45f, x);
+        CHECK(n && txc_vu_ready(n) && n->least_w == 3.0f && n->path == (hz < VU70_HZ_CHIP ? TXC_VU_IF : TXC_VU_CHIP), "%u Hz: narrow FM's path", (unsigned)hz);
+        CHECK(n && (n->path != TXC_VU_CHIP || (w < txc_vu_top_w(n) && 1.23f * w < TXC_VU_CAP_W)), "%u Hz: %f W at the lowest level", (unsigned)hz, (double)w);
+        CHECK(n && r && (n->path != TXC_VU_IF || (n != r && n->curve == r->curve && txc_vuf_top(n, hz) == txc_vuf_top(r, hz) && n->f_start == r->f_start)), "%u Hz: the rest's numbers", (unsigned)hz);
+    }
     for (uint32_t hz = 430000000u; hz <= 450000000u; hz += 10000u)
         CHECK(row(hz) && row(hz)->path == TXC_VU_IF && row(hz)->band == TXC_VU_70 && txc_vu_ready(row(hz)) && row(hz)->least_w == 3.0f && txc_vuf_gain(row(hz), hz) == 1.0f, "%u Hz: its row", (unsigned)hz);
     CHECK(row(445999999u) == row(430000000u) && row(446000000u) != row(445999999u) && row(449989999u) == row(446000000u) && row(449990000u) == row(450000000u), "the three stretches");
@@ -123,6 +133,25 @@ static float count_of(const meters_vu_t *m, float w)
     return lo;
 }
 
+/* vu-open: what a key-up teaches belongs to the curve: under 432 MHz narrow FM's row has the rest's, so an over by the one doesn't lose the
+ * other's, either way; another curve's does */
+static void t_learned(void)
+{
+    for (unsigned first = 0; first < 2u; first++) {
+        const txc_vu_t *r = txc_vu_row(6, 2, 431000000u, (int)first), *o = txc_vu_row(6, 2, 431000000u, (int)!first), *next = row(446000000u);
+        txc_vul_t u = { 0 };
+        float had = 0.0f, d = 0.0f;
+        for (float f = r->f_start * 1.6f; f < r->f_top; f *= 1.05f) txc_vul_add(&u, r, 431000000u, f, txc_vuc_w(r, f * 0.81f));
+        CHECK(r != o && txc_vul_fit(&u, r, &had) && fabsf(had - 0.81f) < 0.03f, "row %u: learned %f", first, (double)had);
+        CHECK(txc_vul_fit(&u, o, &d) && d == had, "row %u: the other row's fit %f, %f learned", first, (double)d, (double)had);
+        txc_vul_add(&u, o, 431000000u, r->f_start * 2.0f, txc_vuc_w(r, r->f_start * 2.0f * 0.81f));
+        CHECK(txc_vul_fit(&u, r, &d) && fabsf(d - had) < 0.02f, "row %u: after the other's over %f, %f before", first, (double)d, (double)had);
+        CHECK(!txc_vul_fit(&u, next, &d) && d == 1.0f, "another curve: nothing known");
+        txc_vul_add(&u, next, 446000000u, 0.16f, 1.46f);
+        CHECK(!txc_vul_fit(&u, r, &d) && d == 1.0f, "another curve's reading drops them");
+    }
+}
+
 typedef struct { float most, end, top; unsigned over_ms; uint8_t low, capped; } run_t;
 /* one key-up of 8 s, a result each 50 ms; meter: the forward reading over the true watts */
 static run_t run(uint32_t hz, uint8_t step, float drive, float volts_w, float meter, int held, txc_vuf_was_t *was)
@@ -142,7 +171,7 @@ static run_t run(uint32_t hz, uint8_t step, float drive, float volts_w, float me
         r.over_ms += w > 6.0f ? 50u : 0u;
         settled = w;
         if (l.low) break;
-        (void)txc_vuf_next(&l, t, meters_vu_fwd_w(m, c), meters_vu_stop_w(m, c), since < TXC_VUF_SETTLE_MS);
+        (void)txc_vuf_next(&l, t, meters_vu_fwd_w(m, c), meters_vu_stop_w(m, c), since < txc_vuf_settle_ms(446000000u));
         since = l.f != f ? 0u : since + 50u;
         CHECK(l.f <= txc_vuf_top(b, hz) + 1e-6f, "%u Hz: over the top", (unsigned)hz);
     }
@@ -214,8 +243,8 @@ static float climb(txc_vuf_t *l, uint32_t hz, uint8_t step, float drive, float v
     for (unsigned i = 0; i < n && !l->low; i++) {
         const float f = l->f, w = volts_w * radio(hz, f * drive), c = count_of(m, w);
         most = w > most ? w : most;
-        if (since >= TXC_VUF_SETTLE_MS) *read_hz = hz;
-        (void)txc_vuf_next(l, txc_vu_target_w(step), meters_vu_fwd_w(m, c), meters_vu_stop_w(m, c), since < TXC_VUF_SETTLE_MS);
+        if (since >= txc_vuf_settle_ms(hz)) *read_hz = hz;
+        (void)txc_vuf_next(l, txc_vu_target_w(step), meters_vu_fwd_w(m, c), meters_vu_stop_w(m, c), since < txc_vuf_settle_ms(hz));
         since = l->f != f ? 0u : since + 50u;
     }
     return most;
@@ -329,6 +358,7 @@ int main(int argc, char **argv)
     (void)argv;
     t_table();
     t_rows();
+    t_learned();
     t_radio(argc > 1);
     t_moves();
     t_memory();
