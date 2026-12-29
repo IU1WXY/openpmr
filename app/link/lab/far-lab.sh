@@ -27,23 +27,26 @@ printf '127.0.0.1 localhost\n' > /run/hosts; echo 'hosts: files' > /run/nss
 mount --bind /run/hosts /etc/hosts; mount --bind /run/nss /etc/nsswitch.conf
 n() { local ns=$1; shift; ip netns exec "$ns" "$@"; }
 be() { local ns=$1 who=$2; shift 2; n "$ns" env FAR_LAB="$who" "$@" "$prog" --exact far::lab::run --ignored --nocapture; }
-for x in board hr mr pc tab; do
+for x in board prov hr mr pc tab; do
   ip netns add $x; ip -n $x link set lo up
   n $x sh -c 'echo 1 > /proc/sys/net/ipv4/ip_forward; for f in /proc/sys/net/ipv4/conf/*/rp_filter; do echo 0 > $f; done; for f in /proc/sys/net/ipv4/conf/*/send_redirects; do echo 0 > $f; done'
 done
-for b in mid hlan alan; do ip link add $b type bridge; ip link set $b up; done
+for b in mid prv hlan alan; do ip link add $b type bridge; ip link set $b up; done
 wire() {
   ip link add "$1-$2" type veth peer name "$2" netns "$1"; ip link set "$1-$2" master "$3" up
   ip -n "$1" addr add "$4" dev "$2"; ip -n "$1" link set "$2" up
 }
-wire board eth0 mid 36.51.100.53/24; wire hr wan0 mid 36.51.100.1/24; wire mr wan0 mid 36.51.100.2/24
+wire board eth0 mid 36.51.100.53/24; wire hr wan0 mid 36.51.100.1/24; wire mr wan0 prv 36.51.100.2/24
+wire prov eth0 mid 36.51.100.54/24; wire prov eth1 prv 36.51.100.54/32
 wire hr lan0 hlan 192.168.1.1/24; wire pc eth0 hlan 192.168.1.20/24
 wire mr lan0 alan 10.7.0.1/24; wire tab eth0 alan 10.7.0.9/24
 ip -n board route add local 20.0.0.0/8 dev lo
+ip -n board route add 36.51.100.2 via 36.51.100.54
+ip -n prov route add 36.51.100.2 dev eth1; ip -n prov route add default via 36.51.100.53
 for r in hr mr; do
-  # not neighbours: every packet between the two passes the provider's router, as on the real internet
-  ip -n $r route del 36.51.100.0/24 dev wan0; ip -n $r route add 36.51.100.53 dev wan0
-  ip -n $r route add default via 36.51.100.53
+  # not neighbours: every packet between the two passes both providers' routers, board and prov
+  [ $r = hr ] && up=36.51.100.53 || up=36.51.100.54
+  ip -n $r route del 36.51.100.0/24 dev wan0; ip -n $r route add $up dev wan0; ip -n $r route add default via $up
   tc -n $r qdisc add dev wan0 root netem delay 20ms 3ms loss 0.5% limit 5000
   n $r iptables -P FORWARD DROP; n $r iptables -A FORWARD -i lan0 -j ACCEPT
   n $r iptables -A FORWARD -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
