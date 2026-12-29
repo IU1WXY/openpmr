@@ -24,11 +24,11 @@
   const FULL = { far: ' Connections from outside this home network, by no device of yours that is known here, hold all the places kept for such. Pairing at home still works, '
       + 'but one of your devices that connects from away may be turned away: try it again in a minute.',
     all: ' Connections by no device of yours that is known here hold all the places for new ones, so a new device may be turned away: try it again in a minute. '
-      + 'If this goes on, look for the computer on your home network that makes them, or turn this off until you need it.' };
+      + 'If this goes on, turn this off until you need it. The connections may come from your home network or from outside it.' };
   const fullText = st => FULL[st.full] || '';
   // In place of a code that could not work (app/link/src/near.rs address).
   const NO_CARD = 'No new device can be added now: this computer has no plain Wi-Fi or cable connection to a home network. Connect it to your Wi-Fi, or plug in a network cable. '
-    + 'If it is connected already, it reaches the network through a virtual switch, a network bridge or a VPN alone: pairing needs the Wi-Fi or cable connection itself.';
+    + 'If it is connected already, it reaches the network through a virtual switch, a network bridge or a VPN alone, or its address isn\'t a home network\'s: pairing needs the Wi-Fi or cable connection itself.';
   function stateText(st) {
     if (st.trouble) return 'Could not start: ' + st.trouble;
     if (!st.on) return 'Off. No other device can reach the radio.';
