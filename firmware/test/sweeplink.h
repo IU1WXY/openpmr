@@ -78,6 +78,7 @@ static void link_pass(void) { tune_owner_check(); sweep_poll(); pass(); }
 static void two_links(void)
 {
     clean();
+    now_ms += SWS_PASS_MS;   /* the last sweep's rest is over */
     no_room = false; tx_lock = false; split = 0; keyed_any = 0;
     load_swr = 1.5f;
     df.tune_new = df.tune_old = 7100000;
@@ -163,6 +164,38 @@ static void sweep_link(void)
     cl[1].pts = cl[0].pts = 0; cl[1].order = 0;
     ask(1, OPROTO_SWEEP_ASK);
     CHECK(cl[1].pts == 25u && !cl[1].order && cl[0].pts == 0u, "asked: all the points, to the one that asked");
+
+    /* one after another: a link's next start waits as long as the last sweep was keyed; the radio's own key doesn't */
+    two_links();
+    ask(0, OPROTO_SWEEP_START);
+    LUNTIL(!Pmr171SwrSweep_Running(), 3000u);
+    const uint32_t keyed = w->keyed_ms, ended = now_ms;
+    const unsigned k1 = keyups;
+    CHECK(k1 == 1u && keyed > 500u, "a whole sweep");
+    unsigned no = 0;
+    do { link_pass(); ask(0, OPROTO_SWEEP_START); no += cl[0].code != 0; } while (!Pmr171SwrSweep_Running() && no < 2000u);
+    snprintf(t, sizeof t, "keyed %u ms, the next start taken after %u ms, %u refused", (unsigned)keyed, (unsigned)(now_ms - ended), no);
+    CHECK(no > 0u && now_ms - ended >= keyed && now_ms - ended <= keyed + 30u, t);
+    LUNTIL(!Pmr171SwrSweep_Running(), 3000u);
+    link_pass();
+    ask(0, OPROTO_SWEEP_START);
+    CHECK(cl[0].code == OPE_BUSY && cl[0].detail == OPROTO_TUNE_BUSY_REST && (cl[0].flags & OPROTO_SWEEP_F_NOT) && cl[0].text[0], "refused in words");
+    (void)Pmr171SwrSweep_Start(7000000u, 7200000u, false);
+    CHECK(Pmr171SwrSweep_Running(), "the radio's own key starts one at once");
+    two_links();
+    ask(0, OPROTO_SWEEP_START); ask(0, OPROTO_SWEEP_STOP);
+    link_pass(); link_pass();
+    ask(0, OPROTO_SWEEP_START);
+    CHECK(keyups == 0u && cl[0].code == 0 && Pmr171SwrSweep_Running(), "one stopped before its key-up asks for no rest");
+
+    /* a send in hand, not on the air: refused before anything moves */
+    two_links();
+    ft8_run = true;
+    ask(0, OPROTO_SWEEP_START);
+    CHECK(cl[0].code == OPE_BUSY && cl[0].detail == OPROTO_TUNE_BUSY_SENDING && cl[0].text[0] && !Pmr171SwrSweep_Running(), "FT8 between its slots: refused");
+    for (int i = 0; i < 50; i++) link_pass();
+    CHECK(keyups == 0u && as_it_was(), "and nothing was keyed or moved");
+    ft8_run = false;
 
     /* what ends it, at its first point, half way and at its last, each off the air by the next pass */
     enum { STOP, STOP_OTHER, PTT_OFF, PORT_LOST, NEW_SESSION, ENDS };

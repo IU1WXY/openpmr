@@ -77,7 +77,8 @@ int Pmr171Bt_PttActive(void) { return 0; }
 uhsdr_bool CatDriver_CatPttActive(void);
 void CatDriver_DropPtt(void);
 /* pmr171_pttstop_glue.c's senders: none here */
-_Bool Pmr171Ft8_Sending(void) { return 0; }
+static bool ft8_run;   /* an FT8 run in hand, between its slots */
+_Bool Pmr171Ft8_Sending(void) { return ft8_run; }
 _Bool Pmr171Js8_Sending(void) { return 0; }
 _Bool Pmr171Aprs_Sending(void) { return 0; }
 _Bool Pmr171Olivia_Sending(void) { return 0; }

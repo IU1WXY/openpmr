@@ -27,6 +27,9 @@ const sws_t *Pmr171SwrSweep_State(void);             /* NULL in the receive imag
 /* sweep-app: ends a sweep in hand as MENU does, at the next tick; nothing with none: never a press */
 void         Pmr171SwrSweep_Stop(void);
 uint8_t      Pmr171SwrSweep_Count(void);             /* counts the sweeps begun since power-on, round at 256 */
+/* sweep-app: ms until a link may start another: a sweep's SWR trip is off, so a program's rest as long as the last one was keyed,
+ * SWS_PASS_MS at most. The radio's own page asks a press each time and doesn't wait */
+uint32_t     Pmr171SwrSweep_RestMs(void);
 const char  *Pmr171SwrSweep_EndLine(void);           /* EndText, with the SWR trip's point and too little power told, as the sweep page's last line */
 const char  *Pmr171SwrSweep_EndText(void);           /* the bottom line once a sweep has ended: why; NULL while it runs, or with none run */
 

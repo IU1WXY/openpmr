@@ -1366,6 +1366,14 @@ static int sweep_start(const char **no)
         *no = "The radio is transmitting";
         return OPE_BUSY << 8 | OPROTO_TUNE_BUSY_SENDING;
     }
+    if (Pmr171PttStop_Sending() && !Pmr171PttStop_Carrier()) {   /* a send between its overs: the sweep would take its next one */
+        *no = "Stop the sending first";
+        return OPE_BUSY << 8 | OPROTO_TUNE_BUSY_SENDING;
+    }
+    if (Pmr171SwrSweep_RestMs()) {
+        *no = "Just swept: wait a few seconds";
+        return OPE_BUSY << 8 | OPROTO_TUNE_BUSY_REST;
+    }
     unsigned b = 0;   /* the band the radio is on, never another in its place */
     while (b < uk_band_count && (hz < uk_bands[b].lo || hz > uk_bands[b].hi)) b++;
     if (b == uk_band_count) {

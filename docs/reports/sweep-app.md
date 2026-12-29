@@ -34,7 +34,13 @@ The hub's tests (`cargo test -p openpmr-link`): 219 passed, 0 failed, 4 ignored.
 - On a radio: nothing.
 
 ## Not on this branch
-- `app/connector/src/page.rs` (the page inside Dashboard): put 0xDD with first byte 1 in its refusal list, with a test; 0 and 2 pass. `hub::stops()` now holds the sweep's stop as well: whatever counts that list there changes by one.
+- `app/connector/src/page.rs` (the page inside Dashboard) refuses the start already, as it passes only what it names. It needs bit 10 in `SHUT2`, so the page shows no key that is always refused, and a line for 0xDD with first byte 2, so a page that opens late gets the whole curve.
+
+## After its transmit review (29 Dec 2026)
+- A link's next start waits as long as the last sweep was keyed, 6 s at most ("Just swept: wait a few seconds"); the radio's own page asks a press each time and doesn't wait. A sweep stopped before its key-up asks for no rest.
+- A start is refused with a send in hand between its overs, such as FT8 before its slot ("Stop the sending first").
+- `usbshare.py` passes the sweep's stop, never its start.
+- No keep-alive: the radio itself ends a sweep at 6 s keyed.
 
 ## Next
-1. The transmit review, then a radio run with `sweep-fix`'s: from the app, 40 m, one press; stop half way; pull the cable half way and watch the unkey.
+1. A radio run with `sweep-fix`'s: from the app, 40 m, one press; stop half way; pull the cable half way and watch the unkey.
