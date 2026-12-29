@@ -147,7 +147,7 @@ static void one_down(void)
 /* a sweep, the carrier for an outside tuner and a tune as the TX power: never over the watts set, each as the carrier it is */
 static void sweeps(void)
 {
-    unsigned n = 0, over = 0, low = 0, chan = 0, old = 0;
+    unsigned n = 0, over = 0, low = 0, chan = 0, old = 0, bad = 0;
     rx();
     for (unsigned t = 0; t < 2u; t++) {
         table(t != 0u);
@@ -163,16 +163,26 @@ static void sweeps(void)
             float most = key_up();                          /* TUNE as the TX power: the watts set, as a carrier */
             if (win.put > 0.0f) most = win.from;            /* window-guard: as set, before the guard took it under the window */
             tuning = false;
-            const float f = tune_up(sws, &set), g = tune_up(car, &set);
+            sweeping = 1;               /* sweep-fix: its own step whatever watts are set: that step's drive, never more */
+            const float f = tune_up(sws, &set);
+            pmr171_pwr_w = 200u;
+            const float f20 = tune_up(sws, &set);
+            pmr171_pwr_w = dw;
+            sweeping = 0;
+            const uint16_t sdw = Pmr171EepromCal_SweepDw(dial, sws);
+            if (!(f == f20 && set == 0u && (sws == 1u || sdw <= (t ? 200u : 60u))) && bad++ < 6u)
+                printf("  range %u %.2f MHz mode %u table %u, %.1f W set: sweep to step %u, %.1f W, drive %.4f and %.4f, set %u\n", range, dial / 1e6, mode, t, dw / 10.0, sws, sdw / 10.0, (double)f, (double)f20, set);
+            const float g = tune_up(car, &set);
             ts.dmod_mode = mode;
             n++;
-            if ((f > most || g > most) && (dw >= 10u ? over++ : low++) < 4u)
+            if (g > most && (dw >= 10u ? over++ : low++) < 4u)
                 printf("  range %u %.2f MHz mode %u table %u, %.1f W: sweep %.4f, carrier %.4f for %.4f\n", range, dial / 1e6, mode, t, dw / 10.0, (double)f, (double)g, (double)most);
             /* a channel's watts over the watt protection: held to it, on the user's own table too */
             Pmr171EepromCal_PutChan(wattset_chan_byte(200), 3, 0);
             pmr171_watt_w = 5;
             const float c = key_up();
-            if (can_w(50)) { CHECK(set_w(50) == NULL); chan += c != key_up(); }
+            if (can_w(50)) { CHECK(bad == 0u);   /* about 5 W by the built-in table; the user's own never over the Watt protection */
+            CHECK(set_w(50) == NULL); chan += c != key_up(); }
             if (t != 0u && can_w(50)) {         /* and watts an older build stored, without this build's mark */
                 const float five = key_up();
                 pmr171_pwr_w = 200u; pmr171_pwr_built = 0u;

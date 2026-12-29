@@ -137,6 +137,7 @@ const char *Pmr171EepromCal_ChanText(uint32_t hz, pwrtab_kind_t kind, int chip, 
 uint8_t Pmr171EepromCal_FreshW(uint16_t dw);    /* a new store starts at dw: the step beside it, 0 nothing set */
 /* tune-outside: step's power as a tune's carrier at hz by the radio's own power table, 0.1 W, in steps too; 0 no points */
 uint16_t Pmr171EepromCal_StepDw(uint32_t hz, uint8_t step);
+uint16_t Pmr171EepromCal_SweepDw(uint32_t hz, uint8_t step);   /* sweep-fix: the step's CW watts for the SWR sweep, 0.1 W; 0 not known or a stray-signal range */
 /* wspr-send-2: a beacon's own power, dw at most (0.1 W), whatever power is set. It stands beside the power set, which
  * nothing here changes or saves, so there is nothing to put back: SendEnd, a crash or a restart ends it.
  * SendGives: what a key-up at hz in the mode now gives, by the band's power table, else at the highest step read on a

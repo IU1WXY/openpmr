@@ -2137,15 +2137,16 @@ static int swr_mk_x = W;   /* the marker line's first x on screen */
 static int swr_at_end = 72;   /* the end of the head's left "at" line, which shares the SWR line's rows */
 static int swr_y(int tenths) { return 196 - (tenths - 10) * 132 / 30; }   /* Y(s) for s up to 4 */
 static int swr_yh(uint16_t v) { return 196 - ((int)(v > 400u ? 400u : v) - 100) * 132 / 300; }   /* the same, x100 */
-static const sws_t *swr_run(void)   /* the sweep, once one has run */
+static const sws_t *swr_run(void)   /* the sweep, once one has run on the band shown (swr_band first) */
 {
     const sws_t *w = Pmr171SwrSweep_State();
-    return w && w->cfg.points >= SWS_POINTS_MIN && (sws_running(w) || w->stop != SWS_STOP_NONE) ? w : NULL;
+    return w && w->cfg.points >= SWS_POINTS_MIN && (sws_running(w) || w->stop != SWS_STOP_NONE) &&
+           w->cfg.lo_hz >= s.band_lo && w->cfg.hi_hz <= s.band_hi ? w : NULL;
 }
 static void swr_x100(char *t, size_t n, uint16_t v)
 {
     if (v == SWS_UNREAD) snprintf(t, n, "--");
-    else if (v == SWS_SWR_INF) snprintf(t, n, "inf");
+    else if (v >= SWS_OVER10) snprintf(t, n, ">10");   /* sweep-fix-2: SWS_SWR_INF too */
     else snprintf(t, n, "%u.%02u", v / 100u, v % 100u);
 }
 static void swr_hz(char *t, size_t n, uint32_t hz)   /* "432.175.000": mv_fmt_freq cut 3-digit MHz to "432.175.00" */
@@ -2157,7 +2158,9 @@ static void swr_graph(void)
 {
     const mv_colours_t *c = C();
     const uint16_t bg = col(c->bg);
-    const uint32_t bw = s.band_hi - s.band_lo;
+    const sws_t *w = swr_run();
+    /* sweep-fix-4: the range swept, which the TX settings can make narrower than the band; the band until one has run */
+    const uint32_t lo = w ? w->cfg.lo_hz : s.band_lo, hi = w ? w->cfg.hi_hz : s.band_hi, bw = hi - lo;
     char t[24], f[16];
     static const int lv[] = { 10, 15, 20, 30, 40 };
     static const char *const ln[] = { "1", "1.5", "2", "3", "4" };
@@ -2167,10 +2170,9 @@ static void swr_graph(void)
         rect(24, swr_y(lv[i]), 290, 1, col(c->faint));
         text(23, swr_y(lv[i]) + 3, ln[i], col(c->dim), bg, F10, 2);   /* "1.5" is 23 px in F10: right edge at 23, next to the grid */
     }
-    const uint32_t mk = s.mk > bw ? bw : s.mk;
+    const uint32_t hz = ua_swr_marker(&s, lo, hi), mk = hz - lo;
     rect(24 + (int)((uint64_t)mk * 290u / (bw ? bw : 1)), 60, 1, 140, col(c->fg));
-    const sws_t *w = swr_run();
-    if (w)
+    if (w)      /* sweep-fix-2: a flat one too: the head and the bottom line say it isn't trusted */
     {
         int px = -1, py = 0;
         for (unsigned i = 0; i < w->cfg.points; i++)
@@ -2190,12 +2192,12 @@ static void swr_graph(void)
     }
     else
         text(160, 134, "No sweep run: the sweep transmits.", col(c->dim), bg, F11, 1);
-    snprintf(t, sizeof t, "%lu.%03lu", (unsigned long)(s.band_lo / 1000000u), (unsigned long)(s.band_lo / 1000u % 1000u));
+    snprintf(t, sizeof t, "%lu.%03lu", (unsigned long)(lo / 1000000u), (unsigned long)(lo / 1000u % 1000u));
     text(24, 206, t, col(c->dim), bg, F10, 0);
-    snprintf(t, sizeof t, "%lu.%03lu", (unsigned long)(s.band_hi / 1000000u), (unsigned long)(s.band_hi / 1000u % 1000u));
+    snprintf(t, sizeof t, "%lu.%03lu", (unsigned long)(hi / 1000000u), (unsigned long)(hi / 1000u % 1000u));
     text(314, 206, t, col(c->dim), bg, F10, 2);
     /* the marker's line in the head */
-    swr_hz(f, sizeof f, s.band_lo + mk);
+    swr_hz(f, sizeof f, hz);
     snprintf(t, sizeof t, "marker %s", f);
     const int mx = 316 - Pmr171Font_Width(t, F11), wx = 316 - Pmr171Font_Width("SWR --", F11B);
     const int nx = mx < wx ? mx : wx, bx = 72 + Pmr171Font_Width("best SWR", F11);
@@ -2240,9 +2242,9 @@ static const char *swr_end_text(void)
     if (w->stop == SWS_STOP_SWR)
         sws_swr_end(w, t, sizeof t);
     else if (sws_none_read(w) && st != 0u)
-        snprintf(t, sizeof t, "No SWR read at step %u, %s", st, band_name());
+        snprintf(t, sizeof t, "Too little power to read SWR, step %u", st);
     else if (sws_none_read(w))
-        snprintf(t, sizeof t, "No SWR read at lowest power, %s", band_name());
+        snprintf(t, sizeof t, "Too little power to read an SWR");
     else
         return Pmr171SwrSweep_EndText();
     return t;
@@ -2275,11 +2277,14 @@ static void draw_swr(void)
     rect(0, 16, W, 36, bg);   /* the head under the strip's 16 rows */
     swr_mk_x = W;
     char v[8] = "--", f[16];
+    const _Bool flat = w && sws_flat(w);
     if (w && w->best_swr != SWS_UNREAD)
         swr_x100(v, sizeof v, w->best_swr);
     text(4, 44, v, col(c->amb), bg, F28B, 0);
     text(72, 29, "best SWR", col(c->dim), bg, F11, 0);
-    if (w && w->best_swr != SWS_UNREAD)
+    if (flat)
+        snprintf(t, sizeof t, "not trusted");
+    else if (w && w->best_swr != SWS_UNREAD)
     {
         swr_hz(f, sizeof f, sws_freq(w, w->best_idx));
         snprintf(t, sizeof t, "at %s", f);

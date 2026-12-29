@@ -294,6 +294,7 @@ int Pmr171TxCarrier_PathMoved(uint32_t hz) { (void)hz; return 0; }   /* fix-318-
 static int tune_keyup;
 void Pmr171TxCarrier_TuneKeyUp(int on) { tune_keyup = on; }   /* tune-fm28: the tune flag around RadioManagement_Tune's key-up */
 int Pmr171TxCarrier_TuneKeyUpOn(void) { return tune_keyup; }   /* pwr-watts: kept as the radio's (review-345-adds) */
+uint16_t Pmr171EepromCal_SweepDw(uint32_t hz, uint8_t step) { (void)hz; (void)step; return 0u; }   /* sweep-fix: the bands with no tune step stay at step 1 here */
 uint16_t Pmr171EepromCal_StepDw(uint32_t hz, uint8_t step) { (void)hz; (void)step; return 0u; }   /* tune-outside: no table, so the outside carrier is refused */
 uint16_t Pmr171EepromCal_OutGives(uint32_t hz, uint16_t dw, uint8_t *held) { (void)hz; (void)dw; *held = 0; return 0u; }   /* tune-watts: and none in watts */
 int Pmr171EepromCal_OutStart(uint32_t hz, uint16_t dw) { (void)hz; (void)dw; return 0; }

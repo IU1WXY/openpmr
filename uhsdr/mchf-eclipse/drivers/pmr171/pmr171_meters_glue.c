@@ -182,7 +182,7 @@ static int carrier_steady(void)
     return 0;
 #else
     const int gap = Pmr171TxCarrier_CwGap();     /* asked every read, so one from before the key-up never counts */
-    if (ts.txrx_mode != TRX_MODE_TX || ts.dvmode)
+    if (ts.txrx_mode != TRX_MODE_TX || ts.dvmode || Pmr171TxCarrier_JustMoved())
         return 0;
     if (ts.tune)
         return !Pmr171Tuner_OutCarrier();
