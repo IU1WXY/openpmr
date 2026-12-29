@@ -365,6 +365,11 @@ static void test_iq(void)
     s.u.sub.rate = 0;
     on_msg(0, &s, now);
     CHECK(!iq.on && last_sub_rate == 0, "a stop");
+    df.tune_new = 21074000u; s.u.sub.rate = 1;  /* tuned while it was off, on again, and a frame filled before the main loop comes by */
+    on_msg(0, &s, now);
+    for (int k = 0; k < 7; k++) opiq_tap(&iq, blk, blk, 32);
+    CHECK(iq.head - iq.tail == 1 && iq.slot[iq.tail % OPIQ_SLOTS].centre == 21062000u, "the first frame of a new run has the new middle");
+    s.u.sub.rate = 0; on_msg(0, &s, now); df.tune_new = 14074000u;
     iq_shift = 0;
 }
 

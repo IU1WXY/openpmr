@@ -71,6 +71,7 @@
       const [noise, peak] = this.measure(db, a, b); this.to(noise, peak, dt);
     }
     to(noise, peak, dt) {
+      if (noise !== noise) return;   // not known yet: frames lost in the first moments. Once in, it would stay
       const o = this.o;
       if (this.floor === null) { this.floor = noise; this.top = clamp(peak, noise + o.least, noise + o.most); return; }
       const d = noise - this.floor;
@@ -159,7 +160,7 @@
       const now = this.now() / 1000; let f = this.f;
       if (l.live) {
         const end = (l.q + l.rows) / this.v;
-        if (!f || l.q < f.q || l.q > f.q + 8 * this.v || now - f.at > 0.4) { const hold = Math.ceil(0.03 * this.v) + 2; this.p = Math.max(this.p, this.H); f = this.f = { q: l.q, zero: this.p + 1 + hold - l.q, off: now - end, hold, run: this.p + 0.5, ahead: new Map(), at: now }; this.level.reset(); this.high.reset(); this.rows = []; this.sum = this.mean = null; }
+        if (!f || l.q < f.q || l.q > f.q + this.v || now - f.at > 0.4) { const hold = Math.ceil(0.03 * this.v) + 2; this.p = Math.max(this.p, this.H); f = this.f = { q: l.q, zero: this.p + 1 + hold - l.q, off: now - end, hold, run: this.p + 0.5, ahead: new Map(), at: now }; this.level.reset(); this.high.reset(); this.rows = []; this.sum = this.mean = null; }
         const off = now - end; f.off = Math.abs(off - f.off) > 0.3 ? off : f.off + (off - f.off) * 0.02; f.q = l.q + l.rows - 1; f.at = now;
         for (let r = 0; r < l.rows; r++) this.level.to(l.noise[r], l.peak[r], 1 / this.v);
         if (l.wide) { const y = mod(-(f.zero + l.q), this.H), o = y * 1024, lo = this.level.floor - FINE, k = 255 / (this.level.top - lo); for (let i = 0; i < 1024; i++) { const v = (l.wide[i] - lo) * k; this.wd[o + i] = v < 1 ? 1 : v > 255 ? 255 : v; } this.wm[y] = l.mid; }

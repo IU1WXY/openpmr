@@ -669,8 +669,8 @@
     const l = lookAt(spectrum); seen.off = l.centre - dialNow(); fall.view(l.centre, l.span); middle = l.centre;
   }
   function dragBy(hz, done) {
-    if (!state || !control()) return; if (dragFrom === null) dragFrom = state.rx_hz;
-    const to = nearest(dragFrom + hz, fall.span > 12000 ? 100 : 10); if (done) dragFrom = null; if (to === state.rx_hz && !wanted) return;
+    if (!state || !control()) dragFrom = 0; else if (dragFrom === null) dragFrom = state.rx_hz;   // 0: control went during it, and it tunes no more
+    const from = dragFrom, to = nearest(from + hz, fall.span > 12000 ? 100 : 10); if (done) dragFrom = null; if (!from || (to === state.rx_hz && !wanted)) return;
     tunedAt = performance.now(); sameFor = 0; fall.view(to + offMiddle + seen.off); setState({ rx_hz: to, by: O.By.DIAL });
   }
   function tapAt(x) {

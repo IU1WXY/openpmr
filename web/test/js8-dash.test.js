@@ -81,10 +81,15 @@ test('each box fills from the demo: radio line, Heard, Traffic, band activity, S
   for (const id of ['js8-send', 'js8-hb', 'js8-cq', 'js8-snrq', 'js8-checkin', 'js8-sitrep', 'js8-pos']) assert.equal(p.$(id).disabled, false, id);
   const n = p.puts.length, dial = (p.s.state || {}).rx_hz || 7078000;
   const fall = p.$('js8-wf').fall; let t = 1e5; fall.now = () => t;   // fall.js on a clock of the test's
-  for (let i = 0; i < 12; i++) { t += 50; p.s.emit('spectrum', { centre_hz: dial + 1500, span_hz: 6000, floor_dbm_x10: 0, step_x10: 10, points: Array.from({ length: 600 }, (_, i) => i / 6) }); }
-  t += 100; fall.tick();
-  assert.ok(p.puts.length > n, 'the waterfall draws');
-  assert.ok(fall.heard(dial + 2500) > fall.heard(dial + 1700) && fall.heard(dial + 1700) > fall.heard(dial + 900), 'the level rises with the frequency, as sent');
+  // one signal 40 dB over the noise, first at 900 Hz, then at 2100: where it is, how strong, how fast the rows come, and that the old ones stay
+  const show = (hz, rows) => { for (let i = 0; i < rows; i++) { t += 50; p.s.emit('spectrum', { centre_hz: dial, span_hz: 48000, floor_dbm_x10: -1200, step_x10: 5, points: Uint8Array.from({ length: 512 }, (_, k) => 20 + (k & 1) + (Math.abs((k - 255.5) * 93.75 - hz) < 47 ? 80 : 0)) }); fall.tick(); } };
+  const row = back => hz => { const c = Math.floor((dial + hz) / fall.per), y = ((-(fall.p - back)) % fall.H + fall.H) % fall.H; return c >= fall.from[y] && c < fall.till[y] ? fall.lev[y * fall.W + ((c % fall.W) + fall.W) % fall.W] / 255 : null; };
+  const is = (at, hz, what) => { assert.ok(at(hz) > 0.8, what + ', strong at ' + hz + ': ' + at(hz)); for (const o of [300, 900, 1500, 2100, 2700]) if (o !== hz) assert.ok(at(o) !== null && at(o) < 0.2, what + ', noise at ' + o + ': ' + at(o)); };
+  show(900, 60); const p0 = fall.p, n0 = p.puts.length; is(row(0), 900, 'the newest row');
+  show(2100, 60); const rows = fall.p - p0; assert.ok(Math.abs(rows - 3 * fall.v) <= 1, '3 s: ' + rows + ' rows at ' + fall.v + ' a second');
+  assert.ok(n0 > n && p.puts.length - n0 >= rows && p.puts.length - n0 <= rows + 2, 'each drawn once: ' + (p.puts.length - n0));
+  is(row(0), 2100, 'the newest row'); is(row(rows + 5), 900, 'a row from before');
+  assert.deepEqual([0, 900, 2100].map(hz => Math.round(fall.x(dial + hz))), [0, 90, 210], 'and across the screen as the click below reads it: 0 to 3000 Hz');
   p.$('js8-wf').onclick({ clientX: 100 });
   assert.equal(p.$('js8-hz').value, '1000', 'a click sets the send offset');
   assert.equal(p.$('js8-mk').style.left, '33.3%');

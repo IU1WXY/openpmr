@@ -106,3 +106,25 @@ test('the worker\'s source stands by itself', async () => {
   for (const m of bodies(1, tone(9000, 0.05))) self.onmessage({ data: { iq: m } }); self.onmessage({ data: { view: Object.assign({ key: 9, v: 60, h: 20 }, at(LO + 9000, 24000, 400)) } });
   while (ports.length) ports.shift().onmessage(); const l = out.filter(m => m.db); assert.ok(l.length >= 3 && l.every(m => m.key === 9) && l.some(m => m.live) && l.some(m => m.rows === 16)); const px = l[0].db.slice(0, 400); assert.ok(Math.abs(px.indexOf(Math.max(...px)) - 200) <= 1);
 });
+
+test('five lost frames: the two soft ends never meet, so the rest of the line beside a strong carrier stays dark', () => {
+  const v = Object.assign({ key: 1, v: 60, h: 200 }, at(LO, 24000, 800)), all = bodies(1.6, tone(5000, 0.05, 1e-5));
+  const lit = lost => { let most = 0; for (const [q, { px, l }] of draw(all.filter((_, i) => i < 150 || i >= 150 + lost), v).lines) if (q > 20) most = Math.max(most, px.filter(d => d > l.noise[0] + 14).length); return most; };
+  const none = lit(0); for (const lost of [4, 5, 6, 7, 9]) assert.ok(lit(lost) < 200, lost + ' lost: ' + lit(lost) + ' of 800 columns over the noise, ' + none + ' with none lost');
+});
+
+test('a processor too slow for it: the lines go on, never more than about 2 s old', () => {
+  const out = [], s = new Sharp(l => { if (l.live) out.push(s.end / FS - l.q / 60); }); s.view(Object.assign({ key: 1, v: 60, h: 200 }, at(LO, 24000, 800)));
+  const all = bodies(1, () => [gauss() * 1e-3, gauss() * 1e-3]); let bank = 0, late = 0, n = 0;
+  for (let i = 0; i < 214 * 40; i++) { s.iq(Object.assign({}, all[i % all.length], { counter: i & 0xFFFF })); bank += 0.5 * s.v.looks * 60 * MSG / FS; while (bank >= 1) { bank--; s.run(1e9, 1); } if (i === 214 * 20) { n = out.length; out.length = 0; } }
+  for (const a of out) late = Math.max(late, a); assert.ok(n > 100 && out.length > 100, 'lines in the first and the last 20 s: ' + n + ', ' + out.length); assert.ok(late < 2.6, 'the oldest ' + late.toFixed(1) + ' s');
+});
+
+test('frames lost in the first moment: the noise level is learned all the same', () => {
+  const { Fall } = require('../fall.js'), L = new (require('../fall.js').Level)(); L.to(NaN, -40, 1 / 60); L.to(-90, -40, 1 / 60); L.to(NaN, -40, 1 / 60); L.to(-90, -40, 1 / 60); assert.equal(L.floor, -90); assert.ok(L.top > L.floor && Fall);
+});
+
+test('another page on the same link has the I/Q on: a page with no picture on the screen works nothing out', () => {
+  let t = 0; const h = new Hub({ subscribe: () => Promise.resolve(214), now: () => t, worker: false, later: () => {} }), f = bodies(0.02, tone(1000, 0.1))[0]; h.want({ lines() {} }, Object.assign({ key: 1, v: 60, h: 100 }, at(LO, 24000, 400)));
+  h.iq(f); assert.equal(h.s.end, MSG); t = 3000; h.iq(Object.assign({}, f, { counter: 1 })); for (const c of [2, 3]) h.iq(Object.assign({}, f, { counter: c })); assert.equal(h.on, false); assert.equal(h.s.end, MSG, 'neither the frame that ends it nor the next two');
+});

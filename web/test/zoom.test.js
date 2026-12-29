@@ -55,3 +55,11 @@ test('the page loads them in order, and no other page draws a spectrum of its ow
   const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8'), at = f => html.indexOf('<script src="' + f + '"'); assert.ok(at('iq.js') > 0 && at('oproto.js') > 0 && at('iq.js') < at('fall.js') && at('fall.js') < at('app.js') && at('zoom.js') < at('app.js'));
   assert.match(html, /worker-src 'self' blob:/); assert.match(html, /#spectrum, #waterfall \{[^}]*touch-action: pan-y/);
 });
+
+test('dragging tunes from where the finger went down; when control goes during it, that drag is over and the next starts from the dial', () => {
+  const app = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8'), i = app.indexOf('  function dragBy('), sent = [], r = { state: { rx_hz: 14074000 }, ok: true }; assert.ok(i > 0);
+  const drag = new Function('r', 'sent', 'performance', `let dragFrom = null, wanted = null, tunedAt = 0, sameFor = 0; const O = { By: { DIAL: 2 } }, seen = { off: 0 }, offMiddle = 0, fall = { span: 24000, view() {} }, control = () => r.ok, nearest = (hz, s) => Math.round(hz / s) * s, setState = f => { sent.push(f.rx_hz); r.state.rx_hz = f.rx_hz; };
+    const state = r.state;` + app.slice(i, app.indexOf('\n  }\n', i) + 5) + 'return dragBy;')(r, sent, { now: () => 0 });
+  drag(1000, false); drag(2000, false); assert.deepEqual(sent, [14075000, 14076000]); r.ok = false; drag(3000, false); r.ok = true; drag(4000, false); drag(5000, true); assert.equal(sent.length, 2, 'the rest of it tunes nothing');
+  r.state.rx_hz = 7074000; drag(1000, false); drag(1000, true); assert.deepEqual(sent.slice(2), [7075000], 'from the dial as it is now'); r.ok = false; drag(500, false); drag(500, true); r.ok = true; r.state.rx_hz = 3573000; drag(-1000, false); assert.equal(sent.at(-1), 3572000);
+});

@@ -1320,6 +1320,16 @@ static void rxa_told(uint8_t rate)
 }
 #endif
 
+#ifndef PMR171_NO_RX_AUDIO
+/* 0 Hz of the I/Q in rx_hz's terms: the LO, off the dial by the shift */
+static uint32_t iq_middle(void)
+{
+    return df.tune_new + freq_delta()
+        + (uint32_t)(ts.dmod_mode == DEMOD_CW ? RadioManagement_GetCWDialOffset() : 0)
+        + (uint32_t)AudioDriver_GetTranslateFreq();
+}
+#endif
+
 static dl_hash_t dl_hash;                /* diag-link: DIAG_GET section 3, a slice each poll */
 #ifdef PMR171_DEV_PEEK
 #include "pmr171_devpeek_glue.h"
@@ -1676,8 +1686,10 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
             r.u.sub.rate = rate;
             r.u.sub.points = 0;
             P->sub[OPS_IQ].rate = rate;
-            if (P == &ports[0])
+            if (P == &ports[0]) {
+                if (rate) iq.centre = iq_middle();   /* the interrupt may fill a frame before the next poll: not with the last run's dial */
                 opiq_set(&iq, rate != 0);
+            }
 #endif
         } else {
             r.u.sub.rate = 0;               /* audio: not on this link */
@@ -2237,9 +2249,7 @@ static void streams_poll(uint32_t now)
         if (tx)
             opiq_cut(&iq);                  /* the frame begun before it doesn't go on after it; the middle stays: in split the dial is TX's now */
         else
-            iq.centre = df.tune_new + freq_delta()  /* 0 Hz of the I/Q in rx_hz's terms: the LO, off the dial by the shift */
-                + (uint32_t)(ts.dmod_mode == DEMOD_CW ? RadioManagement_GetCWDialOffset() : 0)
-                + (uint32_t)AudioDriver_GetTranslateFreq();
+            iq.centre = iq_middle();
         opiq_polled(&iq, now);
         (void)opiq_pump(&iq, &P->link, port_room(), OPIQ_SLOTS, tx || rxa.held);
     }

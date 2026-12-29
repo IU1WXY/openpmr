@@ -5,8 +5,8 @@
  *   A look   is a Hann window of 43 to 341 ms and its transform, twice: of the samples, and of the samples times their time.
  *   Moved    each bin's power goes to the pitch and the moment it came from, not to the middle of its bin (reassignment:
  *            Kodera, Gendrin and de Villedary 1978; Auger and Flandrin 1995). A carrier is then one or two pixels wide, a
- *            dot of Morse has clean ends, and noise is a fine, even grain. Nothing is made up: all power that came in is
- *            shown once, where it was.
+ *            dot of Morse has clean ends, and noise is a fine, even grain. All power that came in is shown once,
+ *            where it was. Only a hole of up to 4 lost messages, 19 ms, is filled (mend, below).
  *   A line   is the power of all looks that belong to its time, one line of pixels high.
  * The last 21 s of samples are kept, so after a zoom the whole picture is worked out again, the newest lines first.
  *
@@ -65,9 +65,9 @@
       }
       /* Messages lost, few of them (the radio's main loop was held, or the computer read late): cut off short, a strong signal
        * would light the whole line. What was heard on both sides goes on into the hole (Burg's linear prediction), over all of
-       * it up to 4 messages, 19 ms; from a longer one 3 at each end, dying away, and the rest stays empty. */
+       * it up to 4 messages, 19 ms; from a longer one up to 3 at each end, dying away, never one over the other, and the rest stays empty. */
       mend(m, hole) {
-        const whole = hole <= 4, L = (whole ? hole : 3) * MSG, on = this.ahead(m - 1, -1, L), back = this.ahead(m + hole, 1, L), low = Math.min(this.shift[(m - 1) % SLOTS * 7 + 6], this.shift[(m + hole) % SLOTS * 7]), sh = Math.max(0, low - 1), k = 32768 * (1 << sh);
+        const whole = hole <= 4, L = (whole ? hole : Math.min(3, hole >> 1)) * MSG, on = this.ahead(m - 1, -1, L), back = this.ahead(m + hole, 1, L), low = Math.min(this.shift[(m - 1) % SLOTS * 7 + 6], this.shift[(m + hole) % SLOTS * 7]), sh = Math.max(0, low - 1), k = 32768 * (1 << sh);
         const put = (i, x, y) => { const s = m * MSG + i, slot = Math.floor(s / MSG) % SLOTS, off = s % MSG, o = (slot * MSG + off) * 2; this.got[slot] = 2; this.shift[slot * 7 + (off >> 5)] = sh; this.raw[o] = Math.max(-32768, Math.min(32767, Math.round((x + this.dcr) * k))); this.raw[o + 1] = Math.max(-32768, Math.min(32767, Math.round((y + this.dci) * k))); };
         for (let i = 0; i < L; i++) {
           const t = (i + 1) / (L + 1), w = whole ? 0.5 + 0.5 * Math.cos(Math.PI * t) : 0.42 + 0.5 * Math.cos(Math.PI * t) + 0.08 * Math.cos(2 * Math.PI * t), j = L - 1 - i;
@@ -202,7 +202,7 @@
         if (this.line === null) { this.line = Math.max(0, Math.floor((this.end - 1.5 * N) / FS * V.v)); this.look = Math.max(0, Math.floor((this.line - this.reach) * m)); }
         const out = () => done && (done >= (most || 1e9) || this.time() - t0 > ms);
         if (this.low) this.feed();
-        const lost = Math.floor((this.end - KEEP / 2) / gap); if (this.look < lost) { this.look = lost; this.line = Math.max(this.line, Math.ceil(lost / m + this.reach)); this.live = this.store(this.rows); }   // it stood still for 10 s: go on from here
+        const now = Math.floor((this.end - 1.5 * N) / FS * V.v); if (now - this.line > 2 * V.v) { this.line = now; this.look = Math.max(0, Math.floor((now - this.reach) * m)); this.live = this.store(this.rows); this.wides.clear(); this.job = null; }   // 2 s behind (it stood still, or the processor is too slow): go on from now, or the picture shows what is long over
         for (;;) {
           const c = Math.round((this.look + 0.5) * gap); if (c + N / 2 + room > this.end) break; if (out()) return true;
           if (this.look % m === 0) this.measure(c, Math.floor(this.look / m));
@@ -252,7 +252,7 @@
       if (!this.no && now - this.came > 1500 && now - this.asked > (this.on ? 10000 : 3000)) { this.asked = now; this.on = true; this.o.subscribe(true).then(rate => { if (rate === 0) { this.no = true; this.on = false; } }, () => {}); }   // refused while a backup runs: asked again
     }
     iq(f) {
-      const now = this.now(); if (this.on && now - this.seen > 2000) return this.off();
+      const now = this.now(); if (now - this.seen > 2000) return this.off();   // nothing on the screen here: another page's
       if (now - this.came > 1000) this.send({ reset: 1 }); this.came = now; this.centre = f.centre_hz; this.send({ iq: { counter: f.counter, format: f.format, centre_hz: f.centre_hz, body: f.body } });
     }
     send(m) { if (this.w) this.w.postMessage(m); else if (this.s) { if (m.iq) { this.s.iq(m.iq); this.step(); } else this.s.reset(); } }
