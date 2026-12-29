@@ -99,7 +99,7 @@ From the connector:
 
 `can` holds the words that apply: tune, centre, send, flat, takes-position, takes-time, meter, spectrum, sound, iq, supply, position, time, heard. The last eight are the streams `want` can ask for. Dashboard makes the page from this list and nothing else. It never looks at the name to decide what to show. Leave a word out while you aren't sure of it: the person sees nothing missing, and a word too many is a key that does nothing.
 
-`modes` are the radio's own names. Where one of Hamlib's fits (LSB, USB, CW, AM, FM, WFM, RTTY, PKTLSB, PKTUSB), use that, so that a tap in Dashboard's frequency lists finds it.
+`modes` are the radio's own names. Where one of Hamlib's fits (LSB, USB, CW, AM, FM, WFM, RTTY, PKTLSB, PKTUSB), use that, so that a tap in Dashboard's frequency lists finds it. Some radios have one CW and call it CWR whichever they were told. Then `tune` is `done`, and `state` keeps the name that was asked until somebody chooses another mode. A radio that went to the other sideband hasn't taken the mode: refuse.
 
 A control is `{"id": "power", "name": "Power", "kind": "number", "low": 1, "high": 10, "step": 1, "unit": "W"}`, or a switch, or a choice with `choices`. Turned down: a fixed list of controls (power, squelch, tuner), because every radio has one that isn't in it.
 
