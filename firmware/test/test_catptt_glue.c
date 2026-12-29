@@ -194,7 +194,8 @@ static void Ft817Cat_HandleProtocol(void)
 
 /* cat-cwtext: the sender and what the glue asks before it hands a text over */
 #define PMR171_CWT_CAT (-2)
-static int on_air, sending_now, ptt_taken, dah_down, dit_down, other_text;
+static int on_air, sending_now, ptt_taken, dah_down, dit_down, other_text, scanning;
+static int Pmr171ChanUi_Scanning(void) { return scanning; }
 static int sent_n, sent_len, send_no, notes;
 static uint8_t sent_text[256];
 static txr_reason_t noted;
@@ -296,7 +297,7 @@ static void reset(void)
     usb_dtr = false;
     usb_fall_ms = 0;
     cw_fell[0] = cw_fell[1] = false;
-    on_air = sending_now = ptt_taken = dah_down = dit_down = other_text = late = 0;
+    on_air = sending_now = ptt_taken = dah_down = dit_down = other_text = scanning = late = 0;
     text_on = sent_n = sent_len = send_no = notes = 0;
     policy = TXP_OK;
     noted = TXR_NONE;
@@ -369,7 +370,7 @@ static void cw_text(void)
         if (sent_n != t[i].sent) printf("text %zu\n", i);
         CHECK(sent_n == t[i].sent && (!sent_n || ((size_t)sent_len == n && memcmp(sent_text, t[i].text, n) == 0)));
     }
-    int *const guard[] = { &on_air, &sending_now, &ptt_taken, &dah_down, &dit_down, &other_text, &late };
+    int *const guard[] = { &on_air, &sending_now, &ptt_taken, &dah_down, &dit_down, &other_text, &scanning, &late };
     for (size_t i = 0; i < sizeof guard / sizeof guard[0]; i++) {
         reset();
         ts.dmod_mode = DEMOD_CW;
@@ -481,7 +482,7 @@ static void cw_text(void)
 static void cw_shut(void)
 {
     for (int ft = 0; ft < 2; ft++)
-        for (int kind = 0; kind < 6; kind++) {
+        for (int kind = 0; kind < 7; kind++) {
             reset();
             ts.dmod_mode = DEMOD_CW;
             now_ms = 1000;
@@ -505,13 +506,14 @@ static void cw_shut(void)
                 pass();
                 CHECK(cat_keyed() && tx_off == 0);
             }
+            if (kind == 6) usb_cat_n++;     /* a poll in the very pass that would end it */
             pass();
             const bool ends = kind == 0;
             if (cat_keyed() == ends) printf("ft %d kind %d\n", ft, kind);
             CHECK(cat_keyed() == !ends && tx_off == ends);
             now_ms = 5000 + PMR171_CAT_IDLE_CW_MS;
             pass();
-            CHECK(cat_keyed() == (kind == 1 || kind == 2 || kind == 5));
+            CHECK(cat_keyed() == (kind == 1 || kind == 2 || kind == 5 || kind == 6));
         }
     /* keyed afresh behind the fall, DTR still low: the new one stays */
     reset();

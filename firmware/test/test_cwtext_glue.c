@@ -65,16 +65,27 @@ int Pmr171Oproto_InControl(int port) { return port >= 0 && port < 2 && ctl; }   
 /* the EXTI's PTT press, held for the moment interrupts are next on (its earliest landing in a section) */
 uint32_t stub_primask;
 static int press_armed;
+#ifndef PMR171_RX_ONLY
+static int irq_stop;                         /* it is a program's TX off in the USB interrupt instead */
+#endif
+static void irq_lands(void);
 void stub_set_primask(uint32_t x)
 {
     stub_primask = x;
-    if (!x && press_armed) { press_armed = 0; Pmr171Ptt_Press(); }
+    if (!x && press_armed) { press_armed = 0; irq_lands(); }
 }
 static int press_at_get;                     /* the press just before a section turns interrupts off */
 uint32_t stub_get_primask(void)
 {
-    if (press_at_get && !stub_primask) { press_at_get = 0; Pmr171Ptt_Press(); }
+    if (press_at_get && !stub_primask) { press_at_get = 0; irq_lands(); }
     return stub_primask;
+}
+static void irq_lands(void)
+{
+#ifndef PMR171_RX_ONLY
+    if (irq_stop) { Pmr171CwText_CatStop(); RadioManagement_Request_TxOff(); return; }
+#endif
+    Pmr171Ptt_Press();
 }
 static int menu_port = -1;                   /* the link port whose setting change is running, -1 the radio's own menu */
 int Pmr171Oproto_MenuPort(void) { return menu_port; }
@@ -600,6 +611,21 @@ static void case_cat(void)
         CHECK(!Pmr171CwText_Cat() && !cwt_sending(&snd) && snd.count == 0 && Pmr171CwText_Tick() == -1);
         const uint32_t o = tx_on;
         CHECK(run_ms(3000) == 0 && tx_on == o);              /* what wasn't sent is gone */
+    }
+    /* the stop in the USB interrupt (usb_dropped): right behind the text's taking, the text before it another's; and
+     * between the poll's look at the queue and its TX request. Nothing is keyed */
+    for (int at = 0; at < 2; at++) {
+        cy_clean();
+        ct_owner = -1;
+        irq_stop = 1;
+        press_armed = at == 0;
+        CHECK(cy_send(PMR171_CWT_CAT, OPROTO_TS_NOW, "TEST") == 0);
+        press_at_get = at == 1;
+        const uint32_t o = tx_on;
+        (void)Pmr171CwText_Poll(now_ms, &a);
+        CHECK(!press_armed && !press_at_get && tx_on == o && ct_state == CT_IDLE && !Pmr171CwText_Cat());
+        press_armed = press_at_get = irq_stop = 0;
+        CHECK(run_ms(3000) == 0 && tx_on == o);
     }
     /* an app's, A-CALL's: neither ended by that stop, nor joined by CAT's */
     for (int port = -1; port < 1; port++) {

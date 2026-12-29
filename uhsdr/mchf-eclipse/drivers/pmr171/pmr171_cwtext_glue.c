@@ -182,9 +182,9 @@ int Pmr171CwText_Send(int port, uint8_t target, uint8_t flags, const uint8_t *te
     __disable_irq();
     const bool was = cwt_sending(&snd);
     const bool ok = cwt_append(&snd, buf);
+    if (ok) ct_owner = port;         /* with its text: a program's stop can come in the USB interrupt right behind it */
     __set_PRIMASK(primask);
     if (!ok) return OPE_BUSY;        /* all of it or nothing */
-    ct_owner = port;
     if (port != -1) ct_app = 1;
     else if (!was) ct_app = 0;
     if (flags & OPROTO_TS_NOW) ct_held = 0;
@@ -281,6 +281,10 @@ static int ct_poll(uint32_t now, struct oproto_msg *a)
             ct_cfg(&c);
             const uint32_t primask = __get_PRIMASK();
             __disable_irq();
+            if (!cwt_sending(&snd)) {   /* a stop in an interrupt emptied it since the look above: no key-up for nothing */
+                __set_PRIMASK(primask);
+                return -1;
+            }
             if (snd.phase == 0) {    /* idle: this send's speed is the keyer setting now */
                 (void)cwt_times(&c, &snd.tm);
                 snd.mode = c.mode;

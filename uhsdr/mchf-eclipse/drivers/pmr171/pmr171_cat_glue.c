@@ -709,7 +709,8 @@ static void glue_cw_text(const uint8_t *text, uint8_t n)
     if (!code || ts.dmod_mode != DEMOD_CW)
         return;
     if (Pmr171PttStop_OnAir() || Pmr171PttStop_Sending() || Pmr171PttStop_Taken() || Pmr171CwText_Busy() || ts.ptt_req
-        || CatDriver_CatPttActive() || Board_PttDahLinePressed() || Board_DitLinePressed())
+        || CatDriver_CatPttActive() || Board_PttDahLinePressed() || Board_DitLinePressed()
+        || Pmr171ChanUi_Scanning())           /* a key-up stops a scan on its own channel and mode, not the text's */
         return;                               /* no note: a refusal's note ends a send under way */
     if (Pmr171Cat_PttLate((uint8_t)ctx.active, at_ms, 0, 0))
         return;
