@@ -39,7 +39,7 @@
 
 ### The app
 
-- Being worked on, and still switched off: connecting to your radio at home from another network, without a server. You will choose how long the computer at home stays reachable: 6 hours, 24 hours, 7 days or always. Tested on a computer, not yet from a phone network with this version.
+- Being worked on, and still switched off: connecting to your radio at home from another network, without a server. You will choose how long the computer at home stays reachable: 6 hours, 24 hours, 7 days or always. When it is on, a paired device will be able to listen and tune from anywhere until you press Remove, and never to transmit. Strangers' computers in BitTorrent's lookup network will see both internet addresses, when, and that it is OpenPMR. Tested on a computer with Linux, not yet from a phone network with this version.
 - The app's waterfall is much finer over the USB cable: a steady signal is a thin line, and a voice shows its separate harmonics. It starts 24 kHz wide. Zoom from 48 kHz down to 3 with two fingers, the mouse wheel or the + and - keys; 0 goes back. Drag the picture sideways to tune. Over Bluetooth, with older firmware, and on a device linked to a radio at home the picture is as coarse as before. Tested on a computer, with made-up signals.
 - Programs can now have the receiver's own I/Q over the USB cable, 48 kHz wide; the app's waterfall is made from it, and `tools/record-iq.py` records it. A minute recorded from a radio lost 2 of 12,854 pieces.
 - The FT8, JS8, CW and Pictures tabs name the radio's mode right. Before, AM showed as FM there and FM as RTTY. Tested on a computer.

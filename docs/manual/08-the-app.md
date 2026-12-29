@@ -132,7 +132,25 @@ While the switch is on, the computer answers on every network it joins, a café'
 
 While a device is connected, every page of the app says who. Turn the knob or change something on the radio itself, or press Ask for control in the app, and control is yours again. The device gets none for 5 seconds after a change on the radio, 60 seconds after a transmission started at the computer, and 125 seconds after one the radio made itself, by its PTT key, the voice keyer or an automatic call. The device shows how long is left. If nobody has changed anything at the computer for a minute, a device that may tune can take control. "Cut them off" ends every connection, and those devices stay out until you press "Let back in". Remove forgets a device for good. If you ever restore the app's files on this computer from a backup, look at the list of devices afterwards: one that you removed or cut off since the backup may be back on it.
 
-<!-- source: docs/reports/remote-link.md, docs/reports/remote-sound.md -->
+### From another network, without a server
+
+This part isn't in the app yet. It is written and switched off, and this section says how it will work once it is on, on Linux first. Windows is planned and has never been tried. <!-- far::FAR -->
+
+The app at home gets a tick for each device, "May connect from away". It is off until you set it, and only a device paired with a version that has this can have it. From then on Connect on that device looks for the radio on the network it is on, and after 1.5 seconds from away as well. That takes about a minute at the most. The computer at home has to be on and awake, with the app open and sharing on.
+
+- Whoever has a device with that tick, or a copy of its app's folder, can listen and tune from anywhere until you press Remove. If a device is lost or stolen, press Remove beside it at once: its way in ends there and then. While one is connected, its row says "Connected now, from away."
+- No device can transmit from away, just as at home. <!-- TX -->
+- The two find each other through BitTorrent's public lookup network. Strangers' computers there see the internet addresses of your computer and of your device, when each is there, and that it is OpenPMR that asks. They can't read what the two say, and they can't get in.
+- The network you are on, at work, in a hotel or on a phone, sees that you use that lookup network and may block it. Then the device says that the lookup network did not answer, and it asks less often after about five tries.
+- "Stay reachable from away" is 24 hours until you choose 6 hours, 7 days or Always. The time ends by this computer's clock, sleep included. "Always" has no end by itself: it lasts until you change it, over restarts too.
+- On a phone network the computer at home may send up to 3,500 small packets to that network's address, to find the way in.
+- Each search uses about 0.2 MB of mobile data. A device that finds nobody rests between its searches, five minutes in the end, and begins again at once on another network.
+
+Both ends keep the last 50 tries in the file `remote-far-tries.txt`, in the app's own folder: when, how far each got, and how it ended. It holds no address, key or name, but the times show when you used it. Read it before you send it to somebody. Remove at home and Forget on the device delete it there.
+
+After you restore the app's files from a backup, look at the list of devices: one that you removed since may be back, with its way in from away.
+
+<!-- source: docs/reports/remote-link.md, docs/reports/remote-sound.md, docs/reports/far-road.md -->
 
 ## Other programs: the hub and rigctld
 
