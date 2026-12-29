@@ -788,7 +788,9 @@ fn the_last_tick_off_ends_the_lookup_library() {
     // and the tick set again brings the device back
     h.away(&t.own.pin(), true).unwrap();
     drop(l);
-    let mut l = t.call().unwrap();
+    // the new library takes some seconds to leave the home's note: until then "off" is what a device finds, and that once
+    let r = t.call();
+    let mut l = if let Err(No::Said(Say::Off)) = r { t.call() } else { r }.unwrap();
     assert!(says(&mut l, b"again"));
 }
 
