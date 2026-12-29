@@ -2545,6 +2545,7 @@ dependencies = [
 name = "openpmr-link"
 version = "0.1.0"
 dependencies = [
+ "libc",
  "opus",
  "rcgen",
  "ring",
@@ -2555,6 +2556,7 @@ dependencies = [
  "socket2",
  "spake2",
  "tungstenite",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

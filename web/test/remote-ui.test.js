@@ -162,7 +162,10 @@ test('what went wrong is said, and an older look never undoes a press', async ()
   await tick();
   assert.equal(p.els['remote-text'].textContent, 'That did not work: no');
   assert.match(R.stateText({ ...off, on: true, trouble: 'the port is taken' }), /^Could not start: the port is taken/);
-  for (const [fate, re] of [['used', /^Paired/], ['wrong', /somebody else on this network may have tried it/], ['old', /ran out/], ['', /^$/]]) assert.match(R.codeText({ ...off, code_fate: fate }), re);
+  for (const [fate, re] of [['used', /^Paired/], ['wrong', /somebody else on this network may have tried it/], ['old', /ran out/], ['far', /ran out.*same home network to pair/], ['', /^$/]]) assert.match(R.codeText({ ...off, code_fate: fate }), re);
+  const open = { ...off, on: true, code: '12345678', code_s: 200 };
+  assert.match(R.codeText(open), /with both devices on this home network\.$/);
+  assert.match(R.codeText({ ...open, code_far: true }), /1234 5678.*was refused.*no VPN/);
   let slow;
   const els = Object.fromEntries(IDS.map(i => [i, el(i)]));
   R.setup({ getElementById: i => els[i], createElement: el },

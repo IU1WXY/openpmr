@@ -194,13 +194,18 @@ pub fn remote_cut(app: tauri::AppHandle, remotes: tauri::State<'_, Remotes>) -> 
 #[tauri::command(async)]
 pub fn home_list(app: tauri::AppHandle) -> Result<Vec<String>, String> { Ok(road::homes(&dir(&app)?)?.into_iter().map(|h| h.name).collect()) }
 
-/// Pairs with the home computer at `address` by the code it shows, and keeps it as `name`.
+/// Pairs with the home computer at `address` by the code it shows, and keeps it as `name`. Without a code: the home of that
+/// name, paired already, is at `address` from now on.
 #[tauri::command(async)]
 pub fn home_pair(app: tauri::AppHandle, name: String, address: String, code: String) -> Result<Vec<String>, String> {
     let d = dir(&app)?;
+    let name = crate::remote::clean_name(&name);
+    if code.is_empty() {
+        road::move_home(&d, &name, &address)?;
+        return home_list(app);
+    }
     let own = Own::load(Some(&d)).map_err(|e| e.to_string())?;
     let (pin, _) = road::pair(&address, &code, &road::my_name(), &own).map_err(|f| f.why)?;
-    let name = crate::remote::clean_name(&name);
     road::keep_home(&d, road::Home { name, address: address.trim().into(), pin, code: String::new() })?;
     home_list(app)
 }

@@ -102,6 +102,23 @@ test('a pairing says what is missing before anything is sent', () => {
   assert.match(H.lacks('House', ' ', '12345678'), /address/);
   assert.match(H.lacks('House', 'x', '1234 567'), /8 digits/);
   assert.equal(H.lacks('House', '192.168.1.20', '1234 5678'), '');
+  assert.equal(H.lacks('House ', '100.64.0.9', ' ', ['House']), '', 'a paired radio gets a new address without a code');
+  assert.match(H.lacks('Cabin', '100.64.0.9', '', ['House']), /8 digits/);
+  assert.match(H.lacks('House', '100.64.0.9', '1234', ['House']), /8 digits/);
+});
+test('a paired radio is given its new address, and the page says so', async () => {
+  const el = () => ({ value: '', textContent: '', append() {}, replaceChildren() {}, setAttribute() {}, addEventListener() {} });
+  const els = {}, calls = [], get = id => (els[id] = els[id] || el());
+  const ui = H.setup({ getElementById: get, createElement: el }, { invoke: (cmd, args) => { calls.push([cmd, args]); return Promise.resolve(['House']); } }, () => null);
+  await new Promise(r => setImmediate(r));
+  Object.assign(get('home-name'), { value: 'House' });
+  Object.assign(get('home-address'), { value: ' 100.64.0.9 ' });
+  await ui.add();
+  assert.deepEqual(calls.at(-1), ['home_pair', { name: 'House', address: '100.64.0.9', code: '' }]);
+  assert.match(get('home-text').textContent, /^Saved\./);
+  get('home-code').value = '1234 5678';
+  await ui.add();
+  assert.match(get('home-text').textContent, /^Paired\./);
 });
 test('each row that sends by itself has its words at both ends, by the settings table\'s own name', () => {
   const { AT_HOME } = require('../link.js'), { ROWS } = require('../remote-ui.js'), fs = require('node:fs'), path = require('node:path');
