@@ -4,6 +4,8 @@ Usage: LINK_PORT=<the radio's USB serial port> link.py step N | ptt SECONDS STEP
        | get ITEM | setstep ITEM STEPS | set ITEM VALUE
 The link's PTT drops on the radio within 1 s if the repeats stop (PTT_TIMEOUT_MS), so a crash here unkeys.
 PTT is capped at 50 s. Every exit sends PTT off and BYE.
+The SWR (tools/swr_rule.py) is read from METERS while keyed: one at the rule's limit ends the hold at once, and the
+hold goes on past 3 s only when the SWR read by then, at 2 W shown or more, is under 1.5.
 ptt keys only when the radio's STATE, read just before, gives a step in use no higher than STEP (an image with the
 tuner floor drives a low step at the floor while its Low power row is off), and its Power in watts row is at
 steps (in watts, STATE still gives a step the drive doesn't follow). While keyed, a step in use over STEP,
@@ -13,7 +15,7 @@ A PTT_STATE off during the hold (a refusal or a trip) ends the hold at once.
 Exit: 0 done; 3 the radio reported PTT off during the hold, or in the closing drain for a reason other than
 as asked or the link closed; 4 no PTT_STATE answered the PTT request;
 5 the port closed; 7 not keyed: the step in use over STEP or not read, Power in watts on or not read, or no METERS;
-8 the hold ended for the step in use or the forward watts; 6 stopped by SIGTERM or SIGHUP (PTT off sent as on every exit);
+8 the hold ended for the step in use, the forward watts or the SWR; 6 stopped by SIGTERM or SIGHUP (PTT off sent as on every exit);
 anything else a usage error or no HELLO_ACK."""
 import contextlib
 import os
@@ -30,6 +32,7 @@ from pmr171 import oproto as o  # noqa: E402
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import steplimit  # noqa: E402
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+import swr_rule as rule  # noqa: E402
 import testguard  # noqa: E402
 
 PTT_CAP = 50.0
@@ -163,11 +166,11 @@ class Link:
 
     def hold(self, secs, hz, step):
         """Repeat PTT on every PTT_REPEAT_MS for secs; stop at once on a PTT_STATE off, a step in use over step, or
-        more forward power than step may show. Returns the exit code."""
+        more forward power than step may show, or an SWR the rule doesn't let go on. Returns the exit code."""
         secs = min(secs, PTT_CAP)
         t0 = self.t_ptt = time.monotonic()
         print("PTT on %.1f s at %s UTC" % (secs, utc()), flush=True)
-        keyed_at, t_meters = None, t0
+        keyed_at, t_meters, meter = None, t0, rule.KeyUp()
         while time.monotonic() - t0 < secs:
             self.send(o.T.PTT, {"on": 1})
             sent = time.monotonic()
@@ -177,11 +180,20 @@ class Link:
                 why = None
                 if m and m[0] == o.T.METERS:
                     t_meters = time.monotonic()
-                    why = steplimit.over(hz, step, shown_w=o.decode_payload(o.T.METERS, m[2])["fwd_dw"] / 10.0)
+                    f = o.decode_payload(o.T.METERS, m[2])
+                    watts, swr = f["fwd_dw"] / 10.0, f["swr_x100"] / 100.0 or None
+                    why = steplimit.over(hz, step, shown_w=watts)
+                    if why is None and keyed_at is not None:
+                        since = t_meters - t0 - keyed_at
+                        most = rule.over(swr, watts, since)
+                        why = "SWR %.2f at %.1f W, over this script's limit of %g" % (swr, watts, most) if most else None
+                        meter.take(swr, watts, since)
                 elif m and m[0] == o.T.STATE:
                     used = o.decode_payload(o.T.STATE, m[2]).get("power_step")
                     if not used or used > step:
                         why = "the step in use is %s, not %d or lower" % (used, step)
+                if why is None and time.monotonic() - t0 >= rule.SHORT_S and meter.reading() is None:
+                    why = "no SWR read at %g W or more in the first %g s" % (rule.MIN_W, rule.SHORT_S)
                 if why is None and time.monotonic() - t_meters > METERS_GAP_S:
                     why = "no METERS for %.1f s: the forward power is not known" % METERS_GAP_S
                 if why:
@@ -203,6 +215,8 @@ class Link:
             print("no PTT_STATE answered the PTT request in %.1f s: no key-up reported" % (time.monotonic() - t0),
                   flush=True)
             return EXIT_NO_REPLY
+        if meter.reading() is not None:
+            print("SWR while keyed %.2f at %.1f W" % (meter.reading(), meter.watts), flush=True)
         print("PTT off after %.1f s (keyed at %.3f s)" % (time.monotonic() - t0, keyed_at), flush=True)
         return 0
 

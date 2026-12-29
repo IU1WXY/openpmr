@@ -38,7 +38,7 @@ class FakeRadio:
         self.on_ptt, self.seq, self.got, self.timed = on_ptt, 0, [], []
         self.t_first, self.off_reason = None, 0
         self.kept, self.floor, self.low, self.hz, self.flags = 19, 0, None, 7165000, 0
-        self.watts = None
+        self.watts, self.swr_x100 = None, 0
         self.steps_known, self.meters, self.fwd_dw, self.sub, self.t_m, self.stick = True, True, 0, False, 0, False
         self.stop = threading.Event()
         self.th = threading.Thread(target=self.loop, daemon=True)
@@ -86,7 +86,7 @@ class FakeRadio:
             if self.sub and self.meters and time.monotonic() - self.t_m > 0.05:
                 self.t_m = time.monotonic()
                 self.reply(self.frame(o.T.METERS, {"signal_dbm_x10": 0, "fwd_dw": self.fwd_dw if self.ptt_ons() else 0,
-                                                   "swr_x100": 0, "battery_mv": 8000, "pa_temp_x10": 300}))
+                                                   "swr_x100": self.swr_x100, "battery_mv": 8000, "pa_temp_x10": 300}))
             r, _, _ = select.select([self.master], [], [], 0.01)
             if not r:
                 continue
@@ -241,7 +241,7 @@ def setup_table(monkeypatch, tmp_path, ptt_result, keyups_after):
     fake_low(monkeypatch)
     monkeypatch.setenv("STEPTABLE_LOG", str(tmp_path / "steptable.log"))
     idle = dict(keyups=41, t_un=30, flags=0)        # at the start and just before the key-up
-    reads = iter([idle, idle, dict(keyups=keyups_after, tx_hz=7165000, keyed_ms=4900, fwd=1.0, rev=0.004, swr=1.14,
+    reads = iter([idle, idle, dict(keyups=keyups_after, tx_hz=7165000, keyed_ms=2600, fwd=1.0, rev=0.004, swr=1.14,
                                    step=19, flags=0, t_key=30, t_peak=33, t_un=31, scale=1.0)])
     monkeypatch.setattr(st, "txlast", lambda *a: next(reads))
 
@@ -276,7 +276,7 @@ def test_table_keyed_record(monkeypatch, tmp_path):
     st.main(["steptable.py", "--owner-watching", "7165000", "19"])
     log = (tmp_path / "steptable.log").read_text()
     assert "  | PTT_STATE on reason 0 (as asked)" in log and "NO key-up" not in log
-    assert "step 19: keyed 4900 ms" in log and log.rstrip().endswith("band done")
+    assert "step 19: keyed 2600 ms" in log and log.rstrip().endswith("band done")
 
 
 def test_table_link_hang_logged(monkeypatch, tmp_path):
@@ -348,7 +348,9 @@ def table(monkeypatch, tmp_path, steps, freq=7165000, ptt=None, over=None, key_s
                       "'power_step': %d}\n" % (freq, freq, s["step"])
         s["keyed"].append(s["step"])
         s["keyups"] += 1
-        clock.now += key_s
+        s["secs"] = args[1]
+        s.setdefault("held", []).append(args[1])
+        clock.now += args[1]
         assert args[2] == s["step"], "link.py was not told the step"
         why = watch()
         if why:
@@ -362,7 +364,7 @@ def table(monkeypatch, tmp_path, steps, freq=7165000, ptt=None, over=None, key_s
             return None
         if not s["keyed"]:
             return dict(keyups=s["keyups"], t_un=30, flags=s["flags"])
-        rec = dict(keyups=s["keyups"], tx_hz=freq, keyed_ms=key_s * 1000 - 100, fwd=1.0, rev=0.004, swr=1.14,
+        rec = dict(keyups=s["keyups"], tx_hz=freq, keyed_ms=s["secs"] * 1000 - 100, fwd=1.0, rev=0.004, swr=1.14,
                    step=s["step"], flags=s["flags"], t_key=30, t_peak=33, t_un=31, scale=1.0)
         rec.update((over or {}).get(s["step"], {}))
         return rec
@@ -381,6 +383,7 @@ def table(monkeypatch, tmp_path, steps, freq=7165000, ptt=None, over=None, key_s
     except SystemExit as e:
         code = e.code
     logf = tmp_path / "steptable.log"
+    clock.held = s.get("held", [])
     return code, s["keyed"], logf.read_text() if logf.exists() else "", clock
 
 
@@ -687,3 +690,44 @@ def test_trip_reasons_are_the_firmwares():
     body = head[head.index("TXPR_OK = 0"):head.index("TXPR_REASON_COUNT\n")]
     names = [ln.split(",")[0].split("=")[0].strip()[5:] for ln in body.splitlines() if ln.strip().startswith("TXPR_")]
     assert ("none",) + tuple(names[1:]) == st.TRIP_REASONS
+
+
+# --- own-tx-6: the SWR rule (tools/swr_rule.py) in link.py's hold and the step table
+def swr_radio(radio, fwd_dw, swr_x100):
+    rd = radio(lambda n, dt, r: r.reply(r.ptt_state(1)) if n == 1 else None)
+    rd.fwd_dw, rd.swr_x100 = fwd_dw, swr_x100
+    return rd
+
+
+@pytest.mark.parametrize("fwd_dw,swr,ends", [
+    (25, 149, None), (25, 150, "SWR 1.50 at 2.5 W, over this script's limit of 1.5"), (25, 151, "SWR 1.51 at 2.5 W, over this script's limit of 1.5"),
+    (25, 199, "SWR 1.99 at 2.5 W, over this script's limit of 1.5"), (15, 199, None), (15, 200, "SWR 2.00 at 1.5 W, over this script's limit of 2")])
+def test_link_hold_ends_at_the_rules_limit(radio, fwd_dw, swr, ends):
+    rd = swr_radio(radio, fwd_dw, swr)
+    code, out, took = run_link(rd.port, "ptt", 1.5, 19)
+    if ends:
+        assert code == 8 and "hold ended at" in out and ends in out and "SWR while keyed" not in out, out
+    else:
+        assert code == 0 and ("SWR while keyed 1.49 at 2.5 W" in out) == (swr == 149), out
+
+
+@pytest.mark.parametrize("fwd_dw,swr", [(5, 100), (25, 0)])
+def test_link_hold_past_3_s_needs_a_reading(radio, fwd_dw, swr):
+    """1.00 at 0.5 W is what the radio shows for any load, and 0 is none at all."""
+    rd = swr_radio(radio, fwd_dw, swr)
+    code, out, took = run_link(rd.port, "ptt", 5.0, 19)
+    assert code == 8 and "no SWR read at 2 W or more in the first 3 s" in out and took < 4.5, out
+
+
+def test_link_hold_goes_on_with_a_reading(radio):
+    rd = swr_radio(radio, 25, 120)
+    code, out, took = run_link(rd.port, "ptt", 3.6, 19)
+    assert code == 0 and "PTT off after 3." in out and "SWR while keyed 1.20 at 2.5 W" in out, out
+
+
+@pytest.mark.parametrize("said,owner_s,held", [
+    ("SWR while keyed 1.49 at 2.5 W", 0, [2.7, 5]), ("SWR while keyed 1.50 at 2.5 W", 0, [2.7, 2.7]),
+    ("SWR while keyed 1.00 at 0.5 W", 0, [2.7, 2.7]), ("", 0, [2.7, 2.7]), ("SWR while keyed 1.20 at 2.5 W", 130, [2.7, 2.7])])
+def test_table_full_time_only_on_a_reading_that_stands(monkeypatch, tmp_path, said, owner_s, held):
+    code, keyed, log, clock = table(monkeypatch, tmp_path, [19, 20], gap_s=35 + owner_s, ptt=lambda n: (0, CLEAN + said + "\n"))
+    assert code == 0 and keyed == [19, 20] and clock.held == held, log
