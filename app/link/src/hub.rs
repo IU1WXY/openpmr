@@ -180,6 +180,9 @@ const EXCUSES: usize = 2;
 const ROW_ONCE: Duration = Duration::from_secs(5);
 /// The settings row "Mode": STATE shows it too, so a device's change of mode is told from a hand there.
 const MODE_ROW: u16 = 4145;
+/// The rows of the radio's own clock: hour, minute, second (web/settings-table.js). It pushes them as the time goes, the
+/// second once a second, with nobody there.
+const CLOCK_ROWS: std::ops::RangeInclusive<u16> = 4123..=4125;
 /// The radio's STATE this soon after a paired device's own change may still be that change settling.
 const SETTLE: Duration = Duration::from_millis(1000);
 /// How far a mode change alone may move the frequency shown (CW's pitch).
@@ -886,8 +889,12 @@ impl Inner {
         }
         yes
     }
-    /// A row the radio says was changed, while a paired device's change settles: that change may have moved it, once.
+    /// A row the radio says was changed. The clock's are nobody's hand. While a paired device's change settles, that change
+    /// may have moved a row, once.
     fn row_by_hand(&mut self, row: u16, now: Instant) -> bool {
+        if CLOCK_ROWS.contains(&row) {
+            return false;
+        }
         if self.moved.is_empty() {
             return true;
         }

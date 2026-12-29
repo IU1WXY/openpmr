@@ -166,6 +166,34 @@ fn a_hand_shows_under_a_stream_of_the_devices_changes() {
     }
 }
 
+/// The real radio pushes its clock's rows as the time goes, the second once a second. Taken for a hand, no device ever tuned.
+#[test]
+fn the_radios_clock_is_no_hand() {
+    let pushed = |row: u16, v: u8| [&row.to_le_bytes()[..], &[3, v, 0, 0, 0]].concat();
+    let table = include_str!("../../../web/settings-table.js");
+    for (row, name) in [(4123, "Time: hour"), (4124, "Time: minute"), (4125, "Time: second")] {
+        assert!(table.lines().any(|l| l.trim_start().starts_with(&format!("[{row},")) && l.contains(name)), "{name} is row {row}");
+    }
+    let d = Desk::new();
+    for i in 0..10u8 {
+        d.push(t::SETTING, &pushed(4125, i));
+        d.later(Duration::from_millis(500));
+    }
+    d.dev(t::CONTROL, &[1]);
+    assert!(d.holds(), "nobody was at the radio: the device gets control");
+    for row in [4123, 4124, 4125, 4125] {
+        d.push(t::SETTING, &pushed(row, 7));
+        assert!(d.holds(), "row {row}");
+    }
+    for row in [4122, 4126] {
+        let d = Desk::new();
+        d.dev(t::CONTROL, &[1]);
+        assert!(d.holds());
+        d.push(t::SETTING, &pushed(row, 7));
+        assert!(!d.holds(), "row {row} was turned by somebody");
+    }
+}
+
 #[test]
 fn a_dial_that_moves_after_a_mode_is_no_hand_twice_a_second_at_most() {
     let d = Desk::new();
