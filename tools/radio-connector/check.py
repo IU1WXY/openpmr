@@ -17,7 +17,9 @@
 
 The answer at the end is 0 when nothing is wrong, 1 when something is, 2 when there was no radio to check, and 3 when somebody
 used the radio during --listen-only: then it stops, and leaves the radio as that person set it.
-It can't see what your radio does, only what your connector says of it. And it can't put the computer to sleep: hold the button,
+It can't see what your radio does, only what your connector says of it. After each ending that --send tries, it starts your
+connector again and asks that one. If yours ends a sending when it starts, it looks right here and isn't: after a logout nobody
+starts it. So watch the radio: it must be quiet at once, not when the connector comes back. And it can't put the computer to sleep: hold the button,
 close the lid, and see that the radio is quiet before the screen is dark, and that nothing sends when it wakes up."""
 import argparse
 import atexit
@@ -554,8 +556,11 @@ class Check:
         a = c.ask(type="set", control="no-such-control", value=1)
         self.say(a and a["type"] == "refused", "it refuses a control it doesn't have", "it doesn't refuse a control that doesn't exist")
         if "send" not in self.can and not self.band:
-            a = c.ask(type="send", press=1, on=True)
-            self.say(a and a["type"] == "refused" and not c.sending(True, 1, t), "it refuses to send", "it says it can't send, but doesn't refuse to")
+            if self.send:                       # a wrong one would key a real radio
+                a = c.ask(type="send", press=1, on=True)
+                self.say(a and a["type"] == "refused" and not c.sending(True, 1, t), "it refuses to send", "it says it can't send, but doesn't refuse to")
+            else:
+                self.skip("that it refuses to send, as it says: not checked. --send tries it")
         t = time.monotonic()
         c.say(type="stop")
         self.say(c.sending(False, 1.5, t), "Stop is answered, also when nothing is being sent", "Stop must always be answered with a state, within 1.5 s")
@@ -713,7 +718,7 @@ class Check:
     def junk(self):
         c = self.c
         for data in (b"\n", b"hello?\n", b'{"type": "tune", \n', b"[1, 2]\n", b"17\n", b"null\n", b"\xff\xfe\x00\n", b'{"type": 5, "id": "x"}\n', b'{"type": ["tune"]}\n', b'{"type": "tune", "hz": NaN}\n',
-                     b"[" * 50000 + b"\n", b'{"type": "tune", "pad": "' + b"x" * 300000 + b'"}\n', b'{"type": "send", "press": "x", "on": 1}\n', b'{"type": "want", "list": 3}\n', b'{"type": "hello"}\n'):
+                     b"[" * 50000 + b"\n", b'{"type": "tune", "pad": "' + b"x" * 300000 + b'"}\n', b'{"type": "want", "list": 3}\n', b'{"type": "hello"}\n', *((b'{"type": "send", "press": "x", "on": 1}\n',) if self.send else ())):
             c.raw(data)
         a = c.ask(type="ping")
         if not self.say(a and a["type"] == "done", "junk doesn't stop it", "after a few lines of junk it doesn't answer any more" + self.last_words(c)):
@@ -952,6 +957,9 @@ class Check:
 
         for how, what in (("close", "Dashboard goes away"), ("kill", "the connector itself is killed"),
                           ("logout", "a logout ends it and all it started at once"), ("oom", "memory runs out and the system kills it whole")):
+            if how in ("logout", "oom") and not os.path.isdir("/proc"):
+                self.skip(f"when {what}: not checked, since the programs it started can't be found on this system")
+                continue
             c = self.start()
             c.wait(lambda m: m.get("type") == "radio", 10)
             if "tune" in self.can:
@@ -970,6 +978,9 @@ class Check:
             again.end()
             if how == "oom" and not c.unit and on and code is not None and not left and s and s["sending"]:
                 self.skip(f"when {what}, the radio goes on sending: no program is left to end it, only the radio's own transmit timer. Set that timer")
+                continue
+            if on and code is not None and not left and quiet and took > 3:
+                self.skip(f"when {what}: its last program ended only after {took:.1f} s. Watch the radio: it must be quiet within 1 s, or in the time that the radio itself guarantees")
                 continue
             self.say(on and code is not None and not left and quiet, f"nothing is left sending when {what} (the last program ended after {took:.1f} s)",
                      f"when {what} while it sends: " + ("it couldn't be started to try" if not on else "it goes on running" if code is None or left else "the radio is still sending" + (". Its guard belongs in a unit of its own" if how == "oom" else "")))

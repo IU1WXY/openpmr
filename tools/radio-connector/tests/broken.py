@@ -123,6 +123,7 @@ ROWS = [
     (U, "a guard that never ends", [("    end, line = time.monotonic() + 10, None\n", "    end, line = time.monotonic() + 10, None\n    time.sleep(100)\n")]),
     (G, "nothing changed", []),
     (G, "nobody ends a rigctl that hangs", [("            self.keep()\n", "")]),
+    (G, "no radio where the system refuses pidfd_open", [("        except (AttributeError, OSError):", "        except AttributeError:")]),
     (G, "rigctl is ended before the guard is done with it", [("KEEP = 12 ", "KEEP = 0 ")]),
     (C, "nothing changed", []),
     (C, "out of memory takes the guard's unit too", [('if how == "logout" else {self.unit}', "")]),

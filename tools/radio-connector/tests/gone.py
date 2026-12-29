@@ -52,8 +52,8 @@ def none_left(find, seconds):
     return left
 
 
-def one(about, listen, how):
-    c = check.Talk(FOLDER, about, {"model": "1"}, listen=listen)
+def one(about, listen, how, folder=FOLDER, what=""):
+    c = check.Talk(folder, about, {"model": "1"}, listen=listen)
     there = c.wait(lambda m: m.get("type") == "state" and m["hz"], 20)
     n, t = len(c.left()), time.monotonic()
     if how == "bye":
@@ -70,7 +70,7 @@ def one(about, listen, how):
     def said():
         c.err.seek(0)
         return c.err.read()[-200:].decode(errors="replace").strip()
-    say(bool(there) and n > 1 and not early and not left, f"{'only listening' if listen else 'may send'}, {how}: "
+    say(bool(there) and n > 1 and not early and not left, f"{'only listening' if listen else 'may send'}, {how}{what}: "
         + ("" if there else f"it named no frequency ({c.p.poll()}, {said()}); ") + f"of {n} programs " + (f"{len(left)} left" if left else f"nothing left after {time.monotonic() - t:.1f} s") + (", but rigctl was ended while a guard may need it" if early else ""))
     for pid in left:
         os.kill(pid, signal.SIGKILL)
@@ -88,6 +88,15 @@ def main():
             about = json.load(f)
         check.units()                               # tried once, before the threads
         work = [threading.Thread(target=one, args=(about, listen, how)) for listen in (True, False) for how in ("killed", "logout", "oom", "bye")]
+        # a system that has no pidfd_open, or says no to it (Linux before 5.3, some sandboxes): no keeper, but a radio all the same
+        for n, (what, instead) in enumerate(((", pidfd_open refused", "def no(*_):\n    raise PermissionError(1, 'no')\nos.pidfd_open = no\n"), (", no pidfd_open", "del os.pidfd_open\n"))):
+            copy = shutil.copytree(FOLDER, f"{d}/{n}")
+            with open(f"{copy}/connector.py") as f:
+                s = f.read()
+            assert s.count("\nimport os\n") == 1
+            with open(f"{copy}/connector.py", "w") as f:
+                f.write(s.replace("\nimport os\n", "\nimport os\n" + instead))
+            work += [threading.Thread(target=one, args=(about, listen, "bye", copy, what)) for listen in (True, False)]
         for w in work:
             w.start()
         for w in work:

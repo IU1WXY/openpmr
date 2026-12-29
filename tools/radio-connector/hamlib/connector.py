@@ -8,8 +8,10 @@ Four parts, so that a slow radio never holds up Stop longer than one question:
   the guard       a second small program that ends the sending if this one is killed (Hamlib itself doesn't: a radio keyed by a
                   program that then goes away stays keyed; tried with Hamlib 4.7.2). It has a systemd unit of its own, so it lives
                   on when memory runs out and the system kills everything in this program's unit
-  the keeper      one more, for each rigctl: it ends that when it outlives this program. Hamlib 4.7.2's goes round and round at
-                  full speed when the radio's port has gone, and then heeds neither the end of its input nor SIGTERM
+  the keeper      one more, for each rigctl: it ends that when it outlives this program. When the radio's port has gone, a rigctl
+                  can go round and round at full speed, and then it heeds neither the end of its input nor SIGTERM. Seen with
+                  Hamlib 4.7.2 (the PMR-171 and the FT-817) and a 5.0.0~git (the FT-817). A rigctld does the same with both,
+                  and has no keeper: whoever starts one has to end it
 
 Words on its command line, for a radio that is only listened to, and for a Dashboard far away:
   --listen-only     it can't send, whatever it is told: no Sender and no guard run, and Line.put lets only LISTENS through
@@ -127,9 +129,10 @@ class Line:
 
     def keep(self):
         """Starts the keeper of this rigctl. Its input ends when this program does, however that happens."""
-        if not hasattr(os, "pidfd_open"):       # Linux only
+        try:
+            fd = os.pidfd_open(self.p.pid)      # it stands for this one program, also when the number is given out again
+        except (AttributeError, OSError):       # not Linux, or one older than 5.3, or a sandbox that says no: no keeper, but a radio
             return
-        fd = os.pidfd_open(self.p.pid)          # it stands for this one program, also when the number is given out again
         was = signal.pthread_sigmask(signal.SIG_BLOCK, ENDS)
         try:
             self.keeper = subprocess.Popen([sys.executable, "-I", os.path.abspath(__file__), "--keeper", str(fd)], stdin=subprocess.PIPE,
@@ -675,7 +678,8 @@ class App:
 def guard(settings, memory, into, out):
     """Reads 1 (keyed) and 0 (quiet) from the connector. When that ends while the radio is keyed, it is made quiet from here:
     first through the rigctl that is still running, since a new one can take seconds to open the radio. A logout ends every
-    program at once; this one ignores that, and ends by itself 10 seconds after the connector at the latest."""
+    program at once; this one ignores that. It starts no new try 10 seconds after the connector has gone; with a Hamlib that never
+    answers, the last one takes 15 more. A program that uses the radio by then has its sending ended too."""
     for s in ENDS:
         signal.signal(s, signal.SIG_IGN)
     signal.pthread_sigmask(signal.SIG_UNBLOCK, ENDS)
