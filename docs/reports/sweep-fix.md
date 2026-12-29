@@ -1,79 +1,71 @@
 # sweep-fix: the SWR sweep as the stock's
 
-29 Dec 2026, branch `sweep-fix` from ebec911f7. Host tests only: no radio, nothing keyed. An independent transmit review comes before the merge.
+29 Dec 2026, branch `sweep-fix` (#526) from ebec911f7, master 911b0d812 merged in (docs only, no conflict). Host tests only: no radio, nothing keyed. An independent transmit review comes before the merge.
 
-## 1. The cause: proved in the code, likely in the chip
+## 1. The cause, and the wait
 
-- **Ours, before (high).** A keyed move (`txc_retune`) wrote the Si5351 and the BK4819's 0x38 and 0x39, nothing else.
-- **The stock (high; its V3.7.2 image read again today).** Its frequency write 0x0805f580 ends in a call to its transmit-on 0x0805f4ec, on every path: 0x37 0x1D0F, 0x52 0x028F, 0x30 0, 0x40, 0x43, 150 ms, 0x30 0xC0FA. Its dial update (0x08051174) passes the TX state to the frequency set (0x08046fd4), which returns early only when the frequency is the same. So the stock goes off the air for about 150 ms at a keyed move of the dial. That its sweep's points take the same way is not read here: another job reads the stock's sweep.
-- **The chip.** Public BK4819 drivers name 0x30's bit 15 the VCO calibration's enable (`bk4819-regs.h` in egzumer/uv-k5-firmware-custom). Its spectrum page writes 0x38/0x39 and then 0x30 to 0 and back at each step (`app/spectrum.c`, `SetF`). DualTachyon/uv-k5-firmware does the same at a key-up (`BK4819_TxOn_Beep`).
-- **Why that gives a flat curve.** On HF the Si5351 stays at the TX IF, so only the BK4819 moves the carrier. If it keeps its old frequency, every point measures the first one. The counts of 29 Dec fit: no change over a band beyond noise and a slow drift.
-- **Not proved:** that this chip really stays put without the 0x30 cycle. A radio settles it (section 7).
+- **Ours, before (high).** A keyed move wrote the Si5351 and the BK4819's 0x38 and 0x39, nothing else. The stock never moves without its transmit-on after them (0x30 to 0 and back; `stock-sweep.md` section 1, on its own branch). On HF only the BK4819 moves the carrier, so ours most likely stayed on the first point. **Not proved** on a radio.
+- **The wait is 150 microseconds (high; read a second time, by itself).** V3.7.2's transmit-on calls `0x08093c88` with 150 at `0x0805f52a`. That routine counts n times the word at `0x24079198` on SysTick. The word's one writer is `0x08093c68`, called at `0x0802fd40` with 400, and it sets SysTick to the processor clock (its control's bit 2). PLL1 is 16 MHz / 8 x 400 / 2 = 400 MHz, undivided. The millisecond routine `0x08093cc8` is the same one with 1000, n times; the transmit-on doesn't call it. V3.7.7 calls the same kind of routine with 150 (`0x0805f678`) and, in FM by the chip, 200 (`0x0805f6b6`).
 
-## 2. The move
+## 2. The move (6526c70b8)
 
-- `txc_retune`: 0x30 0 first, the Si5351, 0x38/0x39, then the stock's transmit-on. The stock switches off after the words; ours before them, so nothing goes out between two frequencies. 0x36 isn't written: the stock skips it unchanged.
-- The glue takes the I/Q drive to 0, waits 2 ms for the sound under way, runs the list, waits 10 ms after 0x30's last write, then gives the same drive back. The 10 ms is what a public driver waits before its PA; the chip's lock time is not known.
-- Every keyed move gets it, as the stock's do: the knob, a program and the app too. The time off the air is one constant, `TXC_MOVE_OFF_MS` (150 ms, the stock's; FM by the chip `TXC_MOVE_OFF_FM_MS`, 200). The public drivers wait nothing between 0x30's 0 and its TX value, so less may do: not known until a radio run. About 162 ms off the air a move, about 212 ms in FM made by the chip.
-- A write that finds the bus busy is tried up to 50 times, 1 ms apart. One that never goes out leaves the drive at 0, and the caller unkeys as before. Before, one busy try ended the transmission.
+- 0x30 to 0, the Si5351, 0x38/0x39, then the stock's transmit-on with 150 µs (`TXC_MOVE_OFF_US`; FM by the chip 200). Every keyed move: knob, program, app, sweep.
+- The I/Q drive is 0 around it. **Before: 2 ms**, because sound already made is up to two blocks from the converter (1.33 ms) and `HAL_Delay` counts whole ms. **After: nothing** (it was 10 ms): the stock waits nothing there, and the returned drive reaches the converter 0.7 to 1.3 ms later by itself. The chip's lock time is not known.
+- About 3 to 4 ms without drive a move by these figures, plus the bus writes. It was about 162 ms.
+- The main loop stands still for it, so no protection acts in it, and no drive goes out. A write that never goes out leaves the drive at 0 and the caller unkeys.
 
-## 3. Protections: what is looser, and what isn't
+## 3. The whole band, whatever the SWR (370cc3115, 088d0ff63)
 
-- **Looser: the set power no longer holds the sweep.** It goes to its own step, about 5 W, with 1 W or step 1 set, and with Low power on. The brief asks for it; the stock and our own tune do the same.
-- **Looser: with Watt protection under the tune's watts** the sweep used to stay at step 1. Now it takes the highest step whose watts, by the built-in table and the user's own, are at or under the protection.
-- **Looser: the no-power guard** doesn't count reads in the 10 ms after a move's drive is back. The SWR and watt trips count every read.
-- **More power than before on 30, 15, 12 and 10 m:** up to about 5 W, from step 1.
-- **The gap:** the main loop stands still for it, as at a key-up, so no protection acts in those 162 ms, and no power goes out in them. The TX timer counts the gap as keyed.
-- Unchanged: TX lock, the TX range, split, the trip at 10, PA heat and the duty cap (they still hold the step), supply, the 10 and 6 m stray-signal row, and any key or PTT ending it. The trip needs 25 results in a row or its weighted time; with fewer results a second the count takes longer, so the time acts first.
+- **Aram's reason, answered.** The trip in a sweep over step 1 was our own reviewer's finding and the coordinator's decision (`sweep-power-2`, 24 Dec), not a request in #407; no word on the sweep is in Aram's reviews there. Aram's recorded point (on #160 and #166) is that a higher step with the trip held needs the keyed time looked at, about 26 s then. The answer is the limit below, so it doesn't stand against this.
+- **The trip is off during a sweep of one pass** (`swr_scan`), only while the sweep's own carrier is up (`Pmr171SwrSweep_Scan` asks `ts.tune`), so it is back at once however the sweep ends.
+- **Two limits of its own.** Power: any level but the sweep's own ends it, checked every pass. Time: 6 s keyed (`SWS_PASS_MS`), then "Took too long: sweep ended".
+- **A live sweep keeps the trip** at 10:1 over the lowest step: it has no end of its own.
+- Unchanged: heat, supply, the TX timer, TX lock, the TX range, the watt limit, split, any key or PTT, a failed move.
+- Over 10 reads ">10" and draws along the top. A point with too little forward but real reflected power is over 10, not unread. Reflected power that reads also stops the climb.
+- A flat curve is drawn too; the head says "not trusted" and the bottom line "SWR doesn't change: curve not trusted". No line of advice (the owner, 29 Dec).
 
-## 4. The sweep
+### What the PA sees at worst
+- **By the code:** into an open or a short, at most the step for about 5 W, for 6 s at most (about 3 s expected), after the climb from step 1.
+- **Known:** nearly all of that power comes back, and what the PA draws turns to heat. The PA is an RD06HHF1 driving two RD15HVF1. Their datasheets give 48 W of dissipation each for the RD15HVF1 at a 25 °C case and survival of a 20:1 load at 15 W and 15.2 V (`pa-study.md` section 3). The most a whole radio drew in the key-ups logged at 12.0 V is 2.8 A, 34 W, or about 200 J in 6 s. In the sweeps of 29 Dec (about 5 to 6 s keyed, SWR about 2.6 as shown) the PA read 24 to 25 °C (160 m's record; the others not looked at). By its code the stock sweeps at full drive with its trip skipped, about 4.3 s.
+- **Not known:** the current at the 5 W step into an open or a short, the drain voltage then, whether a true open is worse than 20:1, and how far the sensor lags the transistor. Aram's bench supply and a deliberate mismatch at step 1, then up, would settle it.
 
-- **Not settled:** the points, the time at each and the power wait for the stock's sweep to be read (the coordinator, 29 Dec, 18:48 UTC). What follows is what is built.
-- 25 points, both edges. More power only at the first point, a step at a time until forward reads 0.25 W, then the power stays.
-- **Time:** about 7 s a band, a sum and not a measurement: 87 ms a point in the runs of 29 Dec, plus 162 ms, times 25, plus about 0.8 s of climb.
-- **Power:** the tune's step where one is measured (4.0 to 5.3 W by the table). Elsewhere the highest step the watts table gives 5.0 W or less for, passing over a step inside a stray-signal range. On power range 1 that puts 10 m at step 10, under its range from 29.0 MHz.
-- On power range 0 the table's 30, 15, 12 and 10 m rows are worked out from range 1, not measured: a few tenths of a dB to about 1 dB more may come out there. The climb stops at the first step that reads 0.25 W.
+## 4. Time and points
 
-## 5. The least honest forward
+- 25 points, both edges. One result a point, a whole average of 5 reads all begun after the move and its 10 ms settle: as many reads as the stock's.
+- One is enough by the runs of 29 Dec: in all five that could show it, the first result after a power step (counts up by a quarter to a half) was within 3 % of the later mean, and never more than 1 % under it. After a move the drive comes from 0, which those runs don't show.
+- **Keyed 2.3 s with no climb, 3.1 s with the longest climb seen (11 steps),** plus the key-up's 0.15 s: under the stock's 4.2 to 4.5 s. From a model at the pace of 29 Dec (84 to 87 ms a point), not timed.
 
-The reflected detector never rests at 0, and that rest makes a good load look worse the lower forward is. What counts is the rest's share of forward, not a fixed number of watts.
+## 5. Power, the least forward, the flat guard
 
-| Forward over the rest | A good load reads at most |
-|---|---|
-| 7 times or more | 1.58 (engine test, 5886 runs), 1.64 with each count's rounding |
-| 0.15 W with a rest near 0.05 W | up to 3.0 |
+As before (05854022b, ed2222d7d): about 5 W by itself, whatever is set, held by Watt protection and a hot PA. The least honest forward is 7 times the reflected reading at rest, held between 0.15 and 0.25 W; a good load then reads 1.64 at most. The flat guard needs a band 2 % wide, every point over 1.80 and five parts within 6 %. The no-power guard passes over reads in the 10 ms after a move.
 
-So the least is now 7 times the reflected reading in receive, held between 0.15 and 0.25 W. It is never stricter than before. At that least a true 3 still reads clearly over a true 2, and a true 1.5 can't be told from 1.0, as at 0.25 W. The counts of 29 Dec on 160, 80 and 40 m are over it.
+## 6. The built-in tuner: not taken out of line
 
-## 6. The guard against this fault
+The stock bypasses its tuner before a sweep. **Ours doesn't:** with the tuner on, its match stays in and the sweep reads the antenna through it. No relay moves during a sweep. Not built here for want of calls; the manual says to turn the tuner off. See Next.
 
-"SWR doesn't change: curve not trusted" and no curve, when all hold: a finished sweep of a band at least 2 % wide, every point read with forward 7 times the rest or more, no point under 1.80, and the means of the five parts of the band within 6 %. A good load reads 1.64 at most, so it can't set it off: tested over 5886 rests and powers. A resistive 100 ohm load, or an antenna behind a very lossy line, can. 60, 30, 17 and 12 m are too narrow to judge.
+## 7. Tests
 
-## 7. What the radio run must show
+On 088d0ff63: `test_swrsweep` (12894 checks), `test_tuneoff`, `test_txc_glue`, `test_vu70g`, `test_vu70g2`, `test_txcarrier`: all pass. On 370cc3115: 23 binaries, 21 pass; `test_vu70g` and `test_vu70g2` failed one check each time and pass now (below). `test_tuner_glue`, `test_meters_glue` and `test_txprotect` passed just before 370cc3115 was committed.
 
-1. 40 m, then 80 m, power at step 1: one press of MENU. Forward and reflected counts change from point to point well beyond 7 counts, and the dip is where the antenna has it.
-2. The same sweep twice gives the same curve.
-3. The cause itself, with no second receiver: sweep, then unkey and key TUNE at the first, a middle and the last frequency. Each point's SWR matches its own key-up. On the old image all points match the first key-up.
-4. Time a band, the longest main-loop pass, watts on an outside meter, no trip, the user's power back after.
-5. Turn the knob while TUNE is on: short gaps, no trip.
-6. 30 and 15 m read an SWR at about 5 W or less.
+Broken copies (13, `mut.py` in the job folder): written but not run: a merge check held the machine. Next, item 2.
 
-## 8. The app
+ARM syntax check of these heads: not run, for the same reason.
 
-Its SWR sweep page draws a CSV file or stand-in data, not a radio's sweep: the protocol has no sweep message. Not small, so a brief: `docs/briefs/sweep-app.md`.
+Not run: the full suite, the firmware build, the panel simulator.
 
-## 9. Tests
+Expectation changed because the behaviour did: `test_txc_glue`'s V/UHF move check now expects no drive (it was the lowered drive) before the first write. It had failed in `test_vu70g` and `test_vu70g2` since ed2222d7d, which didn't run them. A long single sweep ends at 6 s, not the TX timer. The slow-pass reading test sets its own time limit.
 
-On a8aa397e5: 28 test binaries built from the changed files, 0 failed (`test_swrsweep` 12873 checks, `test_tuner_glue` 12827, `test_pwrcap_glue` 1255164, `test_pwrfloor_glue` 1844828, `test_tuneoff` 1241, `test_txcarrier`, `test_txc_glue`, `test_meters_glue` ok). ARM syntax check: 0 errors, normal and receive-only (receive-only on the sources before the constant).
+## 8. What the radio run must show
 
-19 broken copies of the new guards: all caught. Two were not at first: one didn't build, one showed a missing check (a high SWR that does change), added in a8aa397e5.
-
-Not run: the full suite, a firmware build, the development image, the panel simulator. Its VSWR scenes will change: 25 points, and the sweep's step no longer follows the set power.
-
-Tests whose expectation changed because the behaviour did: the retune's list and "no wait on HF" (carrier), the sweep held to the set power (tuner, power floor, power cap, tune-off), more power at a later point (engine).
+1. 40 m, then 80 m, one press of MENU: the counts change from point to point and the dip is where the antenna has it. The same sweep twice gives the same curve.
+2. TUNE at the first, a middle and the last frequency: each point's SWR matches its own key-up.
+3. The time of a band, the watts on an outside meter, the PA's temperature, the user's power back after.
+4. A bad antenna: the whole band drawn, no trip. TUNE right after it into the same: the trip acts.
+5. Turn the knob while TUNE is on: no trip.
 
 ## Next
 
-1. The stock's sweep, read by another job (`stock-sweep-early.md`), was not there when this one ended. Then settle: the gap (`TXC_MOVE_OFF_MS`, `TXC_ON_MS` in `firmware/txcarrier/txcarrier.h`), the points (`SWS_POINTS_DEFAULT` in `firmware/swrsweep/swrsweep.h`), the power (`SWEEP_DW` in `sweep_step`, `pmr171_tuner_glue.c`), and the words "7 seconds", "0.2 seconds" and "as on the stock firmware" in the manual and the changelog.
-2. By the same sum, 25 points take about 3.3 s with no gap but the 12 ms of drive waits, and about 4.5 s with a gap of 50 ms. What the chip needs is not known. On a radio: sweep the same band at 150, 50, 20 and 0 ms, and take the shortest gap whose curve matches the one at 150 ms and single key-ups.
-3. The panel simulator's scenes, the firmware build, the transmit review, the radio run of section 7.
+1. The tuner out of line. In `pmr171_tuner_glue.c`'s tick, unkeyed: at a sweep's start with the tuner on, keep `rly.want` and set it to `tn.lay->bypass`; put it back once the sweep has ended and the radio is out of TX. The sweep's `.hold` must also wait for `rly_quiet()`. `SWS_HOLD_MAX_MS` (500) is likely too short: `tun_key_wait_ms` allows 20 ms a relay plus the settle.
+2. Before the review: the 13 broken copies (`python3 ~/.cache/tmp/sweep-fix-2/mut.py`), the ARM syntax check (`armsyn.sh ~/Work/pmr171-wt/sweep-fix since=ebec911f7`), then the firmware build through the queue.
+3. The panel simulator: its trip scene is changed for a live sweep and point 12, not run. `python3 -I tools/panelsim/check.py`, then look at the VSWR scenes.
+4. The transmit review, then the radio run. `docs/briefs/key-up-wait.md` for the key-ups, `docs/briefs/sweep-app.md` for the app.
