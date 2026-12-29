@@ -296,11 +296,20 @@ static tun_kwait_t kwait;
 static uint8_t rly_failed_said;
 static tun_rly_clk_t rly_clk;
 static int sweep_running(void);
+/* sweep-fix-3: an SWR sweep reads the antenna, not the match: its relays are at the bypass from before the key-up until it
+ * has ended, as the stock's START does (0x08056d80), then back where they were (swp_kept). SWP_BACK: on their way back.
+ * The tune's own state (tn) is left alone; while not SWP_IN the tuner shows as not matched */
+enum { SWP_IN, SWP_OUT, SWP_BACK };
+static uint8_t swp;
+static uint32_t swp_kept;
 static int recall_due(uint32_t hz)
 {
     const tun_due_in_t d = { .hz = hz, .last_hz = last_hz, .on = (uint8_t)(pmr171_tuner_on != 0), .last_on = last_on,
                              .band = tun_band(hz), .last_band = last_band, .recall_req = recall_req,
                              .sweep = (uint8_t)(sweep_running() != 0) };
+    if (swp == SWP_OUT && !d.sweep && rly.want != swp_kept)   /* a sweep ended since the last tick, its relays still to go back:
+                                                               * a key-up waits. Never so in the tick itself (sweep_relays) */
+        return 1;
     return tun_recall_due(&tn, &d);
 }
 #ifdef PMR171_TUNER_RELAYS
@@ -445,6 +454,39 @@ static int sweep_running(void)
     return w && sws_running(w);
 }
 
+/* sweep-fix-3: the tick, in receive, after rly_step: a recall or a tune in the same tick goes over what is put back here.
+ * A relay that failed: the planner has gone to the bypass for good, so nothing goes back and the tuner is told as bypassed */
+static void sweep_relays(void)
+{
+    if (rly.failed != TUN_RLY_OK) {
+        if (swp != SWP_IN) {
+            tun_out_t o;
+            swp = SWP_IN;
+            tun_bypass(&tn, &o);
+            apply(&o);
+        }
+    } else if (sweep_running()) {
+        if (swp == SWP_IN || (swp == SWP_BACK && rly.want != swp_kept))   /* started again as a recall or the tuner's off had just
+                                                                           * gone over what was put back: that is what holds */
+            swp_kept = rly.want;
+        swp = SWP_OUT;
+        rly.want = tn.lay->bypass;
+    } else if (swp == SWP_OUT) {
+        swp = SWP_BACK;
+        rly.want = swp_kept;
+    } else if (swp == SWP_BACK && (rly.want != swp_kept || pend_start || tuning || rly_quiet()))
+        swp = SWP_IN;
+}
+
+/* 1: the sweep's key-up waits: the relays are not at the bypass yet, or move, or settle. Relays given up are
+ * quiet and want the bypass (tun_rly_done): no wait, and the key-up check refuses with its reason */
+int Pmr171Tuner_SweepWait(void)
+{
+    if (!layout())
+        return 0;
+    return !inited || rly.want != tn.lay->bypass || !rly_quiet();
+}
+
 static uint8_t level_for(uint32_t hz);
 static const char *tune_over(uint32_t hz);
 static const char *tune_held(uint32_t hz);
@@ -505,7 +547,7 @@ int Pmr171Tuner_TrimApplies(int keyed)
 {
     if (!layout() || !inited)
         return 1;
-    return tun_trim_applies(&tn, keyed != 0);
+    return swp == SWP_IN && tun_trim_applies(&tn, keyed != 0);
 }
 
 /* tuner-write-retry: a write of the tuner record that fails is tried again in receive, TUN_SAVE_GAP_MS after the
@@ -699,16 +741,40 @@ static uint8_t keyup_step(uint32_t hz, uint8_t top)
     st = tun_floor_use(0u, st, held > 0 && held < (int)PMR171_POWER_STEPS ? (uint8_t)(PMR171_POWER_STEPS - held) : 0u);
     return st < top ? st : top;
 }
+/* sweep-fix: the sweep's own step at hz, whatever power is set, as the stock's sweep keys at its lower level: the band's tune
+ * step; with none measured there, or over the watt protection, the highest step the built-in table or the user's gives SWEEP_DW
+ * or less, never over the protection nor inside a stray-signal range; 1 with nothing known. A level the PA's heat or the duty
+ * cap holds is never passed. */
+static uint8_t sweep_step(uint32_t hz)
+{
+    enum { SWEEP_DW = 50 };     /* 0.1 W */
+    const unsigned lim = pmr171_watt_w * 10u, most = lim < SWEEP_DW ? lim : SWEEP_DW;
+    uint8_t st = tune_step_at(hz);
+    if (st <= 1u || tune_over(hz) != NULL || Pmr171EepromCal_StepDw(hz, st) > lim) {
+        st = 1u;
+        for (uint8_t k = 2u; k <= 25u; k++) {
+            const uint16_t dw = Pmr171EepromCal_SweepDw(hz, k);
+            if (dw != 0u && dw <= most)
+                st = k;
+        }
+    }
+    const int held = Pmr171TxProtect_LevelHeld();
+    return tun_floor_use(0u, st, held > 0 && held < (int)PMR171_POWER_STEPS ? (uint8_t)(PMR171_POWER_STEPS - held) : 0u);
+}
 uint8_t Pmr171Tuner_SweepStep(uint32_t lo, uint32_t hi)
 {
-    if (!setup() || RadioManagement_PowerStepSet() == 0u || tune_over(lo) || tune_over(hi))
+    if (!setup() || RadioManagement_PowerStepSet() == 0u)
         return 1;
-    const uint8_t a = keyup_step(lo, tune_step_at(lo)), b = keyup_step(hi, tune_step_at(hi));
+    const uint8_t a = sweep_step(lo), b = sweep_step(hi);
     return a < b ? a : b;
 }
 uint8_t Pmr171Tuner_SweepWatts(uint32_t hz, uint8_t step)
 {
-    if (!setup() || range_now() != tn.lay->floor_range || step <= 1u || step != tune_step_at(hz))
+    if (!setup() || step <= 1u)
+        return 0;
+    if (step != tune_step_at(hz))
+        return (uint8_t)((Pmr171EepromCal_SweepDw(hz, step) + 5u) / 10u);
+    if (range_now() != tn.lay->floor_range)
         return 0;
     return (uint8_t)((tun_tune_dw(tn.lay, pmr171_board.a, range_now(), hz) + 5u) / 10u);
 }
@@ -1184,6 +1250,8 @@ const char *Pmr171Tuner_Tick(uint32_t ms)
         say = rly.failed == TUN_RLY_FALLBACK ? "Tuner relay failed: bypass" : "Tuner relays failed: off";
         change_n++;
     }
+    if (!tx)
+        sweep_relays();
     const uint32_t hz = tx_hz();
     tun_out_t o = { 0 };
     if (!tx)
@@ -1334,9 +1402,11 @@ const char *Pmr171Tuner_Tick(uint32_t ms)
             last_hz = hz;
             if (due) {
                 recall_req = 0;
-                if (pmr171_tuner_on)
+                if (pmr171_tuner_on) {
                     (void)tun_recall(&tn, hz, &o);
-                else {
+                    if (rly.failed != TUN_RLY_OK)
+                        tun_bypass(&tn, &o);   /* sweep-fix-3: the relays stay at the bypass: never told as matched */
+                } else {
                     rly_forget();
                     tun_bypass(&tn, &o);
                 }
@@ -1364,7 +1434,7 @@ const char *Pmr171Tuner_Tick(uint32_t ms)
             tun_cfg_t c;
             cfg_now(&c);
             tn.cfg = c;
-        } else if (!ts.tune && pmr171_tuner_on && rd_new) {   /* a normal TX: the auto trigger */
+        } else if (!ts.tune && pmr171_tuner_on && rd_new && swp == SWP_IN) {   /* a normal TX: the auto trigger; not one through a sweep's bypass */
             rd_new = 0;
             const int ok = isfinite(rd_fwd) && isfinite(rd_rev);   /* a failed reading never counts */
             if (!(over_band == tun_band(hz) && over_w == pmr171_watt_w) &&
@@ -1403,6 +1473,8 @@ const char *Pmr171Tuner_StatusText(void)
         snprintf(status, sizeof status, "Setting relays");
     else if (tuning)
         snprintf(status, sizeof status, "Tuning %u", (unsigned)tn.reads);
+    else if (swp != SWP_IN)
+        snprintf(status, sizeof status, "Out for the SWR sweep");
     else if (tn.state == TUN_MATCHED && tn.band < TUN_BANDS)
     {
         if (last_swr >= 100u && last_swr != TUN_SWR_INF)   /* tuner-memory: no SWR stored with a match; the last reading */
@@ -1463,6 +1535,8 @@ int Pmr171Tuner_Icon(void)
         return (int)tun_icon_tx(&tn, 1, 1);
     if (!inited)   /* before the first tick: the setting alone */
         return pmr171_tuner_on ? TUN_ICON_ON : TUN_ICON_OFF;
+    if (swp != SWP_IN && !pend_start)   /* sweep-fix-3: at a sweep's bypass: no match in */
+        return pmr171_tuner_on ? TUN_ICON_ON : TUN_ICON_OFF;
     return (int)tun_icon(&tn, pmr171_tuner_on || pend_start);
 }
 
@@ -1509,7 +1583,7 @@ int Pmr171Tuner_State(uint8_t *state, uint8_t *band, uint16_t *swr_x100, uint16_
     if (!layout() || !inited)
         return 0;
     const _Bool runs = tuning || pend_start || start_req || out_st != OUT_IDLE;   /* ctl-tune: a start waiting for the tick too, so its answer says so */
-    *state = runs ? TUN_TUNING : tn.state;
+    *state = runs ? TUN_TUNING : swp != SWP_IN ? TUN_BYPASSED : tn.state;
     *band = tn.band < TUN_BANDS ? tn.band : TUN_NO_BAND;
     *swr_x100 = last_swr;
     *readings = tn.reads;
@@ -1603,6 +1677,7 @@ int         Pmr171Tuner_Stop(int src) { (void)src; return 0; }
 const char *Pmr171Tuner_Tick(uint32_t ms) { (void)ms; return NULL; }
 int         Pmr171Tuner_Busy(void) { return 0; }
 int         Pmr171Tuner_Asked(void) { return 0; }
+int         Pmr171Tuner_SweepWait(void) { return 0; }
 uint8_t     Pmr171Tuner_SweepStep(uint32_t lo, uint32_t hi) { (void)lo; (void)hi; return 1; }
 uint8_t     Pmr171Tuner_SweepWatts(uint32_t hz, uint8_t step) { (void)hz; (void)step; return 0; }
 int         Pmr171Tuner_CwHeld(void) { return 0; }

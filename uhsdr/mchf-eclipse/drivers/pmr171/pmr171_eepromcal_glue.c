@@ -27,6 +27,7 @@
 #include "chanui.h"                  /* CHANUI_WATTS_* */
 #include "txpolicy.h"                /* watts-about: txp_tx_hz */
 #include "wattstab.h"
+#include "pmr171_swrsweep_glue.h"    /* sweep-fix: Pmr171SwrSweep_Running */
 #include "pmr171_uikeys_glue.h"      /* watts-about: Pmr171UiKeys_XitHz */
 #include "radio_management.h"
 
@@ -286,6 +287,23 @@ uint16_t Pmr171EepromCal_StepDw(uint32_t hz, uint8_t step)
          : pwrtab_floor_dw(mid, pmr171_board.a, bi, pwr_use()[r], PWRTAB_K_TUNE, step);
 }
 
+/* sweep-fix: what step gives in CW, 0.1 W, rounded up: the more of the built-in table's figure and the user's own; 0 not
+ * known, or inside a range of drive with a stray signal there (window-guard), where the sweep doesn't stop */
+uint16_t Pmr171EepromCal_SweepDw(uint32_t hz, uint8_t step)
+{
+    if (!rfp_board_known(&pmr171_board) || !pmr171_txcal.ok)
+        return 0u;
+    const dwin_row_t *const win = dwin_row(pmr171_board.model, pmr171_board.a, pmr171_txcal.range, hz);
+    if (win != NULL && step * 100u > win->own.lo && step * 100u < win->own.hi)
+        return 0u;
+    uint8_t other;
+    const uint8_t bi = Pmr171EepromCal_TxBandIndex(hz, &other);
+    const wattstab_key_t key = { pmr171_board.model, pmr171_board.a, pmr171_txcal.range, pwrtab_watts_slot(bi, hz) };
+    const float w = wattstab_watts(key, PWRTAB_K_CW, Pmr171Meters_RxVolts(), (float)step);
+    const uint16_t dw = w > 0.0f ? (uint16_t)(w * 10.0f + 0.999f) : 0u, own = Pmr171EepromCal_StepDw(hz, step);
+    return own > dw ? own : dw;
+}
+
 static int tx_form(uint32_t hz, uint8_t step, uint8_t cap, float *pf, pwrtab_drive_t *d, uint16_t *set_out)
 {
     const int known = rfp_board_known(&pmr171_board);
@@ -311,7 +329,8 @@ static int tx_form(uint32_t hz, uint8_t step, uint8_t cap, float *pf, pwrtab_dri
      * figure set is never raised to the tuner's lowest step there (question 152) */
     wattset_in_t in = wset_in(pmr171_board.model, bi, other, kind, hz);
     const bool built = wattset_on_table(&in) != 0;
-    if (wattset_on_step(&in)) set = 0u;     /* no table on this band: the step kept beside the watts */
+    if (own_step && Pmr171SwrSweep_Running()) set = 0u;     /* sweep-fix: its own step, held to the watt protection where it is picked (sweep_step) */
+    else if (wattset_on_step(&in)) set = 0u;     /* no table on this band: the step kept beside the watts */
     else if (built)
     {
         if (own_step) set = 0u;

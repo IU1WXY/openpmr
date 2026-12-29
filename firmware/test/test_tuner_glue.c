@@ -230,10 +230,19 @@ int Pmr171CwText_Busy(void) { return 0; }
 _Bool Pmr171Olivia_Keyed(void) { return 0; }
 _Bool Pmr171Hell_Keyed(void) { return 0; }
 int Pmr171Keyer_Holding(void) { return 0; }
+/* sweep-fix-3: where the pulses put the relays (bit: relay), pulses while in TX, and writes to fail */
+static uint32_t coils;
+static unsigned pulses_keyed, pulse_fail;
 expander_status_t expander_relay_pulse(expander_t *ex, const exp_relay_wiring_t *w, unsigned g, uint8_t code,
                                        void (*wait_ms)(unsigned ms))
 {
-    (void)ex; (void)w; (void)g; (void)code; (void)wait_ms;
+    (void)ex; (void)w; (void)wait_ms;
+    pulses_keyed += ts.txrx_mode == TRX_MODE_TX;
+    if (pulse_fail) { pulse_fail--; return EXP_IO; }
+    for (unsigned n = 0; n < rly.map->n; n++)
+        for (unsigned on = 0; on < 2u; on++)
+            if (tun_rly_group(rly.map, n) == g && tun_rly_code(rly.map, n, on) == code)
+                coils = (coils & ~(1u << n)) | on << n;
     return EXP_OK;
 }
 /* relay-rest and relay-gate-2 (#255): the rest write, the rows' restart and the probe's reads, on a bus that answers */
@@ -276,6 +285,8 @@ uint32_t Pmr171TxProtect_DriveMs(void) { return drive_at; }
 void Pmr171TxSwitch_PinsLow(void) { pins_low++; }
 void Board_SetPaBiasValue(uint16_t v) { bias_low += v == 0u; }
 uint16_t Pmr171EepromCal_StepDw(uint32_t f, uint8_t st) { (void)f; return st < 31u ? out_table[st] : 0u; }
+static uint16_t sweep_table[31];           /* sweep-fix: the watts table's figures for the SWR sweep, 0 none */
+uint16_t Pmr171EepromCal_SweepDw(uint32_t f, uint8_t st) { (void)f; return st < 31u ? sweep_table[st] : 0u; }
 int Pmr171Keys_TuneHeld(void) { return tune_down; }
 /* tune-watts: a watts table that serves the band: what the carrier gives there, 0 none (test_pwrcap_glue has the real one) */
 static uint16_t w_gives, w_start_hz, w_dw;
@@ -1009,17 +1020,15 @@ int main(void)
     keyed_dw = 0; trip_dw = 0; step_now = fl;
     CHECK(tun_read_dw(tn.lay, 7100000u) == read40 && tun_read_dw(tn.lay, 24940000u) >= read40 && tun_read_dw(NULL, 7100000u) == 0,
           "12 m, not measured: the highest measured");
-    /* sweep-power-2 (review P2-2, P2-3): the SWR sweep's highest step: the step a key-up would use now, never over the tune
-     * step: Low power off, the tuner's floor (the tune step, on the radio measured); on, the operator's own; the lowest only
-     * with no tune step measured, a tune over the Watt protection, or not in steps */
+    /* sweep-fix: the SWR sweep's highest step: its own, the tune step, whatever step is set and Low power on or off (the
+     * brief: "nobody has to set anything first"); the lowest only with nothing known there, or not in steps */
     for (unsigned rg = 0; rg < 2; rg++) for (unsigned low = 0; low < 2; low++) for (unsigned own = 0; own <= 25; own++) for (unsigned w = 1; w <= 50; w++) {
         pmr171_txcal.range = (uint8_t)rg; pmr171_low_power = (uint8_t)low;
         step_kept = (uint8_t)own; pmr171_watt_w = (uint8_t)w;
         /* tune-range: by the range's own row */
         const uint8_t t40 = tun_tune_step(tn.lay, 2, (uint8_t)rg, 7100000u), t15 = tun_tune_step(tn.lay, 2, (uint8_t)rg, 21200000u);
-        const int over = w * 10u < tn.lay->tune[rg].dw[b40];
-        const int raised = !low && !rg && w * 10u >= tn.lay->floor_dw[b40];   /* the floor, FM's figure, fits the limit */
-        CHECK(Pmr171Tuner_SweepStep(7000000u, 7200000u) == (own == 0 || over ? 1 : own < t40 && !raised ? own : t40), "40 m: the sweep's highest step");
+        const int over = w * 10u < tn.lay->tune[rg].dw[b40] || out_table[t40] > w * 10u;
+        CHECK(Pmr171Tuner_SweepStep(7000000u, 7200000u) == (own == 0 || over ? 1 : t40), "40 m: the sweep's highest step");
         CHECK(t15 == 1 && Pmr171Tuner_SweepStep(21000000u, 21450000u) == 1, "15 m, no tune step: the lowest only");
     }
     pmr171_txcal.range = 0; pmr171_low_power = 1; pmr171_watt_w = 50; step_kept = 25;
@@ -1027,6 +1036,20 @@ int main(void)
     const uint8_t t80 = tun_tune_step(tn.lay, 2, 0, 3600000u), t20 = tun_tune_step(tn.lay, 2, 0, 14200000u), t17 = tun_tune_step(tn.lay, 2, 0, 18100000u);
     CHECK(t80 == 11 && t17 == 11 && t20 == 12, "80, 17 and 20 m's steps");
     CHECK(Pmr171Tuner_SweepWatts(14200000u, 12) == 5 && Pmr171Tuner_SweepWatts(14200000u, 14) == 0 && Pmr171Tuner_SweepStep(3600000u, 7100000u) == t80 && Pmr171Tuner_SweepStep(14200000u, 18100000u) == t17, "the lower of the two ends'");
+    /* by the watts table where no tune step is measured: the highest at 5.0 W or less, a gap (a stray-signal range) passed over */
+    for (unsigned k = 0; k < 31u; k++) sweep_table[k] = k < 8u ? 0u : (uint16_t)((k - 7u) * 12u);     /* 11: 4.8 W, 12: 6.0 W */
+    CHECK(Pmr171Tuner_SweepStep(21000000u, 21450000u) == 11 && Pmr171Tuner_SweepWatts(21000000u, 11) == 5, "15 m: the table's step for 5 W");
+    step_kept = 1;
+    CHECK(Pmr171Tuner_SweepStep(21000000u, 21450000u) == 11, "15 m, step 1 set: the same");
+    step_kept = 25;
+    CHECK(Pmr171Tuner_SweepStep(7000000u, 7200000u) == 12, "40 m: the tune step, not the table's");
+    sweep_table[11] = 0u;
+    CHECK(Pmr171Tuner_SweepStep(21000000u, 21450000u) == 10, "15 m: under a stray-signal range");
+    pmr171_watt_w = 3;   /* 40 m's 4.0 W is over: the table's highest at 3.0 W or less */
+    CHECK(Pmr171Tuner_SweepStep(7000000u, 7200000u) == 9 && Pmr171Tuner_SweepStep(21000000u, 21450000u) == 9, "the Watt protection at 3 W");
+    pmr171_watt_w = 50; out_table[12] = 501u;       /* the user's own table gives more at that step than the protection allows */
+    CHECK(Pmr171Tuner_SweepStep(7000000u, 7200000u) == 10, "the user's table over the protection");
+    out_table[12] = 0u; memset(sweep_table, 0, sizeof sweep_table);
     pmr171_watt_w = 4;   /* 40 m's 4.0 W just fits, 20 m's 4.9 is over */
     CHECK(Pmr171Tuner_SweepStep(7000000u, 7200000u) == 12 && Pmr171Tuner_SweepStep(7100000u, 14200000u) == 1, "over the Watt protection at the upper end: the lowest");
     pmr171_watt_w = 3;
@@ -1037,26 +1060,26 @@ int main(void)
         held_level = 25; step_kept = 25;
         CHECK(Pmr171Tuner_SweepStep(7000000u, 7200000u) == 5, "held at step 5");
         step_kept = 3;
-        CHECK(Pmr171Tuner_SweepStep(7000000u, 7200000u) == (pmr171_low_power ? 3 : 5), "held at step 5, own 3");
+        CHECK(Pmr171Tuner_SweepStep(7000000u, 7200000u) == 5, "held at step 5, own 3");
         held_level = 29; step_kept = 25;
         CHECK(Pmr171Tuner_SweepStep(7000000u, 7200000u) == 1, "held at the lowest");
         held_level = 0;
     }
-    /* power in watts: the step of those watts, whatever the kept one, rounded down */
+    /* power in watts: the sweep's own step, whatever is set */
     watts_on = 1; watts_max = 25;
     for (unsigned own = 1; own <= 25; own += 12) for (unsigned dw = 10; dw <= 200; dw++) {
         step_kept = (uint8_t)own; pmr171_pwr_w = (uint16_t)dw; pmr171_low_power = 1;
         const uint8_t st = Pmr171Tuner_SweepStep(7000000u, 7200000u);
-        CHECK(st >= 1 && st <= 12 && step_dw(st) <= dw && (st == 12 || step_dw((uint8_t)(st + 1u)) > dw), "watts, Low power on: the highest step not over them");
+        CHECK(st == 12, "watts, Low power on: the sweep's own step all the same");
         pmr171_low_power = 0;
         CHECK(Pmr171Tuner_SweepStep(7000000u, 7200000u) == 12, "watts, Low power off: the tune step, under the floor's 14");
     }
     pmr171_low_power = 1; pmr171_pwr_w = 5; step_kept = 25;
-    CHECK(Pmr171Tuner_SweepStep(7000000u, 7200000u) == 1, "0.5 W, under every step's: the lowest");
+    CHECK(Pmr171Tuner_SweepStep(7000000u, 7200000u) == 12, "0.5 W set: the same");
     watts_max = 8; pmr171_pwr_w = 200;
-    CHECK(Pmr171Tuner_SweepStep(7000000u, 7200000u) == 8, "steps past 8 refused as a setting: 8");
+    CHECK(Pmr171Tuner_SweepStep(7000000u, 7200000u) == 12, "steps past 8 refused as a setting: the same");
     watts_max = 0; watts_floor = 0; step_kept = 6;
-    CHECK(Pmr171Tuner_SweepStep(7000000u, 7200000u) == 6, "a band with no points runs on the kept step");
+    CHECK(Pmr171Tuner_SweepStep(7000000u, 7200000u) == 12, "a band with no points: the same");
     watts_on = 0; pmr171_pwr_w = 0; pmr171_low_power = 0; step_kept = 0;
     /* a kept step the floor raises: said once for each */
     pmr171_low_power = 0; step_kept = 5; raised_said = 0;
