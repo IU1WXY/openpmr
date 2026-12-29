@@ -41,6 +41,14 @@ test('off the view the flag goes and a key at that end shows the way back', () =
   p = tape(viewAt(14100000, 14103000)); assert.equal(p.parts['.t-back'].hidden, true); assert.ok(p.said.includes('103.00'));
 });
 
+test('a view that comes late is drawn by the tick, and one that stays is not drawn again', () => {
+  const v = viewAt(14100000, NaN), p = tape(v); assert.deepEqual(p.said, [], 'nothing to show yet');
+  globalThis.getComputedStyle = () => ({ getPropertyValue: () => '#000000', fontFamily: 'x' });
+  p.t.tick(); assert.deepEqual(p.said, []); v.dial = 14103000; p.t.tick(); assert.ok(p.said.includes('103.00')); const n = p.said.length;
+  p.t.tick(); assert.equal(p.said.length, n, 'nothing changed, nothing drawn'); v.dial = 14104000; p.t.tick(); assert.ok(p.said.includes('104.00'));
+  delete globalThis.getComputedStyle;
+});
+
 test('drag, tap, wheel and keys ask the app and nothing else; without control the step keys are off', () => {
   const p = tape(viewAt(14100000, 14103000));
   p.ev('pointerdown', { clientX: 100 }); p.ev('pointermove', { clientX: 103 }); assert.deepEqual(p.asked, [], 'a shaky finger is no drag');

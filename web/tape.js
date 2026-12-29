@@ -61,6 +61,12 @@
         e.preventDefault(); e.stopPropagation(); if (n) o.tune(n); else { o.home(); this.draw(); }
       });
     }
+    // Four times a second (app.js): draws only when what it shows has changed, so a view that settled without a last
+    // word from the waterfall, or came before its first size, is never left blank.
+    tick() {
+      const v = this.o.view(), w = this.cv.clientWidth, key = [v && v.x(v.dial), v && v.hz(0), v && v.wide, w, this.cv.clientHeight, this.o.step(), this.o.may()].join();
+      if (key !== this.shown) { this.draw(); if (!v || (w && this.flag)) this.shown = key; }
+    }
     draw() {
       const v = this.o.view(), may = this.o.may(), cv = this.cv, doc = this.el.ownerDocument;
       const step = this.o.step(); if (step !== this.step) { this.step = step; this.down.textContent = '‹ ' + step; this.up.textContent = step + ' ›'; }

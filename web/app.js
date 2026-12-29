@@ -686,7 +686,7 @@
       dial: state.rx_hz + (Math.abs(offMiddle) < spectrum.span_hz / 2 ? 0 : offMiddle) } : null),
     drag: dragBy, tap: tapAt, tune, may: () => !!(state && control()), step: () => ui.step.selectedOptions[0].textContent,
     home() { if (!fall || !spectrum || !state) return; seen.off = 0; const l = lookAt(spectrum); fall.view(l.centre, l.span); middle = l.centre; } });
-    tape.draw(); ui.step.addEventListener('change', () => tape.draw());
+    tape.draw(); ui.step.addEventListener('change', () => tape.draw()); setInterval(() => { if (!document.hidden) tape.tick(); }, 250);
     new MutationObserver(() => tape.draw()).observe(document.documentElement, { attributes: true, attributeFilter: ['data-look', 'data-colour', 'style'] });
     if (document.fonts) document.fonts.ready.then(() => tape.draw());
   }

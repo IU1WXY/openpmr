@@ -919,7 +919,7 @@ main#app .view table, main#app output, .scale { font-variant-numeric: tabular-nu
 @media (min-width: 40.0625rem) {
   main#app.shell { height: 100vh; height: 100dvh; grid-template: "dash dash dash" 3.25rem "strip strip ptt" auto "side col col" minmax(0, 1fr) "foot foot foot" 3.5rem / var(--side-w) minmax(0, 1fr) 13rem; }
   #app #dash { display: contents; }
-  #app .side { grid-row: auto; }
+  #app .side { grid-row: auto; } #app .scope-col { display: none; }   /* the radio's own views show it, below */
   .dash-foot { grid-area: foot; position: relative; z-index: 7; display: flex; align-items: stretch; min-width: 0; border-top: 1px solid var(--rule); }
   #app .dash-tabs { display: flex; flex: 1 1 auto; gap: 0; }
   #app .dash-foot :is(a, #dash-menu, #dash-look) { flex: 1 1 auto; min-width: 52px; min-height: 0; padding: 0 var(--s2); border: 0; border-right: 1px solid var(--rule); border-radius: 0; background: none; box-shadow: none; color: var(--ink); font: 600 1.125rem var(--semi); }
