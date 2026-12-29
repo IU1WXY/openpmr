@@ -111,7 +111,7 @@ The desktop app can share its radio with your other devices, on the same network
 
 From then on, Connect on the other device offers the radio by that name. What isn't available from there says so: it works at the computer that has the radio. A line that breaks is tried again by itself, and so is one that ended because the app at home was closed or its computer restarted. One that a person ended at home isn't: the switch turned off, "Cut them off", or Remove.
 
-Play, under "Listen in the app", plays what the radio at home hears. The sound is made small for the line. After a line that broke has come back, press Play again. It is up to a second late, more on a bad line than on a good one. FT8 decoded by a program on the other device misses some of the weakest stations, so for those read the radio's own decodes, which come over as text. No sound goes the other way: there is no microphone in this.
+Play, under "Listen in the app", plays what the radio at home hears. The sound is made small for the line. After a line that broke has come back, press Play again. It is up to a second late, more on a bad line than on a good one. "Sound" there has Normal and Better: Better loses less of weak signals and uses about 11 MB more an hour. FT8 decoded by a program on the other device misses some of the weakest stations, so for those read the radio's own decodes, which come over as text. No sound goes the other way: there is no microphone in this.
 
 Stop works from every paired device, also one that only listens: it ends what the radio is sending, whoever started it. The app at home shows which device did and when, on every page, until you press Close. A PTT key somebody holds down on the radio itself may be out of its reach.
 

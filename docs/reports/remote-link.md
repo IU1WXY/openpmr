@@ -53,7 +53,7 @@ Its runs on aa97387ef are in this file at 904ea4cc8; the last ones are at the en
 - `heard` holds all received text, messages sent to the owner included.
 - `stop` over the line answers `done` when the radio is off, with `ended: "stop"`; a key held down on the radio itself refuses it after 4 s. While `sending` stays true your 1 s rule would restart the connector, so please allow for that one case.
 - It tries again by itself: line broken or silent for 15 s, home app closed or its computer restarted, no radio there, too many devices, too slow, name not found, connection refused. It ends with 0 and a `note`: cut off, removed, sharing turned off, code wrong or dead, connected a second time, another computer at that address.
-- Not there yet: sound (`remote-3`), distress calls (DSC), position and time, the spectrum in calibrated dBm.
+- `sound` comes over the line too (`remote-sound`, `docs/reports/remote-sound.md`): 20 ms a message at 12,000 Hz, `flat` false. Not there yet: distress calls (DSC), position and time, the spectrum in calibrated dBm.
 ## 28 Dec, later: what holds at home (ad09073ff; the app's tests: 182 passed, 0 failed, 2 ignored)
 - A paired device gets no control and changes nothing while a row that lets the radio send by itself is on (CW beacon, APRS beacon, KISS TNC, VOX, PTT by USB RTS) or not yet known, while FT8, JS8, its automatic replies, WSPR or a picture runs, or during a firmware update: ERROR 7 with a detail (`hub::why`: 0xE4 to 0xE6, 0xE8 to 0xEC). It gets no control while a program is connected, for 60 s after a key-up from the computer and 125 s after one of the radio's own (the voice keyer's loop waits up to 120 s). A loop that was started before the radio was shared shows at its next key-up.
 - A stop ends a tune too. Reads go on at 10 a second. "Cut them off" reaches back 10 minutes. The DMR ID stays at home, the device's name is sent last, a second one of a name gets a number, and 4 seats are kept for addresses a paired device came from.
@@ -73,5 +73,5 @@ Its runs on aa97387ef are in this file at 904ea4cc8; the last ones are at the en
 
 ## Next
 1. The merge check, a Windows build and a package; `cargo audit` once somebody installs it.
-2. `remote-3`: sound. Stream 5 is refused until then.
+2. Sound (stream 5) is on `remote-sound`, #490, which goes into this branch: `docs/reports/remote-sound.md`.
 3. On a radio: which changes on the front panel the hub sees, the rows' answers from a real radio, the 60 s hand-over with the page open, and a stop from afar.
