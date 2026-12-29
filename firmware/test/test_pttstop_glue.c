@@ -116,6 +116,8 @@ static int steady_tones(void)
 void Pmr171Olivia_PttStop(void) { stops[3]++; }
 void Pmr171Hell_PttStop(void) { stops[8]++; }
 void Pmr171CwText_PttStop(void) { stops[4]++; inside(); }
+static int cat_stops;                       /* cat-cwtext: CAT's CW text */
+void Pmr171CwText_CatStop(void) { cat_stops++; }
 void Pmr171Keyer_PttPress(void) { stops[5]++; }
 void Pmr171Acall_PttStop(void) { stops[6]++; }
 void Pmr171Sstv_PttStop(void) { stops[7]++; }
@@ -383,6 +385,7 @@ int main(void)
     pmr171_rfpath_model = PTTPIN_PMR171;
     Pmr171PttPin_Init();
     Pmr171PttStop_ProgramOff();
+    CHECK(cat_stops == 1, "a program's PTT off ends CAT's CW text (%d)", cat_stops);
     CHECK(wspr_stops == 1, "a program's PTT off, with nothing on the air, stops a waiting beacon (%d)", wspr_stops);
     CHECK(steady_tones() == 0, "steady tones: a send named wrongly, or an armed picture missed (%d)", steady_tones());
     line(true);

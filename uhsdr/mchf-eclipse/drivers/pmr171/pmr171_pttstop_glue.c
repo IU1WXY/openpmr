@@ -170,6 +170,7 @@ static _Bool carrier_due(void) { return carrier() || Pmr171Tuner_Asked(); }
 void Pmr171PttStop_ProgramOff(void)
 {
     Pmr171WsprTx_Stop();   /* a beacon, on the air or waiting for its slot */
+    Pmr171CwText_CatStop();   /* cat-cwtext: CW text by CAT 0x08, what isn't sent yet with it */
     if (carrier_due())
         prog_off = 1;
 }
