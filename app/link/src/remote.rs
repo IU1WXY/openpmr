@@ -1246,6 +1246,8 @@ pub struct Remote {
     pub why: String,
 }
 
+/// Before an error that came once the computer had shown who it is: with a pin, it is the right one that says no.
+pub(crate) const SHOWN: &str = "after the handshake: ";
 impl Remote {
     #[cfg(test)]
     pub fn connect(addr: SocketAddr, pin: Option<&str>, own: &Own) -> Result<Remote, String> {
@@ -1276,7 +1278,7 @@ impl Remote {
             s.conn.complete_io(&mut s.sock).map_err(|e| e.to_string())?;
         }
         // The computer refuses an unknown key after this side's last handshake message: it shows in the next read.
-        let (ws, _) = tungstenite::client("ws://openpmr/remote", s).map_err(|e| e.to_string())?;
+        let (ws, _) = tungstenite::client("ws://openpmr/remote", s).map_err(|e| format!("{SHOWN}{e}"))?;
         Ok(Remote { ws, me: own.pin(), why: String::new() })
     }
     fn ask(&mut self, a: &Ask) -> Result<Answer, String> {

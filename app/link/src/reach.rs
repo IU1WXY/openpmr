@@ -17,6 +17,9 @@ use std::time::{Duration, Instant};
 /// How long the addresses at home are tried alone.
 pub const AHEAD: Duration = Duration::from_millis(1500);
 const LOOK: Duration = Duration::from_millis(20);
+/// While it is looked for from away, the addresses at home are tried again so long after each miss: its app may only have
+/// been started again.
+const ANEW: Duration = Duration::from_secs(3);
 
 /// Set by whoever ends the attempt: the person, or the program as it closes. Nothing of it goes on after that.
 pub type Stop = Arc<AtomicBool>;
@@ -162,10 +165,14 @@ pub fn reach(h: &Home, own: &Own, dir: &Path, away: bool, stop: &Stop, step: &dy
     let (tx, rx) = channel();
     let side = || Side { halt: Arc::default(), go: None };
     let mut both = Both([side(), side()]);
-    if !none {
+    let at_home = || -> Find {
         let (h, own) = (h.clone(), own.clone());
-        begin(HOME, &mut both.0[HOME], &tx, Box::new(move |halt| Ok((road::at_home(&h.address, &h.pin, &own, &|a| dial(a, halt))?, None))))?;
+        Box::new(move |halt| Ok((road::at_home(&h.address, &h.pin, &own, &|a| dial(a, halt))?, None)))
+    };
+    if !none {
+        begin(HOME, &mut both.0[HOME], &tx, at_home())?;
     }
+    let mut anew: Option<Instant> = None;
     let began = Instant::now();
     let (mut looks, mut first, mut faults): (bool, Option<usize>, [Option<Fault>; 2]) = (false, None, [none.then(|| later(NOWHERE)), None]);
     loop {
@@ -181,6 +188,10 @@ pub fn reach(h: &Home, own: &Own, dir: &Path, away: bool, stop: &Stop, step: &dy
                 let tcp = l.tcp.take().ok_or(std::io::ErrorKind::NotConnected.into()).and_then(|t| halt.hold(t)).map_err(|_| later(road::BROKE))?;
                 Ok((Remote::over(tcp, Some(&pin), &own).map_err(road::after_knock)?, Some(l)))
             }))?;
+        }
+        if first.is_none() && anew.map_or(false, |t| Instant::now() >= t) {
+            anew = None;
+            begin(HOME, &mut both.0[HOME], &tx, at_home())?;
         }
         match rx.recv_timeout(LOOK) {
             Ok(News::Open(who)) if first.is_none() => {
@@ -199,8 +210,13 @@ pub fn reach(h: &Home, own: &Own, dir: &Path, away: bool, stop: &Stop, step: &dy
                 both.0.iter_mut().for_each(|s| s.go = None); // the line is the road's now
                 return road::carried(r, line, IDLE);
             }
+            // the right computer, and it doesn't know this device any more
+            Ok(News::Miss(HOME, f)) if first.is_none() && f.why == road::UNKNOWN => return Err(f),
             // A wrong computer at an address of home's, or none, says nothing about the other way
             Ok(News::Miss(who, f)) if first.is_none() => {
+                if who == HOME {
+                    anew = Some(Instant::now() + ANEW);
+                }
                 faults[who] = Some(f);
                 if let [Some(_), Some(f)] = &faults {
                     return Err(f.clone());
