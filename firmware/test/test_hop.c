@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "hop.h"
+#include "txp_pmr171.h"
 #include "crypt.h"
 
 static int fails, checks;
@@ -102,9 +103,23 @@ static void t_cells(void)   /* test 7, first part */
 {
     uint32_t bad = 0;
     txp_settings_t txs;
-    txp_settings_default(&txs);
+    txp_pmr171_default(&txs);
     CHECK(range(&set_x, 29800000u, 30200000u, 25, NULL, TXP_MODE_USB, &bad) == HOP_ERR_FILTER_EDGE && set_x.n == 0,
           "29.8-30.2 MHz refused at %u", (unsigned)bad);
+    {   /* a board with no TX bound only receives: no channel is held to another board's bound */
+        txp_settings_t no = txs;
+        const uint32_t lo = 8000000u, hi = 8100000u;   /* outside the PMR-171's */
+        CHECK(range(&set_x, lo, hi, 25, &txs, TXP_MODE_USB, &bad) == HOP_ERR_TX_RANGE && bad == lo, "8 MHz refused on a PMR-171");
+        no.a = 1;
+        CHECK(range(&set_x, lo, hi, 25, &no, TXP_MODE_USB, &bad) == HOP_OK && set_x.n == 5, "8 MHz hops in receive on a board with no bound");
+        rfp_variant_t v0;
+        hop_txp_ctx_t c = { &no, NULL, TXP_MODE_USB };
+        CHECK(rfp_variant_for(2, 6, 6, &v0) == RFP_OK, "a variant");
+        c.v = &v0;
+        CHECK(hop_txp_check(&c, 14200000u) == TXP_REFUSED_BOARD_UNKNOWN, "no hop is sent on it");
+        c.txs = &txs;
+        CHECK(hop_txp_check(&c, 14200000u) == TXP_OK, "14.2 MHz is sent on a PMR-171");
+    }
     CHECK(range(&set_x, 63000000u, 65000000u, 25, NULL, TXP_MODE_FM, &bad) == HOP_ERR_FILTER_EDGE,
           "63-65 MHz refused at %u", (unsigned)bad);
     /* fix-15-fm28: the PMR-171's FM path edge is 30 MHz (txswitch's fm_hi_hz), where its filter edge is too: 27-29 MHz
@@ -178,7 +193,7 @@ static void t_tx(void)   /* test 7, TX */
           "one refused channel: %u skipped, %u sent", skips, sends);
     /* the real policy: Filters and Wide open send on 2 m FM, TX lock and Regional with no region don't */
     txp_settings_t txs;
-    txp_settings_default(&txs);
+    txp_pmr171_default(&txs);
     hop_txp_ctx_t c = { &txs, &V171, TXP_MODE_FM };
     CHECK(hop_tx_dwell(&ha, 1, hop_txp_check, &c, NULL, &hz) == HOP_TX_SEND, "filters: sent");
     txs.tx_range = TXP_RANGE_WIDE;

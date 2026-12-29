@@ -20,6 +20,7 @@
 #include "keys.h"
 #include "worldchan.h"
 #include "txpolicy.h"
+#include "txp_pmr171.h"
 #include "cat_proto.h"
 
 static int fails;
@@ -1778,7 +1779,7 @@ static void k_wc_tx(void)
     pol_on = true;
     unsigned went_on = 0, refused = 0, n_all = 0;
     for (int pass = 0; pass < 3; pass++) {                          /* regional; regional, locked; filters */
-        txp_settings_default(&pol);
+        txp_pmr171_default(&pol);
         CHECK(txp_set_region(&pol, TXP_REGION_US) == TXP_OK && txp_set_tx_range(&pol, pass == 2 ? TXP_RANGE_FILTERS : TXP_RANGE_REGIONAL) == TXP_OK);
         CHECK(txp_set_tx_lock(&pol, pass == 1) == TXP_OK);
         for (unsigned s = 0; s < wc_nsets; s++) for (unsigned n = 0; n < wc_sets[s].channels; n++) {

@@ -7,6 +7,7 @@
 #include <string.h>
 #include <stdint.h>
 #include "txpolicy.h"
+#include "txp_pmr171.h"
 #include "eepromcal.h"
 #include "txswitch.h"
 #include "txcarrier.h"
@@ -47,7 +48,7 @@ static look_t look(const txp_settings_t *s, const txsw_row_t *r, const txsw_cal_
 int main(void)
 {
     txp_settings_t s;
-    txp_settings_default(&s);
+    txp_pmr171_default(&s);
     CHECK(s.tx_range == TXP_RANGE_FILTERS, "the default TX range is filters");
     const txsw_row_t *r = txsw_row(EEPROMCAL_MODEL_PMR171, TXSW_ANY_VARIANT);
     CHECK(r != NULL, "the PMR-171's TX switch row");

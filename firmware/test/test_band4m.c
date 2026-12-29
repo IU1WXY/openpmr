@@ -48,7 +48,7 @@ static void policy(void)
                         rfp_target_t g;
                         rfp_target(hz[i], &v, 0, &g);
                         const txp_sel_t sel = { .bpf_entry = g.bpf_entry, .lpf = g.lpf };
-                        const txp_settings_t s = { .tx_lock = 0, .tx_range = range, .region = reg };
+                        const txp_settings_t s = { .tx_lock = 0, .tx_range = range, .region = reg, .model = 6, .a = 2 };
                         const txp_span_t w = txp_mode_span[m];
                         const int in = hz[i] - w.below_hz >= LO && hz[i] + w.above_hz <= HI;
                         txp_result_t want = in && TXP_4M_TX ? TXP_OK : TXP_REFUSED_HW_BOUND;
@@ -59,7 +59,7 @@ static void policy(void)
                         const txp_result_t r = txp_check_tx(&s, hz[i], (txp_mode_t)m, &sel, &pa);
                         CHECK(r == want, "a %u range %u region %u mode %u %u Hz: %d, want %d", a, range, reg, m, (unsigned)hz[i], r, want);
                         CHECK(pa == (want == TXP_OK ? TXP_PA_HF : TXP_PA_NONE), "PA %u", pa);
-                        const txp_settings_t l = { .tx_lock = 1, .tx_range = range, .region = reg };
+                        const txp_settings_t l = { .tx_lock = 1, .tx_range = range, .region = reg, .model = 6, .a = 2 };
                         CHECK(txp_check_tx(&l, hz[i], (txp_mode_t)m, &sel, &pa) != TXP_OK, "TX lock holds");
                     }
     for (uint8_t reg = 0; reg < TXP_REGION_COUNT; reg++)
