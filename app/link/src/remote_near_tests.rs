@@ -2,17 +2,32 @@
 // address of this computer's own that stands for it.
 use super::*;
 use crate::near::tests::places;
+use std::cell::RefCell;
+use std::rc::Rc;
+
+type Look = Rc<dyn Fn() -> Option<Ipv4Addr>>;
+thread_local! {
+    static LOOK: RefCell<Option<Look>> = const { RefCell::new(None) };
+}
+/// In place of the look at this computer's cards for the address on the page, on the thread of a test that set one.
+pub fn looked() -> Option<Option<Ipv4Addr>> {
+    let f = LOOK.with(|l| l.borrow().clone());
+    f.map(|f| f())
+}
 
 const HOME: u8 = 0;
 const VPN: u8 = 1;
 
-/// A device's line from network `place`.
-fn from(s: &Server, place: u8, own: &Own) -> Result<Remote, String> {
+/// A connection from network `place` that says nothing.
+fn silent(s: &Server, place: u8) -> TcpStream { silent_at(s, [127, 9, 0, place]) }
+fn silent_at(s: &Server, ip: [u8; 4]) -> TcpStream {
     let k = socket2::Socket::new(socket2::Domain::IPV4, socket2::Type::STREAM, None).unwrap();
-    k.bind(&SocketAddr::from(([127, 9, 0, place], 0)).into()).unwrap();
+    k.bind(&SocketAddr::from((ip, 0)).into()).unwrap();
     k.connect(&s.addr().into()).unwrap();
-    Remote::over(k.into(), None, own)
+    k.into()
 }
+/// A device's line from network `place`.
+fn from(s: &Server, place: u8, own: &Own) -> Result<Remote, String> { Remote::over(silent(s, place), None, own) }
 fn tries(s: &Server) -> u8 { lock(&s.sh.code).as_ref().map_or(0, |c| c.left) }
 fn waiting(rig: &Rig) -> Server {
     let mut c = rig.cfg();
@@ -64,6 +79,101 @@ fn a_paired_device_connects_from_anywhere_but_pairs_again_only_at_home() {
     assert_eq!(lock(&s.sh.store).find(&own.pin()).unwrap().paired_s, was + 100);
 }
 
+/// The seats that strangers from away hold now, by address.
+fn far(s: &Server) -> Vec<usize> {
+    let mut n: Vec<usize> = lock(&s.sh.conns).2.values().copied().collect();
+    n.sort();
+    n
+}
+
+#[test]
+fn whatever_strangers_from_away_hold_a_new_device_at_home_gets_a_seat() {
+    let rig = Rig::new();
+    let s = waiting(&rig);
+    // One paired device has come from network 4 already, the other never from away.
+    let (known, new) = (paired(&s, Level::Listen).own.clone(), paired(&s, Level::Listen).own.clone());
+    drop(from(&s, 4, &known).unwrap().hello().unwrap());
+    assert!(soon(|| s.conns() == 0));
+    let alone: Vec<_> = (0..MAX_STRANGERS).map(|_| silent(&s, VPN)).collect();
+    assert!(soon(|| s.conns() == MAX_FAR_EACH && far(&s) == [MAX_FAR_EACH]));
+    assert_eq!(s.full(), "", "one address can't fill them");
+    drop(from(&s, 5, &new).unwrap().hello().unwrap());
+    // Three addresses hold all they can, and go on asking.
+    let more: Vec<_> = (0..3 * MAX_STRANGERS).map(|i| silent(&s, 1 + (i % 3) as u8)).collect();
+    assert!(soon(|| s.full() == "far" && far(&s) == [2, 3, 3] && s.conns() == MAX_FAR));
+    for _ in 0..6 {
+        s.new_code().unwrap();
+        from(&s, HOME, &Own::make().unwrap()).unwrap().pair(&code(&s), "a device").unwrap();
+    }
+    assert!(from(&s, 6, &new).and_then(|mut r| r.hello()).is_err(), "from an address of its own away from home there is no seat now");
+    assert!(from(&s, 4, &known).unwrap().hello().unwrap().ok, "one that a paired device has come from needs none of theirs");
+    assert_eq!(s.full(), "far");
+    drop((alone, more));
+    assert!(soon(|| s.conns() == 0) && far(&s).is_empty());
+    assert!(from(&s, 6, &new).unwrap().hello().unwrap().ok, "they left, and so did their count");
+    rig.later(FULL_FOR);
+    assert_eq!(s.full(), "", "the page stops saying it");
+}
+
+/// The look at the system takes time that nobody at home should wait for: an address that holds its seats gets no more of it.
+#[test]
+fn an_address_that_holds_its_seats_is_turned_away_without_a_look() {
+    let rig = Rig::new();
+    let s = waiting(&rig);
+    let looks = || crate::near::tests::LOOKS.load(Ordering::Relaxed);
+    let held: Vec<_> = (0..MAX_FAR_EACH).map(|_| silent_at(&s, [127, 9, 2, 1])).collect();
+    assert!(soon(|| far(&s) == [MAX_FAR_EACH]));
+    for _ in 0..MAX_STRANGERS {
+        let mut c = silent_at(&s, [127, 9, 2, 1]);
+        c.set_read_timeout(Some(W)).unwrap();
+        assert!(matches!(c.read(&mut [0; 1]), Ok(0)), "closed without a word");
+    }
+    assert_eq!((looks(), s.conns()), (MAX_FAR_EACH, MAX_FAR_EACH));
+    drop(held);
+}
+
+#[test]
+fn the_page_says_when_every_seat_is_taken() {
+    let rig = Rig::new();
+    let s = waiting(&rig);
+    let held: Vec<_> = [HOME, 12, 13].iter().flat_map(|p| (0..MAX_STRANGERS).map(|_| silent(&s, *p)).collect::<Vec<_>>()).collect();
+    assert!(soon(|| s.full() == "all"));
+    s.sh.turned_away("far");
+    assert_eq!((s.full(), s.conns()), ("all", MAX_CONNS - KEPT), "the worse of the two is said");
+    drop(held);
+    rig.later(FULL_FOR);
+    s.sh.turned_away("far");
+    assert_eq!(s.full(), "far");
+}
+
+#[test]
+fn the_cards_are_looked_up_with_no_lock_held_and_none_is_said() {
+    let rig = Rig::new();
+    let dir = std::env::temp_dir().join(format!("openpmr-look-{}", std::process::id()));
+    let r = Rc::new(Remotes::default());
+    let (r2, looks, at) = (r.clone(), Rc::new(Cell::new(0)), Rc::new(Cell::new(None)));
+    let (l2, a2) = (looks.clone(), at.clone());
+    LOOK.with(|l| {
+        *l.borrow_mut() = Some(Rc::new(move || {
+            // What "Cut them off" takes is free while the system thinks.
+            assert!(r2.server.try_lock().is_ok() && r2.store.try_lock().is_ok());
+            assert!(lock(&r2.store).as_ref().unwrap().try_lock().is_ok());
+            l2.set(l2.get() + 1);
+            a2.get()
+        }))
+    });
+    let st = r.status(&dir).unwrap();
+    assert_eq!((looks.get(), st.no_card, st.address.as_str()), (0, false, ""), "off: nothing to look for");
+    r.switch(rig.slot(), &dir, "127.0.0.1:0".parse().unwrap(), true).unwrap();
+    let st = r.status(&dir).unwrap();
+    assert_eq!((looks.get(), st.no_card, st.address.as_str()), (1, true, ""), "no card that a device could pair over");
+    at.set(Some(Ipv4Addr::new(192, 168, 1, 10)));
+    let st = r.status(&dir).unwrap();
+    assert_eq!((looks.get(), st.no_card, st.address.as_str(), st.full.as_str()), (2, false, "192.168.1.10", ""));
+    r.stop();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn the_page_says_why_a_code_ran_out_unused() {
     let rig = Rig::new();
@@ -85,6 +195,7 @@ fn no_setting_reaches_the_rule() {
     assert!(src.contains("let near = crate::near::near(&tcp);\n"), "nothing beside the rule decides");
     assert_eq!((src.matches("let near").count(), src.matches("doors.near").count(), src.matches("ServerConnection::new(if near { doors.near } else { doors.far })").count()), (1, 1, 1));
     assert!(!src.contains("env::") && !src.contains("cfg!("), "a word from outside, or a kind of build, could reach the rule");
+    assert!(src.contains("    crate::near::address(sent_from())\n}"), "the address on the page is the home network's or none");
     assert_eq!(src.matches("near: ").count(), 7, "a new `near` in remote.rs has to be looked at");
     assert_eq!(include_str!("road.rs").matches("if !near::reached(&tcp) {").count(), 1);
 }
