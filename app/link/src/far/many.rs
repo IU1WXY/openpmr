@@ -117,34 +117,23 @@ pub struct Hit(pub std::net::UdpSocket, pub SocketAddrV4);
 
 /// Opens the device's sockets, as many as the system gives, each saying `word` to the home's address `to`, to the new one
 /// at once when it changes. Whichever hears the home is told; the others close when what is returned is dropped.
-pub fn open(ok: &Allowed, to: watch::Receiver<SocketAddrV4>, word: [u8; WORD], theirs: &Arc<Keys>, tell: mpsc::Sender<Hit>) -> JoinSet<()> {
+pub fn open(ok: &Allowed, to: watch::Receiver<SocketAddrV4>, word: [u8; WORD], theirs: &Arc<Keys>, tell: mpsc::Sender<Hit>, router: &Arc<watch::Sender<Option<bool>>>) -> JoinSet<()> {
     let mut all = JoinSet::new();
+    {
+        let (ok, home, router) = (ok.clone(), *to.borrow(), router.clone());
+        all.spawn(async move {
+            let yes = answers_itself(&ok, home, &word).await;
+            say!("the home's router answers itself: {yes}");
+            router.send_replace(Some(yes));
+        });
+    }
     for i in 0..OPEN {
         let Ok(s) = super::gate::socket(ok, None).and_then(tokio::net::UdpSocket::from_std) else { break };
-        let (ok, to, theirs, tell) = (ok.clone(), to.clone(), theirs.clone(), tell.clone());
+        let (to, theirs, tell, router) = (to.clone(), theirs.clone(), tell.clone(), router.subscribe());
         all.spawn(async move {
             // not all in one burst
             tokio::time::sleep(Duration::from_millis(2 * i as u64)).await;
-            // Not heard until the word's second turn: the home's router may be one that gives a port away to packets that come
-            // before its own end has spoken. Every other socket gives way to a new one, whose words end before that router.
-            let heard = if i % 2 == 0 { Ok(listen(&s, to.clone(), &word, &theirs).await) } else { tokio::time::timeout(AGAIN, listen(&s, to.clone(), &word, &theirs)).await };
-            let (s, heard) = match heard {
-                Ok(h) => (s, h),
-                Err(_) => {
-                    drop(s);
-                    let Ok(s) = super::gate::socket(&ok, None).and_then(tokio::net::UdpSocket::from_std) else { return };
-                    let full = s.ttl().unwrap_or(64);
-                    if s.set_ttl(super::gate::SHORT).is_err() {
-                        return;
-                    }
-                    let h = listen(&s, to, &word, &theirs).await;
-                    if s.set_ttl(full).is_err() {
-                        return;
-                    }
-                    (s, h)
-                }
-            };
-            if let Some(from) = heard {
+            if let Some(from) = listen(&s, to, router, &word, &theirs).await {
                 if let Ok(s) = s.into_std() {
                     let _ = tell.send(Hit(s, from)).await;
                 }
@@ -154,7 +143,41 @@ pub fn open(ok: &Allowed, to: watch::Receiver<SocketAddrV4>, word: [u8; WORD], t
     all
 }
 
-async fn listen(s: &tokio::net::UdpSocket, mut to: watch::Receiver<SocketAddrV4>, word: &[u8], theirs: &Keys) -> Option<SocketAddrV4> {
+/// Whether the home's router itself says that nobody listens at the home's port. Such a router lets strangers' packets into
+/// its own system, and there one that comes before the home has spoken to its sender takes the port: from then on the
+/// home's words leave by another, also those to everybody else, and the device's routers drop them. Asked from a socket of
+/// its own, for a second at the most.
+async fn answers_itself(ok: &Allowed, home: SocketAddrV4, word: &[u8]) -> bool {
+    let Ok(s) = super::gate::socket(ok, None).and_then(tokio::net::UdpSocket::from_std) else { return false };
+    if s.connect(home).await.is_err() {
+        return false;
+    }
+    let nobody = |e: std::io::Error| matches!(e.kind(), std::io::ErrorKind::ConnectionRefused | std::io::ErrorKind::ConnectionReset);
+    let mut b = [0; 2 * WORD];
+    for _ in 0..4 {
+        // what came back for the word before shows at either
+        if s.send(word).await.is_err_and(nobody) {
+            return true;
+        }
+        if let Ok(r) = tokio::time::timeout(Duration::from_millis(250), s.recv(&mut b)).await {
+            return r.is_err_and(nobody);
+        }
+    }
+    false
+}
+
+/// The first word is a short one, which opens the device's own routers and ends long before the home's. Once it is known
+/// that the home's router doesn't answer itself, full ones follow, for a device with more routers before it.
+async fn listen(s: &tokio::net::UdpSocket, to: watch::Receiver<SocketAddrV4>, router: watch::Receiver<Option<bool>>, word: &[u8], theirs: &Keys) -> Option<SocketAddrV4> {
+    let full = s.ttl().unwrap_or(64);
+    let _ = s.set_ttl(super::gate::SHORT);
+    let heard = hear(s, to, router, word, theirs, full).await;
+    s.set_ttl(full).ok()?;
+    heard
+}
+
+async fn hear(s: &tokio::net::UdpSocket, mut to: watch::Receiver<SocketAddrV4>, mut router: watch::Receiver<Option<bool>>, word: &[u8], theirs: &Keys, full: u32) -> Option<SocketAddrV4> {
+    let mut asked = true;
     loop {
         let home = *to.borrow_and_update();
         let _ = s.send_to(word, home).await;
@@ -172,6 +195,12 @@ async fn listen(s: &tokio::net::UdpSocket, mut to: watch::Receiver<SocketAddrV4>
         tokio::select! {
             _ = heard => return Some(home),
             c = to.changed() => if c.is_err() { return None },
+            r = async { router.wait_for(|r| r.is_some()).await.map_or(Some(false), |r| *r) }, if asked => {
+                asked = false;
+                if r == Some(false) {
+                    let _ = s.set_ttl(full);
+                }
+            }
             _ = tokio::time::sleep(AGAIN) => {}
         }
     }

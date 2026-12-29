@@ -52,7 +52,7 @@ async fn only_a_word_of_the_homes_hits_and_the_others_close() {
     let (mine, theirs) = (Keys::of(&[7; 32], Side::Device), Arc::new(Keys::of(&[7; 32], Side::Home)));
     let aim = watch::channel(at(&first)).0;
     let (tx, mut hits) = mpsc::channel(4);
-    let socks = open(&ok, aim.subscribe(), mine.word(5), &theirs, tx);
+    let socks = open(&ok, aim.subscribe(), mine.word(5), &theirs, tx, &router());
     async fn all(s: &tokio::net::UdpSocket, k: &Keys) -> Vec<SocketAddr> {
         let (mut l, mut b) = (HashSet::new(), [0; 99]);
         while let Ok(Ok((n, from))) = tokio::time::timeout(Duration::from_secs(2), s.recv_from(&mut b)).await {
@@ -93,4 +93,19 @@ fn another_call_takes_the_search_over_and_gets_no_word_more() {
     let mut s = Search::new(&way(&[40000]), turn(), now).unwrap();
     s.take_over(&way(&[50000]));
     assert!(s.next(now + SEARCH).is_none());
+}
+
+fn router() -> Arc<watch::Sender<Option<bool>>> { Arc::new(watch::channel(None).0) }
+
+#[test]
+fn a_router_that_answers_itself_is_told_from_one_that_keeps_silent() {
+    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    rt.block_on(async {
+        let ok = super::super::for_a_test();
+        let s = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let SocketAddr::V4(at) = s.local_addr().unwrap() else { unreachable!() };
+        assert!(!answers_itself(&ok, at, &[1; WORD]).await, "silent");
+        drop(s);
+        assert!(answers_itself(&ok, at, &[1; WORD]).await, "nobody listens there");
+    });
 }

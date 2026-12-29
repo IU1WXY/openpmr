@@ -171,6 +171,8 @@ async fn find(ok: &Allowed, mut book: Book, pin: &str, own: &Own, (wait, many): 
     let (htx, mut hrx) = mpsc::channel::<Hit>(4);
     let mut socks: Option<JoinSet<()>> = None;
     let mut hits: Vec<Port> = Vec::new();
+    // whether the home's router takes strangers' packets for itself, once that was asked
+    let router = Arc::new(tokio::sync::watch::channel(None::<bool>).0);
     let aim = tokio::sync::watch::channel(p.last.unwrap_or(NOWHERE)).0;
     let mut jobs: JoinSet<()> = JoinSet::new();
     {
@@ -378,13 +380,19 @@ async fn find(ok: &Allowed, mut book: Book, pin: &str, own: &Own, (wait, many): 
                 }
                 if old >= wait {
                     let w = mine.word(number.max(p.sent));
-                    knock.iter().for_each(|a| port.door.send(*a, &w));
+                    // Until it is known that this end's port stays, or that the home's router keeps no port for strangers,
+                    // a full word could take the home's port away, and with it every search of the home's (many.rs).
+                    let short = many && match port.way() {
+                        Some(w) => !w.kept && !aim.borrow().ip().is_unspecified() && *router.borrow() != Some(false),
+                        None => old < Duration::from_secs(2),
+                    };
+                    knock.iter().for_each(|a| if short { port.door.send_short(*a, &w) } else { port.door.send(*a, &w) });
                 }
                 // the call is out, and this end's port changes: the home needs many to find one
                 let changes = left.as_ref().map_or(false, |w| !w.kept);
                 if many && socks.is_none() && !leaving && changes && old >= wait && !aim.borrow().ip().is_unspecified() {
                     say!("many ports to {}", *aim.borrow());
-                    socks = Some(many::open(ok, aim.subscribe(), mine.word(number), &theirs, htx.clone()));
+                    socks = Some(many::open(ok, aim.subscribe(), mine.word(number), &theirs, htx.clone(), &router));
                 }
                 // one node after the other, for the home's newer note: it may take a new port in the middle of a call
                 if asked.elapsed() >= Duration::from_millis(500) {
@@ -417,9 +425,15 @@ async fn find(ok: &Allowed, mut book: Book, pin: &str, own: &Own, (wait, many): 
             walks.spawn(async move { drop(tx.send(News::Note(if read { l.newer(&public, heard).await } else { l.latest(&public, heard).await })).await) });
         }
         let anew = !spoken && unheard.map_or(false, |t| t.elapsed() >= AGAIN);
-        if let Some(w) = port.way().filter(|w| !leaving && (walked || !walking) && (anew || left.as_ref().map_or(true, |o| o.ip != w.ip || (w.kept && o != w)))) {
+        if let Some(mut w) = port.way().filter(|w| !leaving && (walked || !walking) && (anew || left.as_ref().map_or(true, |o| o.ip != w.ip || (w.kept && o != w)))) {
             unheard = None;
             number = book.next(pin, clock(), 0).map_err(|_| No::Pair)?;
+            // the home tells a call that goes out again from a new one by a port that both name
+            if let Some(o) = left.as_ref().filter(|o| o.ip == w.ip && !o.kept && !w.kept) {
+                w.ports.retain(|p| *p != o.ports[0]);
+                w.ports.insert(0, o.ports[0]);
+                w.ports.truncate(super::record::PORTS);
+            }
             let b = mine.seal(&Note { say: Say::Call, ways: vec![w.clone()] }, number).map_err(|_| No::Line)?;
             (leaving, left) = (true, Some(w));
             let (l, tx, k, n) = (l.clone(), ltx.clone(), mine.clone(), number);
