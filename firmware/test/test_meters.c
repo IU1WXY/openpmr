@@ -9,6 +9,7 @@
 #include <string.h>
 #include "meters.h"
 #include "meters_rxwin.h"
+#include "vu_bench.h"
 
 static int fails;
 #define CHECK(c, ...) do { if (!(c)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -1059,7 +1060,8 @@ static void vu_rows_test(void)
     meters_t m;
     const meters_vu_t *v2 = meters_vu_band(METERS_PMR171, 2u, 146520000u), *v7 = meters_vu_band(METERS_PMR171, 2u, 446000000u);
     CHECK(v2 && v7 && v2 != v7, "the two rows");
-    CHECK(!meters_vu_known(v2) && !meters_vu_known(v7) && !meters_vu_known(NULL), "known with no reflected reading");
+    CHECK(!meters_vu_known(v2) && meters_vu_known(v7) == (VU70_CHIP_REV_LINE > 0.0f) && !meters_vu_known(NULL), "known with no reflected reading");
+    CHECK(meters_vu_known(v7) || !(PMR171_VU_OPEN & VU_70_FM), "70 cm open: its reflected reading is in");
     meters_vu_t k = *v7;
     k.rev_counts_w = 30.0f;
     CHECK(meters_vu_known(&k), "both slopes in: known");
