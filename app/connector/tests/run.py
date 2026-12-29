@@ -1004,7 +1004,65 @@ def first_press(a):
         r.ok("has not said yet" in got.get("why", "") and not any(p[0] for p in r.sent(sim_radio.PTT)), f"no answer about control: {got.get('why', got['type'])}")
 
 
-CASES = [line_works, line_breaks, limits, line_ends, home_closes, codes, cable, first_press, rules, ends, home_ends, sound, lossy, apart, checker]
+def by_itself(a):
+    """The radio ends a sending by itself: its timer, its protection, its own second, or a hand on it. It then takes no PTT on
+    before a PTT off. That off must go out with the next press alone, never while a hand sends."""
+    def ptts():
+        return b"".join(r.sent(sim_radio.PTT))
+
+    def press(n):
+        r.radio.log.clear()
+        return c.ask(type="send", press=n, on=True) or {"type": "no answer"}
+
+    with Row("the radio ends a sending by itself, and the next press sends", a, home=False) as r:
+        r.radio.lapse = 0.7                     # so that the radio's second is over before the connector's
+        c = r.talk()
+        c.radio()
+        ended = False
+        for n, (how, by) in enumerate((("trip", "radio"), ("trip", "radio"), ("trip state", "radio"), ("", "repeats"), ("", "repeats"), ("let go", "asked"), ("let go", "asked")), 1):
+            got = press(n)
+            r.ok(got["type"] == "done" and r.radio.keyed and ptts() == (b"\0\1" if ended else b"\1"),
+                 f"press {n} sends ({got.get('why', got['type'])}), {'a PTT off before it' if ended else 'and no PTT off before it'}: {ptts().hex()}")
+            ended = how != "let go"
+            if ended:
+                if how:
+                    r.radio.order(how)
+                soon(lambda: not r.radio.keyed)
+                time.sleep(0.3)                 # the finger is still down: nothing goes out for that
+                c.say(type="send", press=n, on=False)
+                time.sleep(0.1)
+                r.ok(b"\0" not in ptts(), "no PTT off goes out by itself")
+            else:
+                c.say(type="send", press=n, on=False)
+            r.ok(soon(lambda: not r.radio.keyed and c.state()["sending"] is False) and bool(r.radio.offs) and r.radio.offs[-1][1] == by, f"it ends by \"{by}\", and the connector says so")
+            time.sleep(0.2)
+    with Row("a hand on the radio takes over from the link", a, home=False) as r:
+        c = r.talk()
+        c.radio()
+        r.ok(press(1)["type"] == "done" and r.radio.keyed, "press 1 sends")
+        r.radio.order("ptt 1")
+        for _ in range(3):                      # the finger's repeats go on
+            time.sleep(0.2)
+            c.say(type="send", press=1, on=True)
+        c.say(type="send", press=1, on=False)
+        r.ok(soon(lambda: c.state().get("by") == "the radio itself") and c.state()["sending"], "the state says that the radio itself sends")
+        no = press(2)
+        c.say(type="send", press=2, on=False)
+        time.sleep(1.2)
+        r.ok(no["type"] == "refused" and r.radio.keyed and not ptts() and r.radio.offs[-1][1] == "hand" and len(r.radio.offs) == 1, f"the hand sends on: no PTT reached the radio ({no.get('why')})")
+        r.radio.order("ptt 0")
+        soon(lambda: c.state()["sending"] is False)
+        no = press(3)
+        r.ok(no["type"] == "refused" and "control" in no["why"] and not r.radio.keyed and not ptts(), f"after it control is asked for again: {no.get('why')}")
+        time.sleep(0.2)
+        yes = press(4)
+        r.ok(yes["type"] == "done" and r.radio.keyed and ptts() == b"\0\1", f"and the next press sends ({yes.get('why', yes['type'])})")
+        t0 = time.monotonic()
+        yes = c.ask(type="stop") or {"type": "no answer"}
+        r.ok(yes["type"] == "done" and soon(lambda: not r.radio.keyed, 0.5), f"Stop ends it, after {time.monotonic() - t0:.2f} s")
+
+
+CASES = [line_works, line_breaks, limits, line_ends, home_closes, codes, cable, first_press, by_itself, rules, ends, home_ends, sound, lossy, apart, checker]
 if __name__ == "__main__":
     q = argparse.ArgumentParser()
     q.add_argument("connector")

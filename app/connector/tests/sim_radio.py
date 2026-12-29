@@ -67,6 +67,7 @@ class Radio:
         self.mute = set()                       # the kinds of frame that it never answers
         self.lapse = LAPSE                      # longer than the firmware's: to see what a program does by itself
         self.deaf = False                       # a key held down on the radio itself: no link's PTT off ends it
+        self.off_first = 0                      # why it ended a link's key-up by itself: no PTT on counts until a PTT off (need_off in firmware/opctl)
         # its receive sound: what it hears, over and over; the frame it is at, the frames made, when the last one was
         self.pcm, self.at, self.made, self.made_at = beeps(), 0, 0, time.monotonic()
         self.starts = []                        # when each second of `pcm` began, and which it is
@@ -111,13 +112,15 @@ class Radio:
         """The session is over, and with it a key-up over the link; a hand on the radio's own key keeps it down."""
         if not self.hand:
             self.key(False, 5, by=by)
-        self.open, self.control, self.streams = False, 0, {}
+        self.open, self.control, self.streams, self.off_first = False, 0, {}, 0
 
     def key(self, on, why=0, seq=None, by="asked"):
         if on != self.keyed:
             self.keyed = on
             if not on:
                 self.offs.append((time.monotonic(), by))
+                if by in ("repeats", "radio", "hand"):
+                    self.off_first = why
             self.say(PTT_STATE, bytes([on, why, 0]), seq)
             self.state()
 
@@ -154,9 +157,14 @@ class Radio:
         if kind == SET_GET and struct.unpack("<H", p)[0] in ROWS:
             return self.setting(struct.unpack("<H", p)[0], seq)
         if kind == PTT and not p[0]:
+            self.off_first = 0
+            if not self.keyed:
+                return self.say(PTT_STATE, bytes(3), seq)
             if not self.deaf:
                 self.key(False, seq=seq)
             return None
+        if kind == PTT and not self.keyed and (no := 2 if self.control != 2 else self.off_first):
+            return self.say(PTT_STATE, bytes([0, no, 0]), seq)
         if kind in (STATE_SET, SET_VALUE, PTT) and self.control != 2:
             return self.say(ERROR, bytes([4, kind, seq, 0]), seq)
         if kind == PTT:
@@ -237,8 +245,18 @@ class Radio:
             ROWS[item][0] = v
             self.setting(item)
         if word == "ptt":
+            if rest == "1" and self.keyed and not self.hand:    # the operator takes over from the link, and control with it
+                self.key(False, 6, by="hand")
+                self.control = 0
+                self.say(ACCESS, bytes([0, 6]))
             self.hand = rest == "1"
             self.key(self.hand)
+        if word == "trip":                      # its transmit timer or a protection ends what a link sends
+            if rest == "state":                 # and its state happens to say so first
+                self.keyed = False
+                self.state()
+                self.keyed = True
+            self.key(False, 6, by="radio")
         if word == "quiet":
             self.silent = rest == "1"
         if word == "pull":

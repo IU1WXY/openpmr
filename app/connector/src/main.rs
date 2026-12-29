@@ -258,6 +258,9 @@ struct Con {
     stopping: Vec<(Option<i64>, Instant)>,
     /// Why our last key-up ended, until the radio says that it is off.
     word: Option<&'static str>,
+    /// The radio ended our last key-up, or took control back: it takes no PTT on before a PTT off (firmware/opctl, need_off).
+    /// That goes out with the next press, never by itself: whoever ended it may be sending by now.
+    off_first: bool,
     ended: Option<&'static str>,
     moved_by: Option<&'static str>,
     rows: BTreeMap<u16, i32>,
@@ -288,7 +291,7 @@ impl Con {
     fn new(out: Arc<Out>, tx: Sender<Ev>, listen: bool) -> Con {
         Con {
             out, tx, listen, met: false, set: Settings::default(), gen: 0, up: None, try_at: None, fails: 0, why: String::new(), over: None,
-            want: BTreeMap::new(), n: HashMap::new(), row_at: None, supply_at: None, sound_no: None, sound_again: None, pend: Vec::new(), press: 0, key: None, stopping: Vec::new(), word: None,
+            want: BTreeMap::new(), n: HashMap::new(), row_at: None, supply_at: None, sound_no: None, sound_again: None, pend: Vec::new(), press: 0, key: None, stopping: Vec::new(), word: None, off_first: false,
             ended: None, moved_by: None, rows: BTreeMap::new(), line: String::new(), seq: 0,
         }
     }
@@ -453,6 +456,7 @@ impl Con {
             return self.down(f); // it closed before it was here
         }
         self.up = Some(Up { road, client, ack: Vec::new(), now: None, control: false, asked: None, streams: HashMap::new(), told: false });
+        self.off_first = false; // a new session
         self.send(t::HELLO, &hello());
         self.try_at = Some(Instant::now() + ANSWER); // silence: see tick
     }
@@ -606,7 +610,10 @@ impl Con {
                     (1, _) => {
                         self.refuse_waiting("The radio asks whether this may control it. Answer there, then try again.");
                     }
-                    (_, REASON_TAKEN_BACK) => self.refuse_waiting(&self.placed(&hub::used(p.get(2).copied().unwrap_or(0)))),
+                    (_, REASON_TAKEN_BACK) => {
+                        self.off_first = true;
+                        self.refuse_waiting(&self.placed(&hub::used(p.get(2).copied().unwrap_or(0))));
+                    }
                     (_, REASON_OTHER) => self.refuse_waiting("Someone at the computer with the radio is using it, or a program there is. Try again in a minute."),
                     _ => self.refuse_waiting("The radio did not give this program control."),
                 }
@@ -624,7 +631,10 @@ impl Con {
                         self.say_state();
                     }
                     self.answer(id, None);
+                } else if p.get(1) == Some(&0) && self.key.as_ref().map_or(false, |k| k.id.is_some()) {
+                    // the answer to the PTT off before this press's PTT on: a press that is turned down always has a reason
                 } else {
+                    self.off_first |= self.key.is_some();
                     if let Some(k) = &self.key {
                         self.answer(k.id, Some("The radio did not start sending. Its own screen says why."));
                     }
@@ -658,7 +668,7 @@ impl Con {
         // The hub's and the radio's own second runs out with ours: whichever ends it first, the finger was gone
         let lapsed = self.key.as_ref().map_or(false, |k| Instant::now() + Duration::from_millis(100) >= k.until);
         self.ended = Some(self.word.take().unwrap_or(if !asked.is_empty() { "stop" } else if lapsed { "no-repeat" } else { "radio" }));
-        self.key = None;
+        self.off_first |= self.key.take().is_some(); // this may come before the PTT_STATE
         self.say_state();
         for (id, _) in asked {
             self.answer(id, None);
@@ -907,6 +917,9 @@ impl Con {
         self.press = press;
         self.word = None;
         self.key = Some(Key { press, id, until: Instant::now() + HOLD });
+        if std::mem::take(&mut self.off_first) {
+            self.send(t::PTT, &[0]);
+        }
         self.send(t::PTT, &[1]);
         Ok(false)
     }
