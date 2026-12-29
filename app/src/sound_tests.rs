@@ -288,7 +288,7 @@ fn better_sound_is_for_who_asks() {
     assert_eq!(STEPS[t.step], 48_000);
     t.slower(ms(1000));
     assert_eq!(STEPS[t.step], 24_000);
-    let mut calm = |t: &mut Talker, from: u64| (0..70).for_each(|i| {
+    let calm = |t: &mut Talker, from: u64| (0..70).for_each(|i| {
         let no = t.echo(ms(from + i * 1000)).unwrap();
         t.echoed(&no, ms(from + i * 1000 + 100));
     });
