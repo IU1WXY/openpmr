@@ -10,6 +10,7 @@
 #include <string.h>
 #include "txprotect.h"
 #include "txpolicy.h"
+#include "txp_pmr171.h"
 #include "meters.h"
 #include "eepromcal.h"
 
@@ -1956,7 +1957,7 @@ static void test_derate_ranges(void)
 {
     for (unsigned r = 0; r < TXP_RANGE_COUNT; r++) {
         txp_settings_t s;
-        txp_settings_default(&s);
+        txp_pmr171_default(&s);
         CHECK(txp_set_region(&s, TXP_REGION_ITU2) == TXP_OK && txp_set_tx_range(&s, (uint8_t)r) == TXP_OK
               && txp_check(&s, 14200000u, TXP_MODE_USB) == TXP_OK, "range %u: 20 m allowed", r);
     }

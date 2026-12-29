@@ -9,6 +9,7 @@
 #include "rfpath.h"
 #include "spipll.h"
 #include "txpolicy.h"
+#include "txp_pmr171.h"
 
 static int fails;
 #define CHECK(c, ...) do { if (!(c)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -60,7 +61,7 @@ static void limits_of(uint8_t model, uint8_t a)
 static void tx_sweep(void)
 {
     txp_settings_t s;
-    txp_settings_default(&s);
+    txp_pmr171_default(&s);
     unsigned refused = 0, allowed = 0;
     for (uint64_t f = LO - 1u; f <= (uint64_t)HI + 1u; f += (f < 60000000u ? 1000u : 25000u)) {
         for (unsigned m = 0; m < TXP_MODE_COUNT; m++) {

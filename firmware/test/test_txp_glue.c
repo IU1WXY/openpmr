@@ -184,6 +184,23 @@ int main(void)
     Pmr171TxPolicy_GetSettings(&s);
     CHECK(s.tx_range == TXP_RANGE_REGIONAL);
     CHECK(Pmr171TxPolicy_KeyUp(118500000u, DEMOD_FM) == TXP_REFUSED_REGION_BAND);
+    /* The board found at start-up picks the hardware bound: any other model or variant is refused in every TX range. */
+    {
+        const struct rfp_board was = pmr171_board;
+        static const struct rfp_board other[] = { { 6, 1 }, { 6, 3 }, { 0, 2 }, { 5, 2 }, { RFP_BOARD_UNKNOWN, RFP_BOARD_UNKNOWN } };
+        CHECK(s.model == 6 && s.a == 2);
+        for (size_t i = 0; i < sizeof other / sizeof other[0]; i++)
+            for (uint8_t r = 0; r < TXP_RANGE_COUNT; r++) {
+                CHECK(Pmr171TxPolicy_SetTxRange(r) == TXP_OK);
+                pmr171_board = was;
+                CHECK(Pmr171TxPolicy_KeyUp(14200000u, DEMOD_USB) == TXP_OK && pmr171_tx_pa == TXP_PA_HF);
+                pmr171_board = other[i];
+                Pmr171TxPolicy_GetSettings(&s);
+                CHECK(s.model == other[i].model && s.a == other[i].a && txp_check(&s, 14200000u, TXP_MODE_USB) == TXP_REFUSED_BOARD_UNKNOWN);
+                CHECK(Pmr171TxPolicy_KeyUp(14200000u, DEMOD_USB) == TXP_REFUSED_BOARD_UNKNOWN && pmr171_tx_pa == TXP_PA_NONE);
+            }
+        pmr171_board = was;
+    }
     /* The DMR gate: refused everywhere, in every TX range. */
     for (uint8_t r = 0; r < TXP_RANGE_COUNT; r++) {
         CHECK(Pmr171TxPolicy_SetTxRange(r) == TXP_OK);

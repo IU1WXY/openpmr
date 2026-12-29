@@ -5,6 +5,7 @@
 #include <string.h>
 #include <math.h>
 #include "swrsweep.h"
+#include "txp_pmr171.h"
 #include "txrefuse.h"
 #include "uikeys.h"
 
@@ -294,7 +295,7 @@ static void test_policy_mid(void)
     /* the real policy: TX lock on refuses point 0 before any key-up */
     port_ctx_t real = { 0 };
     real.real = 1;
-    txp_settings_default(&real.pol);
+    txp_pmr171_default(&real.pol);
     p = port_of(&real);
     sws_init(&s); rig_reset(&r);
     sws_start(&s, &c, &p);
@@ -329,7 +330,7 @@ static void test_edges(void)
     sws_t s; rig_t r;
     port_ctx_t real = { 0 };
     real.real = 2;
-    txp_settings_default(&real.pol);
+    txp_pmr171_default(&real.pol);
     txp_set_region(&real.pol, TXP_REGION_US);
     txp_set_tx_range(&real.pol, TXP_RANGE_REGIONAL);
     run_edges(&real, 14000000u, 14350000u, 0, &s, &r);
@@ -398,7 +399,7 @@ static void test_review2(void)
             for (unsigned b = 0; b < uk_band_count; b++)
             {
                 /* the selection the policy's own filter row ties to the band's middle, as the switch picks it */
-                txp_settings_t d; txp_settings_default(&d);
+                txp_settings_t d; txp_pmr171_default(&d);
                 const uint32_t mid = uk_bands[b].lo / 2u + uk_bands[b].hi / 2u;
                 real.own_sel = 0;
                 for (unsigned e = 0; e < 16u && !real.own_sel; e++)
@@ -413,7 +414,7 @@ static void test_review2(void)
                     continue;
                 }
                 CHECK(real.own_sel, "%s: a filter row's selection", uk_bands[b].name);
-                txp_settings_default(&real.pol);
+                txp_pmr171_default(&real.pol);
                 txp_set_region(&real.pol, reg);
                 txp_set_tx_range(&real.pol, rg);
                 sws_cfg_default(&c, uk_bands[b].lo, uk_bands[b].hi);

@@ -169,6 +169,7 @@ int main(int argc, char **argv)
     r.fa = r.fb = 14074000u; r.ma = r.mb = CAT_M_USB; r.s_meter = 5;
     r.po_bar = 32; r.swr4 = 6;          /* 2 W in power range 0 (W x 16), SWR 1.5 */
     txp_settings_default(&r.txp);
+    r.txp.model = 6; r.txp.a = 2;   /* a PMR-171 (catsim_bound.c) */
     r.txp.tx_lock = false; r.txp.tx_range = TXP_RANGE_FILTERS;   /* the shipped default */
 
     static struct cat_radio_ops ops;
