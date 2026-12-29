@@ -5,7 +5,9 @@ use super::*;
 use crate::hub::{remote_rule, why, Role, Writer, CONTROL, ERR_BAD_VALUE, ERR_BUSY, ERR_LINK_REFUSED, ERR_LISTEN_ONLY, ERR_TX_REFUSED, HAND_HOLD, HOLDS_TX, HOME_IDLE, LETS_IN, LISTEN, REASON_GIVEN_BACK, REASON_OTHER, REASON_TAKEN_BACK, REMOTE_MAY_SEND, REMOTE_ROWS, STARTS_TX};
 use std::sync::atomic::AtomicU64;
 
-const W: Duration = Duration::from_millis(1500);
+/// How long a test waits for what must come. It only ends a wait for what never does: what a time decides here runs on a
+/// clock the test moves, so that a slow computer changes no result.
+const W: Duration = Duration::from_secs(20);
 const HZ: u32 = 7_074_000;
 
 fn state(rx: u32, mode: u8, flags: u8) -> Vec<u8> {
@@ -91,6 +93,9 @@ struct Rig {
     th: Option<JoinHandle<()>>,
     page: u32,
     wall: Arc<AtomicU64>,
+    /// The servers' clock, which stands still but for `later`.
+    clock: crate::hub::Clock,
+    ms: Arc<AtomicU64>,
 }
 
 fn wire(q: &Arc<Mutex<Vec<u8>>>) -> Writer {
@@ -102,9 +107,15 @@ fn wire(q: &Arc<Mutex<Vec<u8>>>) -> Writer {
 }
 
 impl Rig {
-    fn new() -> Rig {
+    fn new() -> Rig { Rig::on(false) }
+    /// The hub's clock stands still too: no timer of its own ends anything before `later`.
+    fn still() -> Rig { Rig::on(true) }
+    fn on(still: bool) -> Rig {
+        let (base, ms) = (Instant::now(), Arc::new(AtomicU64::new(0)));
+        let m = ms.clone();
+        let clock: crate::hub::Clock = Arc::new(move || base + Duration::from_millis(m.load(Ordering::Relaxed)));
         let q = Arc::new(Mutex::new(Vec::new()));
-        let hub = Hub::new(wire(&q), Arc::new(Instant::now), Box::new(crate::hub::guests));
+        let hub = Hub::new(wire(&q), if still { clock.clone() } else { Arc::new(Instant::now) }, Box::new(crate::hub::guests));
         let radio = Arc::new(Mutex::new(Radio { rx: HZ, mode: 1, ..Radio::default() }));
         let stop = Arc::new(AtomicBool::new(false));
         let (h, r, st) = (hub.clone(), radio.clone(), stop.clone());
@@ -120,13 +131,15 @@ impl Rig {
         let page = hub.attach(Role::Local, Box::new(|_| true));
         hub.from_client(page, &frame(t::HELLO, 1, &[1, 6, 0, 4, 0]));
         assert!(soon(|| hub.session_open()));
-        Rig { hub, radio, stop, th: Some(th), page, wall: Arc::new(AtomicU64::new(1_800_000_000)) }
+        Rig { hub, radio, stop, th: Some(th), page, wall: Arc::new(AtomicU64::new(1_800_000_000)), clock, ms }
     }
+    fn later(&self, d: Duration) { self.ms.fetch_add(d.as_millis() as u64, Ordering::Relaxed); }
     fn slot(&self) -> Slot { Arc::new(Mutex::new(Some(self.hub.clone()))) }
     fn cfg(&self) -> Config {
         let mut c = Config::new(None, "127.0.0.1:0".parse().unwrap());
         let w = self.wall.clone();
         c.wall = Arc::new(move || w.load(Ordering::Relaxed));
+        c.clock = self.clock.clone();
         c.backoff = Duration::ZERO;
         c
     }
@@ -139,11 +152,8 @@ impl Rig {
         let own = |f: &Frame| f.ty == t::PING || (f.ty == t::SET_GET && STARTS_TX.iter().any(|r| f.payload == r.to_le_bytes()));
         lock(&self.radio).seen.iter().filter(|(_, f)| !own(f)).map(|(_, f)| (f.ty, f.payload.clone())).collect()
     }
-    fn wait_off(&self, t0: Instant) -> Option<Duration> {
-        let at = || lock(&self.radio).seen.iter().find(|(at, f)| *at >= Some(t0) && f.ty == t::PTT && f.payload[0] == 0).and_then(|x| x.0);
-        soon(|| at().is_some());
-        at().map(|a| a - t0)
-    }
+    /// PTT off gets to the radio after `t0`.
+    fn wait_off(&self, t0: Instant) -> bool { soon(|| lock(&self.radio).seen.iter().any(|(at, f)| *at >= Some(t0) && f.ty == t::PTT && f.payload[0] == 0)) }
 }
 
 impl Drop for Rig {
@@ -157,7 +167,7 @@ impl Drop for Rig {
 
 fn soon(f: impl Fn() -> bool) -> bool {
     let t0 = Instant::now();
-    while t0.elapsed() < Duration::from_secs(3) {
+    while t0.elapsed() < W {
         if f() {
             return true;
         }
@@ -231,7 +241,7 @@ impl Dev {
     /// The line's end, and the computer's last word.
     fn ended(&mut self) -> String {
         let t0 = Instant::now();
-        while t0.elapsed() < Duration::from_secs(3) {
+        while t0.elapsed() < W {
             if self.r.recv(Duration::from_millis(50)).is_none() && (!self.r.why.is_empty() || self.r.ws.write(Message::Ping(Vec::new())).is_err()) {
                 return self.r.why.clone();
             }
@@ -320,14 +330,14 @@ fn three_wrong_codes_kill_it_and_a_broken_try_counts() {
 #[test]
 fn a_code_dies_with_its_time_and_a_new_one_replaces_it() {
     let rig = Rig::new();
-    let mut c = rig.cfg();
-    c.code_life = Duration::from_millis(300);
-    let s = Server::start(rig.slot(), c).unwrap();
+    let s = rig.server();
     let own = Own::make().unwrap();
     s.new_code().unwrap();
     let old = code(&s);
     let mut r = Remote::connect(s.addr(), None, &own).unwrap();
-    std::thread::sleep(Duration::from_millis(350));
+    rig.later(CODE_LIFE - Duration::from_millis(1));
+    assert_eq!(s.code(), (Some((old.clone(), 0)), ""));
+    rig.later(Duration::from_millis(1));
     assert_eq!(s.code(), (None, "old"));
     assert!(r.pair(&old, "x").is_err());
     s.new_code().unwrap();
@@ -363,7 +373,8 @@ fn the_code_holds_only_inside_its_own_tls_session() {
 fn failed_pairings_back_off_per_address_and_a_paired_device_never_waits() {
     let rig = Rig::new();
     let mut c = rig.cfg();
-    c.backoff = Duration::from_millis(400);
+    c.backoff = Config::new(None, c.bind).backoff;
+    assert_eq!(c.backoff, Duration::from_secs(5));
     let s = Server::start(rig.slot(), c).unwrap();
     let known = paired(&s, Level::Listen);
     let own = Own::make().unwrap();
@@ -371,15 +382,18 @@ fn failed_pairings_back_off_per_address_and_a_paired_device_never_waits() {
     let digits = code(&s);
     let wrong = if digits == "00000000" { "00000001" } else { "00000000" };
     let pair = |d: &str| Remote::connect(s.addr(), None, &own).unwrap().pair(d, "x").map(|_| ());
-    assert!(pair(wrong).is_err());
+    let tried = |d: &str| pair(d).expect_err("a wrong code") != "wait";
+    assert!(tried(wrong));
     assert_eq!(pair(&digits), Err("wait".into()));
     known.r.cut();
     drop(Dev::again(&s, &known.own));
-    std::thread::sleep(Duration::from_millis(450));
-    assert!(pair(wrong).is_err());
-    std::thread::sleep(Duration::from_millis(450)); // doubled: 800 ms
+    rig.later(Duration::from_millis(4999));
     assert_eq!(pair(&digits), Err("wait".into()));
-    std::thread::sleep(Duration::from_millis(400));
+    rig.later(Duration::from_millis(1));
+    assert!(tried(wrong));
+    rig.later(Duration::from_millis(9999)); // doubled: 10 s
+    assert_eq!(pair(&digits), Err("wait".into()));
+    rig.later(Duration::from_millis(1));
     assert_eq!(pair(&digits), Ok(()));
 }
 
@@ -626,10 +640,28 @@ fn a_flood_waits_on_its_own_line() { // reads: 20 at once, then 10 a second
     for _ in 0..200 {
         d.tx(t::STATE_GET, &[]);
     }
+    slowed(&rig, t::STATE_GET, t0);
+}
+/// Of a flood that began at `t0`, 20 reached the radio at once and 10 a second after that.
+fn slowed(rig: &Rig, ty: u8, t0: Instant) {
+    assert!(soon(|| rig.count(ty, None) >= 18));
     std::thread::sleep(Duration::from_millis(300));
+    let n = rig.count(ty, None);
     let most = 20.0 + 10.0 * t0.elapsed().as_secs_f64() + 5.0;
-    let n = rig.count(t::STATE_GET, None);
-    assert!(n >= 18 && (n as f64) <= most, "{n} of at most {most}");
+    assert!((n as f64) <= most, "{n} of at most {most}");
+}
+
+/// With nobody else on a stream, each start and stop of it reaches the radio: a flood of them is slowed as reads are.
+#[test]
+fn streams_turned_on_and_off_without_end_are_slowed() {
+    let rig = Rig::new();
+    let s = rig.server();
+    let mut d = paired(&s, Level::Listen);
+    let t0 = Instant::now();
+    for i in 0..200u8 {
+        d.tx(t::SUBSCRIBE, &[1 + i / 2 % 4, 1 - i % 2, 0, 0]);
+    }
+    slowed(&rig, t::SUBSCRIBE, t0);
 }
 
 // ---- the person at home
@@ -883,7 +915,7 @@ fn a_stop_from_afar_ends_what_runs_by_itself() {
 /// Over the line: a device that only listens ends the page's key-up, and the page is told who did, for a minute.
 #[test]
 fn the_page_says_who_stopped_it() {
-    let rig = Rig::new();
+    let rig = Rig::still(); // the page's key-up doesn't lapse by itself
     let s = rig.server();
     let mut d = paired(&s, Level::Listen);
     d.tx(t::PTT, &[0]);
@@ -895,7 +927,7 @@ fn the_page_says_who_stopped_it() {
     assert!(soon(|| rig.hub.on_air()));
     let t0 = Instant::now();
     d.tx(t::PTT, &[0]);
-    assert!(rig.wait_off(t0).expect("PTT off at the radio") < Duration::from_millis(500));
+    assert!(rig.wait_off(t0), "PTT off at the radio");
     assert!(soon(|| s.stopped().0 == "test device") && !rig.hub.on_air());
     let at = rig.wall.fetch_add(8 * 3600, Ordering::Relaxed);
     assert_eq!(s.stopped(), ("test device".to_string(), at), "still there in the morning, with its time");
@@ -1210,20 +1242,19 @@ fn the_switch_and_the_app_closing_are_two_reasons() {
 #[test]
 fn a_line_without_a_word_ends_and_gives_control_back() {
     let rig = Rig::new();
-    let mut c = rig.cfg();
-    assert_eq!(c.idle, Duration::from_secs(15));
-    c.idle = Duration::from_millis(400);
-    let s = Server::start(rig.slot(), c).unwrap();
+    let s = rig.server();
     let mut d = paired(&s, Level::Tune);
     d.control();
-    for _ in 0..4 {
-        std::thread::sleep(Duration::from_millis(200));
-        d.tx(t::PING, &[1, 2, 3, 4]);
-        assert_eq!(d.r.until(t::PONG, W).unwrap().payload, vec![1, 2, 3, 4]);
+    for i in 0..4 {
+        rig.later(Duration::from_millis(14_999));
+        d.tx(t::PING, &[1, 2, 3, i]);
+        while d.r.until(t::PONG, W).unwrap().payload != [1, 2, 3, i] {} // the hub's own go to everybody
     }
-    let t0 = Instant::now();
+    rig.later(Duration::from_millis(14_999));
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(rig.hub.holder().is_some());
+    rig.later(Duration::from_millis(1));
     assert!(soon(|| rig.hub.holder().is_none()));
-    assert!(t0.elapsed() < Duration::from_millis(700), "{:?}", t0.elapsed());
     assert!(soon(|| s.conns() == 0));
 }
 
@@ -1306,14 +1337,14 @@ fn a_slow_device_loses_spectrum_first_then_the_line_and_holds_nobody() {
     assert!(soon(|| rig.count(t::SUBSCRIBE, Some(3)) == 1));
     socket2::SockRef::from(&d.r.ws.get_ref().sock).set_recv_buffer_size(4096).unwrap();
     let (t0, mut worst) = (Instant::now(), Duration::ZERO);
-    while t0.elapsed() < Duration::from_secs(12) && !s.here().0.is_empty() {
+    while t0.elapsed() < Duration::from_secs(90) && !s.here().0.is_empty() {
         let t1 = Instant::now();
         rig.hub.from_radio(&frame(t::SPECTRUM, 0, &[0; 1000]));
         worst = worst.max(t1.elapsed());
         std::thread::sleep(Duration::from_micros(500));
     }
     assert!(s.here().0.is_empty(), "still there");
-    assert!(worst < Duration::from_millis(100), "{worst:?}");
+    assert!(worst < WRITE_WAIT / 2, "{worst:?}: whoever waits for that line waits all of WRITE_WAIT");
     assert!(rig.hub.holder().is_none());
 }
 
@@ -1371,9 +1402,7 @@ impl Road {
 #[test]
 fn a_bad_road_twenty_tunes_a_stall_a_cut_and_a_clean_end() {
     let rig = Rig::new();
-    let mut c = rig.cfg();
-    c.idle = Duration::from_millis(1200);
-    let s = Server::start(rig.slot(), c).unwrap();
+    let s = rig.server();
     let own = paired(&s, Level::Tune).own;
     let road = Road::new(s.addr(), Duration::from_millis(120));
     let mut d = Dev::by(road.addr, &s, &own);
@@ -1382,10 +1411,11 @@ fn a_bad_road_twenty_tunes_a_stall_a_cut_and_a_clean_end() {
         assert_eq!(d.tune(HZ + i * 1000), Some(HZ + i * 1000));
     }
     assert_eq!(lock(&rig.radio).rx, HZ + 19_000);
-    // Stalled with a tune on its way: it is late, not lost or doubled, and the home end lets go after its 15 s (1.2 here).
+    // Stalled with a tune on its way: it is late, not lost or doubled, and the home end lets go after its 15 s.
     road.stalled.store(true, Ordering::Relaxed);
     d.tx(t::STATE_SET, &tune(1_000_000));
     assert!(rig.hub.holder().is_some());
+    rig.later(IDLE);
     assert!(soon(|| rig.hub.holder().is_none()));
     assert!(d.r.recv(Duration::from_millis(100)).is_none());
     road.cut();
@@ -1479,8 +1509,9 @@ fn only_private_addresses_are_served() {
 
 // ---- remote-lan's key-up rules, with sending opened for the test alone
 
+/// On a clock that stands still: PTT off there is never the hub's own, for a key-up whose repeats stopped.
 fn keyer() -> (Rig, Server, Dev) {
-    let rig = Rig::new();
+    let rig = Rig::still();
     let s = rig.server();
     let mut d = paired(&s, Level::Tune);
     d.control();
@@ -1495,17 +1526,21 @@ fn a_dropped_connection_unkeys_within_1_s() {
     d.key_up();
     let t0 = Instant::now();
     d.r.cut();
-    let off = rig.wait_off(t0).expect("PTT off");
-    assert!(off < Duration::from_millis(1000), "{off:?}");
+    assert!(rig.wait_off(t0), "by the drop itself; a drop nobody sees is the next test's");
 }
 
 #[test]
 fn a_slow_connection_unkeys_within_1_s_and_its_late_frames_never_key() {
     let (rig, _s, mut d) = keyer();
     d.key_up();
-    let t0 = Instant::now();
-    let off = rig.wait_off(t0).expect("PTT off");
-    assert!(off >= Duration::from_millis(900) && off < Duration::from_millis(1200), "{off:?}");
+    let (t0, offs) = (Instant::now(), rig.count(t::PTT, Some(0)));
+    rig.later(Duration::from_millis(999));
+    rig.hub.tick();
+    d.tx(t::STATE_GET, &[]);
+    d.r.until(t::STATE, W).unwrap(); // the radio has all that the tick sent
+    assert_eq!(rig.count(t::PTT, Some(0)), offs);
+    rig.later(Duration::from_millis(1));
+    assert!(rig.wait_off(t0));
     let ons = rig.count(t::PTT, Some(1));
     assert_eq!(d.refused(t::PTT, &[1]), (ERR_TX_REFUSED, why::STALE));
     assert_eq!(d.refused(t::PTT, &[1]), (ERR_TX_REFUSED, why::STALE));
@@ -1546,7 +1581,8 @@ fn a_removed_device_and_the_pages_press_unkey_at_once() {
     d.key_up();
     let t0 = Instant::now();
     s.end(&|_| true, "removed");
-    assert!(rig.wait_off(t0).expect("PTT off") < Duration::from_millis(100));
+    assert!(rig.hub.holder().is_none(), "at once: before that returned");
+    assert!(rig.wait_off(t0));
     let (rig, s, mut a) = keyer();
     let mut b = paired(&s, Level::Tune);
     assert_eq!(b.control(), vec![LISTEN, REASON_OTHER]);
@@ -1554,7 +1590,8 @@ fn a_removed_device_and_the_pages_press_unkey_at_once() {
     a.key_up();
     let t0 = Instant::now();
     rig.hub.from_client(rig.page, &frame(t::CONTROL, 2, &[1]));
-    assert!(rig.wait_off(t0).expect("PTT off") < Duration::from_millis(100));
+    assert!(!matches!(rig.hub.holder(), Some(crate::hub::Holder::Remote(_))), "at once: before that returned");
+    assert!(rig.wait_off(t0));
     assert_eq!(a.r.until(t::ACCESS, W).unwrap().payload, vec![LISTEN, REASON_OTHER]);
     assert_eq!(a.refused(t::PTT, &[1]), (ERR_LISTEN_ONLY, 0));
 }
