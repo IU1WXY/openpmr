@@ -35,7 +35,7 @@ tauri-plugin-dialog = "2"
 zbus = "5"
 libc = "0.2"
 
-# The lookup library with three small changes of ours (third-party/mainline/OPENPMR.md)
+# The lookup library with five small changes of ours (third-party/mainline/OPENPMR.md)
 [patch.crates-io]
 mainline = { path = "third-party/mainline" }
 
