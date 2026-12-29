@@ -141,8 +141,18 @@ def radio():
         r.close()
 
 
-def run_link(port, *args, timeout=20):
+STANDS = object()
+
+
+def reading(swr=1.2, watts=5.0, hz=7165000, age=5):
+    return "%.2f,%.1f,%d,%d" % (swr, watts, hz, time.time() - age)
+
+
+def run_link(port, *args, timeout=20, read=STANDS):
+    """read: ptt's READING, one that stands when not given (these key-ups are at step 19), None for none."""
     env = dict(os.environ, LINK_PORT=port)
+    if args[0] == "ptt" and read is not None:
+        args += (reading() if read is STANDS else read,)
     t = time.monotonic()
     r = subprocess.run([sys.executable, LINK_PY] + [str(a) for a in args], env=env, capture_output=True, text=True,
                        timeout=timeout, stdin=subprocess.DEVNULL)
@@ -298,7 +308,7 @@ def test_table_with_real_link(radio, monkeypatch, tmp_path):
     rd = radio(lambda n, dt, r: r.reply(r.ptt_state(1), r.ptt_state(0, 1, 51)) if n == 1 else None)
     monkeypatch.setenv("LINK_PORT", rd.port)
     st.log = open(tmp_path / "r.log", "a")
-    assert st.ptt_record(19, 3)[0] is True                         # keyed, then tripped: a key-up was reported
+    assert st.ptt_record(19, 3, read=(reading(),))[0] is True                         # keyed, then tripped: a key-up was reported
     st.log.close()
     log = (tmp_path / "r.log").read_text()
     assert "link.py ptt exit 3" in log and "  | radio reports PTT off: reason 1" in log
@@ -351,6 +361,7 @@ def table(monkeypatch, tmp_path, steps, freq=7165000, ptt=None, over=None, key_s
         s["keyups"] += 1
         s["secs"] = args[1]
         s.setdefault("held", []).append(args[1])
+        s.setdefault("read", []).append(args[3:])
         clock.now += args[1]
         assert args[2] == s["step"], "link.py was not told the step"
         why = watch()
@@ -384,7 +395,7 @@ def table(monkeypatch, tmp_path, steps, freq=7165000, ptt=None, over=None, key_s
     except SystemExit as e:
         code = e.code
     logf = tmp_path / "steptable.log"
-    clock.held = s.get("held", [])
+    clock.held, clock.read = s.get("held", []), s.get("read", [])
     return code, s["keyed"], logf.read_text() if logf.exists() else "", clock
 
 
@@ -465,7 +476,7 @@ def test_table_kill_ends_link(tmp_path):
 
 def test_link_sigterm_sends_ptt_off(radio):
     rd = radio(keyed_first)
-    p = subprocess.Popen([sys.executable, LINK_PY, "ptt", "10", "19"], env=dict(os.environ, LINK_PORT=rd.port),
+    p = subprocess.Popen([sys.executable, LINK_PY, "ptt", "10", "19", reading()], env=dict(os.environ, LINK_PORT=rd.port),
                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, text=True)
     t = time.monotonic()
     while rd.ptt_ons() < 2 and time.monotonic() - t < 5:
@@ -733,3 +744,51 @@ def test_link_hold_goes_on_with_a_reading(radio):
 def test_table_full_time_only_on_a_reading_that_stands(monkeypatch, tmp_path, said, owner_s, held):
     code, keyed, log, clock = table(monkeypatch, tmp_path, [19, 20], gap_s=35 + owner_s, ptt=lambda n: (0, CLEAN + said + "\n"))
     assert code == 0 and keyed == [19, 20] and clock.held == held, log
+    assert clock.read == [(), (("1.49,2.5,7165000,1002",) if held[1] == 5 else ())]      # what stands goes to link.py, no other
+
+
+# --- own-tx-6c: no full power into an SWR not yet read
+def test_the_test_steps():
+    import steplimit
+    assert [steplimit.test_step(hz) for hz in (1850000, 3700000, 7165000, 14200000, 18100000)] == [8, 9, 15, 14, 12]
+    assert steplimit.test_step(145000000) == steplimit.test_step(28500000) == 8       # not measured: the lowest of the five
+
+
+@pytest.mark.parametrize("read,why", [
+    (None, "no SWR reading of a test key-up"), (dict(age=130), "s ago, not in the last 120 s"), (dict(age=-60), "s ago, not in"),
+    (dict(hz=7164000), "read at 7164000 Hz, not 7165000"), (dict(swr=1.5), "SWR 1.50, not under 1.5"),
+    (dict(swr=float("nan")), "SWR nan"), (dict(watts=1.9), "at 1.9 W, under 2 W")])
+def test_link_high_step_not_keyed_without_a_reading(radio, read, why):
+    rd = swr_radio(radio, 100, 120)
+    code, out, took = run_link(rd.port, "ptt", 1.0, 19, read=read and reading(**read))
+    assert code == 7 and "not keyed: " in out and why in out and "first a key-up at step 15 or lower" in out, out
+    assert rd.ptt_ons() == 0
+
+
+@pytest.mark.parametrize("read", ["1.2", "1.2,5,7165000", "a,b,c,d", ""])
+def test_link_a_reading_that_is_none_is_a_usage_error(radio, read):
+    rd = swr_radio(radio, 25, 120)
+    code, out, took = run_link(rd.port, "ptt", 1.0, 15, read=read)
+    assert code == 1 and "nothing keyed" in out and rd.ptt_ons() == 0, out
+
+
+@pytest.mark.parametrize("fwd_dw,ends", [(79, False), (80, True), (110, True)])
+def test_link_8_w_ends_a_hold_with_no_reading_before_it(radio, fwd_dw, ends):
+    """Step 15 may show 12 W by steplimit, so only this stop ends it; the radio shows a good SWR all along."""
+    rd = swr_radio(radio, fwd_dw, 120)
+    rd.kept = 15
+    code, out, took = run_link(rd.port, "ptt", 1.5, 15, read=None)
+    assert code == (8 if ends else 0) and ("8 W or more, with no SWR read before this key-up" in out) == ends, out
+    if ends:
+        assert float(re.search(r"hold ended at ([\d.]+) s", out)[1]) < 0.5, out
+
+
+def test_link_a_holds_own_reading_lets_the_next_go_high(radio):
+    rd = swr_radio(radio, 50, 120)
+    rd.kept = 15
+    code, out, took = run_link(rd.port, "ptt", 1.5, 15, read=None)
+    got = re.search(r"^its READING, for 120 s: (\S+)$", out, re.M)
+    assert code == 0 and got, out
+    rd = swr_radio(radio, 110, 120)
+    code, out, took = run_link(rd.port, "ptt", 1.5, 19, read=got[1])
+    assert code == 0 and "SWR while keyed 1.20 at 11.0 W" in out, out

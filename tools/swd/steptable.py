@@ -16,7 +16,8 @@ Per step: set the step over the link (link.py), check the state (FM, RX = TX = F
 link's PTT (it drops within 1 s if the repeats stop), read pmr171_txlast over SWD, log one record, then rest GAP_S
 from the end of the key-up before the next step.
 A key-up is KEY_S long only when the one before it, in the last 2 minutes, read an SWR under 1.5 on the radio's meter
-at 2 W shown or more (tools/swr_rule.py); any other is a test key-up, off the air within 3 s.
+at 2 W shown or more (tools/swr_rule.py); any other is a test key-up, off the air within 3 s. link.py keys none over
+steplimit.test_step (about 5 W) and the run stops there: begin at that step or lower, and answer within the 2 minutes.
 The owner's meter is the real limit (pa-safety §3: SWR 2.0 on the owner's meter): after each key-up that has a next
 step, the script asks on its standard input for the owner's SWR reading of that key-up, as the coordinator relays it,
 one line naming the step and the reading ("19 1.3" for step 19), and logs it beside the record's. Over 2.0, no
@@ -196,11 +197,11 @@ def txlast(elf, timeout=90):
                 scale=scale / 100 if 50 <= scale <= 5000 and not (curve and words[2] < HF_TOP_HZ) else 1.0)
 
 
-def ptt_record(step, key_s, watch=None):
-    """Key by link.py and log its whole output as this key-up's record.
+def ptt_record(step, key_s, watch=None, read=()):
+    """Key by link.py and log its whole output as this key-up's record. read: link.py's READING, when one stands.
     Returns (keyed, why): keyed True when the radio reported on; why None when the hold ended as asked
     (link.py exit 0), else why it didn't."""
-    code, out = link("ptt", key_s, step, watch=watch)
+    code, out = link("ptt", key_s, step, *read, watch=watch)
     say("step %d: link.py ptt %s, its output:" % (step, "exit %d" % code if code is not None else "stopped"))
     for line in out.rstrip("\n").splitlines():
         say("  | " + line)
@@ -357,7 +358,8 @@ def run_steps(elf, freq, steps, key_s, gap_s, skip_swr, last_keyups):
         why = rule.no_go(dict(_read, hz=freq) if _read else None, freq, time.time())
         secs = min(key_s, TEST_KEY_S) if why else key_s
         say("step %d: keying %.1f s%s" % (step, secs, ", a test key-up: " + why if why else ""))
-        keyed, ended = ptt_record(step, secs, keyed_watch(elf, freq, step, last_keyups))
+        read = () if why else ("%.2f,%.1f,%d,%d" % (_read["swr"], _read["watts"], freq, _read["t"]),)
+        keyed, ended = ptt_record(step, secs, keyed_watch(elf, freq, step, last_keyups), read)
         t_end = time.time()
         r = txlast(elf)
         if not r or r["keyups"] != last_keyups + 1:
