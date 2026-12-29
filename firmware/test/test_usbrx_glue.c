@@ -1356,14 +1356,17 @@ static void after_edge(void)
             fresh(); edge_of(ends, 63, own); put(poll7, 5); put(kf, kn); run_out(9);
             CHECK(CAT_GOT == 5 && kiss_n == ends + 1, "behind a packet not full, a poll and a frame are each read (%u, %d)", CAT_GOT, kiss_n);
             /* cat-b9: right behind the full packet too, when the FEND comes sooner than any frame the radio sends could end:
-             * 5, 10 or 15 bytes are CAT commands, a frequency or mode change among them; 3 or 16 are a frame's rest */
+             * 5, 10 or 15 bytes are CAT commands, a frequency or mode change among them; any other number is a frame's, and so
+             * is one with a PTT on in it: data must not key */
             static const uint8_t cmds[16] = { 0x14, 0x07, 0x40, 0x00, 0x01, 0x08, 0, 0, 0, 0x07, 0, 0, 0, 0, 0xF7, 'z' };
             for (size_t k = 3; k <= 16; k++) {
                 fresh(); edge_of(ends, 64, own); put(cmds, k); put(kf, kn); run_out(9);
-                const bool cat = k >= 4 && k <= 15;
-                CHECK((k % 5 != 0 || CAT_GOT == k) && (cat || CAT_GOT == 0), "%zu bytes joined with a frame behind a full packet: %u reach the CAT", k, CAT_GOT);
+                CHECK(CAT_GOT == (k % 5 == 0 ? k : 0), "%zu bytes joined with a frame behind a full packet: %u reach the CAT", k, CAT_GOT);
                 if (k % 5 == 0) CHECK(kiss_n == ends + 1 && ft_n == (uint32_t)k, "and the frame is KISS's (%d)", kiss_n);
             }
+            static const uint8_t setkey[10] = { 0x14, 0x07, 0x40, 0x00, 0x01, 0, 0, 0, 0, 0x08 };
+            fresh(); edge_of(ends, 64, own); put(setkey, 10); put(kf, kn); run_out(9);
+            CHECK(CAT_GOT == 0 && tx_ons == 0, "a PTT on there is the frame's: %u to the CAT, %d key-ups", CAT_GOT, tx_ons);
             fresh(); edge_of(ends, 64, own); wait_ms(600); put(poll7, 5); put(kf, kn); run_out(9);
             CHECK(CAT_GOT == 5 && kiss_n == ends + 1, "0.6 s on as well (%u, %d)", CAT_GOT, kiss_n);
             fresh(); edge_of(ends, 64, own); put(poll7, 5); while (src_at < src_n) ms(); put(poll7, 5); put(kf, kn); run_out(9);

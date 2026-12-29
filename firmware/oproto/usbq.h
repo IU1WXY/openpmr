@@ -28,7 +28,9 @@
  * FT-817's (five bytes, the last 88) and the stock's frame. The stock's is looked for in every byte: its
  * CRC makes a chance match out of the question. The FT-817's only in bytes that belong to no frame of
  * ours or KISS's, told by their marks and lengths: four zeros and 88 anywhere in them, or an 88 that ends a
- * command counted from a packet's start. */
+ * command counted from a packet's start. Behind a KISS frame's FEND the bytes may be the next frame's, where a
+ * call sign's D is 88 too: there the second kind counts only when whole commands fill the place, up to the end of
+ * a packet not full, or up to the next FEND in fewer bytes than a frame the radio sends has. */
 #define USBQ_STOP_MS  300u   /* a command left unfinished this long is dropped, as the FT-817 driver does */
 #define USBQ_FRAME_MS 500u   /* a frame's idle limit: OPROTO_IDLE_MS and KISS_PORT_IDLE_MS */
 struct usbq_stop {
@@ -36,11 +38,14 @@ struct usbq_stop {
     uint8_t  stock_n, zeros;                 /* the stock's stop so far; the zeros the CAT's bytes end on, up to 4 */
     uint8_t  n5;                             /* bytes of the FT-817 command under way */
     uint8_t  in;                             /* where in a frame of ours or KISS's (usbq.c) */
-    uint16_t left;                           /* of ours: the bytes still to come; KISS: a byte came since the FEND */
+    uint8_t  run;                            /* bytes of the packet so far, up to a full one */
+    uint16_t left;                           /* of ours: the bytes still to come; KISS: those since the FEND */
+    bool     odd;                            /* behind a shared FEND: a command there was a PTT off, and no PTT on since */
     bool     stock, start;                   /* the CAT's packet is the stock's; a packet began since its last byte */
     uint32_t ms, at;                         /* the last CAT byte's arrival, and the last byte's */
 };
-bool usbq_stop_feed(struct usbq_stop *s, uint8_t b, bool start, uint32_t ms);
+/* start, last: b is its packet's first or last byte */
+bool usbq_stop_feed(struct usbq_stop *s, uint8_t b, bool start, bool last, uint32_t ms);
 
 struct usbq {
     volatile uint8_t  buf[USBQ_RING];

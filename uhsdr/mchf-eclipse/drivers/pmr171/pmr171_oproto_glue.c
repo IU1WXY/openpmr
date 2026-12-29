@@ -182,12 +182,15 @@ static bool kiss_goes_on(const uint8_t *p, size_t n, uint32_t now)
     if (!edge || p[0] == KISS_FEND || p[0] == 0xA5)
         return false;
     size_t i = 0, zeros = 0;
+    bool on = false;                        /* an FT-817 PTT on before that FEND: data may hold one, so it stays KISS's */
     for (; i < n && p[i] != KISS_FEND; i++) {
         if (p[i] == 0x88 && zeros >= 4u)
             return false;
         zeros = p[i] == 0 ? zeros + 1u : 0;
+        on |= p[i] == 0x08 && i % 5u == 4u;
     }
-    kp[0].in = i < n ? i < 4u || i > OPROTO_PACKET_MIN : n == USBQ_PKT;
+    /* the CAT's are whole commands: behind bytes of any other number it would read the FEND and the next frame as commands too */
+    kp[0].in = i < n ? on || i % 5u != 0 || i > OPROTO_PACKET_MIN : n == USBQ_PKT;
     return kp[0].in;
 }
 static bool opq_wants(void *ctx, const uint8_t *p, size_t n, uint32_t now)

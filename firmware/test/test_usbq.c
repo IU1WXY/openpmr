@@ -1244,6 +1244,81 @@ static void fends(uint32_t t)
                     }
                     CHECK(!ports[0].ctl.ptt, "fends: a stop behind %d frames %s FENDs, way %d (%d)", frames, shared ? "sharing" : "with their own", way, s);
                 }
+    /* call signs with many a D, 88 in a frame, are no stop: in a frame that shares the FEND before it; in one with its own
+     * behind a poll that the last write had joined to a frame; and in the packet behind a full one that ends on the FEND */
+    for (int way = 0; way < 3; way++) {
+        size_t n = 0;
+        KEYED_IN_SESSION();
+        p[n++] = 0xC0; p[n++] = 0; while (n < (way == 2 ? 63u : 3u)) p[n++] = 'a';
+        p[n++] = 0xC0;
+        if (way == 1) {
+            memcpy(p + n, poll, 5);
+            host(p, n + 5, t += 1);
+            p[0] = 0xC0;
+            n = 1;
+        } else if (way == 2) {
+            host(p, n, t += 1);
+            loop1(t);
+            n = 0;
+        }
+        p[n++] = 0; memset(p + n, 0x88, 12); n += 12; p[n++] = 0xC0;
+        host(p, n, t += 1);
+        loop1(t);
+        CHECK(ports[0].ctl.ptt, "fends: a call sign's D is no stop (%d)", way);
+        host(ptt_off, 5, t += 1);
+        loop1(t);
+        CHECK(!ports[0].ctl.ptt, "fends: and the stop behind it acts (%d)", way);
+    }
+    /* a stop whose first four bytes aren't zeros, behind a frame: in its write, behind a poll there, with one more frame
+     * behind it, cut in two, in the write behind; 6: its write fills the packet, so the next command shows it */
+    for (int way = 0; way < 7; way++) {
+        static const uint8_t odd[5] = { 0x14, 0x07, 0x40, 0x01, 0x88 };
+        size_t n = 0;
+        KEYED_IN_SESSION();
+        p[n++] = 0xC0; p[n++] = 0; while (n < (way == 6 ? 58u : 3u)) p[n++] = 'a';
+        p[n++] = 0xC0;
+        if (way == 1 || way == 4 || way == 5) { memcpy(p + n, poll, 5); n += 5; }
+        if (way == 3) { memcpy(p + n, odd, 2); n += 2; }
+        if (way >= 3 && way <= 5) { host(p, n, t += 1); loop1(t); n = 0; }
+        if (way == 3) { memcpy(p, odd + 2, 3); n = 3; }
+        else if (way == 5) { memcpy(p, poll, 5); memcpy(p + 5, odd, 5); n = 10; }
+        else { memcpy(p + n, odd, 5); n += 5; }
+        if (way == 2) { p[n++] = 0xC0; p[n++] = 0; p[n++] = 'b'; p[n++] = 0xC0; }
+        host(p, n, t += 1);
+        loop1(t);
+        if (way == 6) {
+            CHECK(n == 64 && ports[0].ctl.ptt, "fends: a full packet may go on");
+            host(poll, 5, t += 1);
+            loop1(t);
+        }
+        CHECK(!ports[0].ctl.ptt, "fends: a stop with a frequency in it, behind a frame (%d)", way);
+    }
+    /* there it counts only in whole commands, and a PTT on behind it, or the 88 in another place, is no stop */
+    for (int way = 0; way < 3; way++) {
+        static const uint8_t no[3][11] = { { 0x14, 7, 0x40, 1, 0x88, 1, 1, 1, 1, 0x08 }, { 0x14, 7, 0x40, 1, 0x88, 1 }, { 0x14, 7, 0x40, 0x88, 1 } };
+        static const uint8_t len[3] = { 10, 6, 5 };
+        KEYED_IN_SESSION();
+        p[0] = 0xC0; p[1] = 0; p[2] = 'a'; p[3] = 0xC0;
+        memcpy(p + 4, no[way], len[way]);
+        host(p, 4u + len[way], t += 1);
+        loop1(t);
+        CHECK(ports[0].ctl.ptt, "fends: no stop behind a frame (%d)", way);
+    }
+    /* sixteen or more bytes up to the next FEND can be a frame the radio sends: its data */
+    KEYED_IN_SESSION();
+    p[0] = 0xC0; p[1] = 0; p[2] = 'a'; p[3] = 0xC0; p[4] = 0; memset(p + 5, 0x88, 19); p[24] = 0xC0;
+    host(p, 25, t += 1);
+    loop1(t);
+    CHECK(ports[0].ctl.ptt, "fends: a frame of 20 bytes is no stop");
+    /* a full packet that ends on the FEND, taken and the queue settled; the next goes on, and a stop is joined to its end */
+    KEYED_IN_SESSION();
+    p[0] = 0xC0; p[1] = 0; memset(p + 2, 'a', 61); p[63] = 0xC0;
+    host(p, 64, t += 1);
+    loop1(t); loop1(t += 1);
+    p[0] = 0; memset(p + 1, 'b', 20); p[21] = 0xC0; memcpy(p + 22, ptt_off, 5);
+    host(p, 27, t += 1);
+    loop1(t);
+    CHECK(!ports[0].ctl.ptt, "fends: a stop joined to a frame that shares the FEND of a full packet");
     /* a frame's data with a PTT off in it is still data: in one frame; in the next one, FENDs back to back; behind a
      * poll in the next packet; and in a frame of ours right behind a KISS frame */
     for (int way = 0; way < 4; way++) {
