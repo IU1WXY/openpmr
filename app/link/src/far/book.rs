@@ -83,7 +83,7 @@ impl Book {
         if self.get(key).is_none() {
             return Err(io::Error::other("no such pair"));
         }
-        self.change(|p| p.pairs.iter_mut().filter(|x| x.key == key).take(1).for_each(|x| f(x)))
+        self.change(|p| if let Some(x) = p.pairs.iter_mut().find(|x| x.key == key) { f(x) })
     }
     pub fn put(&mut self, pair: Pair) -> io::Result<()> {
         self.change(|p| {

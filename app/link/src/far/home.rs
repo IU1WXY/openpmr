@@ -182,7 +182,7 @@ async fn pair(sh: Arc<Shared>, key: String) {
         });
     }
     let mut made = 0;
-    let mut open = |made: &mut u32| -> io::Result<Port> {
+    let open = |made: &mut u32| -> io::Result<Port> {
         *made += 1;
         let (s2, k2) = (sh.clone(), key.clone());
         let may: quic::May = Arc::new(move |h: &str| h == k2 && lock(&s2.book).get(h).map_or(false, |p| p.away));
@@ -198,6 +198,7 @@ async fn pair(sh: Arc<Shared>, key: String) {
     let mut meet = Meet::new(p.meet.clone());
     let (mut near, mut answered) = (Vec::new(), HashMap::new());
     let (mut walking, mut choosing): (bool, Option<Instant>) = (false, None);
+    let (mut walks, mut next_walk) = (0u32, Instant::now());
     let (mut heard, mut fetching) = (p.heard, false);
     let mut call: Option<Call> = None;
     let mut line: Option<(usize, quinn::Connection)> = None;
@@ -216,6 +217,7 @@ async fn pair(sh: Arc<Shared>, key: String) {
         match news {
             Some(News::Port(Got::Answer { no, from, a })) => {
                 meet.answered(from);
+                say!("port {no}: {from} answers {a:?}");
                 if choosing.is_some() {
                     answered.insert(from, a.me.is_some());
                 }
@@ -233,11 +235,13 @@ async fn pair(sh: Arc<Shared>, key: String) {
             }
             // the device at its last address, or in a call: it hears the same number back, no more than it sent
             Some(News::Port(Got::Word { no, from, number })) => {
+                say!("port {no}: word {number} from {from}");
                 if let Some(p) = ports.iter().find(|p| p.no == no) {
                     p.door.send(from, &mine.word(number));
                 }
             }
             Some(News::Near(l)) => {
+                say!("near {}", l.len());
                 walking = false;
                 answered.clear();
                 l.iter().for_each(|n| ports[0].ask(*n, &place, heard));
@@ -249,10 +253,12 @@ async fn pair(sh: Arc<Shared>, key: String) {
                 });
             }
             Some(News::Note { rung, found }) => {
+                say!("rung by {rung}, found {:?}", found.as_ref().map(|f| f.0));
                 fetching = false;
                 let good = found.and_then(|(n, v)| theirs.open(&v, n).filter(|x| x.say == Say::Call).map(|x| (n, x)));
                 match good {
                     Some((n, x)) if lock(&sh.book).counts(&key, n).unwrap_or(false) => {
+                        say!("call {n} {:?}", x.ways);
                         heard = n;
                         let mut l = places(&x.ways);
                         // the line that stands goes on until the new one is there
@@ -264,11 +270,13 @@ async fn pair(sh: Arc<Shared>, key: String) {
                 }
             }
             Some(News::Left(good)) => {
+                say!("own note {leaving:?} {good}");
                 if let Some(w) = leaving.take().filter(|_| good) {
                     note = Some((w, now));
                 }
             }
             Some(News::Line { no, c, send, recv }) => {
+                say!("line at port {no} from {}", c.remote_address());
                 call = None;
                 if let Some((_, old)) = line.take() {
                     old.close(0u32.into(), b"");
@@ -335,21 +343,21 @@ async fn pair(sh: Arc<Shared>, key: String) {
                         ports[0].ask(n, &place, heard);
                     }
                 }
-                if meet.worn() && !walking && choosing.is_none() {
+                if meet.worn() && !walking && choosing.is_none() && now >= next_walk {
+                    // where the lookup doesn't work it is tried less and less often, every 5 minutes in the end
+                    walks = (walks + 1).min(10);
+                    next_walk = now + Duration::from_secs(u64::from(walks) * 30);
                     walking = true;
                     let (sh, tx) = (sh.clone(), tx.clone());
                     jobs.spawn(async move {
-                        let l = look(&sh).await.near(place).await;
-                        if l.is_empty() {
-                            tokio::time::sleep(Duration::from_secs(10)).await;
-                        }
-                        let _ = tx.send(News::Near(l)).await;
+                        let _ = tx.send(News::Near(look(&sh).await.near(place).await)).await;
                     });
                 }
                 if choosing.map_or(false, |t| now.duration_since(t) >= super::gate::PATIENCE) {
                     choosing = None;
                     let l = choose(&near, &answered);
                     if l.len() >= 3 {
+                        walks = 0;
                         meet = Meet::new(l);
                         let _ = lock(&sh.book).set(&key, |p| p.meet = meet.nodes.clone());
                         line.iter().for_each(|(_, c)| tell(&mut jobs, c, &meet.nodes));

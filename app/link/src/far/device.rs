@@ -47,7 +47,9 @@ pub fn call(ok: &Allowed, dir: &Path, pin: &str, own: &Own, wait: Duration) -> R
 enum News {
     Port(Got),
     Ready(Option<Arc<Lookup>>),
+    /// The nodes nearest to the place of the calls, and to that of the home's note.
     Near(Vec<SocketAddrV4>),
+    Watch(Vec<SocketAddrV4>),
     Note(Option<(i64, Vec<u8>)>),
     Left(bool),
     Greeted(SocketAddrV4, Option<(quinn::Connection, quinn::SendStream, quinn::RecvStream)>),
@@ -126,7 +128,7 @@ async fn find(ok: &Allowed, mut book: Book, pin: &str, own: &Own, wait: Duration
         let first: Vec<SocketAddrV4> = p.meet.iter().chain(book.known()).copied().collect();
         jobs.spawn(async move { drop(tx.send(News::Ready(Lookup::start(&ok, &first).await.ok().map(Arc::new))).await) });
     }
-    let mut meet = Meet::new(p.meet.clone());
+    let (mut meet, mut watch) = (Meet::new(p.meet.clone()), Meet::default());
     meet.nodes.iter().for_each(|n| port.ask(*n, &home_place, p.heard));
     let (mut look, mut answers): (Option<Arc<Lookup>>, usize) = (None, 0);
     let (mut walking, mut walked, mut leaving, mut left): (bool, bool, bool, Option<Way>) = (false, false, false, None);
@@ -146,13 +148,14 @@ async fn find(ok: &Allowed, mut book: Book, pin: &str, own: &Own, wait: Duration
         let old = began.elapsed();
         match news {
             Some(News::Port(Got::Answer { from, a, .. })) => {
+                say!("{from} answers {a:?}");
                 answers += 1;
-                meet.answered(from);
                 port.heard(from, &a);
                 rung |= a.note.map_or(false, |n| n > heard);
             }
             // the home speaks from here: greet it there
             Some(News::Port(Got::Word { from, .. })) => {
+                say!("word from {from}");
                 if !greeted.contains(&from) && greeted.len() < 4 {
                     greeted.push(from);
                     let (e, c, tx) = (port.end.clone(), greeting.clone(), tx.clone());
@@ -166,7 +169,10 @@ async fn find(ok: &Allowed, mut book: Book, pin: &str, own: &Own, wait: Duration
                     });
                 }
             }
-            Some(News::Greeted(from, None)) => greeted.retain(|a| *a != from),
+            Some(News::Greeted(from, None)) => {
+                say!("no greeting at {from}");
+                greeted.retain(|a| *a != from);
+            }
             Some(News::Greeted(from, Some((c, s, r)))) => {
                 expect(&port, pin, &theirs, vec![Place { ip: *from.ip(), port: Some(from.port()) }], None);
                 let _ = book.set(pin, |p| (p.last, p.last_s) = (Some(from), clock()));
@@ -182,13 +188,20 @@ async fn find(ok: &Allowed, mut book: Book, pin: &str, own: &Own, wait: Duration
                     return Err(No::Lookup);
                 }
                 look = l;
+                if let Some(l) = look.clone() {
+                    let tx = tx.clone();
+                    jobs.spawn(async move { drop(tx.send(News::Watch(l.near(home_place).await)).await) });
+                }
             }
+            Some(News::Watch(l)) => watch = Meet::new(l.into_iter().take(super::port::MEET).collect()),
             Some(News::Near(l)) => {
+                say!("near {}", l.len());
                 walked = true;
                 l.iter().take(NODES).for_each(|n| port.ask(*n, &home_place, heard));
                 meet = Meet::new(l);
             }
             Some(News::Note(found)) => {
+                say!("note {:?}", found.as_ref().map(|f| f.0));
                 (fetching, fetched) = (false, Some(Instant::now()));
                 if let Some((n, note)) = found.and_then(|(n, v)| Some((n, theirs.open(&v, n)?))).filter(|(_, x)| x.say != Say::Call) {
                     if book.counts(pin, n).map_err(|_| No::Pair)? {
@@ -197,6 +210,7 @@ async fn find(ok: &Allowed, mut book: Book, pin: &str, own: &Own, wait: Duration
                             return Err(No::Said(note.say));
                         }
                         homes.extend(places(&note.ways));
+                        say!("home at {:?}", note.ways);
                         homes = homes.split_off(homes.len().saturating_sub(3));
                         knock.extend(note.ways.iter().flat_map(|w| w.places()));
                         knock = knock.split_off(knock.len().saturating_sub(super::record::PORTS));
@@ -205,6 +219,7 @@ async fn find(ok: &Allowed, mut book: Book, pin: &str, own: &Own, wait: Duration
                 }
             }
             Some(News::Left(good)) => {
+                say!("call left {good}");
                 leaving = false;
                 if !good {
                     left = None;
@@ -221,7 +236,7 @@ async fn find(ok: &Allowed, mut book: Book, pin: &str, own: &Own, wait: Duration
                 // one node after the other, for the home's newer note: it may take a new port in the middle of a call
                 if asked.elapsed() >= Duration::from_millis(500) {
                     asked = Instant::now();
-                    if let Some(n) = meet.next() {
+                    if let Some(n) = watch.next().or_else(|| meet.next()) {
                         port.ask(n, &home_place, heard);
                     }
                 }
@@ -233,8 +248,8 @@ async fn find(ok: &Allowed, mut book: Book, pin: &str, own: &Own, wait: Duration
             let (l, tx) = (l.clone(), tx.clone());
             jobs.spawn(async move { drop(tx.send(News::Near(l.near(call_place).await)).await) });
         }
-        // the home's note: at once, then whenever a node says there is a newer one, and every 5 s in any case
-        if !fetching && fetched.map_or(true, |t| t.elapsed() >= Duration::from_secs(if rung { 1 } else { 5 })) {
+        // the home's note: at once, then whenever a node says there is a newer one, and every 10 s in any case
+        if !fetching && fetched.map_or(true, |t| t.elapsed() >= Duration::from_secs(if rung { 1 } else { 10 })) {
             (fetching, rung) = (true, false);
             let (l, tx) = (l.clone(), tx.clone());
             jobs.spawn(async move { drop(tx.send(News::Note(l.newer(&public, heard).await)).await) });

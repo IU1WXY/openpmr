@@ -123,7 +123,7 @@ fn only_the_address_counts_while_the_port_changes() {
     let mut t = Table::default();
     let g = |port| Guest { key: "a".into(), words: keys(1), places: vec![Place { ip: [20, 1, 1, 1].into(), port }], until: None, heard: None };
     let now = Instant::now();
-    let mut one = |t: &mut Table, a: &str| t.judge(a.parse().unwrap(), &[0x45; 30], now) == Verdict::Quic;
+    let one = |t: &mut Table, a: &str| t.judge(a.parse().unwrap(), &[0x45; 30], now) == Verdict::Quic;
     t.guests = vec![g(Some(4000))];
     assert!(one(&mut t, "20.1.1.1:4000") && !one(&mut t, "20.1.1.1:4001"));
     t.guests = vec![g(None)];

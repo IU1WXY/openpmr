@@ -41,7 +41,7 @@ wire() {
 wire board eth0 mid 36.51.100.53/24; wire hr wan0 mid 36.51.100.1/24; wire mr wan0 mid 36.51.100.2/24
 wire hr lan0 hlan 192.168.1.1/24; wire pc eth0 hlan 192.168.1.20/24
 wire mr lan0 alan 10.7.0.1/24; wire tab eth0 alan 10.7.0.9/24
-ip -n board addr add 20.0.0.1/32 dev lo
+ip -n board route add local 20.0.0.0/8 dev lo
 for r in hr mr; do
   ip -n $r route add default via 36.51.100.53
   tc -n $r qdisc add dev wan0 root netem delay 20ms 3ms loss 0.5% limit 5000
@@ -53,11 +53,13 @@ case $kind in steady-open*|again-open|both-open) ;; *) n hr iptables -P INPUT DR
 case $kind in away-open|both-open) ;; *) n mr iptables -P INPUT DROP;; esac
 ip -n pc route add default via 192.168.1.1; ip -n tab route add default via 10.7.0.1
 # the recorder
-for x in pc:36.51.100.2 tab:36.51.100.1; do
-  ns=${x%:*}
+for x in pc:36.51.100.2:36.51.100.1 tab:36.51.100.1:36.51.100.2; do
+  ns=${x%%:*}
   n "$ns" iptables -N known
-  n "$ns" iptables -A known -d 20.0.0.1 -p udp -j RETURN
-  n "$ns" iptables -A known -d "${x#*:}" -p udp -j RETURN
+  n "$ns" iptables -A known -d 20.0.0.0/8 -p udp --dport 6881 -j RETURN
+  other=${x#*:}
+  n "$ns" iptables -A known -d "${other%:*}" -p udp -j RETURN
+  n "$ns" iptables -A known -d "${other#*:}" -p udp -j RETURN # its own outside address: the library asks itself whether strangers get in
   n "$ns" iptables -A known -p icmp --icmp-type 3 -j RETURN # the system's own "nobody listens here"
   n "$ns" iptables -A known -j DROP
   n "$ns" iptables -A OUTPUT ! -o lo -j known

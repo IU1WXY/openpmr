@@ -67,16 +67,17 @@ async fn both_keys_are_pinned() {
     let b = both(&h, Arc::new(move |k| on2.load(Ordering::Relaxed) && k == listed));
     let home = b.home.clone();
     let seen = tokio::spawn(async move {
-        let mut l = Vec::new();
+        let (mut l, mut open) = (Vec::new(), Vec::new()); // a connection nobody holds is closed
         while let Some(i) = home.accept().await {
             if let Ok(c) = i.await {
                 l.push((shown(&c).unwrap(), c.accept_bi().await.is_ok()));
+                open.push(c);
             }
             if l.len() == 2 {
                 break;
             }
         }
-        l
+        (l, open)
     });
     // whether the home let this one in shows in what comes after the handshake
     let inside = |r: Result<Connection, String>| async move {
@@ -106,7 +107,7 @@ async fn both_keys_are_pinned() {
     on.store(true, Ordering::Relaxed);
     let (e, c) = go(&d, pin(&h));
     assert!(inside(greet(&e, &c, b.at).await).await);
-    assert_eq!(seen.await.unwrap(), [(pin(&d), true), (pin(&d), true)]);
+    assert_eq!(seen.await.unwrap().0, [(pin(&d), true), (pin(&d), true)]);
     // the gate alone, without a word: from here on the home end is not there
     b.hall.forget("d");
     let (e, c) = go(&d, pin(&h));

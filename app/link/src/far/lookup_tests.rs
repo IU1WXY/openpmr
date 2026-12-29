@@ -34,8 +34,9 @@ async fn it_answers_nobody() {
     assert_eq!((c.port, c.server_mode, c.bootstrap.unwrap()), (Some(0), false, first.clone()));
     // as the library is after a quarter of an hour in the open: a server, with our filter
     let served = Dht::new(Config { server_mode: true, ..settings(first.clone()) }).unwrap();
-    assert!(served.info().server_mode());
-    let us = served.info().local_addr().port();
+    let info = served.clone().as_async().info().await;
+    assert!(info.server_mode());
+    let us = info.local_addr().port();
     assert_ne!(us, 6881);
     let s = UdpSocket::bind("127.0.0.1:0").unwrap();
     s.set_read_timeout(Some(Duration::from_millis(300))).unwrap();

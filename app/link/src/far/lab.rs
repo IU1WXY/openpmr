@@ -34,8 +34,20 @@ fn run() {
     match std::env::var("FAR_LAB").unwrap().as_str() {
         // the public lookup network
         "board" => {
-            let t = mainline::Testnet::builder(40).bind_address([20, 0, 0, 1].into()).build().unwrap();
-            std::fs::write(dir.join("board.part"), t.bootstrap.join("\n")).unwrap();
+            // the library's nodes, as its `Testnet` has them, but each at an address of its own: of several nodes at one
+            // address, away from loopback, it keeps one
+            let at = |i: u8| std::net::Ipv4Addr::new(20, 0, i, 1);
+            let mut l: Vec<mainline::Dht> = Vec::new();
+            for i in 1..=40 {
+                let mut b = mainline::Dht::builder();
+                b.server_mode().bind_address(at(i)).public_ip(at(i)).port(6881);
+                if i == 1 { b.no_bootstrap() } else { b.bootstrap(&[(at(1), 6881)]) };
+                l.push(b.build().unwrap());
+                std::thread::sleep(Duration::from_millis(30));
+            }
+            std::thread::sleep(Duration::from_secs(1));
+            let all: Vec<String> = (1..=40).map(|i| format!("{}:6881", at(i))).collect();
+            std::fs::write(dir.join("board.part"), all.join("\n")).unwrap();
             std::fs::rename(dir.join("board.part"), dir.join("board")).unwrap();
             std::thread::sleep(Duration::from_secs(600));
         }
@@ -64,7 +76,7 @@ fn run() {
             println!("OFF ran");
         }
         "stray" => {
-            std::net::UdpSocket::bind("0.0.0.0:0").unwrap().send_to(b"x", "36.51.100.77:9").unwrap();
+            let _ = std::net::UdpSocket::bind("0.0.0.0:0").unwrap().send_to(b"x", "36.51.100.77:9"); // the recorder drops it, and says so
         }
         "device" => {
             for i in 0..num("FAR_CALLS").max(1) {

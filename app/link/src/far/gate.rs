@@ -109,6 +109,8 @@ impl Table {
 /// One socket of this road, and who may speak through it.
 pub struct Door {
     inner: Arc<dyn AsyncUdpSocket>,
+    /// The same socket, for what goes out past QUIC.
+    raw: std::net::UdpSocket,
     table: Mutex<Table>,
     events: mpsc::Sender<Event>,
 }
@@ -122,11 +124,9 @@ impl Door {
         let at = if cfg!(test) && std::env::var_os("FAR_LAB").is_none() { Ipv4Addr::LOCALHOST } else { Ipv4Addr::UNSPECIFIED };
         let s = std::net::UdpSocket::bind((at, 0))?;
         s.set_nonblocking(true)?;
-        Ok(Door::over(TokioRuntime.wrap_udp_socket(s)?))
-    }
-    fn over(inner: Arc<dyn AsyncUdpSocket>) -> (Arc<Door>, mpsc::Receiver<Event>) {
+        let raw = s.try_clone()?;
         let (events, rx) = mpsc::channel(EVENTS);
-        (Arc::new(Door { inner, table: Mutex::default(), events }), rx)
+        Ok((Arc::new(Door { inner: TokioRuntime.wrap_udp_socket(s)?, raw, table: Mutex::default(), events }), rx))
     }
 
     /// Lets the pair's other end in from `places` for `life`, or for as long as its line stands (None). False when 16
@@ -167,7 +167,11 @@ impl Door {
         self.send(node, b);
     }
     /// One packet past QUIC. A lost one is like any lost packet.
-    pub fn send(&self, to: SocketAddrV4, b: &[u8]) { let _ = self.try_send(&Transmit { destination: to.into(), ecn: None, contents: b, segment_size: None, src_ip: None }); }
+    pub fn send(&self, to: SocketAddrV4, b: &[u8]) {
+        if lock(&self.table).may_send(to.into(), Instant::now()) {
+            let _ = self.raw.send_to(b, to);
+        }
+    }
 
     /// Sorts what one read brought: a buffer may hold several packets of `stride` bytes from one address, the last one
     /// maybe shorter. What QUIC may read moves to the front; the rest is gone when this returns.

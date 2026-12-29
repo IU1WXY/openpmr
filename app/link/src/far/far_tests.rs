@@ -52,7 +52,7 @@ fn nothing_else_opens_a_socket() {
         }
     }
     l.sort();
-    assert_eq!(l, ["gate.rs UdpSocket::bind", "lookup.rs Dht::new", "lookup.rs lookup_host", "mod.rs Allowed(())", "mod.rs Allowed(())", "pipe.rs .connect(", "pipe.rs TcpListener::bind"]);
+    assert_eq!(l, ["gate.rs UdpSocket::bind", "lookup.rs Dht::new", "lookup.rs lookup_host", "mod.rs Allowed(())", "mod.rs Allowed(())", "mod.rs Allowed(())", "pipe.rs .connect(", "pipe.rs TcpListener::bind"]);
 }
 
 #[test]
@@ -137,9 +137,11 @@ fn a_number_that_is_not_on_disk_does_not_count() {
     let mut b = Book::load(&d.0, "b.json").unwrap();
     b.put(Pair::new("a").unwrap()).unwrap();
     std::fs::remove_dir_all(&d.0).unwrap();
+    std::fs::write(&d.0, b"").unwrap(); // no folder can be there now
     assert!(b.next("a", 1000, 0).is_err());
     assert!(b.counts("a", 7).is_err());
     assert_eq!((b.get("a").unwrap().sent, b.get("a").unwrap().heard), (0, 0));
+    std::fs::remove_file(&d.0).unwrap();
 }
 
 fn answer(no: u32, ip: Option<&str>, note: Option<i64>) -> Vec<u8> {

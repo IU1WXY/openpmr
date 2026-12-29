@@ -4,6 +4,16 @@
 //!
 //! It is switched off. Every socket of this road is opened by `gate::Door` or `lookup::Lookup`, both ask for an
 //! `Allowed`, and nothing but `allowed()` makes one, which gives none while `FAR` is false.
+/// What the lab prints about a run; nothing in a program.
+macro_rules! say {
+    ($($a:tt)*) => {
+        #[cfg(test)]
+        if std::env::var_os("FAR_LAB").is_some() {
+            println!("{:.3} {}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs_f64() % 1000.0, format!($($a)*));
+        }
+    };
+}
+
 pub mod book;
 pub mod device;
 pub mod gate;
