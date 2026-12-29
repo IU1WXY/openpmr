@@ -236,7 +236,7 @@ static void wait_ms(uint32_t ms, bool passes)
 static void ready(uint8_t mode, uint8_t keyer)
 {
     memset(wire, 0, sizeof wire); wires();
-    ts.dmod_mode = mode; ts.cw_keyer_mode = keyer; ts.cw_rx_delay = 8;   /* a break of 401 blocks, 267 ms */
+    ts.dmod_mode = mode; ts.cw_keyer_mode = keyer; ts.cw_rx_delay = 8;   /* a break of 481 blocks, 321 ms */
     ts.ptt_req = ts.tx_stop_req = false; ts.txrx_mode = TRX_MODE_RX;
     CwGen_DropKeys();
     ps.dit_time = ps.pause_time = 90; ps.dah_time = 270; ps.space_time = 630; ps.space_timer = 0;   /* 20 words a minute */

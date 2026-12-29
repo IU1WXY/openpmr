@@ -40,7 +40,9 @@ function check(list, st, name, moved) {
     assert.equal(c.value, row(c).value, name + ': ' + c.label);
     // Tune power's 0 to 4 and Point step's 26 to 30 read "25" on a top-25 board: the list has the value's own words here
     const end = row(c).text === '25' && (last(c.label) === 'Tune power' ? c.value < 5 : last(c.label) === 'Point step' && c.value > 25);
-    assert.ok(last(c.label) === 'Satellite' || end || same(c.after, row(c).text), name + ': ' + c.label + ' will be ' + c.after + ', the file says ' + row(c).text);
+    // the CW tail is 40 ms a step since test.17: it was shown as 10
+    const tail = last(c.label) === 'TX to RX delay' && c.after === c.value * 40 + ' ms' && row(c).text === c.value * 10 + ' ms';
+    assert.ok(last(c.label) === 'Satellite' || end || tail || same(c.after, row(c).text), name + ': ' + c.label + ' will be ' + c.after + ', the file says ' + row(c).text);
   }
   return p;
 }
@@ -64,6 +66,12 @@ Old.versions.forEach((version, n) => test('a full file saved by ' + version + ':
   assert.deepEqual([...seen].sort(), Object.keys(moved).sort());
   assert.ok(set > 1000, 'most rows still come in: ' + set);
 }));
+
+test('the CW tail from an older version\'s file: its 10 ms a step is no disagreement, another number is', () => {
+  const st = radio('lo'), item = 0x4000 + 89, row = (value, text) => st.plan([{ item, label: st.path(st.byId.get(item)), value, text }]);
+  for (const text of ['80 ms', '320 ms']) assert.deepEqual([row(8, text).refused.length, row(8, text).changes.map(c => [c.value, c.after])], [0, [[8, '320 ms']]], text);
+  assert.deepEqual([row(8, '90 ms').refused.length, row(8, '90 ms').changes.length], [1, 0]);
+});
 
 test('a full file saved by this version, on a board whose top step is 25, 30 or not known: every row comes back in', t => {
   if (!here(0)) return t.skip(NOCC);

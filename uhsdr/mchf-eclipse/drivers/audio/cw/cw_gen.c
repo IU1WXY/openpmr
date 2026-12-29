@@ -488,7 +488,7 @@ void CwGen_SetSpeed()
 
 static uint32_t CwGen_GetBreakTime( )
 {
-    const uint32_t delay = ts.cw_rx_delay*50 + 1;
+    const uint32_t delay = ts.cw_rx_delay*60 + 1; // 40 ms a step at 1500 ticks a second, as the stock
 #if defined(PMR171_BOARD) && !defined(PMR171_RX_ONLY)
     if (is_demod_rtty() || is_demod_psk())
     {

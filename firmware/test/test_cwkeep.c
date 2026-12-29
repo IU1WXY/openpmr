@@ -215,10 +215,10 @@ static void RadioManagement_SwitchTxRx(uint8_t mode, bool tune_mode)
     if (mode == TRX_MODE_TX) { tx_up = blk; muted = (int)(MUTE_MS * 1.5); }
 }
 static bool always;                        /* the radio that is always in TX: no main loop */
+static unsigned loop_c;                    /* blocks to the main loop's next look: it comes every 15 */
 static void run(double ms)
 {
-    static unsigned c;
-    for (double t = 0; t < ms; t += 2.0 / 3.0) { block(); if (!always && ++c % 15u == 0) RadioManagement_HandlePttOnOff(); }
+    for (double t = 0; t < ms; t += 2.0 / 3.0) { block(); if (!always && ++loop_c % 15u == 0) RadioManagement_HandlePttOnOff(); }
 }
 
 /* ---- a text in perfect time: a straight key's line, or a paddle held to the middle of the last element of each run */
@@ -314,7 +314,7 @@ static void same(const char *txt, uint8_t keyer, int wpm, int delay, double phas
         if (k && air[k].over == air[k - 1].over) CHECK(air[k].a - air[k - 1].a == ref[k].a - ref[k - 1].a);
     }
     const double tail = (double)(tx_dn - last_c) * 2 / 3, lag = (double)((last_c - b0) - (ref[nref - 1].b - ref0)) * 2 / 3;
-    const double air_cw = (delay * 50 + 1) * 2.0 / 3.0, hand_cw = air_cw + (keyer == CW_KEYER_MODE_STRAIGHT ? 0 : ps.pause_time * 2.0 / 3.0) - lag;
+    const double air_cw = (delay * 60 + 1) * 2.0 / 3.0, hand_cw = air_cw + (keyer == CW_KEYER_MODE_STRAIGHT ? 0 : ps.pause_time * 2.0 / 3.0) - lag;
     const double end = lag < 250 ? fmax(hand_cw, 0) : fmax(hand_cw, air_cw);
     CHECK(tail >= end + U_ms - 2 && tail <= end + U_ms + 13);
     CHECK(keyer == CW_KEYER_MODE_STRAIGHT || strncmp(sent, ref_sent, strlen(txt)) == 0);   /* the decoded text too */
@@ -347,7 +347,7 @@ static void taps(void)     /* a lone tap goes out and TX ends by itself; one no 
         ready(k, 20, d);
         if (ms) lone_tap(1, ms, 1500); else { line(1, true); line(1, false); run(1500); }
         CHECK(keyups == 1 && nair == (ms > 0) && ts.txrx_mode == TRX_MODE_RX && !keep.on);
-        if (ms) CHECK((double)(tx_dn - last_c) * 2 / 3 < (d * 50 + 1) * 2.0 / 3.0 + (k == 2 ? 0 : 60) + 30);
+        if (ms) CHECK((double)(tx_dn - last_c) * 2 / 3 < (d * 60 + 1) * 2.0 / 3.0 + (k == 2 ? 0 : 60) + 30);
         run(3000);
         CHECK(keyups == 1);
     }
@@ -618,6 +618,7 @@ static void left_on(void)
     for (uint8_t k = 0; k < 4; k += 2) for (int ms = 5; ms < 175; ms += 5) for (int again = 0; again < 2; again++) {
         snprintf(what, sizeof what, "a stop from an interrupt %d ms into the key-up, %s%s", ms, kname[k], again ? ", pressed again in it" : "");
         ready(k, 20, 8);
+        loop_c = 0;   /* the look is 10 ms after the press, or TX is up at 152 ms and 155 is no longer in the key-up */
         stop_at = now() + ms; hook = stop_hook;
         if (again) { t0 = now(); E[nE++] = (edge_t){ 0, 1, 1 }; E[nE++] = (edge_t){ 3, 1, 0 }; E[nE++] = (edge_t){ ms + 2, 1, 1 }; E[nE++] = (edge_t){ ms + 62, 1, 0 }; run(2000); }
         else lone_tap(1, 60, 2000);
@@ -769,7 +770,7 @@ static void words(void)
     static const uint8_t W[] = { 13, 20, 30 };
     /* master's receive time at the default delay (review-373's run); its 30 ms for the paddle at 30 wpm is of a text a dah short:
      * the space is 280 ms there, the delay with the paddle's pause 298 */
-    static const int M[2][3] = { { 370, 130, 0 }, { 270, 30, 0 } };
+    static const int M[2][3] = { { 370 - 60, 130 - 60, 0 }, { 270 - 60, 30, 0 } };   /* cw-tail: 40 ms a step for 33, 53 ms less at 8, counted in the main loop's 10 */
     for (int p = 0; p < 2; p++) for (int w = 0; w < 3; w++) {
         snprintf(what, sizeof what, "receive before the last word of TT T, %s, %d wpm", p ? "paddle" : "straight", W[w]);
         const double r = rx_between(p ? CW_KEYER_MODE_IAM_B : CW_KEYER_MODE_STRAIGHT, W[w], 8);
