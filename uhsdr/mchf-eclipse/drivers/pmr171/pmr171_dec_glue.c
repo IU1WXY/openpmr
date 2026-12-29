@@ -344,6 +344,10 @@ static void dec_open(uint8_t mode, uint32_t rate)
 }
 
 static uint8_t ob[328];                     /* OPROTO_PACKET_MAX */
+#ifdef PMR171_DEV_PEEK
+#include "pmr171_devpeek_glue.h"
+DPK_NO(ob);                                 /* PEEK never reads it: a message after opening */
+#endif
 static uint16_t obn;
 static int opass;
 
