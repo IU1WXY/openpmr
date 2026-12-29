@@ -74,6 +74,9 @@ void       Ft817Cat_HandleProtocol(void);
 uhsdr_bool Ft817Cat_CatPttActive(void);
 
 #include "cat_dispatch.h"
+#include "cwtext.h"               /* cat-cwtext: cwt_code */
+#include "oproto.h"               /* OPROTO_TS_NOW, OPE_TX_REFUSED */
+#include "txrefuse.h"             /* txr_from_txp */
 #include "cal_hold.h"             /* cat-cal-ram: CAT's power calibration held in RAM */
 #include "cat_status.h"
 #include "channel_manager.h"
@@ -100,7 +103,8 @@ static enum cat_iface ft817_ptt_iface; /* the link the FT-817 driver's key-up ca
 /* cat-unkey: the host program let go of the port: DTR falling (it closed the port, or died, with
  * HUPCL on). The USB interrupt notes how many bytes each CAT path had been given at the fall; a
  * USB key-up made by bytes given before it ends, one made by later bytes stays, so a program that
- * runs with DTR low keys as before. Not in CW, where DTR is the CW key (cw_gen.c:699). */
+ * runs with DTR low keys as before. In CW, where DTR is the CW key (cw_gen.c), a key-up ends only once DTR has
+ * stayed low (PMR171_CAT_IDLE_CW_MS), CW text by CAT 0x08 at once. */
 static volatile uint32_t rx_in;                        /* bytes put in rx_buf (USB interrupt) */
 static uint32_t rx_out;                                /* bytes the main loop took from rx_buf */
 static volatile uint32_t cat_fall_at;                  /* rx_in at the last DTR fall */
@@ -121,6 +125,15 @@ static uint32_t cat_ptt_at;                            /* rx_out when our USB ke
  * a key-up that has already ended. Both times here only (Q110). */
 #define PMR171_CAT_IDLE_MS       120000u   /* the quiet time that ends a USB CAT key-up */
 #define PMR171_CAT_IDLE_GRACE_MS 10000u    /* CAT bytes this soon after the key-up don't arm it */
+/* cat-cwtext: in CW DTR is the key, so its falling alone doesn't say the program closed the port. DTR low this long since a
+ * fall after a USB key-up, with no CAT byte either, does: the key-up ends. A program that keys by DTR pauses
+ * 1.7 s between words at 5 words a minute, but fldigi with RigCAT also holds its PTT while it waits for typing, and asks the
+ * radio nothing: 15 s leaves its operator time to think */
+#define PMR171_CAT_IDLE_CW_MS    15000u
+static bool cw_fell[2];               /* per path (ours, FT-817): such a fall, DTR low since */
+static uint32_t cw_fall[2];           /* and its count */
+static enum cat_iface cat_text_iface; /* the link CAT 0x08's text came on */
+static uint32_t cat_text_at;          /* rx_out when it was taken */
 static volatile uint32_t usb_cat_n;   /* CAT bytes from the PC on USB (the USB interrupt, or the hand-off masked) */
 static uint32_t idle_n, idle_ms, idle_up[2], idle_key[2];   /* main loop: usb_cat_n as last seen, when it last moved; per path, when a look first saw the key-up, and its PTT on's count */
 static bool idle_was[2], idle_armed[2];   /* per path (FT-817, ours): keyed at the last look; a byte came since */
@@ -340,7 +353,8 @@ int Pmr171Cat_KeyedOn(int bt, int rts_held)
 {
     const enum cat_iface i = bt ? CAT_IF_BT : CAT_IF_USB;
     return (cat_ptt_active && cat_ptt_iface == i) || Ft817Cat_KeyedNext((uint8_t)i)
-        || (rts_held && Ft817Cat_CatPttActive() && Ft817Cat_KeyRts());
+        || (rts_held && Ft817Cat_CatPttActive() && Ft817Cat_KeyRts())
+        || (Pmr171CwText_Cat() && cat_text_iface == i);
 }
 /* cat-unkey-3, main loop: a CAT PTT off came inside a link session on USB: what that port's CAT keyed ends, and TX off
  * is asked as by any CAT PTT off. The link's own key-up: Pmr171Oproto_CatStop */
@@ -677,6 +691,46 @@ static void glue_ptt_cmd(bool tx)
     if (!tx)
         RadioManagement_Released((uint8_t)(1u + (unsigned)ctx.active));
 }
+/* cat-cwtext: CAT 0x08's text goes out by the radio's own CW text sender, so by RadioManagement_Request_TxOn and every check
+ * of a key-up, under the rules of CAT's PTT. Whole or not at all: refused out of CW, on a character with no Morse code, while
+ * anything sends, is keyed or asked for, while a scan runs, and when it comes late, as a PTT on does. DTR falling behind it means the program
+ * closed the port, in CW too: nobody keys by DTR in a text. It ends by itself; every program's TX off ends it sooner
+ * (Pmr171PttStop_ProgramOff) */
+#ifndef PMR171_RX_ONLY
+static void glue_cw_text(const uint8_t *text, uint8_t n)
+{
+    const bool usb = ctx.active == CAT_IF_USB;
+    const uint32_t at_ms = usb ? rx_chunk_ms : pass_was_ms;
+    bool code = false;
+    for (uint8_t i = 0; i < n; i++) {
+        if (text[i] != ' ' && cwt_code((char)text[i]) == 0)
+            return;
+        code = code || text[i] != ' ';
+    }
+    if (!code || ts.dmod_mode != DEMOD_CW)
+        return;
+    if (Pmr171PttStop_OnAir() || Pmr171PttStop_Sending() || Pmr171PttStop_Taken() || Pmr171CwText_Busy() || ts.ptt_req
+        || CatDriver_CatPttActive() || Board_PttDahLinePressed() || Board_DitLinePressed()
+        || Pmr171ChanUi_Scanning())           /* a key-up stops a scan on its own channel and mode, not the text's */
+        return;                               /* no note: a refusal's note ends a send under way */
+    if (Pmr171Cat_PttLate((uint8_t)ctx.active, at_ms, 0, 0))
+        return;
+    const uint32_t fell_ms = usb_fall_ms, now = HAL_GetTick();
+    if (usb && ((cat_fell && (int32_t)(cat_fall_at - rx_out) >= 0) || now - fell_ms < now - at_ms)) {
+        Pmr171TxRefuse_Note(TXR_PTT_LATE);
+        return;
+    }
+    const int no = Pmr171CwText_Send(PMR171_CWT_CAT, 1, OPROTO_TS_NOW, text, n);
+    if (no == 0) {
+        cat_text_iface = ctx.active;
+        cat_text_at = rx_out;
+    } else if (no == OPE_TX_REFUSED) {
+        const txp_result_t p = Pmr171TxPolicy_Check(Pmr171UiKeys_KeyUpHz(), ts.dmod_mode);
+        if (p != TXP_OK)                      /* else Crypt, which says so itself */
+            Pmr171TxRefuse_Note(txr_from_txp(p));
+    }
+}
+#endif
 void Pmr171Cat_Ft817Released(void) { RadioManagement_Released((uint8_t)(1u + (unsigned)ft817_ptt_iface)); }
 
 static void glue_select_vfo(bool want_b)
@@ -1270,6 +1324,9 @@ static const struct cat_radio_ops glue_ops = {
     .set_freq    = glue_set_freq,
     .set_mode    = glue_set_mode,
     .set_ptt     = glue_ptt_cmd,
+#ifndef PMR171_RX_ONLY
+    .cw_text     = glue_cw_text,             /* 0x08 */
+#endif
     .select_vfo  = glue_select_vfo,
     .set_split   = cat_set_split,
     .set_band    = glue_set_band,
@@ -1637,6 +1694,8 @@ static void cat_link_gone(enum cat_iface i)
         Ft817Cat_DropPtt();                     /* CatDriver_CatEnableTX(false) in cat_driver.c */
         RadioManagement_Request_TxOffCmd();
     }
+    if (Pmr171CwText_Cat() && cat_text_iface == i)
+        RadioManagement_Request_TxOffCmd();     /* cat-cwtext: ends the text too (Pmr171PttStop_ProgramOff) */
 }
 
 #ifdef PMR171_BOARD
@@ -1695,15 +1754,30 @@ static int cat_fall_take(uint32_t *fall)
 
 static void cat_dtr_gone(bool ft817)
 {
-    if (ts.dmod_mode == DEMOD_CW)
-        return;
+    const bool cw = ts.dmod_mode == DEMOD_CW;
     uint32_t fall;
+    const bool live = ft817 ? Ft817Cat_TakeFall(&fall) != 0 : cat_fall_take(&fall) != 0;
+    if (!ft817 && live && Pmr171CwText_Cat() && cat_text_iface == CAT_IF_USB && (int32_t)(fall - cat_text_at) >= 0)
+        RadioManagement_Request_TxOffCmd();     /* cat-cwtext: at once: in a text DTR isn't the key */
+    const bool keyed = ft817 ? Ft817Cat_CatPttActive() && ft817_ptt_iface == CAT_IF_USB && !Ft817Cat_KeyRts()
+                             : cat_ptt_active && cat_ptt_iface == CAT_IF_USB;
+    const uint32_t at = ft817 ? Ft817Cat_KeyAt() : cat_ptt_at;
+    const int k = ft817 ? 1 : 0;
+    if (live && cw) {
+        cw_fall[k] = fall;
+        cw_fell[k] = true;
+    }
+    if (!keyed || usb_dtr)
+        cw_fell[k] = false;
+    const uint32_t fell_ms = usb_fall_ms, now = HAL_GetTick();   /* in this order: a fall between them is no old one */
+    const bool shut = cw_fell[k] && (int32_t)(cw_fall[k] - at) >= 0 && now - fell_ms >= PMR171_CAT_IDLE_CW_MS
+                      && usb_cat_n == idle_n && now - idle_ms >= PMR171_CAT_IDLE_CW_MS;
+    if (!keyed || !(shut || (live && !cw && (int32_t)(fall - at) >= 0)))
+        return;
+    cw_fell[k] = false;
     if (!ft817) {
-        if (cat_fall_take(&fall) && cat_ptt_active && cat_ptt_iface == CAT_IF_USB
-            && (int32_t)(fall - cat_ptt_at) >= 0)
-            glue_set_ptt(false);
-    } else if (Ft817Cat_TakeFall(&fall) && Ft817Cat_CatPttActive() && ft817_ptt_iface == CAT_IF_USB
-        && !Ft817Cat_KeyRts() && (int32_t)(fall - Ft817Cat_KeyAt()) >= 0) {
+        glue_set_ptt(false);
+    } else {
         Ft817Cat_DropPtt();                     /* CatDriver_CatEnableTX(false) in cat_driver.c */
         RadioManagement_Request_TxOffCmd();
     }
