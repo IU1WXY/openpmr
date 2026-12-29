@@ -161,7 +161,26 @@ mod system {
 
     /// Whether the other end is a neighbour on a real card. Both ends of a TCP connection have had to find each other by
     /// then, so a device on the same network is always on the list; a list that can't be read or is empty says no.
-    pub fn beside(peer: IpAddr, cards: &[Card]) -> bool { std::fs::read_to_string("/proc/net/arp").map_or(false, |t| listed(&t, peer, cards)) }
+    pub fn beside(peer: IpAddr, cards: &[Card]) -> bool {
+        let says = |f: &str| std::fs::read_to_string(f).unwrap_or_default();
+        listed(&says("/proc/net/arp"), peer, cards) && straight(&says("/proc/net/route"), peer)
+    }
+
+    /// From /proc/net/route (card, address, gateway, flags, .., mask): whether this computer's own way to the other end goes
+    /// over no gateway (flag 2) and isn't barred (flag 0x200). The list of neighbours keeps an address for hours after its
+    /// device has left, and it may lie behind another box by now.
+    pub fn straight(table: &str, peer: IpAddr) -> bool {
+        let Some(peer) = v4(peer).map(u32::from) else { return false };
+        let hex = |s: Option<&&str>| u32::from_str_radix(s?, 16).ok();
+        let way = |l: &str| {
+            let f: Vec<&str> = l.split_whitespace().collect();
+            let (to, flags, mask) = (u32::from_be(hex(f.get(1))?), hex(f.get(3))?, u32::from_be(hex(f.get(7))?));
+            (peer & mask == to).then_some((mask, flags & 0x202 == 0))
+        };
+        // of the ways that lead there the narrowest is taken; with two as narrow, both have to be straight
+        let ways: Vec<_> = table.lines().skip(1).filter_map(way).collect();
+        ways.iter().map(|w| w.0).max().is_some_and(|m| ways.iter().all(|w| w.0 != m || w.1))
+    }
 
     /// From /proc/net/arp (address, type, flags, hardware address, mask, card): an Ethernet address that was found (flag 2).
     /// An address behind another box has no line of its own there: the kernel looks for that box instead.
@@ -207,7 +226,7 @@ mod system {
     use std::net::{IpAddr, Ipv4Addr, TcpStream};
     use windows_sys::Win32::Foundation::{ERROR_BUFFER_OVERFLOW, ERROR_SUCCESS};
     use windows_sys::Win32::NetworkManagement::IpHelper::*;
-    use windows_sys::Win32::Networking::WinSock::{NlnsProbe, AF_INET, SOCKADDR_IN, SOCKET_ADDRESS};
+    use windows_sys::Win32::Networking::WinSock::{NlnsProbe, AF_INET, IN_ADDR, IN_ADDR_0, SOCKADDR_IN, SOCKADDR_INET, SOCKET_ADDRESS};
 
     /// SAFETY: `a` is one the system filled.
     unsafe fn ip(a: &SOCKET_ADDRESS) -> Option<Ipv4Addr> {
@@ -282,7 +301,27 @@ mod system {
                     && cards.iter().any(|c| c.real && c.no == r.InterfaceIndex)
             });
             FreeMibTable(list.cast());
-            found
+            found && straight(peer)
+        }
+    }
+
+    /// Whether this computer's own way to the other end goes over no gateway: the next hop is all zeros then. The list of
+    /// neighbours may keep an address whose device has left. What the system doesn't say counts as no.
+    fn straight(peer: Ipv4Addr) -> bool {
+        let to = SOCKADDR_INET {
+            Ipv4: SOCKADDR_IN {
+                sin_family: AF_INET,
+                sin_port: 0,
+                sin_addr: IN_ADDR { S_un: IN_ADDR_0 { S_addr: u32::from(peer).to_be() } },
+                sin_zero: [0; 8],
+            },
+        };
+        let (mut way, mut from) = (MIB_IPFORWARD_ROW2::default(), SOCKADDR_INET::default());
+        // SAFETY: it reads `to` and fills the other two; a next hop of family AF_INET is a SOCKADDR_IN.
+        unsafe {
+            GetBestRoute2(std::ptr::null(), 0, std::ptr::null(), &to, 0, &mut way, &mut from) == ERROR_SUCCESS
+                && way.NextHop.si_family == AF_INET
+                && way.NextHop.Ipv4.sin_addr.S_un.S_addr == 0
         }
     }
 

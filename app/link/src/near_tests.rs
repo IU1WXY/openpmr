@@ -46,6 +46,9 @@ pub static LOOKS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsiz
 
 /// In a test program alone: 127.9.0.x is a device on network x, and the rest of this computer is near.
 pub fn pretended(peer: IpAddr) -> Option<bool> {
+    if peer.to_string().starts_with("127.9.7.") {
+        std::thread::sleep(std::time::Duration::from_secs(4)); // a system that hangs
+    }
     match peer {
         IpAddr::V4(v) if v.octets()[..3] == [127, 9, 0] => Some(rule(&networks()[v.octets()[3] as usize].2())),
         IpAddr::V4(v) if v.octets()[..3] == [127, 9, 2] => {
@@ -142,6 +145,22 @@ fn a_neighbour_is_one_the_kernel_found_on_a_real_card() {
     assert!(!listed(&table("0x1", "0x2", "gone0"), "192.168.1.20", true), "a card that is gone");
     assert!(!listed("", "192.168.1.20", true) && !listed(&good[..good.find("192").unwrap()], "192.168.1.20", true), "an empty list says no");
     assert!(!system::beside("127.0.0.1".parse().unwrap(), &system::cards().unwrap().0), "the kernel's own list");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn an_old_neighbour_that_lies_behind_a_gateway_now_is_none() {
+    let table = |more: &str| format!("Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\neth0\t00000000\t0101A8C0\t0003\t0\t0\t100\t00000000\t0\t0\t0\neth0\t0001A8C0\t00000000\t0001\t0\t0\t100\t00FFFFFF\t0\t0\t0\n{more}");
+    let straight = |more: &str, peer: &str| system::straight(&table(more), peer.parse().unwrap());
+    assert!(straight("", "192.168.1.40") && straight("", "::ffff:192.168.1.40"));
+    assert!(!straight("", "10.0.0.5"), "over the default gateway alone");
+    assert!(!straight("", "fe80::20"));
+    let behind = "eth0\t2801A8C0\t0101A8C0\t0007\t0\t0\t0\tFFFFFFFF\t0\t0\t0\n";
+    assert!(!straight(behind, "192.168.1.40") && straight(behind, "192.168.1.41"), "a way of its own, over the router");
+    let wifi = "wlan0\t0001A8C0\t00000000\t0001\t0\t0\t600\t00FFFFFF\t0\t0\t0\n";
+    assert!(straight(wifi, "192.168.1.40"), "cable and Wi-Fi on one network");
+    assert!(!straight(&wifi.replace("\t00000000\t0001", "\t0101A8C0\t0003"), "192.168.1.40"), "the other way there goes over a gateway");
+    assert!(!system::straight("", "192.168.1.40".parse().unwrap()), "a list that says nothing");
 }
 
 /// What `near` itself makes of the system's word, with no network made up: this computer is never near.
