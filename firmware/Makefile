@@ -405,6 +405,13 @@ build/test_band4m_on: $(B4M) test/test_band4m.c $(FTLOAD) | build
 	$(CC) $(CFLAGS) -DTXP_4M_TX=1 $^ -o $@ -lm
 build/test_txpolicy: $(TXP) $(BRD) $(TXPR) $(MTR) $(EXP) $(EEC) test/test_txpolicy.c | build
 	$(CC) $(CFLAGS) $^ -o $@ -lm
+# the hardware bound by model and variant, over a table with a made-up second model
+test: run-txbound
+.PHONY: run-txbound
+run-txbound: build/test_txbound
+	./build/test_txbound
+build/test_txbound: txpolicy/txpolicy.c $(BRD) $(RFP) $(EXP) test/test_txbound.c txpolicy/txpolicy_plans.c txpolicy/txpolicy.h | build
+	$(CC) $(CFLAGS) $(filter-out %_plans.c %.h,$^) -o $@
 build/test_calhold: cat/cal_hold.c test/test_calhold.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 

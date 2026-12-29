@@ -24,6 +24,11 @@ const txp_path_t txp_hw_path[] = {
     { E(11), 0,    TXP_PA_VU },
 };
 
+const txp_bound_t txp_bounds[] = {
+    { 6u, 2u, txp_hw_bound, txp_hw_path, sizeof txp_hw_bound / sizeof txp_hw_bound[0] },
+};
+const size_t txp_bound_count = 1;
+
 /* DMR refused everywhere until its path is traced, as in txpolicy_plans.c. */
 const txp_range_t *const txp_dmr_bound = NULL;
 const size_t txp_dmr_bound_count = 0;
