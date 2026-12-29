@@ -55,8 +55,9 @@ With nothing over 4 kHz the 48 kbit/s keep 98.4 % of FT8, but a broadcast loses 
 - bcbb0e59d: when the page at home opened or was loaded anew, a device's sound ended without a word; it goes on now. Turning the sound on and off counts as much as a read (10 a second).
 - 34bc67fee: Normal or Better on the page.
 - Held, by reading and by tests: message lengths, counters and damaged Opus; what waits is bounded (home 25 frames a device, far end 150 of 255 bytes); words before sound; nothing toward the radio; `ears.c` is in no build of the app.
-- Tests, on the same files in a copy: `cargo test` 209 passed, 0 failed, 4 ignored; rxaudio 22 passed. Broken copies of `sound.rs`: 13 of 13 caught.
+- Tests: the app's own (`cargo test --bin openpmr`), on bcbb0e59d's `app/src` in a copy before it was committed: 209 passed, 0 failed, 4 ignored. The 29 page test files that read the page, on be06d222c: 371 passed, 0 failed. Broken copies of `sound.rs`: 13 of 13 caught.
 
 ## Next
-1. In a quiet hour: the real TCP table anew with every line, FT8 from the far sound, all of `run.py`, broken copies of the hub's mends.
-2. The merge check with `remote-link`; the Windows build and a package; somebody's ears: SSB, CW and a broadcast, over Wi-Fi and a phone's network.
+1. Started, and waiting for a quiet computer (`quiet.sh` in the job's log folder, its log `quiet.log`): every line of the real TCP table with FT8 (`q-a.log`, `q-b.log`, `q-c.log`, three at a time), all of `run.py` with `check.py` and the new rows for a device ended at home (`q-run.log`), four broken copies of the hub's and the line's mends, `cargo test` on the head (`q-test.log`). None of it has a result here yet. `quiet.log` says at each step whether the computer was quiet. Then the real TCP table is written anew; both rows in it now are from a busy one.
+2. Not started: `failed_pairings_back_off_per_address_and_a_paired_device_never_waits` (`remote_tests.rs`) failed on an unbroken copy of `remote-link`. Whether that is the computer's speed is not known: time one pairing there under load, then a wait that doesn't hang on it, with the back-off and the doubling each taken out to see the test catch it.
+3. `tools/layout-check.js` with the Normal or Better choice showing. The merge check with `remote-link`; the Windows build and a package; somebody's ears: SSB, CW and a broadcast, over Wi-Fi and a phone's network.
