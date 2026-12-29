@@ -216,6 +216,9 @@ void ua_about_cal(unsigned cal, const char **source, const char **state);
 #define UA_MSG_SWEEP "The sweep transmits: off in this receive-only image"
 #define UA_MSG_NONE  "Nothing on this key here"
 #define UA_MK_STEP   5000u
+/* VSWR: the marker's frequency on a chart of lo to hi, a range inside band_lo to band_hi: its place in the band, held to
+ * the chart. s->mk stays a whole step and at most one past the chart's end, so every press moves it. */
+uint32_t ua_swr_marker(ua_state_t *s, uint32_t lo, uint32_t hi);
 
 /* GPS (DIR in the stock): what the screen shows, read once a second by the glue (Pmr171Gps_Screen) */
 #define UA_GPS_NODATA_MS   5000u   /* no NMEA line for this long: "No GPS data" */

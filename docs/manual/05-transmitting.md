@@ -242,7 +242,7 @@ Each change of frequency while you transmit takes the radio off the air for a fe
 
 ## The SWR sweep's power
 
-Open VSWR and press MENU: the radio sweeps the band you are on and draws the SWR from one edge to the other, 25 points in about 3 seconds. MENU again stops it. The top shows the lowest SWR and its frequency, and the marker's. The curve covers the whole band however high the SWR is: above 4 it runs along the top, and an SWR over 10 reads ">10". <!-- TX -->
+Open VSWR and press MENU: the radio sweeps the band you are on and draws the SWR from one edge to the other, 25 points in about 3 seconds. MENU again stops it. The top shows the lowest SWR and its frequency, and the marker's. The two frequencies under the chart are where the sweep began and ended: when your TX range allows only part of the band, it sweeps and draws that part. The curve is drawn however high the SWR is: above 4 it runs along the top, and an SWR over 10 reads ">10". <!-- TX -->
 
 You don't have to set anything first. The sweep uses its own power, about 5 W at most, whatever power you have set, and yours comes back after. It starts at the lowest step and goes up at the first point only until it can read an SWR. Watt protection and a hot PA still hold it lower. The start says what it may use, and the top line shows the step. The SWR trip is off during a sweep and on again when it ends, and a sweep never transmits for more than 6 seconds. Every other protection stays on. A live sweep repeats until you stop it, so there the SWR trip acts at 10:1 above the lowest step and ends it. <!-- TX -->
 

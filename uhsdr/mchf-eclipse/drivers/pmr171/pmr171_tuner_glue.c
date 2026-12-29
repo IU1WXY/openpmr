@@ -466,7 +466,8 @@ static void sweep_relays(void)
             apply(&o);
         }
     } else if (sweep_running()) {
-        if (swp == SWP_IN)
+        if (swp == SWP_IN || (swp == SWP_BACK && rly.want != swp_kept))   /* started again as a recall or the tuner's off had just
+                                                                           * gone over what was put back: that is what holds */
             swp_kept = rly.want;
         swp = SWP_OUT;
         rly.want = tn.lay->bypass;
