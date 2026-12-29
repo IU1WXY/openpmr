@@ -305,6 +305,64 @@ mod led {
     }
 }
 
+/// A walk that begins with 300 nodes, and all answer: a note goes to 255 of them. With the library as published its own thread
+/// ended there.
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_note_with_three_hundred_nodes_to_go_to_doesnt_end_the_library() {
+    let socks: Vec<UdpSocket> = (0..300u16).map(|i| UdpSocket::bind((Ipv4Addr::new(127, 0, 50 + (i / 200) as u8, (i % 200) as u8 + 1), 0)).unwrap()).collect();
+    let at: Vec<SocketAddrV4> = socks.iter().map(|s| s.local_addr().unwrap().to_string().parse().unwrap()).collect();
+    let puts = Arc::new(AtomicUsize::new(0));
+    for (i, s) in socks.into_iter().enumerate() {
+        let (id, puts) = (super::super::random().unwrap(), puts.clone());
+        s.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+        std::thread::spawn(move || {
+            let mut b = [0; 2000];
+            while let Ok((n, from)) = s.recv_from(&mut b) {
+                puts.fetch_add(usize::from(part(&b[..n], b"1:q3:put", 0).is_some()), Ordering::SeqCst);
+                if let Some(a) = says_nodes(&b[..n], &id, &[]) {
+                    std::thread::sleep(Duration::from_millis(2 * i as u64)); // all at once is more than a socket holds
+                    let _ = s.send_to(&a, from);
+                }
+            }
+        });
+    }
+    let l = Lookup::start(&for_a_test(), &at).await.unwrap();
+    let k = Keys::of(&[3; 32], Side::Device, 0);
+    // these nodes say nothing that counts as "kept", so what comes back is an error
+    let _ = l.leave(&k, &k.seal(&Note { say: Say::Off, ways: vec![] }, 41).unwrap(), 41).await;
+    let n = puts.load(Ordering::SeqCst);
+    assert_eq!(n, 255, "so many nodes got it");
+    l.0.info().await; // a panic when its thread is gone
+}
+
+/// A stranger sends a list in a list in a list, as many as a packet holds, and lengths that no packet has. The library's reader calls
+/// itself for each list.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_packet_of_nested_lists_or_wild_lengths_doesnt_end_the_library() {
+    let node = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    let at: SocketAddrV4 = node.local_addr().unwrap().to_string().parse().unwrap();
+    let l = Lookup::start(&for_a_test(), &[at]).await.unwrap();
+    let to = l.0.info().await.local_addr();
+    let to = SocketAddrV4::new([127, 0, 0, 1].into(), to.port());
+    for open in ["l", "d1:x"] {
+        for (head, tail) in [("d1:x", ""), ("d1:rd2:id20:aaaaaaaaaaaaaaaaaaaa1:x", ""), ("d1:ad1:x", ""), ("d1:el", ""), ("d1:rd2:id20:aaaaaaaaaaaaaaaaaaaa1:v", "e1:t4:aaaa1:y1:re")] {
+            let n = (2000 - head.len() - tail.len()) / open.len();
+            for close in ["", "e"] {
+                let n = if close.is_empty() { n } else { n / 2 };
+                node.send_to([head, &open.repeat(n), &close.repeat(n), tail].concat().as_bytes(), to).unwrap();
+            }
+        }
+    }
+    for w in ["d99999999999999999999:x", "d18446744073709551615:x1:y1:r", "d9223372036854775807:xxxxxxxxx", "d1:ti99999999999999999999999e1:y1:re", "d1:t4:aaaa1:y1:r1:rd2:id0:ee"] {
+        node.send_to(w.as_bytes(), to).unwrap();
+    }
+    for _ in 0..20 {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        l.0.info().await; // a panic when its thread is gone
+    }
+}
+
 /// The nodes a library starts with: never only those at the head of the book.
 #[test]
 fn a_library_starts_with_the_first_nodes_and_with_others() {

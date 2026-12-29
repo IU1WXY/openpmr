@@ -50,10 +50,8 @@ impl PutQuery {
             Err(PutQueryError::NoClosestNodes)?;
         }
 
-        assert!(
-            closest_nodes.len() <= u8::MAX as usize,
-            "should not send PUT query to more than 256 nodes"
-        );
+        // OpenPMR: more than 255 nodes ended the library's thread here. A walk that begins with 200 nodes may bring 400 answers
+        let closest_nodes = &closest_nodes[..closest_nodes.len().min(u8::MAX as usize)];
 
         for node in closest_nodes.iter().chain(self.extra_nodes.iter()) {
             // Set correct values to the request placeholders
