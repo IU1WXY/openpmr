@@ -94,7 +94,7 @@ ROWS = [
     (H, "a program error at the start", [("import json\n", "import json\nimport no_such_thing\n")]),
     (S, "nothing changed", []),
     (S, "nothing changed, shared", [], "connector.py", "sim-shared"),
-    (S, "doesn't read the mode back", [("            if got[0] != mode:", "            if False:")]),
+    (S, "doesn't read the mode back", [("            if got[0] == mode:", "            if True:"), ("(mode, got[0]) if got", "(mode, mode) if got")]),
     (S, "believes every frequency", [("        if not inside(self.hears, hz):", "        if False:"), ("abs(float(at[0]) - hz) > near(hz):", "False:")]),
     (O, "calls every move ours", [("            self.moved = None   ", "            pass   ")]),
     (O, "doesn't see that the radio has ended it", [("elif self.until and time.monotonic() > self.look:", "elif False:")]),
@@ -102,6 +102,7 @@ ROWS = [
     (O, "the guard counts on the rigctl that ran", [("    while keyed and time.monotonic() < end:", "    while False:")]),
     # ---- one CW, or two
     (M, "doesn't know that a radio with one CW calls it CWR", [("            elif got[0] != ONE_OF.get(mode) or mode in self.both:", "            else:")]),
+    (M, "believes every mode, and the page shows it", [("            if got[0] == mode:", "            if True:")]),
     (M, "the page loses the name that was asked", [('"mode": self.asked[0] or mode[0]', '"mode": mode[0]')]),
     (M, "the page keeps that name for ever", [('            self.asked = "", ""   ', "            pass   ")]),
     (M, "takes one for the other though the radio has both", [("ONE_OF.get(mode) or mode in self.both:", "ONE_OF.get(mode):")]),
