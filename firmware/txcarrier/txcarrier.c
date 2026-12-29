@@ -873,9 +873,12 @@ txc_refuse_t txc_refused(const txc_in_t *in)
     {
         return TXC_NK_MODE;
     }
-    /* vu-open: FM by the IF path on 2 m and 70 cm, in no step; told as what stands in the way where narrow FM keys, else as the mode (70) */
+    /* vu-open: FM by the IF path on 2 m and 70 cm, in no step; told as what stands in the way where narrow FM keys, else as the mode (70).
+     * vu-70fm-rest: on 70 cm another sound than the microphone's is told so (80) from end to end, open or not: it is FM already */
     if (!PMR171_VU_FM_IF && in->vu_path == TXC_VU_IF && in->mode == TXC_FM)
     {
+        if (in->dsp_sound && in->dial_hz >= VU70_HZ_A)
+            return TXC_NK_VU_MIC;
         return !TXC_VU_70_CHIP_READY || in->dial_hz < VU70_HZ_CHIP ? TXC_NK_VU : in->dsp_sound ? TXC_NK_VU_MIC : TXC_NK_VU_NARROW;
     }
     /* and sideband there from any sound but the microphone's (80) */

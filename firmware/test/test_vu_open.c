@@ -68,11 +68,11 @@ static void t_refusals(void)
             CHECK((is == 0u) == may(hz[i], s), "%u Hz, %s: %u", (unsigned)hz[i], sound[s], is);
             if (is == 0u) continue;
             /* and the words are true.  A mode the band is shut in: 70.  FM on 2 m, or on 70 cm by the IF path: 70 too, or, where narrow FM keys, what
-             * stands in the way (80, 81); 57 where the band has nothing ready for it.  Sideband from the computer: 80 where the microphone's keys */
+             * stands in the way (80, 81), the sound over all of 70 cm; 57 where the band has nothing ready for it.  Sideband from the computer: 80 where the microphone's keys */
             const unsigned says = !fm ? (s == S_USBPC && ON(two ? 2 : 4) ? 80u : 70u)
                 : two ? (ON(2) ? 70u : 76u)
                 : s == S_FM ? (ON(4) && !high ? 70u : 57u)
-                : ON(1) && high ? (s == S_WIDE ? 81u : 80u) : ON(4) ? 70u : 57u;
+                : ON(1) && high ? (s == S_WIDE ? 81u : 80u) : ON(4) ? (s == S_FMPC ? 80u : 70u) : 57u;
             CHECK(is == says, "%u Hz, %s: says %u, not %u", (unsigned)hz[i], sound[s], is, says);
         }
     /* each path has its own numbers, as the file has them */
@@ -121,7 +121,7 @@ static void t_locks(void)
             const txc_refuse_t f = txc_refused(&in);
             in.mode = TXC_SSB;
             const txc_refuse_t s = txc_refused(&in);
-            CHECK((f == TXC_NK_VU || f == TXC_NK_VU_MIC || f == TXC_NK_VU_NARROW) && (s == TXC_NK_VU_MIC) == (k >> 1), "%u Hz by the IF path, case %u: FM %d, sideband %d", (unsigned)at[i], k, (int)f, (int)s);
+            CHECK((f == TXC_NK_VU || f == TXC_NK_VU_MIC || f == TXC_NK_VU_NARROW) && (f == TXC_NK_VU_MIC) == ((k >> 1) && i > 0u) && (s == TXC_NK_VU_MIC) == (k >> 1), "%u Hz by the IF path, case %u: FM %d, sideband %d", (unsigned)at[i], k, (int)f, (int)s);
         }
     CHECK(!strcmp(txp_reason(TXP_REFUSED_VU_MODE), ON(6) ? "V/UHF: mode shut" : "V/UHF: FM only"), "the policy's short text: %s", txp_reason(TXP_REFUSED_VU_MODE));
 }
