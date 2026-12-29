@@ -35,6 +35,7 @@
 - JS8 hears Normal, Fast, Turbo and Slow at once. Each line on the radio's JS8 screen starts with its speed's letter: N, F, T or S. Sending stays on the speed you picked, and automatic replies go only to calls heard on that speed. When you answer a station heard on another speed, the screen says so. To hear one speed alone, turn off the new setting, All JS8 speeds. Tried on a radio for 10 minutes on an empty band, receive only: every slot of all four speeds was read. <!-- TX -->
 - Changing the frequency while the radio hears all JS8 speeds clears the JS8 list and drops the slots not read yet, so nothing from the old frequency shows on the new one. Tested on a computer.
 - The app's JS8 page joins each speed's messages on its own and names the speed of a message heard on another one. Tested on a computer.
+- On a very busy band, no JS8 speed pushes another one's messages out of the 30 the radio follows at once, or off its JS8 screen. Each speed keeps 7 of those places, and the speeds you didn't pick keep 10 rows each on the screen. Before, about 40 stations on Normal could leave messages on Slow, Fast and Turbo incomplete. Tested on a computer.
 
 ### The app
 
