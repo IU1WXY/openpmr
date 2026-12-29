@@ -1,6 +1,16 @@
 # sweep-fix: the SWR sweep as the stock's
 
-29 Dec 2026, branch `sweep-fix` (#526) from ebec911f7, master 911b0d812 merged in (docs only, no conflict). Host tests only: no radio, nothing keyed. An independent transmit review comes before the merge.
+29 Dec 2026, branch `sweep-fix` (#526) from ebec911f7, master 911b0d812 merged in (docs only, no conflict). Last code commit eeac86f68. Host tests only: no radio, nothing keyed.
+
+**For the transmit reviewer**
+1. A keyed move of the dial (knob, program, app, sweep) now restarts the BK4819's transmit with the drive at 0, about 3 to 4 ms off the air plus the bus writes; the main loop, so every protection, stands still for it (section 2). `txcarrier.c`, `pmr171_txcarrier_glue.c`, `pmr171_pll_glue.c`.
+2. **Looser:** a sweep of one pass runs with the SWR trip off, at up to about 5 W, so a bad antenna shows its whole band. What holds it: its own step, checked every pass, and 6 s keyed. The trip is back as soon as the sweep's carrier is gone (section 3). `swrsweep.c`, `pmr171_swrsweep_glue.c`.
+3. **Looser:** the sweep's power is its own, whatever the user set, Low power too; Watt protection and a held PA still bound it (section 5).
+4. **New power** in a sweep on 30, 15, 12 and 10 m, by the watts table, not a meter.
+5. A live sweep keeps the trip, 10:1 over the lowest step. Heat, supply, the TX timer, TX lock, the TX range, split, any key and PTT act in both.
+6. The built-in tuner's relays go to the bypass before the key-up and back after the unkey; none moves in TX (section 6). `pmr171_tuner_glue.c`, `sweep_relays`.
+7. The least forward power for an SWR is lower than UHSDR's 0.25 W where the detector's rest allows, 0.15 W at least (section 5).
+8. Not known: the PA's current and drain voltage into an open or a short (section 3), and whether the curve is right on a radio (section 8).
 
 ## 1. The cause, and the wait
 
@@ -39,21 +49,28 @@
 
 As before (05854022b, ed2222d7d): about 5 W by itself, whatever is set, held by Watt protection and a hot PA. The least honest forward is 7 times the reflected reading at rest, held between 0.15 and 0.25 W; a good load then reads 1.64 at most. The flat guard needs a band 2 % wide, every point over 1.80 and five parts within 6 %. The no-power guard passes over reads in the 10 ms after a move.
 
-## 6. The built-in tuner: not taken out of line
+## 6. The built-in tuner out of line (047e5424c, eeac86f68)
 
-The stock bypasses its tuner before a sweep. **Ours doesn't:** with the tuner on, its match stays in and the sweep reads the antenna through it. No relay moves during a sweep. Not built here for want of calls; the manual says to turn the tuner off. See Next.
+- **The stock** bypasses its tuner before a sweep when it's in (`0x08056d80`). Ours read the antenna through the match.
+- **Now:** at a sweep's start the tuner's tick notes where the relays are and sends them to the bypass, only those that differ. The key-up waits until they are there and settled (30 ms). After any end, once out of TX, they go back where they were. The match, its slot, the stored matches and the setting are never touched.
+- **Never in TX:** the tick pulses no relay in TX. PTT right after a sweep waits for the match to go back, as it does for any relay move; a TUNE press in that time is refused, as before.
+- **Time:** two passes a relay and the settle, before and after: 0.7 s for all 20 at the 17 ms a pass of 29 Dec, worked out, not timed. The longest wait before a sweep gives up unkeyed went from 0.5 to 2 s.
+- **Told honestly:** while out, the T isn't green, the status says "Out for the SWR sweep", the links hear "bypassed", and the meter drops the match's trim.
+- **Auto tune** starts nothing from a sweep, nor from a transmission that cut one short while the relays were out.
+- **A relay that fails:** the planner goes to the bypass for good, as before. The tuner is then told as bypassed, also after a later band change, which used to say matched. Relays given up on the way out: the key-up check refuses the sweep.
+- **Power-off:** the relays aren't pulsed on the way down. The start-up sequence sets every one, then the match is recalled. A power-off that doesn't go down puts them back.
 
 ## 7. Tests
 
-On 088d0ff63: `test_swrsweep` (12894 checks), `test_tuneoff`, `test_txc_glue`, `test_vu70g`, `test_vu70g2`, `test_txcarrier`: all pass. On 370cc3115: 23 binaries, 21 pass; `test_vu70g` and `test_vu70g2` failed one check each time and pass now (below). `test_tuner_glue`, `test_meters_glue` and `test_txprotect` passed just before 370cc3115 was committed.
+All on eeac86f68. 15 host tests, 0 failed: `test_swrsweep`, `test_tuneoff`, `test_tuner_glue`, `test_tune_glue`, `test_keygate_glue`, `test_pwrfloor_glue`, `test_pwrcap_glue`, `test_pttwait`, `test_txc_glue`, `test_txcarrier`, `test_vu70g`, `test_vu70g2`, `test_meters_glue`, `test_txprotect`, `test_spur`.
 
-Broken copies (13, `mut.py` in the job folder): written but not run: a merge check held the machine. Next, item 2.
+- Tuner: 15 ends (done, MENU, PTT, a hot PA, low supply, a lost carrier, TX lock, 6 s, the live trip, power-off, a refused key-up, and four while the relays move), two sweeps in a row, turned off or cleared during one, failed relays three ways.
+- Broken copies: 28, all caught: 15 for the tuner, 13 for the sweep and the move. A 16th showed a condition that did nothing; it is out.
+- ARM syntax check since ebec911f7: 33 files, 0 errors, on eeac86f68.
+- Panel simulator on eeac86f68: 271 of 271 scenes, a new one of a bad antenna among them (`vswrbad`: 2.6 at the dip, over 10 at the edges, drawn from edge to edge, the high part along the top). Used: the third run (20:00 to 20:08 UTC), alone, in an emptied folder, every file newer than its start. Two runs before it were on at once in one folder (a stop that left the first going), so neither counts.
+- Not run: the full suite. The firmware build (`firmware-pmr171` and `-rx`) is in the build queue.
 
-ARM syntax check of these heads: not run, for the same reason.
-
-Not run: the full suite, the firmware build, the panel simulator.
-
-Expectation changed because the behaviour did: `test_txc_glue`'s V/UHF move check now expects no drive (it was the lowered drive) before the first write. It had failed in `test_vu70g` and `test_vu70g2` since ed2222d7d, which didn't run them. A long single sweep ends at 6 s, not the TX timer. The slow-pass reading test sets its own time limit.
+Expectation changed because the behaviour did: `test_txc_glue`'s V/UHF move check now expects no drive (it was the lowered drive) before the first write. A long single sweep ends at 6 s, not the TX timer. The slow-pass reading test sets its own time limit.
 
 ## 8. What the radio run must show
 
@@ -62,10 +79,9 @@ Expectation changed because the behaviour did: `test_txc_glue`'s V/UHF move chec
 3. The time of a band, the watts on an outside meter, the PA's temperature, the user's power back after.
 4. A bad antenna: the whole band drawn, no trip. TUNE right after it into the same: the trip acts.
 5. Turn the knob while TUNE is on: no trip.
+6. The built-in tuner on with a match: its relays click before and after, the curve is the antenna's, and the match is back (the T green, the same SWR as before).
 
 ## Next
 
-1. The tuner out of line. In `pmr171_tuner_glue.c`'s tick, unkeyed: at a sweep's start with the tuner on, keep `rly.want` and set it to `tn.lay->bypass`; put it back once the sweep has ended and the radio is out of TX. The sweep's `.hold` must also wait for `rly_quiet()`. `SWS_HOLD_MAX_MS` (500) is likely too short: `tun_key_wait_ms` allows 20 ms a relay plus the settle.
-2. Before the review: the 13 broken copies (`python3 ~/.cache/tmp/sweep-fix-2/mut.py`), the ARM syntax check (`armsyn.sh ~/Work/pmr171-wt/sweep-fix since=ebec911f7`), then the firmware build through the queue.
-3. The panel simulator: its trip scene is changed for a live sweep and point 12, not run. `python3 -I tools/panelsim/check.py`, then look at the VSWR scenes.
-4. The transmit review, then the radio run. `docs/briefs/key-up-wait.md` for the key-ups, `docs/briefs/sweep-app.md` for the app.
+1. The firmware build's result, from the queue.
+2. The transmit review, then the radio run. `docs/briefs/key-up-wait.md` for the key-ups, `docs/briefs/sweep-app.md` for the app.
