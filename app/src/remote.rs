@@ -7,7 +7,7 @@
 //! bound to the TLS session it runs in. A connection that closes, stalls or falls behind is dropped, and the hub takes
 //! back all it held.
 use crate::hub::{frame, t, Decoder, Delivery, Frame, Hub, Level, Sink, Slot, STREAM_AUDIO};
-use crate::sound::{Heard, Talker, FORMAT, MARK, PACK, PAYLOAD};
+use crate::sound::{Heard, Talker, BETTER, FORMAT, MARK, PACK, PAYLOAD};
 use ring::digest::{digest, SHA256};
 use ring::rand::{SecureRandom, SystemRandom};
 use ring::{hkdf, hmac};
@@ -1064,14 +1064,15 @@ fn pump(ws: &mut WebSocket<Tls>, hub: &Hub, id: u32, out: &Outbox, end: &Mutex<O
                 Ok(Some(Message::Binary(b))) => {
                     heard = Instant::now();
                     let Some(f) = one_frame(&b) else { return "" };
-                    let asks = matches!(f.ty, t::STATE_GET | t::SET_GET | t::MEM_GET | t::CHAN_INFO_GET | t::CHAN_READ);
+                    // With nobody else listening, each start and stop of the sound goes on to the radio too.
+                    let asks = matches!(f.ty, t::STATE_GET | t::SET_GET | t::MEM_GET | t::CHAN_INFO_GET | t::CHAN_READ) || (f.ty == t::SUBSCRIBE && f.payload.first() == Some(&STREAM_AUDIO));
                     room -= if asks { READ_COST } else { 1.0 };
-                    if let (t::SUBSCRIBE, [stream @ 1..=STREAM_AUDIO, rate, _, _]) = (f.ty, &f.payload[..]) {
+                    if let (t::SUBSCRIBE, [stream @ 1..=STREAM_AUDIO, rate, points, _]) = (f.ty, &f.payload[..]) {
                         out.wants(*stream, *rate != 0);
                         if *stream == STREAM_AUDIO {
                             listens = *rate != 0;
                             ws.get_ref().sock.quick.set(listens);
-                            talker.rest();
+                            talker.rest(*points == BETTER);
                         }
                     }
                     if !hub.from_client(id, &b) {

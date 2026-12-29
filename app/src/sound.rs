@@ -19,6 +19,8 @@ pub const RATE: u32 = 12_000;
 pub const SAMPLES: usize = 240;
 pub const PAYLOAD: usize = 3 + 2 * SAMPLES;
 pub const FORMAT: u8 = 2;
+/// In SUBSCRIBE's points, which the sound has no use for: a device asks for better sound. The radio takes no notice of it.
+pub const BETTER: u8 = 1;
 const STEP: f64 = 20.0;
 const HEAD: usize = 7;
 /// Frames a message. One a message would cost three times what the sound itself does in the line's own wrapping (33 MB
@@ -27,17 +29,31 @@ pub const PACK: usize = 3;
 /// A frame's Opus bytes at the most: its length is one byte. Opus keeps to it.
 const OPUS_MAX: usize = 255;
 
-/// Bits a second: on a line that keeps up, and the steps down on one that doesn't.
-pub const STEPS: [i32; 3] = [24_000, 16_000, 12_000];
+/// Bits a second: for a device that asks for better sound, for all others, and the steps down on a line that doesn't keep up.
+pub const STEPS: [i32; 4] = [48_000, 24_000, 16_000, 12_000];
 /// The echo of a mark in the line comes back this much later than the quickest did: what waits in the line is late, and
 /// nothing more is put behind it.
 const HOLD: Duration = Duration::from_millis(400);
 /// Behind for this long, the line carries less than the sound is; a packet lost on the way is made good sooner.
 const SLOWER: Duration = Duration::from_millis(1000);
+/// Or it carries nearly enough: each echo is this much late, one after the other. On a line that only loses packets the
+/// next one is quick again. So many more late ones than quick ones, and less sound is sent, before the far end's buffer is full.
+const LATE: Duration = Duration::from_millis(200);
+const LATE_MOST: u32 = 5;
+/// More sound than before is a trial: fewer late ones end it.
+const TRIAL: u32 = LATE_MOST - 2;
+/// The quickest trip there and back is that of the last minute, as a road may get longer for good; but never this much over
+/// the quickest of all, so that a line too slow for any sound is not taken for a long one.
+const HALF: Duration = Duration::from_secs(30);
+const LONGER: Duration = Duration::from_millis(1000);
+/// More than any trip.
+const NEVER: Duration = Duration::from_secs(3600);
 /// How often the line is asked, the least time between two steps down, and the calm time before a step up.
 const ECHO_EVERY: Duration = Duration::from_millis(500);
 const DOWN_EVERY: Duration = Duration::from_secs(3);
 const UP_AFTER: Duration = Duration::from_secs(30);
+/// A step up that did not last makes the next one wait twice as long, up to this.
+const UP_MOST: Duration = Duration::from_secs(480);
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> { m.lock().unwrap_or_else(|e| e.into_inner()) }
 
@@ -47,8 +63,10 @@ pub fn encoder(app: Application, bits: i32) -> Result<Encoder, opus::Error> {
     e.set_vbr(true)?;
     Ok(e)
 }
-/// Opus's voice kind. It also keeps the most of FT8 at each of these rates (connector/tests/ears.py measured them all).
+/// Opus's voice kind. It also keeps the most of FT8 at each of these rates (connector/tests/ears.py measured them all); at
+/// the highest its low-delay kind does.
 pub const KIND: Application = Application::Voip;
+const KIND_BETTER: Application = Application::LowDelay;
 
 /// A frame of the radio's sound as it waits at home: when it came, its counter, its samples as bytes.
 pub struct Heard {
@@ -61,20 +79,29 @@ pub struct Heard {
 pub struct Talker {
     enc: Option<Encoder>,
     step: usize,
+    /// The step this device's sound begins at and goes back up to: 0 for better sound, else 1.
+    top: usize,
     since: Instant,
     /// The echo that is out: its number and when it left.
     out: Option<(u32, Instant)>,
     no: u32,
     asked: Option<Instant>,
     best: Option<Duration>,
+    /// The quickest trip of this half minute, of the one before, and of all; and when this half minute began.
+    trips: [Duration; 3],
+    turned: Instant,
     stepped: Option<Instant>,
     behind: Option<Instant>,
+    late: u32,
     calm: Instant,
+    /// How long it has to be calm before a step up, and when the last one was.
+    patience: Duration,
+    up: Option<Instant>,
 }
 
 impl Talker {
     pub fn new(now: Instant) -> Talker {
-        Talker { enc: None, step: 0, since: now, out: None, no: 0, asked: None, best: None, stepped: None, behind: None, calm: now }
+        Talker { enc: None, step: 1, top: 1, since: now, out: None, no: 0, asked: None, best: None, trips: [NEVER; 3], turned: now, stepped: None, behind: None, late: 0, calm: now, patience: UP_AFTER, up: None }
     }
     /// The line is behind: what is still at home waits there, where the oldest of it can be dropped.
     pub fn held(&mut self, now: Instant) -> bool {
@@ -91,6 +118,9 @@ impl Talker {
     }
     fn slower(&mut self, now: Instant) {
         self.calm = now;
+        if self.up.take().map_or(false, |u| now.saturating_duration_since(u) < UP_AFTER) {
+            self.patience = (self.patience * 2).min(UP_MOST);
+        }
         if self.step + 1 < STEPS.len() && self.stepped.map_or(true, |s| now.saturating_duration_since(s) >= DOWN_EVERY) {
             self.step += 1;
             self.stepped = Some(now);
@@ -98,7 +128,9 @@ impl Talker {
         }
     }
     fn rate(&mut self) {
-        if let Some(e) = &mut self.enc {
+        if self.step <= 1 {
+            self.enc = None; // the other kind
+        } else if let Some(e) = &mut self.enc {
             let _ = e.set_bitrate(Bitrate::Bits(STEPS[self.step]));
         }
     }
@@ -116,9 +148,24 @@ impl Talker {
         let Some((_, at)) = self.out.filter(|o| o.0.to_le_bytes() == b) else { return };
         self.out = None;
         let took = now.saturating_duration_since(at);
-        self.best = Some(self.best.map_or(took, |b| b.min(took)));
-        if self.step > 0 && now.saturating_duration_since(self.calm) >= UP_AFTER {
+        let [new, old, least] = &mut self.trips;
+        if now.saturating_duration_since(self.turned) >= HALF {
+            self.turned = now;
+            *old = std::mem::replace(new, NEVER);
+        }
+        *new = took.min(*new);
+        *least = took.min(*least);
+        let best = (*new).min(*old).min(*least + LONGER);
+        self.best = Some(best);
+        self.late = if took > best + LATE { self.late + 1 } else { self.late.saturating_sub(1) };
+        if self.late >= LATE_MOST {
+            self.late = 0;
+            self.slower(now);
+        }
+        if self.step > self.top && now.saturating_duration_since(self.calm) >= self.patience {
             self.step -= 1;
+            self.up = Some(now);
+            self.late = TRIAL;
             self.calm = now;
             self.rate();
         }
@@ -127,7 +174,7 @@ impl Talker {
     pub fn pack(&mut self, l: &[Heard]) -> Option<Vec<u8>> {
         let first = l.first()?;
         if self.enc.is_none() {
-            self.enc = Some(encoder(KIND, STEPS[self.step]).ok()?);
+            self.enc = Some(encoder(if self.step == 0 { KIND_BETTER } else { KIND }, STEPS[self.step]).ok()?);
         }
         let e = self.enc.as_mut()?;
         let ms = first.at.saturating_duration_since(self.since).as_millis() as u32;
@@ -143,8 +190,13 @@ impl Talker {
         }
         Some(m)
     }
-    /// The device stopped listening: the next start is a new sound.
-    pub fn rest(&mut self) { self.enc = None; }
+    /// The device starts or stops listening: a new sound, no better than the line was seen to carry.
+    pub fn rest(&mut self, better: bool) {
+        self.enc = None;
+        self.top = usize::from(!better);
+        self.step = if self.step <= 1 { self.top } else { self.step };
+        self.late = TRIAL;
+    }
 }
 
 /// A message's counter, time and frames. None: it isn't one, or is damaged.
@@ -273,11 +325,16 @@ impl Buffer {
                     let raw = raw0 + f64::from(ms.wrapping_sub(m0) as i32);
                     let n = counter.wrapping_sub(c);
                     if n == 0 || n > 0x8000 {
-                        continue; // not in its turn: the line keeps the order, so this one is no part of the sound
+                        if raw <= raw0 {
+                            continue; // an old one again
+                        }
+                        self.stop(); // later, and yet a lower counter: the radio counts anew, so this is a new sound
+                        (0.0, 0.0)
+                    } else {
+                        // the counter goes evenly; the time it reached the app at home does not
+                        let even = at0 + f64::from(n) * STEP;
+                        (raw, if (raw - even).abs() < 100.0 { even + 0.02 * (raw - even) } else { raw })
                     }
-                    // the counter goes evenly; the time it reached the app at home does not
-                    let even = at0 + f64::from(n) * STEP;
-                    (raw, if (raw - even).abs() < 100.0 { even + 0.02 * (raw - even) } else { raw })
                 }
             };
             self.last = Some((counter, ms, raw, at));
@@ -307,6 +364,7 @@ impl Buffer {
             self.line += base - self.base;
         }
         self.base = base;
+        self.line = self.line.min(base + MOST); // a frame quicker than all before it: what was kept may be too much now
         self.came = now;
         if late - base <= MOST || !self.started {
             self.good = now;
@@ -329,8 +387,9 @@ impl Buffer {
     }
     /// What plays at `now`: 20 ms of sound, or nothing yet.
     pub fn pull(&mut self, now: f64) -> Option<[i16; SAMPLES]> {
-        // Too far behind even for the longest buffer: the oldest go unheard.
-        while self.q.front().map_or(false, |i| now - i.at - self.base > MOST) {
+        // Too far behind even for the longest buffer: the oldest go unheard. In that buffer a frame's own time is at `MOST`,
+        // and this thread wakes a little after it: such a frame is not late.
+        while self.q.front().map_or(false, |i| now - i.at - self.base > MOST + STEP) {
             self.q.pop_front();
             self.counts.skipped += 1;
         }
