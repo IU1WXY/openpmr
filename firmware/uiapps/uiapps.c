@@ -531,6 +531,15 @@ static ua_out_t links_key(ua_state_t *s, unsigned key, int is_long, int arg)
     }
 }
 
+uint32_t ua_swr_marker(ua_state_t *s, uint32_t lo, uint32_t hi)
+{
+    const uint32_t first = (lo - s->band_lo) / UA_MK_STEP * UA_MK_STEP;
+    const uint32_t last = (hi - s->band_lo + UA_MK_STEP - 1u) / UA_MK_STEP * UA_MK_STEP;
+    s->mk = s->mk < first ? first : s->mk > last ? last : s->mk;
+    const uint32_t hz = s->band_lo + s->mk;
+    return hz < lo ? lo : hz > hi ? hi : hz;
+}
+
 static ua_out_t swr_key(ua_state_t *s, unsigned key, int is_long, int arg)
 {
     const uint32_t span = s->band_hi > s->band_lo ? s->band_hi - s->band_lo : 0;

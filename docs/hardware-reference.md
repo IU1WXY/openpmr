@@ -362,7 +362,7 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   10 ms, then fixed values to 0x37, 0x36 (PA), the AGC registers 0x10-0x14, 0x49, 0x7B,
   then 0x10, 0x7D, 0x48, 0x1F, 0x3E, 0x19, 0x29, 0x50 (TX audio mute), then the receive-on.
   Receive-on `0x0805f5e8`: 0x37 0x1F0F, 0x30 0, 0x30 0xBFF1 (receive bits only). Transmit-on
-  `0x0805f4ec`: the PA write, 0x37 0x1D0F, then deviation (0x40), bandwidth (0x43), 150 ms,
+  `0x0805f4ec`: the PA write, 0x37 0x1D0F, then deviation (0x40), bandwidth (0x43), 150 µs,
   and 0x30 0xC1FE (FM) or 0xC0FA (else), which set the TX DSP, PA gain and, for FM, mic ADC
   bits. The PA write `0x0805f2e8` (0x36, PA enable bit 7 and bias 0xFF) goes out at start-up
   and on power changes, in receive too. Sub-tone 0x51/0x07 is sent only in FM transmit.

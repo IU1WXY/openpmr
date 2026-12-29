@@ -83,6 +83,9 @@ int Pmr171EepromCal_TxFactor(uint32_t hz, uint8_t step, uint8_t cap, float *pf);
 uint8_t Pmr171Tuner_PowerFloor(void);
 uint8_t Pmr171Tuner_TuneFloor(uint32_t hz);
 static int own_tune = 1;   /* the tuner's own tune; 0 a sweep or the outside tuner's carrier (Pmr171Tuner_Tuning) */
+static int sweeping;       /* sweep-fix: the SWR sweep's own carrier */
+int Pmr171SwrSweep_Running(void);
+int Pmr171SwrSweep_Running(void) { return sweeping; }
 int Pmr171Tuner_Tuning(void);
 int Pmr171Tuner_Tuning(void) { return own_tune; }
 uint8_t RadioManagement_PowerStepSet(void);
@@ -297,8 +300,7 @@ static void under_floor(void)
         /* the table's watts at each. join-5 (M1): the tune's step is CW's and keyed in CW, whose drive is the whole step's:
          * over the table's figure at the step (FM's points) by the kind's ratio */
         const float kt = (float)m->drive_x10000[PWRTAB_K_TUNE] / 10000.0f,
-                    fw = tn.lay->floor_dw[b] / 10.0f, tfw = fw * ts0 * ts0 / (float)(fl * fl) / (kt * kt),
-                    sfw = ts0 < fl ? tfw * kt * kt : fw;   /* a sweep: never over the raised key-up (80 m: the tune's step is the higher) */
+                    fw = tn.lay->floor_dw[b] / 10.0f, tfw = fw * ts0 * ts0 / (float)(fl * fl) / (kt * kt);
         CHECK(fl > 1u && ts0 > 1u && pwrtab_row(m, slot) >= 0);
         pmr171_hfp.row[slot] = 100u;
         for (unsigned k = 0; k < PWRTAB_POINTS; k++)
@@ -319,19 +321,20 @@ static void under_floor(void)
             pmr171_pwr_w = 10;                                     /* 1 W, under the tuner's lowest on every band */
             const uint8_t cap = Pmr171Tuner_SweepStep(dial, dial);
             const float kw = key_w(&ks), tw = tune_w(level_for(dial), &ts_);
-            own_tune = 0;
+            own_tune = 0, sweeping = 1;
             const float sw = tune_w((uint8_t)(PMR171_POWER_STEPS - cap), &ss);
-            own_tune = 1;
+            own_tune = 1, sweeping = 0;
+            /* sweep-fix: the tune's own step and its power at 1 W set, Low power on or off */
+            CHECK(cap == ts0 && NEAR(sw, tfw) && ss > (float)cap - 0.01f && ss < (float)cap + 0.01f);
             printf("%8u Hz, set 1.0 W, Low power %s: key-up %.1f W, tune %.1f W, sweep to step %u %.1f W (drive as step %.1f, %.1f, %.1f)\n",
                    (unsigned)dial, low ? "on " : "off", (double)kw, (double)tw, cap, (double)sw, (double)ks, (double)ts_, (double)ss);
             if (low) {
-                CHECK(kw < 1.1f && sw < 1.1f && cap < fl);
+                CHECK(kw < 1.1f);
                 CHECK(NEAR(tw, tfw));                              /* watts-screen: the tuner's tune keeps its own power */
                 CHECK(tune_w(PA_LEVEL_TUNE_KEEP_CURRENT, &w) < 1.1f);  /* TUNE as the TX power: the watts set */
             } else {
                 CHECK(NEAR(kw, fw));                               /* a normal key-up is raised to the tuner's lowest */
-                CHECK(cap == (ts0 < fl ? ts0 : fl) && ts_ < (float)ts0 + 0.01f && ss < (float)cap + 0.01f);
-                CHECK(NEAR(tw, tfw) && NEAR(sw, sfw));             /* the tuner's tune at CW's own step, a sweep at the lower of the two */
+                CHECK(ts_ < (float)ts0 + 0.01f && NEAR(tw, tfw));  /* the tuner's tune at CW's own step */
                 CHECK(NEAR(tune_w(PA_LEVEL_TUNE_KEEP_CURRENT, &w), fw));   /* TUNE as the TX power */
             }
             /* join-5 (M1): the tune's drive is its step's own, whatever is set, on both power ranges */
@@ -390,7 +393,17 @@ static void under_floor(void)
     pmr171_low_power = 0;
     pmr171_pwr_w = 10;
     pmr171_watt_w = 3;   /* 40 m's tune step gives 4.0 W, the floor's 4.3 in FM */
-    CHECK(Pmr171Tuner_PowerFloor() == 0u && tune_over(dial) != NULL && Pmr171Tuner_SweepStep(dial, dial) == 1u);
+    CHECK(Pmr171Tuner_PowerFloor() == 0u && tune_over(dial) != NULL);
+    {   /* sweep-fix: the sweep takes the highest step at 3 W or less by the tables */
+        const uint8_t st = Pmr171Tuner_SweepStep(dial, dial);
+        CHECK(st > 4u && st < 12u && Pmr171EepromCal_SweepDw(dial, st) <= 30u && Pmr171EepromCal_SweepDw(dial, (uint8_t)(st + 1u)) > 30u);
+        /* on power range 1, 29.0 to 30 MHz: the steps inside the stray-signal range are passed over, 28 MHz has none */
+        const uint8_t was = pmr171_txcal.range, w_was = pmr171_watt_w;
+        pmr171_txcal.range = 1u, pmr171_watt_w = 20u;
+        CHECK(Pmr171EepromCal_SweepDw(29500000u, 12) == 0u && Pmr171EepromCal_SweepDw(29500000u, 10) != 0u && Pmr171EepromCal_SweepDw(28200000u, 12) != 0u);
+        CHECK(Pmr171Tuner_SweepStep(28000000u, 29700000u) == 10u);
+        pmr171_txcal.range = was, pmr171_watt_w = w_was;
+    }
     CHECK(key_w(&w) < 1.1f && tune_w(level_for(dial), &w) < 1.1f);
     /* another power range than the one the steps were read on: no floor for a key-up; the tuner's own tune keeps its
      * step's watts there too, as it does in steps (watts-screen: it followed the 1 W, too low to read) */
