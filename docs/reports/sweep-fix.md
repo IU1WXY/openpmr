@@ -5,7 +5,7 @@
 ## 1. The cause: proved in the code, likely in the chip
 
 - **Ours, before (high).** A keyed move (`txc_retune`) wrote the Si5351 and the BK4819's 0x38 and 0x39, nothing else.
-- **The stock (high; its V3.7.2 image read again today).** Its frequency write 0x0805f580 ends in a call to its transmit-on 0x0805f4ec, on every path: 0x37 0x1D0F, 0x52 0x028F, 0x30 0, 0x40, 0x43, 150 ms, 0x30 0xC0FA. Its dial update (0x08051174) passes the TX state to the frequency set (0x08046fd4), which returns early only when the frequency is the same. So the stock goes off the air for about 150 ms at every keyed move, the knob's and its sweep's alike.
+- **The stock (high; its V3.7.2 image read again today).** Its frequency write 0x0805f580 ends in a call to its transmit-on 0x0805f4ec, on every path: 0x37 0x1D0F, 0x52 0x028F, 0x30 0, 0x40, 0x43, 150 ms, 0x30 0xC0FA. Its dial update (0x08051174) passes the TX state to the frequency set (0x08046fd4), which returns early only when the frequency is the same. So the stock goes off the air for about 150 ms at a keyed move of the dial. That its sweep's points take the same way is not read here: another job reads the stock's sweep.
 - **The chip.** Public BK4819 drivers name 0x30's bit 15 the VCO calibration's enable (`bk4819-regs.h` in egzumer/uv-k5-firmware-custom). Its spectrum page writes 0x38/0x39 and then 0x30 to 0 and back at each step (`app/spectrum.c`, `SetF`). DualTachyon/uv-k5-firmware does the same at a key-up (`BK4819_TxOn_Beep`).
 - **Why that gives a flat curve.** On HF the Si5351 stays at the TX IF, so only the BK4819 moves the carrier. If it keeps its old frequency, every point measures the first one. The counts of 29 Dec fit: no change over a band beyond noise and a slow drift.
 - **Not proved:** that this chip really stays put without the 0x30 cycle. A radio settles it (section 7).
@@ -14,7 +14,7 @@
 
 - `txc_retune`: 0x30 0 first, the Si5351, 0x38/0x39, then the stock's transmit-on. The stock switches off after the words; ours before them, so nothing goes out between two frequencies. 0x36 isn't written: the stock skips it unchanged.
 - The glue takes the I/Q drive to 0, waits 2 ms for the sound under way, runs the list, waits 10 ms after 0x30's last write, then gives the same drive back. The 10 ms is what a public driver waits before its PA; the chip's lock time is not known.
-- Every keyed move gets it, as the stock's do: the knob, a program and the app too. About 162 ms off the air a move, about 212 ms in FM made by the chip.
+- Every keyed move gets it, as the stock's do: the knob, a program and the app too. The time off the air is one constant, `TXC_MOVE_OFF_MS` (150 ms, the stock's; FM by the chip `TXC_MOVE_OFF_FM_MS`, 200). The public drivers wait nothing between 0x30's 0 and its TX value, so less may do: not known until a radio run. About 162 ms off the air a move, about 212 ms in FM made by the chip.
 - A write that finds the bus busy is tried up to 50 times, 1 ms apart. One that never goes out leaves the drive at 0, and the caller unkeys as before. Before, one busy try ended the transmission.
 
 ## 3. Protections: what is looser, and what isn't
@@ -28,6 +28,7 @@
 
 ## 4. The sweep
 
+- **Not settled:** the points, the time at each and the power wait for the stock's sweep to be read (the coordinator, 29 Dec, 18:48 UTC). What follows is what is built.
 - 25 points, both edges. More power only at the first point, a step at a time until forward reads 0.25 W, then the power stays.
 - **Time:** about 7 s a band, a sum and not a measurement: 87 ms a point in the runs of 29 Dec, plus 162 ms, times 25, plus about 0.8 s of climb.
 - **Power:** the tune's step where one is measured (4.0 to 5.3 W by the table). Elsewhere the highest step the watts table gives 5.0 W or less for, passing over a step inside a stray-signal range. On power range 1 that puts 10 m at step 10, under its range from 29.0 MHz.
