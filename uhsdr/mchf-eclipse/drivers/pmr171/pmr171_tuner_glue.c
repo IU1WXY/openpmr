@@ -477,12 +477,13 @@ static void sweep_relays(void)
         swp = SWP_IN;
 }
 
-/* 1: the sweep's key-up waits: the relays are not at the bypass yet, or move, or settle. Given up: the key-up check answers */
+/* 1: the sweep's key-up waits: the relays are not at the bypass yet, or move, or settle. Relays given up are
+ * quiet and want the bypass (tun_rly_done): no wait, and the key-up check refuses with its reason */
 int Pmr171Tuner_SweepWait(void)
 {
     if (!layout())
         return 0;
-    return !inited || (rly.failed != TUN_RLY_DEAD && (rly.want != tn.lay->bypass || !rly_quiet()));
+    return !inited || rly.want != tn.lay->bypass || !rly_quiet();
 }
 
 static uint8_t level_for(uint32_t hz);
