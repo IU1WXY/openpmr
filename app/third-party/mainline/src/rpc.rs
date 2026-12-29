@@ -890,7 +890,8 @@ impl Rpc {
     }
 
     fn update_address_votes_from_iterative_query(&mut self, query: &IterativeQuery) {
-        let Some(new_address) = query.best_address() else {
+        // OpenPMR: the nodes name this address, and it gets a ping
+        let Some(new_address) = query.best_address().filter(|a| (self.allow)(*a)) else {
             return;
         };
 

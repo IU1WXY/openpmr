@@ -753,3 +753,41 @@ fn a_clock_that_is_hours_wrong_finds_the_home_and_one_that_is_days_wrong_doesnt(
         }
     });
 }
+
+/// The last word may take 5 s, and the program's worker lives on for it: the search must not.
+#[test]
+fn a_search_ends_with_sharing_off_while_the_last_word_waits() {
+    many::ON_HERE.set(true);
+    let mut s = Street::new();
+    s.calls();
+    assert!(s.waits(25) >= 5, "the home looks for a port");
+    let h = s.t.home.as_mut().unwrap();
+    let sh = h.sh.clone();
+    let held = sh.looks.blocking_lock(); // no last word gets out while this is held
+    h.stop(Some(Say::Off));
+    s.tried();
+    std::thread::sleep(Duration::from_millis(1500));
+    assert_eq!(s.tried(), (0, 0), "not a word after it");
+    drop(held);
+}
+
+/// Nobody may connect from away any more: the lookup nodes hear nothing more of this computer either.
+#[test]
+fn the_last_tick_off_ends_the_lookup_library() {
+    let t = two(echo(), true);
+    let mut l = t.call().unwrap();
+    assert!(says(&mut l, b"hello"));
+    let h = t.home.as_ref().unwrap();
+    assert!(!h.sh.looks.blocking_lock().is_empty());
+    h.away(&t.own.pin(), false).unwrap();
+    let t0 = Instant::now();
+    while t0.elapsed() < Duration::from_secs(20) && !h.sh.looks.blocking_lock().is_empty() {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert!(h.sh.looks.blocking_lock().is_empty(), "the library goes on");
+    // and the tick set again brings the device back
+    h.away(&t.own.pin(), true).unwrap();
+    drop(l);
+    let mut l = t.call().unwrap();
+    assert!(says(&mut l, b"again"));
+}

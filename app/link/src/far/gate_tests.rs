@@ -212,3 +212,35 @@ async fn a_packet_with_quics_bit_is_not_the_other_end_heard() {
     assert_eq!(reads(&d).await.len(), 1, "QUIC gets it");
     assert_eq!(d.quiet("a"), None);
 }
+
+/// What the system says about packets that were sent before.
+mod faults {
+    use super::super::*;
+
+    /// A socket whose reads bring what Windows says about packets that were sent before.
+    #[derive(Debug)]
+    struct Faulty(Mutex<Vec<io::Error>>);
+    #[derive(Debug)]
+    struct Ready;
+    impl UdpPoller for Ready {
+        fn poll_writable(self: Pin<&mut Self>, _: &mut Context) -> Poll<io::Result<()>> { Poll::Ready(Ok(())) }
+    }
+    impl AsyncUdpSocket for Faulty {
+        fn create_io_poller(self: Arc<Self>) -> Pin<Box<dyn UdpPoller>> { Box::pin(Ready) }
+        fn try_send(&self, _: &Transmit) -> io::Result<()> { Ok(()) }
+        fn poll_recv(&self, _: &mut Context, _: &mut [IoSliceMut<'_>], _: &mut [RecvMeta]) -> Poll<io::Result<usize>> { lock(&self.0).pop().map_or(Poll::Pending, |e| Poll::Ready(Err(e))) }
+        fn local_addr(&self) -> io::Result<SocketAddr> { Ok("127.0.0.1:1".parse().unwrap()) }
+    }
+
+    #[test]
+    fn a_packet_that_a_router_ended_doesnt_end_the_socket() {
+        let s = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let (events, _rx) = mpsc::channel(EVENTS);
+        let faults = vec![io::Error::from_raw_os_error(10052), io::ErrorKind::ConnectionReset.into()];
+        let d = Door { inner: Arc::new(Faulty(Mutex::new(faults))), raw: s, full: 64, table: Mutex::default(), events };
+        let mut b = [0; 2000];
+        let (mut bufs, mut meta) = ([IoSliceMut::new(&mut b)], [RecvMeta::default()]);
+        let r = d.poll_recv(&mut Context::from_waker(std::task::Waker::noop()), &mut bufs, &mut meta);
+        assert!(matches!(r, Poll::Pending), "{r:?}");
+    }
+}

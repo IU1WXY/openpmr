@@ -15,6 +15,8 @@ use crate::{
 
 /// OpenPMR: a walk that strangers lead on and on ends here.
 const MAX_VISITS: usize = 200;
+/// OpenPMR: nor does it visit anybody new after so long, however slowly each one answers.
+const MAX_WALK: std::time::Duration = std::time::Duration::from_secs(20);
 
 /// Aggregate diagnostics for a mutable GET query.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -86,6 +88,7 @@ impl GetMutableOutcome {
 /// repeating this process until no closer nodes (that aren't already queried) are found.
 #[derive(Debug)]
 pub(crate) struct IterativeQuery {
+    began: std::time::Instant, // OpenPMR
     pub request: RequestSpecific,
     closest: ClosestNodes,
     responders: ClosestNodes,
@@ -136,6 +139,7 @@ impl IterativeQuery {
             inflight_requests: Vec::new(),
             query_requests: Vec::new(),
             visited: HashSet::new(),
+            began: std::time::Instant::now(), // OpenPMR
 
             responses: Vec::new(),
             mutable_outcome: GetMutableOutcome::default(),
@@ -306,7 +310,10 @@ impl IterativeQuery {
             .map(|node| node.address())
             .collect::<Vec<_>>();
 
-        // OpenPMR: so many visits at the most in one walk
+        // OpenPMR: so many visits at the most in one walk, and for so long
+        if self.began.elapsed() >= MAX_WALK {
+            return;
+        }
         for address in to_visit.into_iter().take(MAX_VISITS.saturating_sub(self.visited.len())) {
             self.visit(socket, address);
         }

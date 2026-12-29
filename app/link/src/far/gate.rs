@@ -24,6 +24,8 @@ pub const PATIENCE: Duration = Duration::from_secs(4);
 const ANSWER: usize = 1500;
 /// What the call's code has not read yet, at most.
 const EVENTS: usize = 128;
+/// WSAENETRESET: at the next read Windows says that a packet sent before passed its last router, as every short one does.
+const NET_RESET: i32 = 10052;
 /// How many routers a short packet passes: the home's own, and a second one behind it. It ends at the next, in the
 /// provider's network, long before the other end's router.
 pub(super) const SHORT: u32 = 3;
@@ -232,7 +234,12 @@ impl AsyncUdpSocket for Door {
     fn poll_recv(&self, cx: &mut Context, bufs: &mut [IoSliceMut<'_>], meta: &mut [RecvMeta]) -> Poll<io::Result<usize>> {
         // a flood gives the other tasks their turn after so many reads
         for _ in 0..32 {
-            let n = ready!(self.inner.poll_recv(cx, bufs, meta))?;
+            let n = match ready!(self.inner.poll_recv(cx, bufs, meta)) {
+                Ok(n) => n,
+                // about one packet sent before, not about this socket: QUIC would take the second for its end
+                Err(e) if e.kind() == io::ErrorKind::ConnectionReset || e.raw_os_error() == Some(NET_RESET) => continue,
+                Err(e) => return Poll::Ready(Err(e)),
+            };
             let mut kept = 0;
             for i in 0..n {
                 if self.sort(&mut bufs[i], &mut meta[i]) {

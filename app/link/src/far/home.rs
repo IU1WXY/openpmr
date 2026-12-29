@@ -198,9 +198,18 @@ impl Home {
             if say == Say::Off { b.set(key, |p| p.away = false) } else { b.remove(key) }?;
             p.zip(n.ok())
         };
-        if let (Some(rt), Some((p, n))) = (&self.rt, word) {
+        if let Some(rt) = &self.rt {
             let sh = self.sh.clone();
-            rt.spawn(async move { last_word(&sh, &p.secret, say, n).await });
+            rt.spawn(async move {
+                if let Some((p, n)) = word {
+                    last_word(&sh, &p.secret, say, n).await;
+                }
+                // nobody may connect from away any more: the lookup library ends too, and with it its greetings to the nodes
+                let mut l = sh.looks.lock().await;
+                if !lock(&sh.book).pairs().iter().any(|p| p.away) {
+                    l.clear();
+                }
+            });
         }
         Ok(())
     }

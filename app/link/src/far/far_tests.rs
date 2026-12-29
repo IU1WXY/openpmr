@@ -293,3 +293,19 @@ fn a_file_from_a_backup_is_its_owners_alone_again() {
     Book::load(&d.0, "b.json").unwrap();
     assert_eq!(std::fs::metadata(&p).unwrap().permissions().mode() & 0o777, 0o600);
 }
+
+/// The folder can be read and not written, as on a full disk: the reading before each change works, the writing doesn't.
+#[cfg(unix)]
+#[test]
+fn a_number_counts_only_once_it_is_written() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = Dir::new();
+    let mut b = Book::load(&d.0, "b.json").unwrap();
+    b.put(Pair::new("a").unwrap()).unwrap();
+    let mode = |m| std::fs::set_permissions(&d.0, std::fs::Permissions::from_mode(m)).unwrap();
+    mode(0o500);
+    let (next, counts, now) = (b.next("a", 1000, 0), b.counts("a", 7), b.get("a").map(|p| (p.sent, p.heard)));
+    mode(0o700);
+    assert!(next.is_err() && counts.is_err());
+    assert_eq!(now, Some((0, 0)));
+}

@@ -210,3 +210,85 @@ async fn a_node_names_the_homes_own_network() {
     assert_eq!(inside.len(), 0, "nothing goes into the home's own network because a stranger named it");
 }
 
+
+/// Nodes that name an address as ours, and nodes that are slow.
+#[cfg(target_os = "linux")]
+mod led {
+    use super::super::*;
+    use super::{for_a_test, near_id, says_nodes};
+    use crate::far::record::Side;
+    use std::net::{Ipv4Addr, UdpSocket};
+    use std::time::Instant;
+
+    fn v4(s: &UdpSocket) -> SocketAddrV4 { s.local_addr().unwrap().to_string().parse().unwrap() }
+    fn says(q: &[u8], id: &[u8; 20], nodes: &[([u8; 20], SocketAddrV4)], ip: Option<SocketAddrV4>) -> Option<Vec<u8>> {
+        let mut a = says_nodes(q, id, nodes)?;
+        if let Some(i) = ip {
+            let m = [&b"2:ip6:"[..], &i.ip().octets(), &i.port().to_be_bytes()].concat();
+            drop(a.splice(1..1, m));
+        }
+        Some(a)
+    }
+    async fn pause(ms: u64) { tokio::time::sleep(Duration::from_millis(ms)).await }
+
+    /// The library asks the address that the nodes name as its own whether strangers get in. A node may name any.
+    #[tokio::test]
+    async fn an_address_that_nodes_name_as_ours_gets_no_packet_either() {
+        let place = Keys::of(&[3; 32], Side::Device, 0).place();
+        let (node, other) = (UdpSocket::bind("127.0.0.1:0").unwrap(), UdpSocket::bind("127.0.0.9:0").unwrap());
+        other.set_nonblocking(true).unwrap();
+        let (at, theirs) = (v4(&node), v4(&other));
+        std::thread::spawn(move || {
+            let mut b = [0; 2000];
+            while let Ok((n, from)) = node.recv_from(&mut b) {
+                says(&b[..n], &near_id(&place, 99), &[], Some(theirs)).map(|a| node.send_to(&a, from));
+            }
+        });
+        let got = || std::iter::from_fn(|| other.recv(&mut [0; 2000]).ok()).count();
+        let ask = |allow| {
+            let l = Lookup(Dht::new(Config { allow, ..settings(vec![at]) }).unwrap().as_async());
+            async move {
+                assert_eq!(l.near(place).await.len(), 1);
+                pause(1500).await;
+            }
+        };
+        ask(|a| *a.ip() == Ipv4Addr::LOCALHOST).await;
+        let n = got();
+        ask(|_| true).await;
+        assert!(got() >= 1, "it would have been asked");
+        assert_eq!(n, 0, "packets to an address that may not be asked");
+    }
+
+    /// Sixty nodes, each slow, and each names only the next, nearer one.
+    #[tokio::test]
+    async fn a_slow_walk_ends_in_time() {
+        const ALL: usize = 60;
+        let k = Keys::of(&[3; 32], Side::Device, 0);
+        let place = k.place();
+        let l: Vec<UdpSocket> = (0..ALL).map(|i| UdpSocket::bind((Ipv4Addr::new(127, 0, 3, 1 + i as u8), 0)).unwrap()).collect();
+        l.iter().for_each(|s| s.set_nonblocking(true).unwrap());
+        let at: Vec<SocketAddrV4> = l.iter().map(v4).collect();
+        let first = at[0];
+        std::thread::spawn(move || {
+            let (mut b, mut late, t0) = ([0; 2000], std::collections::VecDeque::new(), Instant::now());
+            while t0.elapsed() < Duration::from_secs(100) {
+                for (i, s) in l.iter().enumerate() {
+                    while let Ok((n, from)) = s.recv_from(&mut b) {
+                        let next: Vec<_> = (i + 1..ALL).take(1).map(|j| (near_id(&place, (ALL - j) as u8), at[j])).collect();
+                        says(&b[..n], &near_id(&place, (ALL - i) as u8), &next, None).map(|a| late.push_back((Instant::now(), i, a, from)));
+                    }
+                }
+                while late.front().is_some_and(|x| x.0.elapsed() >= Duration::from_millis(900)) {
+                    let (_, i, a, from) = late.pop_front().unwrap();
+                    let _ = l[i].send_to(&a, from);
+                }
+                std::thread::sleep(Duration::from_millis(2));
+            }
+        });
+        let l = Lookup::start(&for_a_test(), &[first]).await.unwrap();
+        let t0 = Instant::now();
+        assert!(tokio::time::timeout(Duration::from_secs(90), l.newer(&k, 0)).await.is_ok_and(|n| n.is_none()));
+        println!("REVIEW a slow walk took {:?}", t0.elapsed());
+        assert!(t0.elapsed() < Duration::from_secs(30), "{:?}", t0.elapsed());
+    }
+}
