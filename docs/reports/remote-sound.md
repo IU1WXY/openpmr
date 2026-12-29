@@ -1,59 +1,62 @@
 # The radio's sound over the line to a paired device (remote-sound)
 
-28 Dec 2026. Branch `remote-sound`, from `remote-link` (904ea4cc8; 63d842010 and then 2307d4420 merged in, 5 files in conflict in all). No radio, no firmware build. Nobody has listened to it: every figure is from programs.
+28 and 29 Dec 2026. Branch `remote-sound`, from `remote-link` (2307d4420 merged in). No radio, no firmware build. Nobody has listened to it: every figure is from programs.
 
 ## Least sure of
-1. **A bad line with a long way there and back.** At 300 ms each way with 1 % of packets lost the sound was all but gone (98 to 100 % silent) in two runs on 21205ccd7. Why isn't settled: in those runs the delay sat in the sender's own computer, which holds TCP back more than a real road does. The test now has a router for it, and the longest buffer went from 600 to 800 ms; **neither has run yet** (Next, 1). If it stays silent on such a line, the answer may be UDP with spare data, another job.
-2. **It is TCP.** A lost packet holds up everything behind it, so losses come as delay. At 10 % lost, FT8 from the far sound went from 40 of 66 messages to 2 between two runs, the second with the base of the delay held for the whole sound (21205ccd7) and a merge check beside it.
+1. **Nobody's ears.** How it sounds when two frames become one, when one is made up, and at 16 or 12 kbit/s is not known.
+2. **It is TCP.** A lost packet holds up everything behind it for one trip there and back and about 0.2 s, so losses come as delay. The buffer takes 0.8 s of that; a longer road with losses has holes (first table). UDP with spare data would do better, and is another job.
 
 ## What it does
-- **Home** (`app/src/sound.rs` `Talker`, `remote.rs`): each device that asks for stream 5 gets its own Opus encoder, in its own connection's thread. The hub only puts a frame in that device's box. Nobody asks: nothing is encoded, and the radio is told to stop. Half a second waits at most, the oldest goes first; words (a stop, the state) go before sound, sound before the waterfall. A device that only listens may start the sound with nobody at the computer listening (before, only the holder of control could). **Wire**: Opus at 24 kbit/s, 12 kHz, 20 ms a frame, three frames a message. On a line too slow for it for 1 s: 16, then 12 kbit/s, and up again after 30 calm seconds each. A WebSocket ping every half second shows when the line is behind; then sound waits at home, where the old of it can be dropped.
+- **Home** (`app/src/sound.rs` `Talker`, `remote.rs`): each device that asks for stream 5 gets its own Opus encoder, in its own connection's thread. The hub only puts a frame in that device's box. Nobody asks: nothing is encoded, and the radio is told to stop. Half a second waits at most, the oldest goes first; words (a stop, the state) go before sound, sound before the waterfall. A device that only listens may start the sound with nobody at the computer listening (before, only the holder of control could). **Wire**: Opus at 24 kbit/s, 12 kHz, 20 ms a frame, three frames a message. A WebSocket ping every half second shows when the line is behind; then sound waits at home, where the old of it can be dropped.
+- **A slow line** gets 16, then 12 kbit/s: after a second behind, or when the pings come back late one after the other. A line that only loses packets has quick pings in between, and keeps its 24. Up again after 30 calm seconds; when that does not last, the next try waits twice as long (8 minutes at most).
 - **Far end** (`Buffer`, `Player`): starts 100 ms behind the quickest frame, grows to what the last minute needed (60 to 800 ms), shrinks by joining two frames into one. A missing frame is made up by Opus, five at most and fading, then silence (on a pure tone a made-up frame dips to about a sixth for 20 ms). It then hands the hub there plain stream 5 frames, so the page and the connector can't tell the line from the cable. **Toward the radio: nothing.** AUDIO is on no list a device may send (ERROR 15), and a device that sends the line's own sound message has its line closed.
+- **Sound: Normal or Better**, in "Listen in the app" on the far device only: Better is 48 kbit/s in Opus's low-delay kind, for about 11 MB an hour more. Asked for in SUBSCRIBE's points (1); an older app at home sends Normal. The connector for Dashboard has no such choice yet.
+
+## Why the far end went silent (300 ms each way, 1 % lost: 96 to 100 % silent)
+Since 21205ccd7 the delay is counted from the quickest frame of the whole sound. The buffer threw out a frame that was more than its longest (0.6, later 0.8 s) behind that. Two ordinary things put every frame there at the very moment it was due. The rule that starts the sound anew looks at when frames come, not at when they play, so it stayed silent for good:
+- a loss makes the buffer grow to its longest, and the playing thread wakes a little after each frame's time;
+- the first frames wait for a lost packet, or for TCP to get going, and then quicker ones come: the buffer is then longer than its longest.
+
+Now the buffer is held to its longest when a quicker frame comes, and a frame is late only 20 ms past its time. With either mend alone the tests still fail. No buffer became longer.
+
+## What a person hears, by the model (`sound_tests.rs`, `table`: a made-up clock, TCP's repeats, 6 runs of 2 minutes each)
+Silent in % / middle delay in ms from the radio at home. The page adds 80 ms.
+
+| Each way | 0 % lost | 1 % | 3 % | 10 % | 3 %, four in a row | 30 kbit/s | 15 kbit/s |
+|---|---|---|---|---|---|---|---|
+| 0 ms | 0 / 100 | 0 / 284 | 0 / 397 | 0.1 / 604 | 0.2 / 800 | 0 / 431 | 33 / 2704 |
+| 50 ms | 0 / 150 | 0 / 453 | 0.2 / 710 | 1.0 / 830 | 13 / 850 | 0 / 481 | 33 / 2824 |
+| 150 ms | 0 / 250 | 0.1 / 753 | 1.5 / 910 | 13 / 950 | 29 / 950 | 0 / 595 | 40 / 2920 |
+| 300 ms | 0 / 400 | 0.2 / 1100 | 4.2 / 1100 | 34 / 1100 | 40 / 1100 | 0 / 746 | 46 / 3193 |
+| 600 ms | 0 / 920 | 12 / 1400 | 34 / 1400 | 71 / 1401 | 61 / 1400 | 0 / 1208 | 50 / 3807 |
+
+The longer delay stays for about a minute after a loss. 40 ms of jitter adds no hole. A road that gets 600 ms longer each way for good: about 13 s of silence in the minute after, then whole; one that gets shorter: no hole, and the delay follows after a minute. Two clocks 100 parts in a million apart for an hour: no hole, one frame joined at most. A line under about 25 kbit/s is too slow for any sound here.
+
+## On real TCP (`run.py --only lossy --net`, netem in a router)
+| Each way, lost | Before (bb457504c) | Now (5b9cf0501's code) | Computer |
+|---|---|---|---|
+| 300 ms, 0 % | 14 % silent, 399 ms, 3262 at most | 0.8 % silent, 820 ms, 873 at most | busy |
+| 300 ms, 1 % | 96.3 % silent | 0.7 % silent, 1097 ms, 1116 at most | busy |
 
 ## The library
-- **opus 0.4.0**, chosen (opusic-sys 0.7.9, libopus 1.6.1): MIT or Apache-2.0, libopus BSD-3-Clause; kept up (Aug and Nov 2026; 3.6 million downloads in 90 days); needs cmake and a C compiler.
-- ropus 0.14.0: BSD-3-Clause; Dec 2026, 45 thousand downloads; a port to Rust, needs Rust 1.88. unsafe-libopus 0.1.3: BSD-3-Clause; last in Nov 2024; machine-translated Rust. The reference code won over the ports. All three may go in a GPLv3 program. `Cargo.lock` gained `opus`, `opusic-sys` and `cmake`. `tools/app-portable.Containerfile` gained `cmake`, so the next package build makes its image anew. **Not run**: that image, a package, a Windows build (`windows-app.yml` will show it), `cargo audit`.
+- **opus 0.4.0**, chosen (opusic-sys 0.7.9, libopus 1.6.1): MIT or Apache-2.0, libopus BSD-3-Clause; needs cmake and a C compiler. ropus 0.14.0 (a port to Rust) and unsafe-libopus 0.1.3 (machine-translated) lost to the reference code. All may go in a GPLv3 program. `Cargo.lock` gained `opus`, `opusic-sys` and `cmake`; `tools/app-portable.Containerfile` gained `cmake`. **Not run**: that image, a package, a Windows build (`windows-app.yml` will show it), `cargo audit`.
 
-## Digital signals (`app/connector/tests/ears.py`)
-62 recordings from ft8_lib, 979 messages read in them; RTTY made with noise, read by the radio's own decoder, 5 sends each.
-
+## Digital signals (`app/connector/tests/ears.py`; 979 FT8 messages in 62 recordings; RTTY read by the radio's own decoder)
 | Opus | FT8 kept | RTTY right at 10, -4, -6 dB (before: 100, 99.8, 98.5 %) |
 |---|---|---|
-| 24 kbit/s, as the app | 836 (85.4 %) | 100, 98.8, 97.3 % |
-| 16 kbit/s | 695 (71.0 %) | 100, 98.7, 94.6 % |
-| 12 kbit/s | 518 (52.9 %) | 100, 95.3, 86.6 % |
-| 48 kbit/s, Opus's low-delay kind, 4 kHz | 963 (98.4 %) | 100, 99.8, 98.3 % |
+| Better: 48 kbit/s, low delay | 91.2 % | 100 % at 10 dB; not run at -4 and -6 |
+| Normal: 24 kbit/s | 85.4 % | 100, 98.8, 97.3 % |
+| 16 and 12 kbit/s | 71.0 and 52.9 % | 100, 98.7, 94.6 and 100, 95.3, 86.6 % |
 
-Clean RTTY survives every rate. FT8 already loses 1 message in 7 at 24 kbit/s. The low-delay kind kept 83 % at 24 kbit/s, the audio kind 75 %. The weakest stations go first. The radio's own FT8 decodes come over as text and lose nothing.
+With nothing over 4 kHz the 48 kbit/s keep 98.4 % of FT8, but a broadcast loses its top. The radio's own FT8 decodes come over as text and lose nothing.
 
-
-## On a line (`run.py --only lossy --net --ears`)
-Real TCP with netem. From the simulated radio's cable to the connector's output; the page's own buffer adds 80 ms.
-
-| Each way, lost | Median delay | Silent | FT8, of 66 (the codec alone: 54) |
-|---|---|---|---|
-| 0 ms, 0 % | 198 ms | 0.5 % | 50 |
-| 20 ms, 0 % | 111 ms | 0.0 % | 50 |
-| 20 ms, 1 % | 546 ms | 2.5 % | 48 |
-| 20 ms, 5 % | 178 ms | 0.7 % | 47 |
-| 20 ms, 10 % | 399 ms | 4.7 % | 2 |
-| 300 ms, 0 % | 860 ms | 1.8 % | 35 |
-| 300 ms, 1 % | none | 100 % | 0 |
-
-These are 21205ccd7's, 20 s each, with the delay in the sender (see 1 above), and a firmware build and then a merge check ran beside them, so take them as rough. The longest delay isn't given: that run could take one beep for the next, which the test now tells apart by pitch. On the wire, both ways: 335 kB a minute, 20 MB an hour (11 of it Opus). CPU: about 190 s an hour at home and 210 at the far end in that run, 71 to 205 in others. That is a debug build (Opus itself optimized), beside other jobs.
-
-## Tests
-- `cargo test --offline` on bb457504c (with `remote-link` 2307d4420): 198 passed, 0 failed, 3 ignored. The buffer's 800 ms came after it. Page: rxaudio, remote-ui, home-ui and nav tests, 45 passed, 0 failed, on bb457504c.
-- `run.py --only sound` on 571551d0e's code: 24 right, 0 failed. Two devices at once; one stops, one is killed; a key at home (a stop with the sound on took 0.26 s with 0.12 s each way); the line cut in the middle (silent at once, back by itself); stalled (silent after 0.19 s, 0.62 s behind when it came back, nothing played in a rush); the cable (1 ms). Broken copies on 21205ccd7: 14 rules undone one at a time, 13 caught, one of them ("the buffer does not grow") by tests that have nothing to do with it as far as was seen, so it runs again. Missed: a made-up sound that doesn't fade; its test is stricter now. Four more have not run.
-
-## Dashboard, and what holds of #247 (`remote-audio`)
-- Dashboard: its design already has a place: `sound` with n, at, rate, flat, data. The connector now says `sound` in `can` and sends 20 ms a message at 12,000 Hz, `flat` false; flat sound is refused. Off until a `want` names it. `at` counts the buffer's delay but not the line's own, which can't be known from one end. Asked during a backup or an update it asks again every 5 s. `check.py`: not run yet with sound.
-- #247 holds: Opus at 24 kbit/s in 20 ms frames, a buffer at the far end, sound never on the control's path, every listener served. No longer: capture from the radio's USB sound card (cpal). The radio now sends its receive sound on the link itself (stream 5, 12 kHz), so the app opens no sound card. AUDIO format 2, which it wanted for Opus, is the radio's 12 kHz sound: Opus rides in a message of the line's own and takes no protocol number. Not touched: everything about sound toward the radio, with the owner's yes to its question 1. It waits for their word on sending from afar.
-
-## Choices to look at
-1. **24 kbit/s or more.** One constant (`STEPS`): at 48 the far sound keeps 98 % of FT8 in place of 85 %, for about 11 MB an hour more. Kept at 24, as agreed. Three frames a message save 13 MB an hour (33 down to 20) for 40 ms more delay. After a line that broke, the page's Play has to be pressed again, as on the cable; the connector starts the sound by itself.
+## The review of 29 Dec, and its mends
+- 5b9cf0501: the silence above; a line a little too slow was never noticed (1.5 s behind, now 0.5); a road that got longer kept the sound held back; a radio counter that starts over could have meant minutes of silence.
+- bcbb0e59d: when the page at home opened or was loaded anew, a device's sound ended without a word; it goes on now. Turning the sound on and off counts as much as a read (10 a second).
+- 34bc67fee: Normal or Better on the page.
+- Held, by reading and by tests: message lengths, counters and damaged Opus; what waits is bounded (home 25 frames a device, far end 150 of 255 bytes); words before sound; nothing toward the radio; `ears.c` is in no build of the app.
+- Tests, on the same files in a copy: `cargo test` 209 passed, 0 failed, 4 ignored; rxaudio 22 passed. Broken copies of `sound.rs`: 13 of 13 caught.
 
 ## Next
-1. Runs that waited for a merge check, started and still to finish: `all.sh` in the job's log folder (`all1.log`): the lines through a router (the table and point 1 above are then written anew), all of `run.py` with `check.py`, six broken copies; then `all2.sh` (`t21.log`): `cargo test` with the 800 ms buffer. If the long lossy line is still silent, `Buffer::late` and `Buffer::pull` in `sound.rs` are the place.
-2. A review with the rest of `remote-link`; the merge check; the Windows build and a package. `docs/reports/remote-link.md` still says sound isn't there.
-3. Somebody's ears: SSB, CW and a broadcast, over Wi-Fi and a phone's network.
+1. In a quiet hour: the real TCP table anew with every line, FT8 from the far sound, all of `run.py`, broken copies of the hub's mends.
+2. The merge check with `remote-link`; the Windows build and a package; somebody's ears: SSB, CW and a broadcast, over Wi-Fi and a phone's network.
