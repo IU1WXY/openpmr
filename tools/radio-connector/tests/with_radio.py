@@ -1,5 +1,5 @@
 """Runs check.py on a copy of the Hamlib connector with a radio that doesn't exist. Nothing here opens a real port.
-Usage: python3 -I with_radio.py KIND FOLDER [more words for check.py]
+Usage: python3 -I with_radio.py KIND FOLDER [more words for check.py]          RADIO_CHECK: another check.py than ours
   dummy    Hamlib's own made-up radio, through rigctl on a pipe. It forgets everything when rigctl ends.
   kept     the same radio inside a rigctld on this computer, reached through rigctl on a pipe (Hamlib's model 2): it stays
            keyed when a program that keyed it goes away, as a real radio does
@@ -57,7 +57,7 @@ def main():
     elif kind != "dummy":
         started.append(rigctld())
     words = [w for k, v in settings.items() for w in ("--set", f"{k}={v}")]
-    code = subprocess.run([sys.executable, "-I", f"{HERE}/../check.py", folder, *words, *more]).returncode
+    code = subprocess.run([sys.executable, "-I", os.environ.get("RADIO_CHECK") or f"{HERE}/../check.py", folder, *words, *more]).returncode
     if kind.startswith("sim"):
         log.seek(0)
         ptt = [ln for ln in log.read().splitlines() if ln.startswith("PTT")]

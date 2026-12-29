@@ -25,6 +25,7 @@ import base64
 import collections
 import contextlib
 import fcntl
+import functools
 import json
 import os
 import queue
@@ -49,6 +50,8 @@ PLACE = 12.3456, -123.4567      # handed to the connector as "ours": it must nev
 
 
 BAND = "7000000-7300000"
+# A systemd unit of its own, as Dashboard starts it. At a logout the system stops every unit; when memory runs out it kills one, whole
+APART = ["systemd-run", "--user", "--scope", "--quiet", "--collect", "--slice=app.slice", "--"]
 KEEP = tempfile.mkdtemp(prefix="radio-connector-")                  # the folder a connector may keep things in; mode 0700
 atexit.register(shutil.rmtree, KEEP, True)
 
@@ -147,6 +150,27 @@ def shape(m):
     return None
 
 
+@functools.cache
+def units():
+    """Is there a systemd that gives a program a unit of its own? Tried once."""
+    try:
+        return subprocess.run([*APART, "true"], stdin=subprocess.DEVNULL, capture_output=True, timeout=5).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def unit(pid):
+    """The unit a program runs in, when it is one that systemd-run made for it and not our own."""
+    names = []
+    for p in (pid, "self"):
+        try:
+            with open(f"/proc/{p}/cgroup", encoding="utf-8") as f:
+                names.append(next((ln.strip().rpartition("/")[2] for ln in f if ln.startswith("0::")), ""))
+        except OSError:
+            names.append("")
+    return names[0] if names[0].endswith(".scope") and names[0] != names[1] else ""
+
+
 class Talk:
     """The connector, running, with everything it said."""
 
@@ -158,7 +182,12 @@ class Talk:
         self.mark = f"{os.getpid()}-{time.monotonic_ns()}"          # to find what it leaves running
         self.over = False                                           # end() was called
         self.err = tempfile.TemporaryFile()
-        self.p = subprocess.Popen(about["run"] + (about["listen"] if listen else []), cwd=folder, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.err,
+        run = about["run"] + (about["listen"] if listen else [])
+        # A program that isn't there is started as it is, so that starting it says so; and systemd-run would fill in $NAME
+        there = os.access(os.path.join(folder, run[0]), os.X_OK) if os.sep in run[0] else shutil.which(run[0])
+        there = there and "$" not in "".join(run)
+        self.unit = ""                                              # its own unit, once it was struck in it
+        self.p = subprocess.Popen([*APART, *run] if there and units() else run, cwd=folder, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.err,
                                   env={**os.environ, "RADIO_CONNECTOR_CHECK": self.mark}, start_new_session=True)
         try:
             fcntl.fcntl(self.p.stdout, 1031, 4096)                  # Linux: a small pipe, so a full one is quickly reached
@@ -294,6 +323,20 @@ class Talk:
                 pass
         return found
 
+    def strike(self, how):
+        """As the system does it. A logout stops all units, a guard's too. When memory runs out, the connector's unit is killed, and what
+        has one of its own lives on. Without units: the connector and all it started; itself last, so that nothing acts on its end."""
+        pids = [*(x for x in self.left() if x != self.p.pid), self.p.pid]
+        self.unit = unit(self.p.pid)
+        if self.unit:
+            hit = {unit(x) for x in pids} - {""} if how == "logout" else {self.unit}
+            words = ["stop", "--no-block"] if how == "logout" else ["kill", "--signal=SIGKILL"]
+            subprocess.run(["systemctl", "--user", *words, *hit], stdin=subprocess.DEVNULL, capture_output=True, timeout=5, check=True)
+            return
+        for pid in pids:
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(pid, signal.SIGTERM if how == "logout" else signal.SIGKILL)
+
     def end(self, how="bye"):
         """Ends it and returns (its exit code or None, whether something is left running)."""
         self.paused, self.over = False, True
@@ -301,10 +344,8 @@ class Talk:
             self.say(type="bye")
         if how == "kill":
             self.p.send_signal(signal.SIGKILL)
-        if how in ("logout", "oom"):                                # the connector and all it started; itself last, so that nothing acts on its end
-            for pid in [*(x for x in self.left() if x != self.p.pid), self.p.pid]:
-                with contextlib.suppress(ProcessLookupError):
-                    os.kill(pid, signal.SIGTERM if how == "logout" else signal.SIGKILL)
+        if how in ("logout", "oom"):
+            self.strike(how)
         self.out.put(None)                                          # its input ends
         try:
             code = self.p.wait(4)
@@ -899,7 +940,7 @@ class Check:
             c.ask(type="tune", hz=was["hz"], mode=was["mode"])
 
         for how, what in (("close", "Dashboard goes away"), ("kill", "the connector itself is killed"),
-                          ("logout", "a logout ends it and all it started at once"), ("oom", "it and all it started are killed at once")):
+                          ("logout", "a logout ends it and all it started at once"), ("oom", "memory runs out and the system kills it whole")):
             c = self.start()
             c.wait(lambda m: m.get("type") == "radio", 10)
             if "tune" in self.can:
@@ -916,11 +957,11 @@ class Check:
             again.sending(False, 3, t)
             again.ask(type="tune", hz=was["hz"], mode=was["mode"])
             again.end()
-            if how == "oom" and on and code is not None and not left and s and s["sending"]:
+            if how == "oom" and not c.unit and on and code is not None and not left and s and s["sending"]:
                 self.skip(f"when {what}, the radio goes on sending: no program is left to end it, only the radio's own transmit timer. Set that timer")
                 continue
             self.say(on and code is not None and not left and quiet, f"nothing is left sending when {what} (the last program ended after {took:.1f} s)",
-                     f"when {what} while it sends: " + ("it couldn't be started to try" if not on else "it goes on running" if code is None or left else "the radio is still sending"))
+                     f"when {what} while it sends: " + ("it couldn't be started to try" if not on else "it goes on running" if code is None or left else "the radio is still sending" + (". Its guard belongs in a unit of its own" if how == "oom" else "")))
 
     def endings(self):
         c = self.start(hello=False)

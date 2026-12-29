@@ -6,7 +6,8 @@ Three parts, so that a slow radio never holds up Stop longer than one question:
   the main loop   tunes, and asks the radio every half second what it is set to
   Sender          everything about sending; its questions go before those of the main loop
   the guard       a second small program that ends the sending if this one is killed (Hamlib itself doesn't: a radio keyed by a
-                  program that then goes away stays keyed; tried with Hamlib 4.7.2)
+                  program that then goes away stays keyed; tried with Hamlib 4.7.2). It has a systemd unit of its own, so it lives
+                  on when memory runs out and the system kills everything in this program's unit
 
 Words on its command line, for a radio that is only listened to, and for a Dashboard far away:
   --listen-only     it can't send, whatever it is told: no Sender and no guard run, and Line.put lets only LISTENS through
@@ -29,6 +30,9 @@ import time
 
 LONGEST = 65536
 ENDS = {signal.SIGTERM, signal.SIGINT, signal.SIGHUP}     # what a logout or a closed terminal sends to every program at once
+# A systemd unit of its own. When memory runs out the system kills a whole unit, whatever sessions are in it. systemd-run turns into
+# the program itself: the same number, the same pipes
+APART = ["systemd-run", "--user", "--scope", "--quiet", "--collect", "--slice=app.slice", "--"]
 HOLD = 1.0
 EVERY = 0.5             # seconds between two looks at the radio
 AGAIN = 3               # seconds before the next try when there is no radio
@@ -215,15 +219,31 @@ class Sender(threading.Thread):
         self.app, self.line = app, line
         self.jobs, self.until, self.turns = queue.Queue(), None, 0
         self.starting, self.look = False, 0.0   # starting: told to send, and not yet sure that the radio does
-        # stdout must not be ours: Dashboard would think we are still there. It holds rigctl's pipes too, so rigctl outlives us for it
-        # ENDS are held back while it starts, since a new program takes that over; guard() then ignores them
-        was = signal.pthread_sigmask(signal.SIG_BLOCK, ENDS)
-        try:
-            self.guard = subprocess.Popen([sys.executable, "-I", os.path.abspath(__file__), "--guard", json.dumps([line.settings, line.memory, line.into, line.out])],
-                                          stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
-                                          pass_fds=() if line.address else (line.into, line.out))
-        finally:
-            signal.pthread_sigmask(signal.SIG_SETMASK, was)
+        self.guard = self.start_guard()
+
+    def start_guard(self):
+        """In a unit of its own; where there is no systemd to give it one, only in a session of its own."""
+        line = self.line
+        what = json.dumps([line.settings, line.memory, line.into, line.out]).replace("$", "\\u0024")        # systemd-run fills in $NAME
+        words = [sys.executable, "-I", os.path.abspath(__file__), "--guard", what]
+        for how in (APART, []):
+            # stdout must not be ours: Dashboard would think we are still there. It holds rigctl's pipes too, so rigctl outlives us for it
+            # ENDS are held back while it starts, since a new program takes that over; guard() then ignores them
+            was = signal.pthread_sigmask(signal.SIG_BLOCK, ENDS)
+            try:
+                p = subprocess.Popen(how + words, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True,
+                                     pass_fds=() if line.address else (line.into, line.out))
+            except OSError:
+                if how:
+                    continue                    # there is no systemd-run
+                raise
+            finally:
+                signal.pthread_sigmask(signal.SIG_SETMASK, was)
+            # It says when it is there: until then it is still in our unit, or systemd-run waits for something
+            if not how or select.select([p.stdout], [], [], 3)[0] and p.stdout.read(1):
+                return p
+            p.kill()
+            p.communicate()
 
     def warn(self, keyed):
         """Told before the radio is keyed, and after it is quiet."""
@@ -634,6 +654,8 @@ def guard(settings, memory, into, out):
     for s in ENDS:
         signal.signal(s, signal.SIG_IGN)
     signal.pthread_sigmask(signal.SIG_UNBLOCK, ENDS)
+    with contextlib.suppress(OSError):          # the connector may be gone already
+        os.write(1, b"1")
     keyed = False
     for line in sys.stdin:
         keyed = line.startswith("1")

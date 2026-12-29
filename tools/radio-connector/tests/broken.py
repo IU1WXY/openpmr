@@ -12,9 +12,12 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BASE = os.path.dirname(HERE)
+sys.path.insert(0, BASE)
+import check  # noqa: E402
 PAGE = ["--page-hold", '{"what": "talk", "on": true}', "--page-once", '{"what": "message"}']
 E, H, S, O, M, K, J = "example", "hamlib", "hamlib-sim", "hamlib-others", "hamlib-modes", "check.py", "connector.json"     # S needs RADIO_SIM; O, M and K have tests of their own
-TRIES = {O: "others.py", M: "modes.py", K: "ends.py"}
+A, U, C = "hamlib-apart", "hamlib-units", "check.py-apart"      # units: A and C need a systemd that gives them out. C: a check.py with a mistake, on the Hamlib connector as it is
+TRIES = {O: "others.py", M: "modes.py", K: "ends.py", U: "units.py"}
 CAN = 'can=["tune", "centre", "send", "flat", '
 SENDING = '        if self.key:\n            return "The radio is sending, so'
 ROWS = [
@@ -108,6 +111,16 @@ ROWS = [
     (M, "the page keeps that name for ever", [('            self.asked = "", ""   ', "            pass   ")]),
     (M, "takes one for the other though the radio has both", [("ONE_OF.get(mode) or mode in self.both:", "ONE_OF.get(mode):")]),
     (M, "takes the other sideband for the one it asked", [("ONE_OF = {", 'ONE_OF = {"USB": "LSB", "LSB": "USB", "PKTUSB": "PKTLSB", ')]),
+    # ---- the guard's own unit
+    (A, "the guard stays in the connector's unit", [("        for how in (APART, []):", "        for how in ([],):")]),
+    (U, "nothing changed", []),
+    (U, "a setting with a $ comes out changed", [('.replace("$", "\\\\u0024")', "")]),
+    (U, "no guard where there is no systemd", [("                    continue                    # there", "                    raise                       # there")]),
+    (U, "no guard where systemd-run fails", [("            p.kill()\n            p.communicate()\n", "            return p\n")]),
+    (U, "waits for ever for systemd-run", [("[], [], 3)[0]", "[], [], 60)[0]")]),
+    (U, "a guard that never ends", [("    end, line = time.monotonic() + 10, None\n", "    end, line = time.monotonic() + 10, None\n    time.sleep(100)\n")]),
+    (C, "nothing changed", []),
+    (C, "out of memory takes the guard's unit too", [('if how == "logout" else {self.unit}', "")]),
     # ---- check.py itself
     (K, "starts a connector while another one runs", [("        self.shut()\n        self.talks.append", "        self.talks.append")]),
     (K, "leaves the last one running", [("            self.shut()                         # also", "            pass                                # also")]),
@@ -119,7 +132,7 @@ def one(number, row):
     name, radio = (more + ["connector.py"])[0], (more + [0, "sim" if kind == S else "kept"])[-1] if len(more) > 1 else "sim" if kind == S else "kept"
     source = kind.split("-")[0]
     with tempfile.TemporaryDirectory(dir=HERE, prefix="broken-") as d:
-        folder, name = (shutil.copytree(f"{BASE}/{source}", f"{d}/{source}"), name) if kind != K else (d, os.path.basename(shutil.copy(f"{BASE}/check.py", d)))
+        folder, name = (shutil.copytree(f"{BASE}/{source}", f"{d}/{source}"), name) if kind not in (K, C) else (d, os.path.basename(shutil.copy(f"{BASE}/check.py", d)))
         assert os.path.realpath(folder).startswith(os.path.realpath(HERE) + "/broken-")
         with open(f"{folder}/{name}") as f:
             s = f.read()
@@ -129,8 +142,10 @@ def one(number, row):
         with open(f"{folder}/{name}", "w") as f:
             f.write(s)
         run = [f"{BASE}/check.py", folder, "--send", *PAGE] if kind == E else [f"{HERE}/{TRIES[kind]}", folder if kind != K else f"{d}/check.py"] if kind in TRIES else [f"{HERE}/with_radio.py", radio, folder, "--send", "--hz", "14200000"]
+        if kind == C:
+            run = [f"{HERE}/with_radio.py", radio, f"{BASE}/hamlib", "--send", "--hz", "14200000"]
         r = subprocess.run([*shlex.split(os.environ.get("RADIO_SANDBOX", "")), "timeout", "280", sys.executable, "-B", *run], stdin=subprocess.DEVNULL, capture_output=True, text=True,
-                           env={**os.environ, "RADIO_PORT": str(4600 + number)})
+                           env={**os.environ, "RADIO_PORT": str(4600 + number), **({"RADIO_CHECK": f"{d}/check.py"} if kind == C else {})})
     wrong = [ln.strip() for ln in r.stdout.splitlines() if "WRONG" in ln]
     if edits:
         good = r.returncode == 1 and wrong
@@ -146,6 +161,9 @@ def main():
     if not os.environ.get("RADIO_SIM") and any(r[0] == S for r in rows):
         print("-- the rows for a simulated radio aren't run: RADIO_SIM names none")
         rows = [r for r in rows if r[0] != S]
+    if any(r[0] in (A, C) for r in rows) and not check.units():
+        print("-- the rows for units of their own aren't run: no systemd gives any here")
+        rows = [r for r in rows if r[0] not in (A, C)]
     with concurrent.futures.ThreadPoolExecutor(8) as pool:
         done = list(pool.map(one, range(len(rows)), rows))
     print(f"{sum(bool(g) for g in done)} of {len(done)} as they should be")
