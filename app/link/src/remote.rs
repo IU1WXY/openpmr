@@ -760,7 +760,7 @@ impl Seat {
             }
         }
     }
-    /// The other end isn't near: it takes one of the seats for those, unless a paired device has come from its address.
+    /// A stranger from away takes one of the seats for those, unless a paired device has come from its address.
     /// False: none is left, and it is closed unanswered.
     fn take_far(&self) -> bool {
         if lock(&self.sh.homes).contains(&self.ip) {
