@@ -236,9 +236,17 @@ Set Settings › Radio › Hold TUNE to "Outside tuner" and switch the radio's o
 
 With some outside tuners a band they haven't matched yet takes two key-ups, since the radio's SWR trip can end the first one while the tuner is still looking. Key again. <!-- TX -->
 
+## Changing frequency while transmitting
+
+Each change of frequency while you transmit takes the radio off the air for a few thousandths of a second. <!-- TX -->
+
 ## The SWR sweep's power
 
-The sweep starts at the lowest step and goes up only as far as it needs to read an SWR, never past your own power or the CW step. The start says what it may use, and the top line shows the step. Above the lowest step the SWR trip is at 10:1, and an SWR over 10 ends the sweep. It doesn't start with split on ("TX off: turn split off to sweep") or while a tune runs. The bottom line says why it ended. <!-- TX -->
+Open VSWR and press MENU: the radio sweeps the band you are on and draws the SWR from one edge to the other, 25 points in about 3 seconds. MENU again stops it. The top shows the lowest SWR and its frequency, and the marker's. The two frequencies under the chart are where the sweep began and ended: when your TX range allows only part of the band, it sweeps and draws that part. The curve is drawn however high the SWR is: above 4 it runs along the top, and an SWR over 10 reads ">10". <!-- TX -->
+
+You don't have to set anything first. The sweep uses its own power, about 5 W at most, whatever power you have set, and yours comes back after. It starts at the lowest step and goes up at the first point only until it can read an SWR. Watt protection and a hot PA still hold it lower. The start says what it may use, and the top line shows the step. The SWR trip is off during a sweep and on again when it ends, and a sweep never transmits for more than 6 seconds. Every other protection stays on. A live sweep repeats until you stop it, so there the SWR trip acts at 10:1 above the lowest step and ends it. <!-- TX -->
+
+The sweep reads the antenna by itself. With the built-in tuner on, its match is taken out before the sweep transmits and put back when it ends, so its relays click at both ends. "SWR doesn't change: curve not trusted" means every point read the same. A 100 ohm resistor or a very lossy cable can do that, and so can a fault. "Too little power to read SWR" means too little came out to read one. The sweep doesn't start with split on ("TX off: turn split off to sweep") or while a tune runs. When one ends early, the bottom line says why. <!-- TX -->
 
 ## When transmit is off
 

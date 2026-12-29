@@ -21,6 +21,8 @@ With an outside tuner and plain TUNE on a supply around 12 V, set step 11 or mor
 
 **10. 2 m and 70 cm don't transmit.** Receive works. Transmit there isn't in yet. <!-- TX -->
 
+**41. The SWR sweep is not yet confirmed on a radio.** In its first runs on one, it drew a flat line. The mend is in, tested on a computer only. If a sweep has no dip where you expect one, check it with TUNE at two or three frequencies. <!-- TX -->
+
 **5. The SWR reading is wrong.** It can read 1.3 to 2.6 into a good 50 ohm load. Part of the cause is a fixed offset on HF that isn't corrected ([study](reports/reflected-offset.md)). Trust an outside SWR meter. <!-- TX -->
 
 **1. The power reading is from one radio's curve.** It is within -5 to +6 % of an outside meter from 1 W up on that radio. To check yours, set Power set by to Steps (Settings › Transmit), key 3 seconds each at steps 5, 10, 15 and 25, and send the pairs. <!-- TX -->
