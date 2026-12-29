@@ -41,7 +41,7 @@ static void text(int x, int y, const char *t, uint16_t c, uint16_t bg, int f, in
     if (y == 206) snprintf(under[x > 160], sizeof under[0], "%s", t);
     else if (!strncmp(t, "marker ", 7)) snprintf(at, sizeof at, "%s", t + 7);
     else if (!strncmp(t, "SWR ", 4)) snprintf(swr, sizeof swr, "%s", t + 4);
-    else if (y == 134) snprintf(none, sizeof none, "%s", t);
+    else if (y == 122) snprintf(none, sizeof none, "%s", t);
 }
 
 static ua_state_t s;

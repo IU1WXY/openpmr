@@ -2191,7 +2191,7 @@ static void swr_graph(void)
         }
     }
     else
-        text(160, 134, "No sweep run: the sweep transmits.", col(c->dim), bg, F11, 1);
+        text(160, 122, "No sweep run: the sweep transmits.", col(c->dim), bg, F11, 1);
     snprintf(t, sizeof t, "%lu.%03lu", (unsigned long)(lo / 1000000u), (unsigned long)(lo / 1000u % 1000u));
     text(24, 206, t, col(c->dim), bg, F10, 0);
     snprintf(t, sizeof t, "%lu.%03lu", (unsigned long)(hi / 1000000u), (unsigned long)(hi / 1000u % 1000u));
