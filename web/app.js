@@ -120,14 +120,14 @@
   }
 
   // --- theme --------------------------------------------------------------------------------------------
-  const themes = ['auto', 'light', 'dark'];
-  function setTheme(t) {
-    if (t === 'auto') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t;
-    ui.theme.textContent = 'Theme: ' + t;
-    try { localStorage.setItem('theme', t); } catch (e) { /* storage off */ }
+  const look = window.PmrLook && window.PmrLook.page;
+  if (look) {
+    const pick = $('look-theme'), colour = $('look-colour'), held = $('look-held');
+    for (const [id, name] of window.PmrLook.COLOURS) { const o = document.createElement('option'); o.value = id; o.textContent = name; colour.appendChild(o); }
+    pick.onchange = () => look.setTheme(pick.value); colour.onchange = () => look.setColour(colour.value);
+    ui.theme.onclick = () => look.next();
+    look.told(() => { ui.theme.textContent = 'Theme: ' + look.theme(); pick.value = look.theme(); colour.value = look.colour(); pick.disabled = look.held(); held.hidden = !look.held(); ui.theme.disabled = look.held(); });
   }
-  ui.theme.onclick = () => setTheme(themes[(themes.indexOf(ui.theme.textContent.slice(7)) + 1) % 3]);
-  try { setTheme(localStorage.getItem('theme') || 'auto'); } catch (e) { setTheme('auto'); }
 
   // --- connecting ---------------------------------------------------------------------------------------
   function browserName() {
@@ -618,7 +618,7 @@
   const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
   // Waterfall colours: from near black through the dial-lamp amber to a pale filament white, by day too.
   const LAMP = [[0, '#120f0c'], [0.35, '#46220a'], [0.65, '#d6801e'], [0.85, '#f8c468'], [1, '#fff6e2']];
-  const lookNow = () => ({ ground: css('--panel'), grid: css('--grid'), words: css('--muted'), trace: css('--trace'), under: css('--trace'), peak: css('--tune'), pass: css('--trace'), tune: css('--tune'), ramp: LAMP });
+  const lookNow = () => window.PmrLook.now().fall;
   let fall = null, offMiddle = 0, sameFor = 0, tunedAt = -1e9, middle = 0, heardAt = 0;
   // What the picture shows: span Hz (0: as wide as it starts) and how far its middle is off the dial. With the radio's I/Q (iq.js)
   // it starts 24 kHz wide with the dial in the middle, all of it real; without, as wide as the radio's points.
@@ -642,8 +642,7 @@
       if (!window.PmrFall) return;
       fall = new window.PmrFall.Fall({ falls: ui.waterfall, trace: ui.spectrum, look: lookNow(), tint: false, moved: marksFollow, fine: iqHub, scale: db => db + (spectrum && spectrum.scale & O.SCALE_DBM ? ' dBm' : ' dBFS') });
       ui.waterfall.fall = fall;   // to look at from a test or the console, as the audio pages' are
-      new MutationObserver(() => fall.look(lookNow())).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
-      window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => fall.look(lookNow()));
+      new MutationObserver(() => fall.look(lookNow())).observe(document.documentElement, { attributes: true, attributeFilter: ['data-look', 'data-colour', 'style'] });
     }
     const fresh = performance.now() - tunedAt < 400;
     sameFor = f.centre_hz === heardAt + offMiddle ? sameFor + 1 : 0; if (state) heardAt = f.centre_hz - offMiddle;

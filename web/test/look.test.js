@@ -1,7 +1,7 @@
 'use strict';
 // The looks (web/look.js): one table, every row with the same names, readable, and red kept apart.
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path');
-const { LOOKS, css } = require('../look.js');
+const { LOOKS, COLOURS, idOf, css, wear } = require('../look.js');
 const { lab, ramp } = require('../fall.js');
 
 const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
@@ -58,5 +58,25 @@ test('orange trim is the radio\'s own screen', () => {
 });
 
 test('the table makes the style sheet', () => {
-  const s = css(); each((id, l) => { assert.ok(s.includes(':root[data-look=' + id + '] { color-scheme:' + l.scheme)); assert.ok(s.includes('--on-fill:' + l.page['on-fill'])); });
+  const s = css();
+  for (const d of ['day', 'night']) for (const [c] of COLOURS) {
+    const l = LOOKS[idOf(d, c)], at = ':root[data-look=' + d + ']' + (c === 'blue' ? '' : '[data-colour=' + c + ']');
+    assert.equal(l.scheme, d === 'day' ? 'light' : 'dark', c + ' in both'); assert.ok(s.includes(at + ' { color-scheme:' + l.scheme)); assert.ok(s.includes('--on-fill:' + l.page['on-fill']));
+  }
+  assert.equal(Object.keys(LOOKS).length, 2 * COLOURS.length, 'no row that can\'t be chosen');
+  assert.deepEqual(COLOURS.map(c => c[1]), ['Blue', 'Orange', 'Grey', 'Grey and orange'], 'the radio\'s names');
+});
+
+test('Dark or Light and Colour are kept, and a page that holds this one is followed', () => {
+  const page = (kept, look) => {
+    const el = { dataset: look ? { look } : {} }, seen = [], win = { matchMedia: () => ({ matches: true }), localStorage: { getItem: k => kept[k] || null, setItem: (k, v) => { kept[k] = v; } },
+      MutationObserver: class { constructor(f) { seen.push(f); } observe() {} } };
+    return { el, kept, w: wear({ documentElement: el }, win), set: v => { el.dataset.look = v; for (const f of seen) f(); } };
+  };
+  const p = page({}); assert.deepEqual(p.el.dataset, { look: 'night', colour: 'blue' });
+  p.w.setTheme('light'); p.w.setColour('orange'); assert.deepEqual(p.el.dataset, { look: 'day', colour: 'orange' }); assert.equal(p.w.now(), LOOKS['day-orange']);
+  assert.deepEqual(page(p.kept).el.dataset, { look: 'day', colour: 'orange' }, 'the next start');
+  assert.deepEqual(page({ theme: 'purple', colour: 'x' }).el.dataset, { look: 'night', colour: 'blue' }, 'a value from elsewhere is left out');
+  p.set('night'); assert.equal(p.w.held(), true); p.w.setTheme('light'); assert.deepEqual(p.el.dataset, { look: 'night', colour: 'orange' }, 'held: the holder says which, the colour is the person\'s');
+  const q = page({ theme: 'light' }, 'night'); assert.deepEqual(q.el.dataset, { look: 'night', colour: 'blue' }); q.set('day'); assert.equal(q.w.now(), LOOKS.day);
 });

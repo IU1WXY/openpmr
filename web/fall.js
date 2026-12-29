@@ -442,7 +442,8 @@
       this.fall.o.falls.fall = this.fall;   // to look at from a test or the console
       this.ear = new Ear({ size: this.o.size || 2048 }, db => this.row('audio', { centre: this.dial + 1500, span: 3000, db }));
     }
-    look() {   // the page's own colours: paper, through the trace's, to the ink
+    look() {   // the look's own waterfall colours; without look.js, the page's: paper, through the trace's, to the ink
+      const L = root.PmrLook && root.PmrLook.now && root.PmrLook.now(); if (L) { this.colours = L.name; return L.fall; }
       const css = typeof getComputedStyle === 'function' ? getComputedStyle(page().documentElement) : null, v = n => (css && css.getPropertyValue(n).trim()) || '#000000', p = v('--paper'), t = v('--trace'), i = v('--ink');
       this.colours = p + t; return { ground: p, ramp: [[0, p], [0.7, t], [1, i]], trace: t, under: t, peak: t, pass: t, tune: t, grid: t, words: i };
     }

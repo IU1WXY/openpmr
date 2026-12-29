@@ -5,30 +5,20 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="script-src 'self'; worker-src 'self' blob:; connect-src https://celestrak.org https://api.pota.app https://spots.wwff.co https://api.github.com https://release-assets.githubusercontent.com https://objects.githubusercontent.com; font-src 'none'; frame-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'">
 <script src="framed.js"></script>
+<script src="look.js"></script>
 <title>OpenPMR</title>
 <style>
-/* Warm paper and ink, with one accent: the amber of an old receiver's dial lamp. It marks the
-   tuned frequency, and the waterfall glows through the same colour. Red is kept for transmit. */
+/* The colours are look.js's table (Dark or Light, and Colour); these are the page's older names for them. Red (tx) is
+   for sending only. */
 :root {
-  --paper: #f5f1ea; --panel: #ebe5da; --ink: #1f1b16; --muted: #5d554b; --line: #cfc5b6;
-  --accent: #8f4c06; --accent-ink: #ffffff; --tx: #a4221a; --tx-ink: #ffffff; --ok: #2f6131;
-  --trace: #8f4c06; --trace-fill: rgba(143, 76, 6, 0.16); --grid: rgba(31, 27, 22, 0.13); --pass: rgba(143, 76, 6, 0.10); --tune: #b88e61;
+  --paper: var(--sheet); --panel: var(--field); --muted: var(--ink2); --line: var(--rule);
+  --accent: var(--fill); --accent-ink: var(--on-fill); --tx: var(--alarm-ink); --tx-ink: var(--sheet); --ok: var(--live);
+  --trace: var(--info); --trace-fill: color-mix(in srgb, var(--info) 17%, transparent); --grid: color-mix(in srgb, var(--ink) 13%, transparent);
+  --pass: color-mix(in srgb, var(--info) 10%, transparent); --tune: var(--info);
   --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px;
-  --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
-  --mono: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
-  color-scheme: light dark;
+  --sans: "Barlow", system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
+  --mono: "Barlow", system-ui, "Segoe UI", Roboto, "Noto Sans", sans-serif;
 }
-@media (prefers-color-scheme: dark) {
-  :root { --paper: #171411; --panel: #221e1a; --ink: #eee7dc; --muted: #b3a999; --line: #3d362f;
-    --accent: #f0a845; --accent-ink: #1b1207; --tx: #ff7466; --tx-ink: #1d0503; --ok: #8fcf8a;
-    --trace: #f0a845; --trace-fill: rgba(240, 168, 69, 0.18); --grid: rgba(238, 231, 220, 0.12); --pass: rgba(240, 168, 69, 0.10); --tune: #996d30; }
-}
-:root[data-theme="light"] { color-scheme: light; --paper: #f5f1ea; --panel: #ebe5da; --ink: #1f1b16; --muted: #5d554b; --line: #cfc5b6;
-  --accent: #8f4c06; --accent-ink: #ffffff; --tx: #a4221a; --tx-ink: #ffffff; --ok: #2f6131;
-  --trace: #8f4c06; --trace-fill: rgba(143, 76, 6, 0.16); --grid: rgba(31, 27, 22, 0.13); --pass: rgba(143, 76, 6, 0.10); --tune: #b88e61; }
-:root[data-theme="dark"] { color-scheme: dark; --paper: #171411; --panel: #221e1a; --ink: #eee7dc; --muted: #b3a999; --line: #3d362f;
-  --accent: #f0a845; --accent-ink: #1b1207; --tx: #ff7466; --tx-ink: #1d0503; --ok: #8fcf8a;
-  --trace: #f0a845; --trace-fill: rgba(240, 168, 69, 0.18); --grid: rgba(238, 231, 220, 0.12); --pass: rgba(240, 168, 69, 0.10); --tune: #996d30; }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.5 var(--sans); }
 main { max-width: 60rem; margin: 0 auto; padding: var(--s4); }
@@ -1736,6 +1726,9 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
 <div class="view" data-view="settings/app" hidden>
 <section id="this-app" aria-label="This app">
   <h2>This app</h2>
+  <label class="lab">Dark or Light <select id="look-theme"><option value="auto">As the device</option><option value="dark">Dark</option><option value="light">Light</option></select></label>
+  <label class="lab">Colour <select id="look-colour"></select></label>
+  <p id="look-held" class="hint" hidden>Dark or Light follows the program this page is shown in.</p>
 <details id="keys-list" open>
   <summary>Keys</summary>
   <table class="keys">
@@ -1996,7 +1989,6 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
 <script src="contest.js"></script>
 <script src="strip.js"></script>
 <script src="screen.js"></script>
-<script src="look.js"></script>
 <script src="iq.js"></script>
 <script src="fall.js"></script>
 <script src="zoom.js"></script>
