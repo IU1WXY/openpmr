@@ -185,6 +185,7 @@ static unsigned mk_save, mk_back;   /* dec-chan */
 static void Pmr171ModeKey_NotPick(uint16_t ch) { mk_ch = ch; mk_notpick++; mk_np_prog = mk_prog; }
 STUB void Pmr171ModeKey_Prog(int on) { mk_prog = on != 0; }   /* sb-pick: test_modeset_glue runs the real one */
 STUB int Pmr171ModeKey_InProg(void) { return mk_prog; }
+STUB void Pmr171ModeKey_ProgOther(uint16_t dm, int is_new) { (void)dm; (void)is_new; }   /* side-lows: the same */
 STUB void Pmr171ModeKey_OwnSave(void) { mk_save++; }
 STUB void Pmr171ModeKey_OwnBack(void) { mk_back++; }
 static uint32_t Pmr171UiKeys_KeyUpHz(void) { return df.tune_new; }   /* fix-333-14: the key-up's frequency, no split here */

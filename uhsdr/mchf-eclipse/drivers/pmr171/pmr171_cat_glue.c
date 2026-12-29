@@ -560,6 +560,9 @@ static uint32_t tell_b(uint32_t hz)
  * whose sideband (or the air band's AM) would else be picked. Not once the mode, the band, the VFO or the dial was changed
  * since, even back again: looked at each pass of the main loop (am-level-2) */
 static uint32_t cat_kept, cat_kept_band, cat_kept_hz;   /* the demod + 1, 0 none, the band and the dial it was set on */
+/* side-lows: the mode code + 1 of VFO A and B as the program last sent or read it, 0 none. Hamlib sends both VFOs' in every
+ * frame, one of them only as it last knew it */
+static uint32_t cat_kept_m[2];
 static bool cat_kept_now(void)
 {
     if (cat_kept != ts.dmod_mode + 1u || cat_kept_band != ts.band->band_mode || cat_kept_hz != df.tune_new)
@@ -622,16 +625,24 @@ static void glue_set_mode(uint8_t a_mode, uint8_t b_mode)
         (void)Pmr171ChanUi_RemoteSet(PMR171_REMOTE_MODE);   /* scan-remote-stop: a refused mode ends no scan */
     const uint8_t oth_was = other_vfo()->decod_mode;
     Pmr171Cat_ModeNow(other_vfo()->decod_mode, &s);
-    if (cat_rsel_from_cat(on_b ? a_mode : b_mode, &s))
+    const bool oth_sent = cat_rsel_from_cat(on_b ? a_mode : b_mode, &s);
+    if (oth_sent)
         other_vfo()->decod_mode = Pmr171Cat_ModeDemod(s.mode);
+    const bool oth_new = other_vfo()->decod_mode != oth_was;
+    if (oth_sent)
+        Pmr171ModeKey_ProgOther(other_vfo()->decod_mode, oth_new);   /* side-lows: its side, held at the program's swap */
+    const bool along = cat_kept_m[!on_b] == (on_b ? a_mode : b_mode) + 1u;   /* the other VFO's as the program knew it: not what it sets */
+    if (a_mode != 0xFFu) cat_kept_m[0] = a_mode + 1u;
+    if (b_mode != 0xFFu) cat_kept_m[1] = b_mode + 1u;
     Pmr171Cat_CwTold(0, !on_b, on_b ? a_mode : b_mode);
     Pmr171Cat_CwTold(0, on_b, on_b ? b_mode : a_mode);   /* in CW already: the code may be the other one */
 
     Pmr171Cat_ModeNow(ts.dmod_mode, &s);   /* cat-modes: the link's rule (cat_mode_applies), AM included */
     if (!cat_rsel_from_cat(on_b ? b_mode : a_mode, &s))
         return;
-    /* Hamlib sends both VFOs' modes: only the other one's new is no set of this one's */
-    if (ts.dmod_mode == Pmr171Cat_ModeDemod(s.mode) && other_vfo()->decod_mode != oth_was)
+    /* Hamlib sends both VFOs' modes: only the other one's new is no set of this one's, but for one sent along as the program
+     * knew it (side-lows: from the band before, each band has its own VFO B) */
+    if (ts.dmod_mode == Pmr171Cat_ModeDemod(s.mode) && oth_new && !along)
         return;
     if (Pmr171Cat_ModeApply(&s, 0)) {
         sandbox_note();
@@ -1124,6 +1135,7 @@ static uint8_t glue_fill_status(uint8_t out[27])
     s.tx     = ts.txrx_mode == TRX_MODE_TX;
     s.mode_a = on_b ? oth_m : act_m;
     s.mode_b = on_b ? act_m : oth_m;
+    cat_kept_m[0] = s.mode_a + 1u; cat_kept_m[1] = s.mode_b + 1u;   /* side-lows: as the program reads them */
     s.freq_a = on_b ? oth_f : act_f;
     s.freq_b = on_b ? act_f : oth_f;
     s.rit    = (int8_t)(ts.rit_value < MIN_RIT_VALUE ? MIN_RIT_VALUE

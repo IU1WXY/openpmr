@@ -35,6 +35,9 @@ static uint32_t sb_old;                    /* sb-pick: modes whose pick an older
 static uint8_t sb_hold = UK_MODES, sb_hold_lsb;   /* sb-pick: a mode whose side a program named: held (RAM) over the program's
                                                    * own frequency, band and VFO sets; UK_MODES none */
 static bool sb_prog;                       /* sb-pick: a program's move is under way (Prog) */
+static uint8_t sb_oth, sb_oth_band;        /* side-lows: the other VFO's demod + 1 (LSB or USB, 0 none) as a program left or named it, and
+                                            * the band it was on */
+static bool sb_oth_named;                  /* side-lows: named by the program for that VFO: held at the program's swap (SwapDemod) */
 static bool sb_by_hand;                    /* app-hand: what the link sets now is a person's tap in the app (Hand) */
 static uint8_t last_heard = UK_MODES, last_dmod;   /* decoder-side: Now's mode and demod at its last look */
 static uint8_t voice_dm, voice_band = 0xFFu;   /* decoder-side 2: voice SSB's last side, and the band it was on */
@@ -96,7 +99,7 @@ static void sb_hand(unsigned h, int lsb)
  * start or band change ends the hold */
 static int sb_at(unsigned m, uint32_t hz)
 {
-    if (!sb_prog) sb_hold = UK_MODES;
+    if (!sb_prog) { sb_hold = UK_MODES; sb_oth = 0; }
     const int lsb = m == sb_hold ? sb_hold_lsb : uk_sb_side(sb_mem, m, hz);
     sb_auto = sb_mem[m] && uk_sb_pick(sb_mem, m) == lsb ? UK_MODES : (uint8_t)m;   /* a held side beside the user's pick is none */
     sb_auto_lsb = (uint8_t)lsb;
@@ -156,6 +159,18 @@ void Pmr171ModeKey_ProgSide(void)
         return;
     sb_hold = (uint8_t)h;
     sb_hold_lsb = (uint8_t)lsb;
+}
+
+/* side-lows: stock CAT's mode frame has both VFOs' modes: dm the other VFO's demod now, is_new when the frame changed it. A
+ * side new to the radio, or the one that VFO was left on when the program swapped away, is that VFO's own, named: held at the
+ * program's swap instead of this VFO's */
+void Pmr171ModeKey_ProgOther(uint16_t dm, int is_new)
+{
+    if (!is_new && !(sb_oth == dm + 1u && sb_oth_band == ts.band->band_mode))
+        return;
+    sb_oth_named = dm == DEMOD_LSB || dm == DEMOD_USB;
+    sb_oth = sb_oth_named ? (uint8_t)(dm + 1u) : 0;
+    sb_oth_band = (uint8_t)ts.band->band_mode;
 }
 
 /* sb-pick: around a program's own band change or VFO swap: a side it set stays, as it did when every side was a pick */
@@ -277,6 +292,32 @@ uint16_t Pmr171ModeKey_BandDemod(uint16_t dm, uint32_t hz)
     if (dm != DEMOD_LSB && dm != DEMOD_USB)
         return dm;
     return Pmr171ModeKey_SideAt(heard_on(dm), dm, hz);
+}
+
+/* side-lows: BandDemod for the A/B swap (RadioManagement_ToggleVfoAB, ts still on the VFO left): a program's swap to a VFO
+ * whose side it named takes that side, and the hold with it; the one left is noted with the side it had. With none named the
+ * side held stays, as over the program's other moves. A hand's swap: no program's side */
+uint16_t Pmr171ModeKey_SwapDemod(uint16_t dm, uint32_t hz)
+{
+    const bool named = sb_prog && sb_oth_named && sb_oth == dm + 1u && sb_oth_band == ts.band->band_mode;
+    sb_oth = 0;
+    sb_oth_named = false;
+    if (sb_prog && (dm == DEMOD_LSB || dm == DEMOD_USB))
+    {
+        const unsigned h = heard_on(dm);
+        if (uk_sb_kind(h) == UK_SB_DMOD && sb_now(h) >= 0 && (named || h == sb_hold))
+        {
+            sb_oth = (uint8_t)(ts.dmod_mode + 1u);
+            sb_oth_band = (uint8_t)ts.band->band_mode;
+            sb_oth_named = named;
+        }
+        if (named && uk_sb_kind(h) == UK_SB_DMOD)
+        {
+            sb_hold = (uint8_t)h;
+            sb_hold_lsb = dm == DEMOD_LSB;
+        }
+    }
+    return Pmr171ModeKey_BandDemod(dm, hz);
 }
 
 /* sideband-auto-2 (review-239): the demod dm for mode h (Pmr171ModeKey_Now's, taken before the move) at hz: in a mode
@@ -414,6 +455,7 @@ static int mk_set(unsigned m)
     }
     const uint32_t hz = df.tune_new;
     sb_auto = sb_hold = UK_MODES;   /* a new mode starts */
+    sb_oth = 0;
     if (!dial_restored)
     {
         um_dial_restore(pmr171_dial_keep, pmr171_region, dial_mem);   /* the last start's, saved at power off */
@@ -482,7 +524,7 @@ void Pmr171ModeKey_NotPick(uint16_t ch)
     last_heard = (uint8_t)h;
     last_dmod = ts.dmod_mode;
     sb_auto = UK_MODES;
-    if (!sb_prog || ch != NO_CHAN) sb_hold = UK_MODES;
+    if (!sb_prog || ch != NO_CHAN) { sb_hold = UK_MODES; sb_oth = 0; }
     stop_owed = 0;
     if (lsb >= 0 && !(sb_mem[h] && uk_sb_pick(sb_mem, h) == lsb)) { sb_auto = (uint8_t)h; sb_auto_lsb = (uint8_t)lsb; }
 }
