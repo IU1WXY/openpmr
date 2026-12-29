@@ -1289,6 +1289,29 @@ static void shared_fend(void)
     run_out(100);
     CHECK(texts == 1, "CAT 0x08 by itself: %d", texts);
     texts = 0;
+    for (int in = 0; in < 2; in++) {        /* the same bytes as a link frame's text, the write cut at every place, in a session and out */
+        uint8_t b[OPROTO_FRAME_MAX], t[96];
+        struct oproto_msg m = { .type = OP_TEXT_SEND };
+        m.u.text.text = t;
+        m.u.text.source = 1;
+        m.u.text.len = 0;
+        for (int i = 0; i < 6; i++) {
+            memcpy(t + m.u.text.len, cw, cn);
+            m.u.text.len = (uint8_t)(m.u.text.len + cn);
+        }
+        const size_t n = oproto_frame_msg(&m, 0, b, sizeof b);
+        CHECK(n > 6 * cn, "a link frame of %zu", n);
+        for (size_t c = 1; c < n; c++) {
+            fresh();
+            if (in) { hello(); passes(3); }
+            put(b, c);
+            passes(2);
+            put(b + c, n - c);
+            run_out(100);
+            CHECK(texts == 0 && tx_ons == 0, "a link frame cut at %zu, session %d: %d CW texts, %d key-ups", c, in, texts, tx_ons);
+            texts = 0;
+        }
+    }
     for (int any = 0; any < 2; any++)
         for (int frames = 2; frames <= 3; frames++) {
             unsigned cmds = 0, ons = 0, lost = 0, edges = 0;
