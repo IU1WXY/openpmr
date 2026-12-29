@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   let powerSteps = false; // power-steps: the radio's STATE carries a step (1.6)
-  const O = window.Oproto, { Session, SerialTransport, NativeTransport, dropsLine, dropsNews, cryptLine, hopLine } = window.OprotoLink, { DemoTransport } = window.OprotoDemo;
+  const O = window.Oproto, { Session, SerialTransport, NativeTransport, dropsLine, dropsNews, secureLine } = window.OprotoLink, { DemoTransport } = window.OprotoDemo;
   const $ = id => document.getElementById(id);
   const ui = {};
   for (const id of ['connect', 'demo', 'disconnect', 'cat-stop', 'theme', 'no-serial', 'no-secure', 'access', 'access-text', 'ask',
@@ -252,9 +252,9 @@
     const news = dropsNews(grew);
     if (news) say(news);
   }
-  // CRYPT_STATE and HOP_STATE: one small line under the status while the radio sends either.
+  // CRYPT_STATE and HOP_STATE: one small line under the status while either is on.
   function showSecure() {
-    const line = session ? [cryptLine(session.crypt), hopLine(session.hop)].filter(Boolean).join('. ') : '';
+    const line = session ? secureLine(session.crypt, session.hop) : '';
     ui.secure.textContent = line;
     ui.secure.hidden = !line;
   }
@@ -361,6 +361,15 @@
     window.pmrHome.count(null);
     ui['access-text'].textContent = session.refusal(f.about_type, f).message;
   }
+  // look-build-3: with control and nothing wrong, the note on control takes no room: "You have control" in the strip on
+  // top opens it, with its keys. Any other access shows the note by itself, as before.
+  function showHeld() {
+    const body = document.body, held = !!(session && session.connected && session.access === O.Access.CONTROL);
+    if (!body || !body.classList) return;
+    body.classList.toggle('held', held);
+    if (!held) { body.classList.toggle('ctl-open', false); $('dash-ctl').setAttribute('aria-expanded', 'false'); }
+  }
+  $('dash-ctl').onclick = () => { const on = !document.body.classList.contains('ctl-open'); document.body.classList.toggle('ctl-open', on); $('dash-ctl').setAttribute('aria-expanded', String(on)); };
   function showAccess({ access, reason, wait }) {
     ui.access.hidden = access === O.Access.CONTROL;
     ui.ask.hidden = access !== O.Access.LISTEN;
@@ -396,6 +405,7 @@
     ui.mode.title = why;
   }
   function enableControls() {
+    showHeld();
     const on = control();
     showModeWhy();
     for (const el of [ui.freq, ui.mode, ui.sideband, ui.filter, ui.power, ui.up, ui.down]) el.disabled = !on;

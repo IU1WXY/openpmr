@@ -36,7 +36,7 @@ function page() {
   const window = { Oproto: O, OprotoFt8: F, OprotoJs8: J, location: { hash: '' } };
   const ctx = vm.createContext({ window, document, getComputedStyle: () => ({ getPropertyValue: n => (n === '--paper' ? '#000000' : '#ffffff') }),
     setTimeout, clearTimeout });
-  for (const f of ['txstop.js', 'look.js', 'fall.js', 'js8-ui.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', f), 'utf8'), ctx);   // dash-all: nav-stop's hub first
+  for (const f of ['txstop.js', 'look.js', 'fall.js', 'lists.js', 'js8-ui.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', f), 'utf8'), ctx);   // dash-all: nav-stop's hub first
   const $ = id => document.getElementById(id);
   return { $, window, puts, document };
 }
@@ -45,7 +45,7 @@ const items = (p, id) => p.$(id).children.filter(li => has(li, 'tm'));
 const heardRows = p => p.$('js8-heard').children.map(li => li.children[0]).filter(Boolean);
 const tabNames = p => p.$('js8-tabs').children.map(b => b._t);
 const tabBtn = (p, name) => p.$('js8-tabs').children.find(b => b._t === name);
-const who = li => li.children[1]._t, txt = li => li.children[2]._t;
+const who = li => li.children[1].textContent, txt = li => li.children[2]._t;
 const msg = (over) => Object.assign({ sub: 2, slot: 100, flags: 0, snr: -7, hz: 1200, cmd: O.JS8_NO_CMD, num: 0, from: 'X3FAKE', to: '', grid: '', text: '' }, over);
 
 async function start() {
@@ -83,9 +83,10 @@ test('each box fills from the demo: radio line, Heard, Traffic, band activity, S
   assert.ok(items(p, 'js8-traffic').length >= 3, 'Traffic fills: ' + items(p, 'js8-traffic').length);
   assert.ok(heardRows(p).length >= 1, 'Heard fills');
   const h = heardRows(p)[0];
-  assert.match(h.children[0]._t, /^X\d[A-Z]+$/, 'a made-up call');
-  assert.match(h.children[1]._t, /^[+-]?\d+$/, 'its SNR');
-  assert.match(h.children[3]._t, /\d+ (s|min)/, 'last heard');
+  assert.match(h.children[0].children[0]._t, /^X\d[A-Z]+$/, 'a made-up call');
+  assert.match(h.children[1]._t, /^[+\u2212]?\d+$/, 'its SNR');
+  assert.match(h.children[5]._t, /^\d\d:\d\d$/, 'last heard, UTC');
+  assert.match(h.title, /\d+ (s|min)/, 'and how long ago');
   assert.equal(p.$('js8-sendbox').hidden, false, 'Send shows with the TX cap');
   for (const id of ['js8-send', 'js8-hb', 'js8-cq', 'js8-snrq', 'js8-checkin', 'js8-sitrep', 'js8-pos']) assert.equal(p.$(id).disabled, false, id);
   const n = p.puts.length, dial = (p.s.state || {}).rx_hz || 7078000;
@@ -171,7 +172,7 @@ test('a station heard on another speed: its line says so, and so does a reply pi
   assert.equal(p.$('js8-why').textContent, 'Ready: X2TEST AGN? Send sends it. Heard on Fast: it goes out on Turbo.');
   await turbo.children[3].children[0].onclick();
   assert.equal(p.$('js8-why').textContent, 'Ready: X5TEST AGN? Send sends it.');
-  const row = call => heardRows(p).find(b => b.children[0]._t === call);
+  const row = call => heardRows(p).find(b => b.children[0].children[0]._t === call);
   row('X2TEST').onclick();
   assert.match(p.$('js8-why').textContent, /^X2TEST in To\. Heard on Fast: it goes out on Turbo\.$/);
   row('X5TEST').onclick();
@@ -204,12 +205,12 @@ test('each status colour has its word; the latest #CHECKIN or #SITREP decides', 
   p.s.emit('js8msg', msg({ from: 'X3CCC', to: '@XNET', text: '#SITREP S:RED' }));
   p.s.emit('js8msg', msg({ from: 'X4DDD', to: '@XNET', text: 'HELLO', grid: 'JO22' }));
   await flush();
-  const word = call => { const r = heardRows(p).find(b => b.children[0]._t === call), st = r.children[4]; return [st.children[0].className, st.children[1]]; };
+  const word = call => { const r = heardRows(p).find(b => b.children[0].children[0]._t === call), st = r.children[0].children[1]; return st ? [st.children[0].className, st.children[1]] : null; };
   assert.deepEqual(word('X1AAA'), ['js8-dot green', 'green']);
   assert.deepEqual(word('X2BBB'), ['js8-dot amber', 'amber']);
   assert.deepEqual(word('X3CCC'), ['js8-dot red', 'red']);
-  assert.deepEqual(word('X4DDD'), ['js8-dot none', 'none']);
-  assert.equal(heardRows(p).find(b => b.children[0]._t === 'X4DDD').children[2]._t, 'JO22');
+  assert.equal(word('X4DDD'), null, 'no status sent, none shown');
+  assert.equal(heardRows(p).find(b => b.children[0].children[0]._t === 'X4DDD').children[2]._t, 'JO22');
   p.s.emit('js8msg', msg({ from: 'X3CCC', to: '@XNET', slot: 101, text: '#CHECKIN S:GOOD' })); await flush();
   assert.deepEqual(word('X3CCC'), ['js8-dot green', 'green'], 'a later green resolves an earlier red');
   for (const b of heardRows(p)) assert.match(b.attrs['aria-label'], /status (green|amber|red|none)/);
@@ -324,7 +325,7 @@ test('a message the app finds damaged is marked and offers to ask again, though 
   assert.match(mail.textContent, /FROM NEWFOUNDLAND/);
 });
 test('the word list loading never puts an older SITREP\'s status over a newer one\'s', () => {
-  const p = wordsPage(), status = () => { const st = heardRows(p)[0].children[4]; return [st.children[0].className, st.children[1]]; };
+  const p = wordsPage(), status = () => { const st = heardRows(p)[0].children[0].children[1]; return [st.children[0].className, st.children[1]]; };
   p.open('digital/ft8');
   p.hearText(10, 'zHTJKXPQApZF', '#SITREP S:GREEN');
   assert.deepEqual(status(), ['js8-dot green', 'green']);

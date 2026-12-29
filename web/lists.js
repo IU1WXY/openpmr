@@ -1,0 +1,74 @@
+/* What the lists and the waterfall strips of the mode pages share (FT8, JS8, CW, Text, Pictures): how far away a grid is
+ * and which way, Compact (one choice for the FT8 and JS8 lists), and the strip that grows with a tap. Both choices are
+ * kept in this browser.
+ * The strip's key and its picture are two boxes side by side in the page's grid, neither over the other: a tap on the
+ * picture sets a tone and never the height, a tap on the key sets the height and never a tone. */
+(function (root) {
+  'use strict';
+  // --- the way to a grid ------------------------------------------------------------------------------------
+  // The middle of a grid of 4 or 6 characters, in degrees; null when it isn't one.
+  function centre(grid) {
+    const g = String(grid || '').trim().toUpperCase(), n = i => g.charCodeAt(i);
+    if (!/^[A-R]{2}[0-9]{2}([A-X]{2})?$/.test(g)) return null;
+    const lon = (n(0) - 65) * 20 - 180 + (n(2) - 48) * 2, lat = (n(1) - 65) * 10 - 90 + (n(3) - 48);
+    return g.length === 6 ? { lat: lat + (n(5) - 65) / 24 + 1 / 48, lon: lon + (n(4) - 65) / 12 + 1 / 24 } : { lat: lat + 0.5, lon: lon + 1 };
+  }
+  // From one grid to another along the great circle: { km, deg }, deg null when they are the same place; null without both.
+  function way(from, to) {
+    const a = centre(from), b = centre(to), R = Math.PI / 180;
+    if (!a || !b) return null;
+    const p = a.lat * R, q = b.lat * R, d = (b.lon - a.lon) * R;
+    const h = Math.sin((q - p) / 2) ** 2 + Math.cos(p) * Math.cos(q) * Math.sin(d / 2) ** 2, km = 2 * 6371 * Math.asin(Math.min(1, Math.sqrt(h)));
+    const deg = Math.atan2(Math.sin(d) * Math.cos(q), Math.cos(p) * Math.sin(q) - Math.sin(p) * Math.cos(q) * Math.cos(d)) / R;
+    return { km, deg: km < 0.5 ? null : (Math.round(deg) + 360) % 360 };
+  }
+  const kmText = w => (w ? String(Math.round(w.km)).replace(/\B(?=(\d{3})+$)/g, ',') + ' km' : '');
+  const degText = w => (w && w.deg !== null ? String(w.deg).padStart(3, '0') + '°' : '');
+
+  // --- a list whose new lines come on top --------------------------------------------------------------------
+  // Drawn again from the top, it stays at the top; scrolled down, the line under your eye stays where it was. While a
+  // finger is on the list it isn't drawn: the line under the finger is still the one it went down on when it lifts.
+  function fill(list, draw) {
+    if (list.finger) { list.waits = draw; return; }
+    const top = list.scrollTop || 0, kids = () => Array.from(list.children || []);
+    const at = top > 4 ? kids().find(c => c.offsetTop + c.offsetHeight > top) : null, key = at && at.dataset.k, gap = at ? top - at.offsetTop : 0;
+    list.textContent = ''; draw(list);
+    const same = key && kids().find(c => c.dataset.k === key);
+    list.scrollTop = same ? same.offsetTop + gap : 0;
+  }
+  function hold(list) {
+    const lift = () => setTimeout(() => { list.finger = false; const d = list.waits; list.waits = null; if (d) fill(list, d); }, 0);   // after the click
+    list.onpointerdown = () => { list.finger = true; };
+    list.onpointerup = list.onpointercancel = list.onpointerleave = () => { if (list.finger) lift(); };
+  }
+
+  // --- the two choices -----------------------------------------------------------------------------------------
+  const KEYS = { compact: 'pmr.compact', tall: 'pmr.strip.tall' };
+  const SPEED = { short: 5, tall: 10 };   // CSS pixels a second
+  function wire(doc, win) {
+    const all = q => (doc.querySelectorAll ? Array.from(doc.querySelectorAll(q)) : []);
+    const read = k => { try { return win.localStorage.getItem(KEYS[k]) === '1'; } catch (e) { return false; } };
+    const keep = (k, on) => { try { win.localStorage.setItem(KEYS[k], on ? '1' : '0'); } catch (e) { /* kept for this page */ } };
+    const now = { compact: read('compact'), tall: read('tall') };
+    function show() {
+      const r = doc.documentElement;
+      r.dataset.compact = now.compact ? 'on' : 'off'; r.dataset.strip = now.tall ? 'tall' : 'short';
+      for (const b of all('.compact-key')) b.setAttribute('aria-pressed', String(now.compact));
+      for (const b of all('.wf-key')) {
+        b.querySelector('span').textContent = now.tall ? 'Shorter' : 'Taller'; b.title = now.tall ? 'Put the waterfall back' : 'Three times as tall, twice as fast';
+        const cv = doc.getElementById(b.dataset.for); if (cv && cv.fall) cv.fall.o.speed = now.tall ? SPEED.tall : SPEED.short;
+      }
+    }
+    const flip = k => { now[k] = !now[k]; keep(k, now[k]); show(); };
+    for (const b of all('.compact-key')) b.onclick = () => flip('compact');
+    for (const b of all('.wf-key')) b.onclick = () => flip('tall');
+    show();
+    if (win.addEventListener) win.addEventListener('load', show);   // the pages' waterfalls are made after this file
+    return { now, flip, show };
+  }
+
+  const api = { centre, way, kmText, degText, fill, hold, wire, KEYS, SPEED };
+  if (typeof document !== 'undefined' && root.document === document && document.querySelectorAll) api.wired = wire(document, root);
+  root.PmrLists = api;
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+})(typeof window !== 'undefined' ? window : globalThis);
