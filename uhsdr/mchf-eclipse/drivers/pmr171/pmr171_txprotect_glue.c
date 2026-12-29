@@ -301,9 +301,9 @@ const char *Pmr171TxProtect_Tick(uint32_t ms)
         .watt_early = watt_early,
         .vu_low = Pmr171TxCarrier_VuLow() != 0,
         .swr = swr_last,
-        // only while the sweep is keyed, at the lowest power step; meter-reads: not while reads fail
+        // only while the sweep is keyed, a live one only at the lowest power step (sweep-fix-2); meter-reads: not while reads fail
         .swr_scan = Pmr171SwrSweep_Scan() != 0 && !Pmr171SwrSweep_Raised() && !Pmr171Meters_PwrFailing(),
-        // a tune runs: the trip only over the board's tune limit (fix-133-tune); the sweep over the lowest step too (sweep-power-2)
+        // a tune runs: the trip only over the board's tune limit (fix-133-tune); a live sweep over the lowest step too (sweep-power-2)
         .swr_tune = Pmr171Tuner_SwrHeld() != 0 || Pmr171SwrSweep_Raised() != 0,
         // tune-outside: the carrier for an outside tuner: the trip over 10 for its first 3 s only
         .tune_out = ts.tune != 0 && Pmr171Tuner_OutCarrier() != 0,

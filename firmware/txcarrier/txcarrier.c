@@ -933,6 +933,28 @@ static uint16_t if_pa36(const txc_in_t *in)
     return in->vu_path != TXC_VU_IF ? (uint16_t)0xFFB8u : in->dial_hz >= VU70_HZ_A ? (uint16_t)VU70_PA36 : (uint16_t)VU2M_PA36;
 }
 
+/* The stock's transmit-on, 0x0805f4ec, after its PA write: at a key-up and at every frequency set while keyed */
+static void transmit_on(const txc_in_t *in, txc_seq_t *s, txc_kind_t wait, uint16_t off)
+{
+    const int fm_hi = txc_fm_hi(in);
+    bk(s, 0x37, 0x1D0F);
+    bk(s, 0x52, 0x028F);
+    bk(s, 0x30, 0x0000);
+    if (fm_hi)
+    {
+        bk(s, 0x40, 0x34D0);
+        bk(s, 0x43, 0x7F20);
+        bk(s, 0x43, (uint16_t)in->bw43_fm_hi);
+    }
+    else
+    {
+        bk(s, 0x40, 0x0000);
+        bk(s, 0x43, 0x0050);
+    }
+    op(s, wait, 0, 0, 0, off);
+    bk(s, 0x30, fm_hi ? 0xC1FEu : 0xC0FAu);
+}
+
 txc_refuse_t txc_key(const txc_in_t *in, txc_seq_t *s)
 {
     uint16_t lo = 0, hi = 0;
@@ -971,22 +993,7 @@ txc_refuse_t txc_key(const txc_in_t *in, txc_seq_t *s)
     bk(s, 0x38, lo);
     bk(s, 0x39, hi);
     bk(s, 0x36, fm_hi ? (uint16_t)in->pa36_fm_hi : if_pa36(in));
-    bk(s, 0x37, 0x1D0F);
-    bk(s, 0x52, 0x028F);
-    bk(s, 0x30, 0x0000);
-    if (fm_hi)
-    {
-        bk(s, 0x40, 0x34D0);
-        bk(s, 0x43, 0x7F20);
-        bk(s, 0x43, (uint16_t)in->bw43_fm_hi);
-    }
-    else
-    {
-        bk(s, 0x40, 0x0000);
-        bk(s, 0x43, 0x0050);
-    }
-    op(s, TXC_OP_WAIT, 0, 0, 0, fm_hi ? TXC_WAIT_FM_HI_MS : TXC_WAIT_MS);
-    bk(s, 0x30, fm_hi ? 0xC1FEu : 0xC0FAu);
+    transmit_on(in, s, TXC_OP_WAIT, fm_hi ? TXC_WAIT_FM_HI_MS : TXC_WAIT_MS);
     if (!fm_hi)
     {
         op(s, TXC_OP_EXP, 0, 2, 1, 1);
@@ -1064,6 +1071,7 @@ txc_refuse_t txc_retune(const txc_in_t *in, txc_seq_t *s)
         return r;
     }
     (void)bk4819_freq_words(txc_bk_hz(in), in->bk_cal, &lo, &hi);
+    bk(s, 0x30, 0x0000);
     if (!txc_fm_hi(in))
     {
         (void)si5351_tx_plan(in->xtal_hz, in->tx_if_hz, in->si_offset_hz, &s->si, &out);
@@ -1074,5 +1082,6 @@ txc_refuse_t txc_retune(const txc_in_t *in, txc_seq_t *s)
     }
     bk(s, 0x38, lo);
     bk(s, 0x39, hi);
+    transmit_on(in, s, TXC_OP_WAIT_US, txc_fm_hi(in) ? TXC_MOVE_OFF_FM_US : TXC_MOVE_OFF_US);
     return TXC_MAY;
 }

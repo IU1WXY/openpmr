@@ -2,15 +2,18 @@
  * PMR-171: the SWR sweep's glue.  The carrier is UHSDR's tune, keyed through
  * RadioManagement_Tune (the TX policy's key-up check and txprotect, as any
  * key-up) at the lowest power step.  While a point's forward power is too low
- * for an SWR the engine asks for a step more, keyed (sweep-power): up to the
- * tuner's tune step, never over the step a key-up would use now; each point is asked of the TX policy before it
- * is tuned; txprotect's scan flag is set only while the sweep is keyed. Over the lowest step the SWR trip
- * acts as in a tune, over 10:1 for 25 results in a row, and ends the sweep (Pmr171SwrSweep_Raised).
+ * for an SWR the engine asks for a step more, keyed (sweep-power): up to the sweep's own
+ * step, about 5 W, whatever power is set (sweep-fix); each point is asked of the TX policy before it
+ * is tuned; txprotect's scan flag is set only while the sweep is keyed: no SWR trip in a sweep of one pass, held by its own
+ * step and SWS_PASS_MS keyed (sweep-fix-2). A live one over the lowest step has the trip as in a tune, over 10:1 for 25
+ * results in a row, and it ends the sweep (Pmr171SwrSweep_Raised).
  * As the stock's key helper (0x08057234, the tune's too): each key-up in CW, the
  * user's mode kept and put back once the sweep has ended and the radio is out of
  * TX (sws_cw_step), so the HF strobe is held low as at any CW key-up; PTT is
  * refused while CW is set (Pmr171SwrSweep_CwHeld), and a PTT press that stopped
  * the sweep keys nothing after it.
+ * sweep-fix-3: the built-in tuner's relays go to the bypass before the key-up (.hold) and back once the sweep has ended and
+ * the radio is out of TX, both by the tuner's tick, which moves none in TX (pmr171_tuner_glue.c, sweep_relays).
  */
 #include <stdio.h>
 #include "uhsdr_board.h"
@@ -35,6 +38,7 @@ static sws_t sw;
 static bool active, changed, scan, stop_req;
 static volatile bool rd_new;
 static volatile float rd_fwd, rd_rev;
+static float rest_w;                 /* reflected in receive, the last result: the detector's rest */
 static uint8_t saved_level, level;   /* the user's tune level; the sweep's own now */
 static uint8_t step_now;             /* its power step, 0 not in steps */
 static uint32_t saved_freq, last_ms;
@@ -119,6 +123,7 @@ const char *Pmr171SwrSweep_Start(uint32_t lo, uint32_t hi, _Bool live)
     sws_cfg_t c;
     sws_cfg_default(&c, lo, hi);
     c.live = live;
+    c.rest_w = rest_w;
     /* the policy checks a CW point at the dial plus and minus the sidetone and 750 Hz (check()): the ends
      * move inward by that, so a sweep over a band's edges isn't refused at its first point */
     e = sws_cfg_inset(&c, sws_cw_margin_hz(ts.cw_sidetone_freq));
@@ -149,9 +154,9 @@ const char *Pmr171SwrSweep_Start(uint32_t lo, uint32_t hi, _Bool live)
     static char said[48];   /* 37 characters fit the line */
     const unsigned w = Pmr171Tuner_SweepWatts(c.lo_hz, top);
     if (w)
-        snprintf(said, sizeof said, "Up to %u W, SWR trip 10: MENU stops", w);
+        snprintf(said, sizeof said, live ? "Up to %u W, SWR trip 10: MENU stops" : "Up to %u W: MENU stops", w);
     else
-        snprintf(said, sizeof said, "To step %u, SWR trip 10: MENU stops", (unsigned)top);
+        snprintf(said, sizeof said, live ? "To step %u, SWR trip 10: MENU stops" : "To step %u: MENU stops", (unsigned)top);
     return said;
 }
 
@@ -160,6 +165,8 @@ void Pmr171SwrSweep_Reading(float fwd_w, float rev_w)
     rd_fwd = fwd_w;
     rd_rev = rev_w;
     rd_new = true;
+    if (ts.txrx_mode != TRX_MODE_TX)
+        rest_w = rev_w;
 }
 
 void Pmr171SwrSweep_Tick(uint32_t ms)
@@ -177,7 +184,8 @@ void Pmr171SwrSweep_Tick(uint32_t ms)
         .ptt = ts.ptt_req || Pmr171PttStop_Taken() || CatDriver_CatPttActive() || Board_PttDahLinePressed(),
         .tx_other = ts.txrx_mode == TRX_MODE_TX && !ts.tune,   /* VOX, a beacon, CAT, a dit: ends the sweep */
         .keyed = keyed,
-        .hold = Pmr171ChanUi_KeyUpWait() != 0,   /* review-260f 5: a channel apply waits: the key-up would be refused */
+        /* review-260f 5: a channel apply waits: the key-up would be refused. sweep-fix-3: or the built-in tuner isn't out of line yet */
+        .hold = Pmr171ChanUi_KeyUpWait() != 0 || Pmr171Tuner_SweepWait() != 0,
         /* unkeyed: the level the tune key-up will set */
         .power_is_lowest = (keyed ? ts.power_level : ts.tune_power_level) == level,
         .no_rise = level == 0u || (held != 0 && level <= held),
@@ -239,9 +247,10 @@ void Pmr171SwrSweep_Tick(uint32_t ms)
 
 int Pmr171SwrSweep_Running(void) { return active; }
 
-int Pmr171SwrSweep_Scan(void) { return scan; }
+/* sweep-fix-2: only while its own carrier is up, so the SWR trip is back the moment that ends, however it ends */
+int Pmr171SwrSweep_Scan(void) { return scan && ts.tune; }
 
-int Pmr171SwrSweep_Raised(void) { return scan && step_now > 1u; }
+int Pmr171SwrSweep_Raised(void) { return Pmr171SwrSweep_Scan() && step_now > 1u && sw.cfg.live; }
 
 int Pmr171SwrSweep_CwHeld(void) { return cw; }
 
@@ -279,7 +288,7 @@ const char *Pmr171SwrSweep_EndText(void)
         return NULL;
     switch (sw.stop) {
     case SWS_STOP_NONE:    return NULL;
-    case SWS_STOP_DONE:    return sws_stop_text(sw.stop);
+    case SWS_STOP_DONE:    return sws_flat(&sw) ? SWS_FLAT_TEXT : sws_stop_text(sw.stop);
     case SWS_STOP_KEY:     return "Sweep stopped";
     case SWS_STOP_POLICY:  return txr_text(spur_off ? TXR_SPUR : txr_from_txp(sw.refused));
     case SWS_STOP_PROTECT: return txr_text(txr_from_txpr(sw.tripped));

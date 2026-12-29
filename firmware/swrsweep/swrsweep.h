@@ -13,12 +13,14 @@
  * selection (port.select gives the band-pass entry and low-pass setting for a
  * frequency): a range that crosses a relay edge is refused at the start, never
  * split, so no relay switches while keyed.  Power: the lowest step, asked for
- * before the key-up and checked every keyed tick.  A point whose forward power
- * is under the reading limit is read again a step higher, up to rise_max steps
- * (the glue: the tuner's tune step, never over the step a key-up would use now); the step
- * stays for the rest of the sweep (sweep-power; Aram, #407).  The SWR trip is off only
- * while keyed at the lowest step (out.swr_scan, rise 0); over it the trip acts by the tune's rule and ends
- * the sweep (sweep-power-2), as every other protection does at any step.
+ * before the key-up and checked every keyed tick.  At the first point, with forward power
+ * under SWS_MIN_CALC_W, it is read again a step higher, up to rise_max steps
+ * (the glue: the sweep's own, about 5 W as a tune, whatever power is set); the step
+ * stays for the rest of the sweep (sweep-power; Aram, #407; sweep-fix).  sweep-fix-2 (the owner, 29 Dec 2026): a high SWR
+ * doesn't end a sweep of one pass, so a bad antenna shows its whole band: the SWR trip is off while it is keyed
+ * (out.swr_scan), held by two limits of its own, its power step (power_is_lowest, rise_max) and pass_ms keyed.  A live
+ * sweep has no such end, so over the lowest step the trip acts there by the tune's rule (sweep-power-2).  Every other
+ * protection ends either.
  */
 #ifndef PMR171_SWRSWEEP_H
 #define PMR171_SWRSWEEP_H
@@ -30,7 +32,7 @@
 
 #define SWS_POINTS_MAX        256u
 #define SWS_POINTS_MIN        2u
-#define SWS_POINTS_DEFAULT    59u    /* one point every 5 px of the mockup's 290-px curve */
+#define SWS_POINTS_DEFAULT    25u    /* sweep-fix: the stock's count */
 #define SWS_SETTLE_DEFAULT_MS 10u    /* synthesizer; no relay moves inside one selection */
 #define SWS_SETTLE_MIN_MS     2u
 #define SWS_SETTLE_MAX_MS     200u
@@ -40,11 +42,26 @@
 #define SWS_CW_TUNE_HZ        750u   /* the CW offset in tune: TXC_CW_TUNE_HZ, PMR171_CW_TUNE_HZ (the policy glue) */
 #define SWS_TUNE_TICKS_MAX    32u    /* ticks off the point before the sweep ends (SWS_STOP_RETUNE): the UI retunes in one
                                       * state of eight, a main-loop pass each, so a round is at most about 9 ticks */
-#define SWS_POINT_RESULTS     1u     /* fresh meter results a point waits for after its restart (each a full average) */
+/* fresh meter results a point waits for after its restart, each a full average of 5 reads: as many reads as the stock's.
+ * sweep-fix-2: one is enough on the radio: in the runs of 29 Dec the first after a power step read as the later ones did */
+#define SWS_POINT_RESULTS     1u
 #define SWS_READ_TICKS_MAX    40u    /* dwell ticks without them before the sweep ends (SWS_STOP_NO_READ): a result
                                       * comes every 5 reads, a read a pass, so about 5 ticks at any pass length */
 #define SWS_MIN_CALC_W        0.25f  /* UHSDR's SWR_MIN_CALC_POWER (ui_driver.h) */
-#define SWS_HOLD_MAX_MS       500u   /* in.hold longer than this before the first key-up: stopped unkeyed */
+/* sweep-fix: the least forward for an SWR, by the reflected detector's rest: this many times it, where that is under
+ * SWS_MIN_CALC_W and never under SWS_LEAST_W.  The rest is then a seventh of forward at most, and the stock's formula shows a
+ * good load as 1.7 at most (test_swrsweep), as it can at 0.25 W too.  No rest read: SWS_MIN_CALC_W */
+#define SWS_REST_X      7.0f
+#define SWS_LEAST_W     0.15f
+#define SWS_FLAT_SWR    180u   /* sws_flat: the lowest point at least this; a good load never reads it */
+#define SWS_FLAT_PCT    6u     /*           the five parts' means this near each other */
+#define SWS_FLAT_WIDTH  50u    /*           the range at least 1/50 of its frequency */
+#define SWS_FLAT_TEXT   "SWR doesn't change: curve not trusted"
+/* in.hold longer than this before the first key-up: stopped unkeyed. sweep-fix-3: was 500; 20 tuner relays at two passes of
+ * 17 ms each (29 Dec 2026) and their settle take 0.7 s */
+#define SWS_HOLD_MAX_MS       2000u
+#define SWS_PASS_MS           6000u  /* sweep-fix-2: a sweep of one pass keyed this long ends: about twice the time it takes (test_time) */
+#define SWS_OVER10            1000u  /* x100: from here an SWR is shown as over 10 */
 #define SWS_KEY_CAP_S         TXPR_TOT_MAX  /* TOT off: the sweep still unkeys after this long keyed */
 #define SWS_UNREAD            0u     /* swr[] value: forward power under SWS_MIN_CALC_W, or no reading */
 #define SWS_SWR_INF           0xFFFFu/* swr[] value: reflected at or above forward */
@@ -78,6 +95,7 @@ typedef enum {
                            * whole pass, at the highest step it may use, had no point with enough power for an SWR */
     SWS_STOP_SWR,         /* over the lowest step: the SWR trip, by the tune's rule (sws_swr_end) */
     SWS_STOP_SPLIT,       /* sweep-split: split turned on: a key-up would send on the TX VFO */
+    SWS_STOP_LONG,        /* sweep-fix-2: one pass keyed for pass_ms */
     SWS_STOP_COUNT
 } sws_stop_t;
 
@@ -87,6 +105,8 @@ typedef struct {
     uint16_t settle_ms, dwell_ms;
     _Bool    live;           /* repeat until stopped */
     uint8_t  rise_max;       /* power steps above the lowest the sweep may go to get a reading; 0: the lowest only */
+    uint32_t pass_ms;        /* one pass: keyed at most this long; at most SWS_KEY_CAP_S */
+    float    rest_w;         /* reflected as read in receive, 0 not known: what an SWR's least forward goes by (sws_least_w) */
 } sws_cfg_t;
 
 typedef struct {
@@ -137,7 +157,7 @@ typedef struct {
     uint8_t       rise;         /* power steps above the lowest: kept after the sweep's end, for the screen */
     uint16_t      idx;          /* the point being read */
     uint32_t      phase_ms, keyed_ms;
-    float         fwd_sum, rev_sum;
+    float         fwd_sum, rev_sum, fwd_min;   /* fwd_min: the least forward of the points kept */
     uint16_t      n_read;
     uint16_t      off_ticks;    /* ticks this point has waited for the radio to land on it */
     uint16_t      dwell_ticks;  /* ticks of this point's dwell */
@@ -178,7 +198,13 @@ void        sws_tick(sws_t *s, const sws_in_t *in, sws_out_t *out);
 _Bool       sws_running(const sws_t *s);
 _Bool       sws_none_read(const sws_t *s);   /* a sweep ran to its last point and no point gave an SWR: too little forward power; not SWS_STOP_NO_READ's, which says so itself */
 uint32_t    sws_freq(const sws_t *s, uint16_t i);
-uint16_t    sws_swr_x100(float fwd_w, float rev_w);   /* UHSDR's formula, x100 */
+/* UHSDR's formula, x100; forward under least_w unread, unless reflected isn't: then all of it comes back, SWS_SWR_INF */
+uint16_t    sws_swr_x100(float fwd_w, float rev_w, float least_w);
+float       sws_least_w(float rest_w);
+/* sweep-fix: a whole sweep of a band at least 2 % wide, every point read well over the rest, no point under SWS_FLAT_SWR, and
+ * the SWR the same from end to end within the noise: a carrier that didn't move looks so (29 Dec 2026).  A good load never
+ * does, whatever its rest: it reads under SWS_FLAT_SWR.  A 100 ohm load or an antenna on a very lossy line can */
+_Bool       sws_flat(const sws_t *s);
 void        sws_marker_move(sws_t *s, int delta);
 /* The carrier's mode, as the stock's key helper (0x08057234 keys the sweep as the tune: CW, the mode
  * put back after; docs/stock-firmware.md, tune-ui), so an HF key-up holds the strobe low as at any CW

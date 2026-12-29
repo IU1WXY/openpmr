@@ -95,6 +95,8 @@ void Pmr171TxCarrier_Reading(float fwd_w, float fit_w) { (void)fit_w; drive_n++;
 static uint16_t trim_v = 100;       /* the band's forward trim, per cent */
 static int cw_gap;                  /* tx-guards: CW's carrier off since the last read */
 static float table_w = -1.0f, fm_low_w;   /* the built-in table's watts at the drive now, and 10 m FM's least */
+static int just_moved;
+int Pmr171TxCarrier_JustMoved(void) { return just_moved; }
 int Pmr171TxCarrier_CwGap(void) { const int g = cw_gap; cw_gap = 0; return g; }
 float Pmr171TxCarrier_FmLowW(void) { return fm_low_w; }
 static int left;   /* vu-join: V/UHF carrier off never heard */
@@ -517,6 +519,10 @@ static void t_no_power(void)
     for (unsigned i = 0; i < sizeof off / sizeof off[0]; i++)
         CHECK(!np_run((np_t){ .mode = off[i], .w = 20, .f = 62, .r = 61, .ms = 5000 }), "mode %d, silence: tripped", off[i]);
     CHECK(!np_run((np_t){ .mode = DEMOD_CW, .tune = 1, .out = 1, .w = 20, .f = 62, .r = 61, .ms = 3000 }), "the outside tuner's carrier: tripped");
+    just_moved = 1;     /* sweep-fix: reads just after a keyed move's drive is back don't count for this guard, and only for it */
+    CHECK(!np_run((np_t){ .mode = DEMOD_CW, .w = 20, .f = 62, .r = 61, .ms = 3000 }), "the dial moving all the time: tripped");
+    CHECK(np_run((np_t){ .mode = DEMOD_CW, .w = 20, .f = 40, .r = 300, .ms = 3000 }) != 0u, "the dial moving, all reflected: not tripped");
+    just_moved = 0;
     for (unsigned g = 0; g < 50u; g += 10u)     /* at each of a result's five reads */
         CHECK(!np_run((np_t){ .mode = DEMOD_CW, .w = 20, .f = 62, .r = 61, .ms = 3000, .gap_ms = 400, .gap_at = g }), "CW keyed, a gap each 0.4 s, %u ms into a result: tripped", g);
     CHECK(!np_run((np_t){ .mode = DEMOD_CW, .w = 20, .f = 62, .r = 61, .ms = 5000, .good_ms = 450 }), "a reading each 0.45 s: tripped");
