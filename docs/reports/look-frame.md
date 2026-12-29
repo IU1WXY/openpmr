@@ -1,50 +1,62 @@
-# The app's new frame, tuning tape and looks (29 Dec 2026)
+# The app's new frame, tuning tape, looks and mode pages (29 Dec 2026)
 
-First of two jobs. Branch `look-frame`, from `bfdb8ee96`. No radio was used. The layout check still fails (see Checks), so this isn't ready to merge.
+Two of three jobs done. Branch `look-frame`, from `bfdb8ee96`, draft #516. No radio was used. `tools/layout-check.js` was not run after the second job and still has the old layout's rules, so this isn't ready to merge.
 
 ## Done
 | What | Commit |
 |---|---|
-| Dark or Light and Colour (Blue, Orange, Grey, Grey and orange) as two choices, each colour in both, under Settings › This app; the page and every waterfall take their colours from `web/look.js` | `5088351be`. The page's script didn't load at this commit (a name declared twice); mended in `d254a540e` |
-| The frame: strip on top, band, page, bar below; fonts in `web/fonts` (650 kB, OFL); the tape between spectrum and waterfall, with the arrow back and the pointer on the dial's line | `d254a540e` |
-| Styles only go into a page with a head (16 JS8 tests failed before) | `07938d5e3` |
-| The open menu covered the transmit key; now it opens above the bar, clear of it (seen by the layout check) | `436af2902`, `6dd6cbe2c` |
-| The tape could stay blank until something moved; it now looks four times a second and draws when something changed | `33ebb21f5` |
+| First job: Dark or Light and four colours; strip on top, band, bar below; the tuning tape in place of the knob's ring | `5088351be` to `33ebb21f5` |
+| FT8 and JS8 as drawn; the waterfall in view on FT8, JS8, CW, Text and Pictures; the strip that grows; Compact; "Crypt" and "Hop" only while on | `c5756a351` |
+| Pictures on the bars' keys; the phone's strip fits its width; the spectrum's words on a plate. Also puts back the Receive and WSPR rows' styles, which `c5756a351` had taken out by mistake | `d2386d476` |
+| The control note opens from the strip on top, and shuts when control goes | `b02ded58c` |
+| FT8's keys under the list stay in one row at 1024 wide | `65c2e3d7e` |
+| Inside another program (Dashboard) the control note stays on the page: the strip on top is hidden there, so nothing could open it | `e068e5fdd` |
 
-## Where things are
-- Colours: rows and choices in `look.js`. `data-look` on the root is `day` or `night`; `data-colour` is the person's. If a holding page sets `data-look`, it is followed and Dark or Light is off. Its own colour variables win over Blue only, not over a colour the person picked.
-- Frame: the last part of the style block in `index.html`, from "look-frame". `#app`'s grid wins over the older grids above it, which are still there, unused off a phone.
-- Tape: `web/tape.js`, set up in `app.js` after `hands`. Tests: `web/test/tape.test.js`.
-- The knob: on Radio its ring is gone and its press is a plain key. A drag or the wheel on that key still turns the radio's knob. The Front panel view keeps the ring.
+Measured at 1280x800 in a browser: the waterfall is at 677 to 744 px and the bar starts at 744, on FT8, JS8 and CW. It stays there when the note on control shows; the list gives way.
 
+## Where each control went
 | Control | Was | Now |
 |---|---|---|
-| Mode, filter, power, dial, signal, step, split, NR, NB | the radio's screen, on Radio only | the band, on every page |
-| VFO A button | status line | hidden; Step opens the same sheet |
-| Pages, Menu | top bar | bar below, with Channels, Settings and a Dark or Light key added |
-| Link line, supply, clock | top bar | strip on top, with local time added |
-| Frequency, mode and signal on FT8, JS8, Text, CW, Pictures | each page's own line | hidden there; the band has them |
-| - and + | beside the dial | the tape's ends on Radio; beside the dial elsewhere |
+| "You have control", Give control back, the demo's Take control back | a row on every page | "You have control" in the strip on top; a tap opens the row. Without control the row shows by itself |
+| Crypt and Hop line | always | only the one that is on |
+| Page tabs | FT8, JS8, CW, Text, Pictures | gone there, off a phone: the bar has those pages. WSPR is in Menu; Spots, Satellites and Front panel are on Radio's tabs |
+| FT8 band, decode, clock, clear | a row on top | one row under the list, with Compact |
+| Slot timer (FT8, JS8) | the page's row | the band, beside Power; a line of its own on a phone |
+| - and +, NR, NB, VFO, step | the band | not on FT8 and JS8; on every other page. Split still shows there while it is on |
+| My call and grid, DX call and grid, TX offset | the Send box | "Calls, grids and TX offset", which opens. A long press or right-click on the waterfall still sets the TX offset |
+| FT8's RX frequency list | a box of its own | the second key beside the list ("1204 Hz and calls to ..."); a tap on the waterfall shows it |
+| JS8 speed, offset, Set, band | a row on top | a row under the stations |
+| JS8 status words | a column | beside the call sign, when a status was sent |
+
+## How it works
+- `web/lists.js`: distance and bearing between grids, the list that keeps your line in place, Compact and the strip's height (kept in the browser as `pmr.compact` and `pmr.strip.tall`).
+- FT8's distance is to the caller: from the grid in the message, or the one that station gave earlier. Our grid is the FT8 station's. "Furthest" counts the last minute.
+- Compact rows are 27 px, text 16 px. By touch in a browser, 42 taps on 14 rows, near each row's top, middle and bottom, all picked that row. While a finger is on the list it isn't redrawn.
+- The strip: 67 px of waterfall, 203 when tall (less on a low window), 5 and 10 px a second. **The two taps are told apart by place**: Taller is a key beside the picture, and neither lies over the other. In a browser, a tap on the picture changed only RX, a tap on the key only the height.
+- The phone's strip was empty because an older rule hid everything in it but the transmit key. The UTC clock is left out there: no room.
+- The signal scale drops "+40" when it is narrow. The spectrum writes every other 10 dB when it is short. Radio's waterfall was 172 px high, now 226.
 
 ## For the transmit reader
-No handler, lock or hold rule was changed. Moved or restyled:
-- Hold to transmit (`#ptt`): from the top bar's right end to the band's right end, the same place on every page. On a phone it stays above the bar. Its place in the markup is the same. At rest it is no longer red; on the air it is red with white words.
-- The panel's PTT key: same pad, now flat, at the left of the spectrum.
-- FT8's Now keys, JS8's, CW's, Text's and Pictures' send keys, and Stop transmitting: same places in their pages.
-- The tape calls the app's own `dragBy`, `tapAt` and `tune`, as the waterfall and the dial do. I didn't try it keyed or with a locked dial.
+No send handler, lock or hold rule was changed. What moved:
+- Now 1 to 6: at the right end of each message's key. The rest of the key picks Next, as the round button did, and sends nothing. The six texts can't be typed in until Edit is pressed; Now and Enable TX send what they show.
+- Enable TX and Log QSO: same handlers, under the ticks. JS8's Send is beside the message; CQ and Heartbeat come first in the row of keys and still send at once. The line that says so is under them.
+- A tap on a line fills in the call, the messages and the offsets, as before.
+- Give control back is one tap further away. The transmit key, Stop and Esc are untouched.
 
-## Checks
-- Web tests, all in three groups: 266, 336 and 419 passed, 0 failed, on `6dd6cbe2c`. On `33ebb21f5`, the last code commit, only six files ran: 58 passed. The full run on it is still to do: I stopped it at 90 seconds, in `iq.test.js`, with 221 results in and none failed, because the computer was busy with a merge check.
-- `tools/layout-check.js`, 1280x800 on `6dd6cbe2c`: 45 failures. 44 are rules for the old layout: "scope not shown" 36, "screen not one box" 4, "a page keeps the strip" 2, "a page does not start under the bar" 2. The new layout has the band on every page and the spectrum on Radio only. The check needs new rules; I left it alone. The other one is JS8's text box, under 44 px.
-- 390x844 on `07938d5e3`: 16 failures, all "ends into the strip": a phone's sheets now open downward from the band. Not run: 1366x768, 1920x1080, 820x1180.
-- Contrast: tested in the table for all eight looks (4.5 to 1), not measured on the drawn page. Keyboard: the tape's keys by test only.
-- Not checked: inside Dashboard, 1280x568, the app's window, a real tablet or phone.
-- STYLE.md was not read for the new words on the page.
+## Tests
+- New: `lists.test.js` (grids, the list under a finger, Compact, the strip, the two taps apart, pictures on the keys, the phone's strip), `held-note.test.js`, one in `crypthop.test.js`.
+- Changed because the drawing changed what they described: `ft8-dash.test.js` (newest on top, a line between periods in place of a period's title, "sent" for "TX") and `js8-dash.test.js` (columns, a status only when one was sent).
+- All web tests in three groups on `e068e5fdd`, the last code commit: 267, 290 and 478 passed, 0 failed.
+- Pictures: `look-mock/v6/` (`ft8-*`, `js8-*`, `cw-dark`, `radio-dark`, `phone-*`, `small-ft8`), made-up stations. The demo's sound has almost no signals in it, so the FT8 waterfall looks empty in them.
 
-## Next (`look-build-3`)
-1. FT8 and CW at 1280x800: the waterfall isn't in view without scrolling. FT8's runs from 715 to 830 px and the bar starts at 744; CW's from 739 to 830. JS8 wasn't measured. The control notes, the tabs and each page's own line take the room.
-2. A phone: the strip on top is drawn empty while connected (no name, supply or clock). Cause not known. The bar has no pictures on its keys, as the drawing has.
-3. The strip that grows with a tap; the Compact switch; FT8 and JS8 lists as drawn (distance, bearing, one contact at the side).
-4. Dashboard: keys 52 px high and 8 px apart, `data-units`, orange as lines only. None of this is built. There the strip on top is hidden.
-5. The layout check's new rules, then a run at all sizes in the four colours, dark and light.
-6. The grids and colours nothing uses any more, out of `index.html`.
+## Not checked
+- The layout check at any size; Dashboard; the app's own window; a real tablet or phone; a radio that decodes; the pages while transmitting.
+- Contrast on the drawn page. At 1024x600 FT8's send side has to be scrolled to reach Enable TX.
+- On a phone FT8's waterfall is still far down the page (1080 px).
+- Docs out of date: `docs/app-dashboard.md` § 4 describes the old FT8, JS8 and CW pages.
+
+## Next (`look-build-4`)
+1. Dashboard: keys 52 px high and 8 px apart, `data-units`, orange as lines only. There the control note still takes a row.
+2. The layout check's new rules, then a run at all sizes in the four colours, dark and light.
+3. The grids and colours nothing uses any more, out of `index.html`.
+4. Then `ft8-marks`: the message cell and JS8's station cell have room for a mark beside the call sign.
