@@ -299,7 +299,7 @@ uint16_t Pmr171ModeKey_BandDemod(uint16_t dm, uint32_t hz)
  * side held stays, as over the program's other moves. A hand's swap: no program's side */
 uint16_t Pmr171ModeKey_SwapDemod(uint16_t dm, uint32_t hz)
 {
-    const bool named = sb_prog && sb_oth_named && sb_oth == dm + 1u && sb_oth_band == ts.band->band_mode;
+    const bool named = sb_oth_named && sb_oth == dm + 1u && sb_oth_band == ts.band->band_mode;
     sb_oth = 0;
     sb_oth_named = false;
     if (sb_prog && (dm == DEMOD_LSB || dm == DEMOD_USB))
@@ -455,7 +455,6 @@ static int mk_set(unsigned m)
     }
     const uint32_t hz = df.tune_new;
     sb_auto = sb_hold = UK_MODES;   /* a new mode starts */
-    sb_oth = 0;
     if (!dial_restored)
     {
         um_dial_restore(pmr171_dial_keep, pmr171_region, dial_mem);   /* the last start's, saved at power off */

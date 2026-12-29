@@ -485,9 +485,12 @@ static void ham_tests(void)
     sbp_start(UK_MD_SSTV, 14230000u); ts.band = &bands[1]; prog_vfos(); vfo[1].band[1].decod_mode = DEMOD_LSB; ham_read();
     prog_freq(0, 7171000u); ham_name(0, 1); prog_freq(0, 14230000u); CHECK(sbp_side(UK_MD_SSTV) == 1);
     /* what ends a side named for B: a hand's band key, a mode picked, a channel, a hand's swap, another band; keyed, nothing moves */
-    for (int how = 0; how < 8; how++) {
+    for (int how = 0; how < 10; how++) {
         sbp_start(UK_MD_SSTV, 14230000u); ts.band = &bands[1]; prog_vfos(); ham_read();
+        if (how == 9) ham_name(0, 1);
         ham_name(1, 1);
+        if (how == 8) { vfo[1].band[2].decod_mode = DEMOD_LSB; prog_freq(0, 50300000u); }   /* that band's B is on LSB by itself */
+        if (how == 9) vfo[1].band[1].decod_mode = DEMOD_USB;   /* set since: A's side held stays, as with none named */
         if (how == 0) { sbp_key(3845000u); sbp_key(14230000u); vfo[1].band[1].decod_mode = DEMOD_LSB; }
         if (how == 1) { (void)Pmr171ModeKey_Set(UK_MD_FM); (void)Pmr171ModeKey_Set(UK_MD_SSTV); }
         if (how == 2) { Pmr171ModeKey_NotPick(3); Pmr171ModeKey_NotPick(NO_CHAN); }
@@ -495,7 +498,7 @@ static void ham_tests(void)
         if (how == 4) prog_freq(0, 50300000u);
         if (how == 5) vfo[1].band[1].decod_mode = DEMOD_USB;   /* A=B, or anything else that set B since */
         if (how == 6) { ts.txrx_mode = TRX_MODE_TX; ham_name(1, 0); glue_select_vfo(true); CHECK(!is_vfo_b() && sbp_side(UK_MD_SSTV) == 0 && cat_reads(1) == CAT_M_LSB); ts.txrx_mode = TRX_MODE_RX; }
-        glue_select_vfo(true); CHECK(is_vfo_b() && sbp_side(UK_MD_SSTV) == (how >= 6));
+        glue_select_vfo(true); CHECK(is_vfo_b() && sbp_side(UK_MD_SSTV) == (how == 6 || how == 7 || how == 9));
     }
     /* the band moved and back by the program: B of that band is still the one it named */
     sbp_start(UK_MD_SSTV, 14230000u); ts.band = &bands[1]; prog_vfos(); ham_read(); ham_name(1, 1);
