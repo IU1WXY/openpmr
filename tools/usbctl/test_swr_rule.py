@@ -157,6 +157,25 @@ def test_x_reads_again_before_a_reading_is_too_old(go):
     assert code == 0 and radio.steps == [11, 1, 11, 2], out
 
 
+def test_x_reads_again_when_the_time_would_run_out_before_the_keyup(go):
+    radio, run = go
+    radio.watts[3] = 0.7
+    code, out = run("X", "--gap", "36", "--max-step", "3", "--swr-blind-ok", "40m")
+    assert code == 0 and radio.steps == [11, 1, 2, 11, 3], out
+
+
+def test_a_trip_in_the_rows_keyup_takes_the_reading_away(go):
+    radio, run = go
+    was = radio.key
+
+    def key(src):
+        radio.swr_trips = int(len(radio.ups) == 1)          # the row's own first key-up
+        return was(src)
+    radio.key = key
+    code, out = run("X", "--owner-said-tune")
+    assert code == 0 and radio.steps == [11, 1, 11, 1] and not tries_file(), out
+
+
 def test_x_a_rows_own_reading_stands_too(go):
     radio, run = go
     radio.watts = {n: 2.5 for n in range(1, 26)}
@@ -241,10 +260,10 @@ def test_three_carriers_at_most_and_the_hour_holds_over_runs(go):
     radio, run = go
     radio.swrs = [1.8]
     code, out = run("X", "--owner-said-tune")
-    assert code != 0 and len(radio.steps) == 7 and len(tries_file()) == 3 and "40m had 3 in the last hour" in out, out
+    assert code != 0 and len(radio.steps) == 7 and len(tries_file()) == 3 and "40m had 3 in this run" in out, out
     assert max(ms for _, _, ms in radio.ups) <= 3000
     code, out = run("X", "--owner-said-tune")
-    assert len(radio.steps) == 8 and len(tries_file()) == 3, out
+    assert len(radio.steps) == 8 and len(tries_file()) == 3 and "40m had 3 in the last hour" in out, out
     radio.clock.now += 3700
     run("X", "--owner-said-tune")
     assert len(tries_file()) == 6

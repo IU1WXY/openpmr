@@ -2742,7 +2742,7 @@ DMOD_CW = 2                      # and CW (txrows.py CW)
 DMOD_NAMES = {DMOD_FM: "FM", DMOD_CW: "CW"}
 X_PA_MAX_C, X_MV_MIN = 50, 11500     # the SWR limits: tools/swr_rule.py
 X_TRY_S, X_RETRY_WAIT_S, X_TRIES = 1.0, 2.0, 3     # an SWR trip this soon: an outboard tuner may be matching
-SWR_AHEAD_S = 20.0               # swr_ready: from the gap's end to the key-up at most (x_tx_path, x_pre), or a new test
+SWR_AHEAD_S = 20.0               # swr_ready: a reading that ends its time this soon is read anew: x_tx_path and x_pre come first
 X_LATE_S = 0.5                   # TX read off with no reason yet: the radio's record is read this long for one
 X_UNKEY_S = 1.0                  # the probe must read TX off this soon after `T 0` is sent
 X_KEY_MAX_S = 5.0                # TX off by this long after the key-up is sent, every latency included (x_hold)
@@ -3913,8 +3913,10 @@ def tune_ok(ctx, name):
     """Why no tuning carrier may be keyed on the band now, or None: the maintainer's word, and 3 in an hour, whoever keyed them."""
     if not ctx.a.owner_said_tune:
         return "no tuning carrier: --owner-said-tune is given only when the maintainer has said so"
+    if ctx.tunes.get(name, 0) >= rule.TRIES:
+        return f"no tuning carrier: {name} had {rule.TRIES} in this run"
     try:
-        n = max(rule.tries(os.path.join(KEY_DIR, rule.TRIES_FILE), name, ctx.wall()), ctx.tunes.get(name, 0))
+        n = rule.tries(os.path.join(KEY_DIR, rule.TRIES_FILE), name, ctx.wall())
     except (OSError, ValueError) as e:
         return f"no tuning carrier: how many the band had is not known ({e})"
     return f"no tuning carrier: {name} had {n} in the last hour" if n >= rule.TRIES else None
@@ -3933,7 +3935,7 @@ def swr_ready(ctx, name, hz, put, back, keys=None, log=None):
     or it would be too old by the row's own key-up; False: the band is left, res["why"] in ctx.swr_why. put(step) sets --test-step
     for the test, back() what the row had. keys(): the row's own (key, unkey, during, stop_first), None for Hamlib's.
     Not under the limit: a tuning carrier and the test again, tune_ok's 3 at most, and none unless the maintainer said so."""
-    if rule.no_go(ctx.swr_at, hz, ctx.clock() + ctx.a.gap + SWR_AHEAD_S) is None:
+    if rule.no_go(ctx.swr_at, hz, ctx.clock() + SWR_AHEAD_S) is None:      # the gap is out already: each caller waits it first
         return True
     step = test_step(ctx.a, name)
     if is_dry(ctx):
