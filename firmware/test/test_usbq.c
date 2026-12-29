@@ -961,6 +961,12 @@ static void beside(uint32_t t0, const char *at)
     host(hello, hn, t += 1);
     for (int i = 0; i < 3; i++) loop1(t += 1);
     CHECK(said_n == 8 && said[0] == OP_PONG && refused(1) && cat_keyed(), "%s beside: a HELLO queued behind a stock PTT on is refused (%zu)", at, said_n / 4);
+    beside_open(t += 1000);                 /* and a KISS frame there is still KISS's */
+    host(ping, pn, t);
+    host(stk_poll, stk_pn, t += 1);
+    host(kf, sizeof kf, t += 1);
+    for (int i = 0; i < 3; i++) loop1(t += 1);
+    CHECK(kiss_n == 1 && rx_out != 0 && !pmr_open, "%s beside: a KISS frame queued behind a stock frame is read as one (%d)", at, kiss_n);
     /* a claim whose session another major's HELLO ended: a refused HELLO gives the port back */
     beside_open(t += 1000);
     host(hello, hn, t);
@@ -1217,6 +1223,9 @@ static void review_6(void)
     CHECK(refused(0) && hellos == 0, "and refuses a HELLO");
     host(p, 5, t += 1);
     CHECK(!Pmr171Cat_KeyedOn(0, 0), "a PTT off unread behind them ends it");
+    beside_open(t += 1000);
+    for (int i = 0; i < 5; i++) (void)Ft817Cat_AddDataOn(ptt_on[i], (uint8_t)CAT_IF_RS232, t);
+    CHECK(!Pmr171Cat_KeyedOn(0, 0) && Ft817Cat_KeyedNext((uint8_t)CAT_IF_RS232), "a PTT on unread from the serial port isn't USB's");
     /* a cut FT-817 command in a session is dropped after 300 ms, as the driver does: a stop with other parameters */
     for (int late = 0; late < 2; late++) {
         beside_open(t += 1000);
@@ -1229,6 +1238,38 @@ static void review_6(void)
         loop1(t);
         CHECK(ports[0].ctl.ptt == !late, "a stop %s 300 ms behind a cut command (%d)", late ? "over" : "within", ports[0].ctl.ptt);
     }
+    /* half a frame of ours or KISS's, then a stop: the frame's until 500 ms of quiet or bytes lost end it, as the decoders have it */
+    for (int k = 0; k < 2; k++)
+        for (int way = 0; way < 3; way++) {     /* 499 ms on, 500 ms on, 1 ms on behind a gap */
+            static const uint8_t half[2][4] = { { 0xC3, 0x5A, 0x40, 0x00 }, { 0xC0, 0x00, 'a', 'b' } };
+            beside_open(t += 1000);
+            host(hello, hn, t);
+            loop1(t);
+            ports[0].ctl.ptt = true;
+            host(half[k], 4, t += 1);
+            loop1(t);
+            if (way == 2) Q.gap[Q.head >> 3] |= (uint8_t)(1u << (Q.head & 7u));
+            host(ptt_off, 5, t += way == 0 ? 499 : way == 1 ? 500 : 1);
+            loop1(t);
+            CHECK(ports[0].ctl.ptt == (way == 0), "a stop behind half a frame (%d, %d)", k, way);
+        }
+    beside_open(t += 1000);
+    host(hello, hn, t);
+    loop1(t);
+    ports[0].ctl.ptt = true;
+    host((const uint8_t[]){ 9, 0, 1, 0, 0, 0, 0x88 }, 7, t += 1);
+    loop1(t);
+    CHECK(ports[0].ctl.ptt, "four zeros in all, three before the 88, and no command's end: no stop");
+    /* a stop from before a new configuration isn't read, as nothing from before it is */
+    beside_open(t += 1000);
+    host(hello, hn, t);
+    loop1(t);
+    host(ptt_off, 5, t += 1);
+    usbq_new(&opq);
+    tx_offs = 0;
+    usb_pass(t += 1);
+    CHECK(tx_offs == 0, "a stop from before a new configuration");
+    usbq_reset(&opq, &opq_io);
     /* a stop on USB leaves Bluetooth's key-up, and the serial port's */
     beside_open(t += 1000);
     host(hello, hn, t);
