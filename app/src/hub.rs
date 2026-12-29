@@ -1359,7 +1359,13 @@ impl Inner {
                     self.access = LISTEN;
                     self.streams.clear();
                     self.changed.clear();
-                    self.listens.clear(); // the radio's session starts over, with every stream off
+                    // The radio's session starts over, with every stream off. A paired device didn't ask for that: it
+                    // listens on, as its other streams do (`watch_again`).
+                    let clients = &self.clients;
+                    self.listens.retain(|id, asked| {
+                        *asked = None;
+                        clients.get(id).map_or(false, |c| c.grant.is_some())
+                    });
                     self.sound = Sound::Off;
                 }
                 if ty == t::SUBSCRIBE {
@@ -1445,6 +1451,9 @@ impl Inner {
                 self.access = f.payload.get(10).copied().unwrap_or(LISTEN);
                 self.ack = Some(f.payload.clone());
                 self.watch_again(None);
+                if !self.listens.is_empty() && self.sound == Sound::Off {
+                    self.hub_send(t::SUBSCRIBE, &[STREAM_AUDIO, 1, 0, 0]);
+                }
                 // a new session: what the radio told before it, and its pushes, are over
                 self.self_send.clear();
                 self.unknown = STARTS_TX.iter().copied().collect();

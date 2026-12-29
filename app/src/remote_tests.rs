@@ -980,6 +980,64 @@ fn the_radios_sound_goes_to_who_asked_and_ends_with_it() {
     assert_eq!(sounds(&mut d, Duration::from_millis(100)).0.len(), 0);
 }
 
+/// A page that opens at home starts the radio's session anew. The device didn't ask for that: its sound goes on.
+#[test]
+fn a_new_session_at_home_leaves_a_devices_sound_on() {
+    let subs = |d: &Desk| -> Vec<Vec<u8>> { std::mem::take(&mut lock(&d.radio).seen).into_iter().filter(|(_, f)| f.ty == t::SUBSCRIBE).map(|(_, f)| f.payload).collect() };
+    let d = Desk::new();
+    let heard = |d: &Desk| {
+        lock(&d.dev.1).clear();
+        d.push(t::AUDIO, &[1, 0, 2, 0, 0]);
+        Desk::last(&d.dev.1, t::AUDIO).is_some()
+    };
+    d.dev(t::SUBSCRIBE, &[5, 1, 0, 0]);
+    d.serve();
+    assert!(heard(&d));
+    subs(&d);
+    d.page(t::HELLO, &[1, 6, 0, 4, 0]);
+    d.serve();
+    assert_eq!(subs(&d), vec![vec![5, 1, 0, 0]], "asked for again, once");
+    assert!(heard(&d));
+    d.dev(t::SUBSCRIBE, &[5, 0, 0, 0]);
+    d.serve();
+    subs(&d);
+    d.page(t::HELLO, &[1, 6, 0, 4, 0]);
+    d.serve();
+    assert!(subs(&d).is_empty() && !heard(&d), "nobody listens: nothing is asked");
+}
+
+/// A device that turns its sound on and off without end costs the radio's link no more than its other questions do; and
+/// better sound is its own.
+#[test]
+fn asking_for_sound_again_and_again_is_slowed() {
+    let rig = Rig::new();
+    let s = rig.server();
+    let mut d = paired(&s, Level::Listen);
+    let t0 = Instant::now();
+    for i in 0..60u8 {
+        d.tx(t::SUBSCRIBE, &[5, i % 2, 0, 0]);
+    }
+    assert!(soon(|| rig.count(t::SUBSCRIBE, Some(5)) >= 25));
+    std::thread::sleep(Duration::from_millis(500).saturating_sub(t0.elapsed()));
+    let n = rig.count(t::SUBSCRIBE, Some(5));
+    assert!(n <= 30 + 10 * t0.elapsed().as_secs() as usize, "{n} at once");
+    let mut size = |better: u8| {
+        d.tx(t::SUBSCRIBE, &[5, 0, 0, 0]);
+        d.tx(t::SUBSCRIBE, &[5, 1, better, 0]);
+        std::thread::sleep(Duration::from_millis(9000 * u64::from(better == 0) + 1000));
+        sounds(&mut d, Duration::from_millis(100));
+        std::thread::scope(|sc| {
+            sc.spawn(|| (0..50).for_each(|i| {
+                rig.hub.from_radio(&audio(i));
+                std::thread::sleep(Duration::from_millis(5));
+            }));
+            sounds(&mut d, Duration::from_millis(1000)).1
+        })
+    };
+    let (normal, better) = (size(0), size(1));
+    assert!(normal > 1000 && better > normal * 3 / 2, "{normal} and {better} bytes");
+}
+
 /// There is no way for sound toward the radio: neither as the link's own frame (refused above) nor as the line's message.
 #[test]
 fn a_device_that_sends_sound_is_dropped() {
