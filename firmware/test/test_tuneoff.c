@@ -716,6 +716,16 @@ static void sweep_tuner(void)
         as_before(name[how], true);
         CHECK(tn.slot == slot && pmr171_tuner_on == 1 && !memcmp(mem, tn.mem, sizeof mem) && ups == (early ? 0u : 1u), "the match, its slot and the memory as before");
     }
+    /* the sweep's wait stands from its start, before the tuner's tick has run; no relay moves under a TX that came up half way */
+    match_in(); (void)Pmr171SwrSweep_Start(7000000u, 7200000u, false);
+    CHECK(coils == match_pat && rly_quiet() && Pmr171Tuner_SweepWait(), "the match still in line: the key-up waits");
+    for (int i = 0; i < 6; i++) pass();
+    mic = true; ts.txrx_mode = TRX_MODE_TX;
+    { const uint32_t was = coils;
+      for (int i = 0; i < 30; i++) pass();
+      CHECK(coils == was && was != match_pat && was != tn.lay->bypass && pulses_keyed == 0u && w->stop == SWS_STOP_PTT, "a TX half way out: no relay moves in it"); }
+    mic = false; ts.txrx_mode = TRX_MODE_RX;
+    as_before("a TX half way out", true);
     /* the tuner off or with no match: nothing moves, nothing waits */
     match_in(); (void)Pmr171Tuner_Key(0); for (int i = 0; i < 80; i++) pass();
     { const uint32_t p = rly.pulses;
@@ -766,7 +776,9 @@ static void sweep_tuner(void)
         if (k < 2) { UNTIL(ts.tune, 200u); UNTIL(!Pmr171SwrSweep_Running(), 3000u); }
         else pass();
         pulse_fail = k ? 1000u : TUN_RLY_TRIES;
-        for (int i = 0; i < 300 && (k == 2 ? Pmr171SwrSweep_Running() : 1); i++) pass();
+        int n = 0;
+        for (; n < 300 && (k == 2 ? Pmr171SwrSweep_Running() : 1); n++) pass();
+        CHECK(k < 2 || n < 100, "relays given up: refused by the key-up check at once, not after the longest wait");
         for (int i = 0; i < 60; i++) pass();
         char t[96];
         snprintf(t, sizeof t, "a failed relay, %d: icon %d, %s", k, Pmr171Tuner_Icon(), Pmr171Tuner_StatusText());
