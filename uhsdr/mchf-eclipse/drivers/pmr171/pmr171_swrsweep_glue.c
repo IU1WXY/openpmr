@@ -285,10 +285,7 @@ const char *Pmr171SwrSweep_EndText(void)
         return NULL;
     switch (sw.stop) {
     case SWS_STOP_NONE:    return NULL;
-    case SWS_STOP_DONE:
-        if (sws_flat(&sw)) return SWS_FLAT_TEXT;
-        sws_verdict(&sw, (ts.vswr_protection_threshold < TXPR_SWR_MIN ? TXPR_SWR_MIN : ts.vswr_protection_threshold) * 100u, t, sizeof t);   /* sweep-fix-2: the user's SWR limit */
-        return t[0] ? t : sws_stop_text(sw.stop);
+    case SWS_STOP_DONE:    return sws_flat(&sw) ? SWS_FLAT_TEXT : sws_stop_text(sw.stop);
     case SWS_STOP_KEY:     return "Sweep stopped";
     case SWS_STOP_POLICY:  return txr_text(spur_off ? TXR_SPUR : txr_from_txp(sw.refused));
     case SWS_STOP_PROTECT: return txr_text(txr_from_txpr(sw.tripped));

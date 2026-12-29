@@ -415,29 +415,6 @@ const char *sws_stop_text(sws_stop_t r)
     return (unsigned)r < SWS_STOP_COUNT ? t[r] : "?";
 }
 
-void sws_verdict(const sws_t *s, unsigned limit_x100, char *t, size_t n)
-{
-    if (n) t[0] = 0;
-    if (s->stop != SWS_STOP_DONE || s->best_swr == SWS_UNREAD || sws_flat(s)) return;
-    if (s->best_swr >= SWS_OVER10) { snprintf(t, n, "Tune first: SWR over 10 everywhere"); return; }
-    if (s->best_swr > limit_x100)
-    {
-        const unsigned v = (s->best_swr + 9u) / 10u;                /* rounded up: never as good as the limit */
-        const uint32_t khz = (sws_freq(s, s->best_idx) + 500u) / 1000u;
-        snprintf(t, n, "Tune first: lowest %u.%u at %lu.%03lu", v / 10u, v % 10u, (unsigned long)(khz / 1000u), (unsigned long)(khz % 1000u));
-        return;
-    }
-    unsigned a = s->best_idx, b = a;
-    while (a > 0u && s->swr[a - 1u] != SWS_UNREAD && s->swr[a - 1u] <= limit_x100) a--;
-    while (b + 1u < s->cfg.points && s->swr[b + 1u] != SWS_UNREAD && s->swr[b + 1u] <= limit_x100) b++;
-    const uint32_t lo = (sws_freq(s, (uint16_t)a) + 999u) / 1000u, hi = sws_freq(s, (uint16_t)b) / 1000u;   /* inward */
-    if (hi <= lo)
-        snprintf(t, n, "Good to transmit: near %lu.%03lu", (unsigned long)(lo / 1000u), (unsigned long)(lo % 1000u));
-    else
-        snprintf(t, n, "Good to transmit: %lu.%03lu to %lu.%03lu", (unsigned long)(lo / 1000u), (unsigned long)(lo % 1000u),
-                 (unsigned long)(hi / 1000u), (unsigned long)(hi % 1000u));
-}
-
 void sws_swr_end(const sws_t *s, char *t, size_t n)
 {
     const uint32_t hz = sws_freq(s, s->idx);

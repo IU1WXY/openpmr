@@ -798,8 +798,9 @@ static void t_vu70(void)
         }
         nev = 0, wait_ms = 0;
         CHECK(Pmr171TxCarrier_Move(to) == 0 && txc_vuf.f == (k == 2u ? had : FIRST_70(to)) && ts.tx_power_factor == txc_vuf_out(txc_vuf.f, txc_vuf_amp), "case %u: %f after %f", k, (double)txc_vuf.f, (double)had);
-        /* vu-watts: the factor down, two sound blocks (2 of 1500 a second), then the first write of the new frequency */
-        CHECK(k == 2u ? wait_ms == 0u : wait_ms * 1500u >= 2000u && wait_ev == 0u && wait_f == ts.tx_power_factor && nev > 2u && bk_hz() == to + if_hz, "case %u: %u ms after %u writes, at %f", k, (unsigned)wait_ms, wait_ev, (double)wait_f);
+        /* vu-watts: the factor down, two sound blocks (2 of 1500 a second), then the first write of the new frequency. sweep-fix: every
+         * keyed move, near or far, is at no drive at all by then; the lowered factor is checked above */
+        CHECK(wait_ms * 1500u >= 2000u && wait_ev == 0u && wait_f == 0.0f && nev > 2u && bk_hz() == to + if_hz, "case %u: %u ms after %u writes, at %f", k, (unsigned)wait_ms, wait_ev, (double)wait_f);
         CHECK(txc_read_hz == (k == 2u ? 440600000u : to), "case %u: the place read: %u", k, (unsigned)txc_read_hz);
         const float now = txc_vuf.f;
         CHECK(Pmr171TxCarrier_Move(to + 400000u) == 0 && txc_vuf.f == now, "case %u: near where it started over", k);

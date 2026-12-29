@@ -1023,7 +1023,7 @@ static void test_flat(void)
 }
 
 /* sweep-fix-2: SWR over 10 over most of a band, the dip near the top: the whole band read, nothing over the scale unread, the trip
- * asked off all the way over the lowest step, and what is said of it */
+ * asked off all the way over the lowest step */
 static sws_t high_run(float over_fwd, float over_rev, float dip_rev, unsigned dip, _Bool *scan_all)
 {
     port_ctx_t pc = { 0 };
@@ -1051,35 +1051,18 @@ static sws_t high_run(float over_fwd, float over_rev, float dip_rev, unsigned di
 static void test_high(void)
 {
     _Bool scan;
-    char t[48];
     static const float f[][2] = { { 0.4f, 0.4f }, { 0.4f, 0.6f }, { 0.4f, 0.33f }, { 0.05f, 0.4f } };   /* the last: forward all but gone */
     for (unsigned i = 0; i < 4u; i++) {
         sws_t s = high_run(f[i][0], f[i][1], 0.02f, 20u, &scan);
         unsigned over = 0, unread = 0;
         for (unsigned k = 0; k < 25u; k++) over += s.swr[k] >= SWS_OVER10, unread += s.swr[k] == SWS_UNREAD;
-        CHECK(s.stop == SWS_STOP_DONE && over == 20u && unread == 0u && scan && s.rise >= 1u && s.best_idx == 20u, "high %u: stop %d, %u over 10, %u unread, best at %u", i, s.stop, over, unread, s.best_idx);
-        sws_verdict(&s, 300u, t, sizeof t);     /* points 18 to 22 are 3.00 or less: 7.225 to 7.275 */
-        CHECK(!strcmp(t, "Good to transmit: 7.225 to 7.275"), "says %s", t);
-        sws_verdict(&s, 200u, t, sizeof t);
-        CHECK(!strcmp(t, "Good to transmit: near 7.250"), "says %s", t);
-        s.swr[20] = 201u; s.best_swr = 201u;
-        sws_verdict(&s, 200u, t, sizeof t);
-        CHECK(!strcmp(t, "Tune first: lowest 2.1 at 7.250"), "says %s", t);
-        s.stop = SWS_STOP_KEY;
-        sws_verdict(&s, 200u, t, sizeof t);
-        CHECK(t[0] == 0, "a sweep cut off says nothing of the band: %s", t);
+        CHECK(s.stop == SWS_STOP_DONE && over == 20u && unread == 0u && scan && s.rise == 1u && s.best_idx == 20u, "high %u: stop %d, %u over 10, %u unread, best at %u", i, s.stop, over, unread, s.best_idx);
     }
     sws_t s = high_run(0.4f, 0.4f, 0.0f, 99u, &scan);
-    sws_verdict(&s, 300u, t, sizeof t);
-    CHECK(s.stop == SWS_STOP_DONE && s.best_swr == SWS_SWR_INF && !sws_none_read(&s) && !strcmp(t, "Tune first: SWR over 10 everywhere"), "all of it back everywhere: %s", t);
+    CHECK(s.stop == SWS_STOP_DONE && s.best_swr == SWS_SWR_INF && !sws_none_read(&s) && !sws_flat(&s), "all of it back everywhere: read, over 10");
     s = high_run(0.05f, 0.03f, 0.0f, 99u, &scan);
-    sws_verdict(&s, 300u, t, sizeof t);
-    CHECK(s.stop == SWS_STOP_DONE && sws_none_read(&s) && t[0] == 0 && s.rise == 3u, "no power either way: unread, not over 10");
+    CHECK(s.stop == SWS_STOP_DONE && sws_none_read(&s) && s.rise == 3u, "no power either way: unread, not over 10");
     CHECK(sws_swr_x100(NAN, 1.0f, 0.2f) == SWS_UNREAD && sws_swr_x100(0.1f, NAN, 0.2f) == SWS_UNREAD, "a failed reading is unread");
-    s = high_run(0.4f, 0.01f, 0.01f, 99u, &scan);     /* the longest words */
-    s.cfg.lo_hz = 28000950u, s.cfg.hi_hz = 29699050u;
-    sws_verdict(&s, 300u, t, sizeof t);
-    CHECK(!strcmp(t, "Good to transmit: 28.001 to 29.699") && strlen(t) <= 37u, "says %s", t);
     CHECK(strlen(sws_stop_text(SWS_STOP_LONG)) + strlen(": sweep ended") <= 37u, "the line fits");
 }
 

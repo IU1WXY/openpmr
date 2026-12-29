@@ -172,7 +172,6 @@ static bool began;                   /* a tune began: its relays go to bypass fi
 static unsigned over_n;              /* results in a row over 10:1 over the sweep's lowest step (test_tune_glue has the real rule) */
 static void pass(void)
 {
-    ts.vswr_protection_threshold = 3;
     now_ms += 10u;
     if (ts.tx_stop_req || ts.ptt_req) RadioManagement_HandlePttOnOff();
     Pmr171PttStop_Tick(now_ms);
@@ -447,7 +446,7 @@ static void sweep_swr(void)
         char t[96], s[40];
         snprintf(t, sizeof t, "SWR 99 from point 12, step %u: stop %d after %u passes", PMR171_POWER_STEPS - top_level, (int)w->stop, n);
         CHECK(w->stop == (!live ? SWS_STOP_DONE : up ? SWS_STOP_SWR : SWS_STOP_KEY) && (w->best_swr == 150u || (live && !up)), t);
-        if (!live) CHECK(w->swr[11] == 150u && w->swr[13] >= SWS_OVER10 && w->swr[24] >= SWS_OVER10 && !strncmp(Pmr171SwrSweep_EndText(), "Good to transmit: 7.001 to 7.0", 30), "the whole band read, over 10 from point 12 on");
+        if (!live) CHECK(w->swr[11] == 150u && w->swr[13] >= SWS_OVER10 && w->swr[24] >= SWS_OVER10 && !strcmp(Pmr171SwrSweep_EndText(), "Sweep done"), "the whole band read, over 10 from point 12 on");
         CHECK(!Pmr171SwrSweep_Scan(), "the trip is back");
         if (up && live) {
             CHECK(n <= 27u && Pmr171SwrSweep_TakeChanged(), "within 26 results, the screen told");
@@ -476,7 +475,7 @@ static void sweep_ends(void)
         { MIC,          SWS_STOP_PTT,     "Stopped by PTT: sweep ended" },
         { MENU,         SWS_STOP_KEY,     "Sweep stopped" },
         { NOTHING, SWS_STOP_NO_READ, "No meter reading: sweep ended" },   /* sweep-power-6: live, 0 W */
-        { WHOLE,        SWS_STOP_DONE,    "Good to transmit: 7.001 to 7.199" },   /* sweep-fix-2: SWR 1.5, the limit 3 */
+        { WHOLE,        SWS_STOP_DONE,    "Sweep done" },
     };
     for (unsigned i = 0; i < sizeof c / sizeof c[0]; i++) {
         const int how = c[i].how;
@@ -493,7 +492,11 @@ static void sweep_ends(void)
         CHECK(!Pmr171SwrSweep_EndText() == !!sws_running(w), "no end while it runs");
         if (how == LOCKED_LATER) refuse_every = true;
         if (how == HOT) latched = TXPR_HIGH_TEMP;
-        if (how == DROPPED) ts.tune = RadioManagement_Tune(false);
+        if (how == DROPPED) {
+            CHECK(Pmr171SwrSweep_Scan(), "keyed: no SWR trip at the lowest step");
+            ts.tune = RadioManagement_Tune(false);
+            CHECK(!Pmr171SwrSweep_Scan(), "the trip is back with the carrier gone, before the sweep's next tick");
+        }
         if (how == MIC) mic = true;
         if (how == MENU) (void)Pmr171SwrSweep_Start(7000000u, 7200000u, false);
         unsigned n = 0;
@@ -540,7 +543,7 @@ static void sweep_10_6(void)
             snprintf(t, sizeof t, "%s, row %s: stop %d, \"%s\", step %u of %u", i ? "6 m" : "10 m", off_row ? "off in it" : "on",
                      (int)w->stop, end ? end : "(none)", PMR171_POWER_STEPS - top_level, top);
             CHECK(w->stop == (off_row ? SWS_STOP_POLICY : SWS_STOP_DONE) && end
-                  && !strcmp(end, off_row ? "TX off: stray signals, 10/6/2 m" : !given ? "Sweep done" : i ? "Good to transmit: 50.001 to 53.999" : "Good to transmit: 28.001 to 29.699"), t);
+                  && !strcmp(end, off_row ? "TX off: stray signals, 10/6/2 m" : "Sweep done"), t);
             CHECK((given ? PMR171_POWER_STEPS - top_level > 1u && PMR171_POWER_STEPS - top_level <= top : top_level == 29u) && ups == 1u && (off_row || (w->best_swr == 150u) == !!given), t);
             spur_row = 1;
             tn.lay = real;
