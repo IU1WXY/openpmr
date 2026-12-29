@@ -10,14 +10,14 @@
 | `steady`: both routers keep a port and drop strangers | 1 of 1 | 5.4 |
 | `again`: three calls in a row | 3 of 3 | 5.4, 3.5, 3.4 |
 | `steady-open`: the home's router lets strangers' packets into its own system, the device speaks first | **20 of 20** | 7.0 to 10.7, middle 10.5 |
-| `steady-open-late`: the same, the device silent for 9 s, so the home speaks first | **20 of 20** | about 9.1 to 9.2 (first 8 read) |
+| `steady-open-late`: the same, the device silent for 9 s, so the home speaks first | **20 of 20** | 9.1 to 14.4 |
 | `again-open`: three calls behind that router | 3 of 3 | 10.4, 7.4, 8.9 |
 | `away-open`: the device's router is the open one | 1 of 1 | 5.4 |
 | `both-open`: both are | **0 of 1** | none in 40 |
 
 - **The open fault is settled** as the brief proposed: after 4 s without a line the home takes a second socket, speaks from it first, and its note names the new port. The device asks the nodes that hold the home's note every half second, so it hears of it. `both-open` still fails, with the reason reasoned and not measured: whichever end speaks first, the other's router gives its port away. How many routers do this isn't known.
 ## The security table: guard and test
-Each guard was taken out in a copy, and the named test then failed (section "Checks").
+That each test fails without its guard is **not shown yet**: the run that takes out 19 guards one at a time is written and hasn't run.
 
 | Row | Guard | Test |
 |---|---|---|
@@ -36,20 +36,23 @@ Each guard was taken out in a copy, and the named test then failed (section "Che
 | Several packets in one read | each is looked at alone | `a_buffer_of_many_packets_is_sorted` (20,000 made-up buffers) |
 
 ## Crates
-Asked for: `quinn` 0.11.12, `mainline` 8.0.1, and `tokio` and `futures-core`, which were in the lock already. `Cargo.lock` gains 26 names and its format goes from 3 to 4. Licences: MIT, Apache-2.0, BSD-3-Clause, or a choice with one of them; all fine in a GPLv3 program. No new library outside Rust. The highest Rust any new one asks for is 1.85; both crates pass `cargo check` with 1.88.0, the project's least. Windows: `cargo check` for `x86_64-pc-windows-gnu` passes for the link and the connector with stand-ins for the C compiler and cmake, so the types are right; **nothing was linked or run on Windows**. The crates' outside audits weren't looked up.
+Asked for: `quinn` 0.11.12, `mainline` 8.0.1, and `tokio` and `futures-core`, which were in the lock already. `Cargo.lock` gains 26 packages and its format goes from 3 to 4. Licences: MIT, Apache-2.0, BSD-3-Clause, or a choice with one of them; all fine in a GPLv3 program. No new library outside Rust. The highest Rust any new one asks for is 1.85; both crates pass `cargo check` with 1.88.0, the project's least. Windows: `cargo check` for `x86_64-pc-windows-gnu` passes for the link and the connector with stand-ins for the C compiler and cmake, so the types are right; **nothing was linked or run on Windows**. The crates' outside audits weren't looked up.
 
-SIZES
+The sizes of the two programs with and without the crates are **not known yet**: the builds were stopped for a merge check.
 ## Checks
-CHECKS
+- The crate's tests of this road: 23 passed, 0 failed, 1 ignored (the lab's program), on the working tree before the lab's trace, the slower walks and the device's watch on the home's note went in. **They have not run on a commit**, nor have the link's other tests or the connector's since the change in `remote.rs`.
+- The lab's runs above are from the tree that became 2a5fe4630, but for `off`, `stray` and `steady`, which ran just before its last change (the watch on the home's note).
+- `cargo check` with 1.88.0 and for Windows: on the tree before `remote-link` was merged in.
+- **The merge of `remote-link` at 7b7af60b8 has not been compiled.** 3 files in conflict (`Cargo.lock`, `link/Cargo.toml`, `remote.rs`), both sides kept. A line from away is never "near" (`serve`), and takes the door that no code opens.
 ## Choices to look at
 - **A socket for each device,** not one for all: another device's packets aren't let in at it, and a removed one's port goes with it. The cost is one more port in use for each ticked device.
 - The question reads a fourth mark, `3:seqi`: some nodes send an old note though asked for a newer one, and would ring every time.
 - QUIC ends after 50 s of silence, with a word every 15 s. "2 s without a packet means broken" belongs to taking the line over, so it is left for the second half.
 - Notes go out and are found by the library alone. That is one more walk than the design's own `put`; how long it takes in the real network is not known, the lab's nodes all answer at once.
-- `remote.rs`: 4 things opened to the crate, `Server::from_away`, `Seat.away` and its two checks, and the start of the home's end, which does nothing while `FAR` is false. If saving the key's file or the book fails there, sharing goes on without this road, and nothing says so yet.
+- `remote.rs`: `provider`, `Pin`, `Own::parts` and `unhex` opened to the crate, `Server::from_away`, `Seat.away` and its two checks, and the start of the home's end, which does nothing while `FAR` is false. If saving the key's file or the book fails there, sharing goes on without this road, and nothing says so yet.
 - The library sends its own node a ping at the home's outside address, to see whether strangers get in. The recorder counts that as known.
 ## Next (far-road-2, and what this half leaves)
-1. Merge `remote-link` in once the same-network rule is done, then hand each device its secret at pairing (`book::Pair::new`), the tick "May connect from away" (`Home::away`), Remove and "Cut them off" (`Home::end`), sharing off (`Home::stop`). Until then nothing fills `remote-far.json`.
+1. **First:** compile the head, run the tests of the link and the connector, a few lab rows, the 19 broken copies, and the two sizes; mend what they find and put the figures here. Then hand each device its secret at pairing (`book::Pair::new`), the tick "May connect from away" (`Home::away`), Remove and "Cut them off" (`Home::end`), sharing off (`Home::stop`). Until then nothing fills `remote-far.json`.
 2. `road.rs`: the local addresses first, then `device::call`; the words. The connector too.
 3. Tests for two false alarms, a flood in a call, a QUIC packet sent again.
 4. `both-open`; IPv6; the 2 s and taking the line over; the many ports and round a VPN once the owner has said yes.
