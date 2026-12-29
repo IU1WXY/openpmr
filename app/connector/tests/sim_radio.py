@@ -70,6 +70,7 @@ class Radio:
         self.off_first = 0                      # why it ended a link's key-up by itself: no PTT on counts until a PTT off (need_off in firmware/opctl)
         # its receive sound: what it hears, over and over; the frame it is at, the frames made, when the last one was
         self.pcm, self.at, self.made, self.made_at = beeps(), 0, 0, time.monotonic()
+        self.second = 0                         # its clock's: it pushes that row (4125) as the time goes, with nobody there
         self.starts = []                        # when each second of `pcm` began, and which it is
         self.log = []                           # (time, kind, payload) of every frame that came
 
@@ -221,6 +222,9 @@ class Radio:
             self.who = []
             if termios.tcgetattr(self.slave)[2] & termios.HUPCL:
                 self.drop("port")               # DTR fell
+        if self.open and int(now) != self.second:
+            self.second = int(now)
+            self.say(SETTING, struct.pack("<HBiiiB", 4125, 3, self.second % 60, 0, 59, 0))
         for stream, (rate, points) in list(self.streams.items()) if self.open else ():
             if not rate or now < self.due.get(stream, 0):
                 continue
