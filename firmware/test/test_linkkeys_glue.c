@@ -49,7 +49,10 @@ static void send_error(uint8_t code, uint8_t type, uint8_t seq) { rec((int)(P - 
 static int key_code(uint8_t k) { return k >= OPKEY_MODE && k <= OPKEY_RIGHT ? k - OPKEY_MODE : -1; }
 #define oproto_link_send t_link_send
 static int stop_calls[OP_PORTS], stop_n;   /* ctl-tune: tune_owner_check's calls */
-static int Pmr171Tuner_Stop(int src) { if (src >= 0 && src < OP_PORTS) stop_calls[src]++; stop_n++; return 0; }
+/* sweep-app: whatever ends a port's tune ends its SWR sweep too, right after it */
+static int tune_ends;
+static void sweep_gone(int port) { CHECK(port >= 0 && port < 2, "a port's sweep"); tune_ends--; }
+static int Pmr171Tuner_Stop(int src) { if (src >= 0) tune_ends++; if (src >= 0 && src < OP_PORTS) stop_calls[src]++; stop_n++; return 0; }
 static bool inited = true, tune_asked[OP_PORTS];   /* b11-fix: whose TUNE press it is, and that its refusal has no ERROR */
 static uint8_t tune_seq[OP_PORTS];
 static int8_t key_port;
@@ -195,6 +198,7 @@ int main(void)
     s_scan = 0;
     link_keys_poll(40u, true);
     CHECK(nsent == 3 && done(2, 14), "release of the held key: once the scan is past it");
+    CHECK(tune_ends == 0, "every end of a port's tune ended its sweep too");
     printf("%s: %s\n", __FILE__, fails ? "FAILED" : "ok");
     return fails != 0;
 }
