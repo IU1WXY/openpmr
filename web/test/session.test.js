@@ -207,17 +207,17 @@ test('an automatic reconnect refused while another program transmits: why, Stop 
   const take = cut(/\n(  const take = [\s\S]*?\n  \} \}\);)\n/), click = cut(/\n  ui\['cat-stop'\]\.onclick = (async \(\) => \{[\s\S]*?\n  \});\n/);
   const keep = cut(/\n    (ui\['cat-stop'\]\.hidden = !\(hush && heldShown\);)/);
   assert.match(app, /R\.rejoin\(\{[^}]*busy: \(\) => heldShown \}\)/);
-  const said = [], ui = { 'cat-stop': { hidden: true } }, last = { usbVendorId: 1, usbProductId: 2 }, radio = { busy: true, here: true, raw: [], stops: true };
+  const said = [], ui = { 'cat-stop': { hidden: true } }, last = { usbVendorId: 1, usbProductId: 2 }, radio = { busy: true, detail: 1, here: true, raw: [], stops: true };
   const page = new Function('R', 'O', 'ui', 'say', 'Session', 'radio', 'last', `
     let session = null, quietWhy = '', hush = true, lastPort = last, stopped = 0;
     const listPorts = () => (radio.here ? [last] : []), stopAuto = () => { stopped++; };
     async function connect(useDemo, port, opts = {}) {
       let s = null;
-      s = session = new Session({ shared: false, async open() {}, async close() {}, write(b) {
+      s = session = new Session({ shared: false, async open() {}, async close() { if (radio.closing) await radio.closing(); }, write(b) {
         if (b[0] !== 0xC3) { radio.raw.push(b.length); if (radio.stops && radio.raw.length === 2) radio.busy = false; return; }
         const f = new O.Decoder().feed(b)[0];
         if (f.type === O.T.HELLO) { const no = radio.busy; setImmediate(() => s.feed(no
-          ? O.encode(O.T.ERROR, f.seq, { code: 7, about_type: O.T.HELLO, about_seq: f.seq, detail: 1 })
+          ? O.encode(O.T.ERROR, f.seq, { code: 7, about_type: O.T.HELLO, about_seq: f.seq, detail: radio.detail })
           : O.encode(O.T.HELLO_ACK, f.seq, { major: 1, minor: 6, max_payload: 1024, model: 6, variant: 0, caps: 0, access: 0 }))); }
       } }, { name: 'node test' });
       session.on('close', () => { session = null; ${keep} });
@@ -243,6 +243,17 @@ ${take}
   assert.deepEqual([radio.raw, page.stopNext()], [[], false]);
   radio.here = true;
   await page.reconnect();
+  radio.here = false;            // pressed just as the cable goes: nor then
+  await page.click();
+  assert.deepEqual([h, page.stopNext()], [true, false]);
+  radio.here = true;
+  await page.reconnect();
+  assert.deepEqual([radio.raw, h], [[], false]);
+  radio.detail = 0;              // refused for something else: the reason and the button go
+  await page.reconnect();
+  assert.deepEqual([h, page.busy()], [true, false]);
+  radio.detail = 1;
+  await page.reconnect();
   radio.stops = false;           // a stop that doesn't end it: sent, said, and the button stays
   await page.click();
   assert.deepEqual([radio.raw, h, page.stopNext()], [[5, 9], false, false]);
@@ -251,6 +262,12 @@ ${take}
   const running = page.reconnect();   // pressed while a try runs
   await page.click();
   await running;
+  assert.deepEqual(radio.raw, [5, 9]);
+  radio.raw = []; radio.busy = true;
+  let pressed = null;            // and while a refused try closes, too late for it: the next one sends it
+  radio.closing = async () => { radio.closing = null; pressed = page.click(); };
+  await page.reconnect();
+  await pressed;
   assert.deepEqual(radio.raw, [5, 9]);
   assert.equal(await page.reconnect(), true);
   assert.deepEqual([h, page.busy(), page.session().connected], [true, false, true]);
