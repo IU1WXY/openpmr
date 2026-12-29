@@ -503,6 +503,16 @@ static void ham_tests(void)
         if (how == 6) { ts.txrx_mode = TRX_MODE_TX; ham_name(1, 0); glue_select_vfo(true); CHECK(!is_vfo_b() && sbp_side(UK_MD_SSTV) == 0 && cat_reads(1) == CAT_M_LSB); ts.txrx_mode = TRX_MODE_RX; }
         glue_select_vfo(true); CHECK(is_vfo_b() && sbp_side(UK_MD_SSTV) == (how == 6 || how == 7 || how == 9));
     }
+    /* a person's side picked after a program named B's, by the MODE key, UHSDR's SIDEBAND (the last one not looked at yet) or a tap in the
+     * app: at the program's swap the person's counts, a pick kept or the recommended side back; named after it, the program's */
+    for (int by = 0; by < 3; by++) for (int b = 0; b < 2; b++) for (int twice = 0; twice < 2; twice++) for (int after = 0; after < 2; after++) {
+        const uint8_t was = b ? DEMOD_USB : DEMOD_LSB;
+        sbp_start(UK_MD_SSTV, 14230000u); ts.band = &bands[1]; prog_vfos(); vfo[1].band[1].decod_mode = was; ham_read(); ham_name(1, b);
+        for (int k = 0; k <= twice; k++) { if (k) (void)Pmr171ModeKey_Now(); if (by < 2) sbp_flip(by, UK_MD_SSTV, !sb_now(UK_MD_SSTV)); else app_side(UK_MD_SSTV, !sb_now(UK_MD_SSTV), 1); }
+        if (after) { vfo[1].band[1].decod_mode = was; ham_read(); ham_name(1, b); }
+        glue_select_vfo(true);
+        CHECK(is_vfo_b() && sbp_side(UK_MD_SSTV) == (after ? b : !twice) && sb_mem[UK_MD_SSTV] == (twice ? 0u : 2u));
+    }
     /* the band moved and back by the program: B of that band is still the one it named */
     sbp_start(UK_MD_SSTV, 14230000u); ts.band = &bands[1]; prog_vfos(); ham_read(); ham_name(1, 1);
     prog_freq(0, 50300000u); prog_freq(0, 14230000u); glue_select_vfo(true); CHECK(sbp_side(UK_MD_SSTV) == 1);

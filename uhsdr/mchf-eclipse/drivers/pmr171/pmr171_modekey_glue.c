@@ -92,6 +92,7 @@ static void sb_hand(unsigned h, int lsb)
     uk_sb_mark(pmr171_sb_keep, sb_mem, sb_old);
     sb_auto = kept ? UK_MODES : (uint8_t)h;
     sb_auto_lsb = (uint8_t)lsb;
+    sb_oth = 0;   /* picked since a program named the other VFO's side: the pick counts there too (ProgSide puts a program's own back) */
     if (h != sb_hold || lsb != sb_hold_lsb) sb_hold = UK_MODES;   /* another side than a program's: its hold ends (ProgSide holds after this) */
 }
 
@@ -153,10 +154,12 @@ unsigned Pmr171ModeKey_Now(void)
  * dial it was set at, and held over the program's own moves */
 void Pmr171ModeKey_ProgSide(void)
 {
+    const uint8_t oth = sb_oth;   /* the side found now is the program's, no pick: what it named for the other VFO stays */
     const unsigned h = Pmr171ModeKey_Now();
     const int lsb = sb_now(h);
     if (sb_by_hand || lsb < 0)
         return;
+    sb_oth = oth;
     sb_hold = (uint8_t)h;
     sb_hold_lsb = (uint8_t)lsb;
 }
@@ -166,6 +169,7 @@ void Pmr171ModeKey_ProgSide(void)
  * program's swap instead of this VFO's */
 void Pmr171ModeKey_ProgOther(uint16_t dm, int is_new)
 {
+    (void)Pmr171ModeKey_Now();   /* the user's own flip since the last look first */
     if (!is_new && !(sb_oth == dm + 1u && sb_oth_band == ts.band->band_mode))
         return;
     sb_oth_named = dm == DEMOD_LSB || dm == DEMOD_USB;

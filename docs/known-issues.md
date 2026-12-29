@@ -69,6 +69,8 @@ With an outside tuner and plain TUNE on a supply around 12 V, set step 11 or mor
 
 **16. A power step can come back stale** in a channel that an older version saved.
 
+**15. A scan doesn't use a channel's own filter.** Until the scan ends, you hear each channel with the filter its mode last used. When the scan ends on a channel, that channel's filter comes on.
+
 ## Updating and going back
 
 **33. Going back to an older version changes settings without saying so.** To test.15 or test.14, your settings, channels and protection limits stay, a power set in watts becomes a step that gives no more than those watts, and a few settings come back on their safe choice (the radio's own tuner off, 10 m and 6 m TX off, "TX audio from" mic instead of USB I/Q, the TX timer 60 s if longer, the compressor 0 instead of OFF). To test.13 or older, you start from the settings as they were before test.14 or later moved them, so TX lock may be off again and a cleared key back. Save a backup in the app first, and check TX lock and your settings afterwards. [The install notes](install.md) say more. <!-- TX -->
