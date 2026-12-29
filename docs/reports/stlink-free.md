@@ -1,6 +1,6 @@
 # Working on the radio without the ST-Link: the last software (28 Dec 2026)
 
-Branch `stlink-free` (#488), with master 0a6b5cc3a merged in. It holds #379 (PEEK) and #384 (SCREEN_GET) and replaces both. No radio was used.
+Merged on 29 Dec 2026 as #488, with master 0a6b5cc3a merged in. It holds #379 (PEEK) and #384 (SCREEN_GET) and replaces both. It was tried on a radio, receive only.
 
 ## What was done
 - 5cef73211, fbcf20021: `dev-peek` and `screen-usb` merged onto master, 14 and 3 conflicts. Message ids 0xD3 to 0xD6 and bits 1 and 2 of the second capability word were still free. The refusal check is now layout check 9.
@@ -24,6 +24,7 @@ Branch `stlink-free` (#488), with master 0a6b5cc3a merged in. It holds #379 (PEE
 - 888a5b0df: the review's test of the two joint fixes, 49 checks.
 
 - **On a radio, 28 Dec, receive only** (a87d2d811, put on over USB): the refused places were refused, `diag` and `ts` read alike by the probe and over USB. `usbshare.py run` with `run.py diag` stopped: `run.py` asks which chip it is before every row, and those three registers (CPUID, DBGMCU_IDC, FLASH_OPTSR_CUR) weren't on the radio's list. They are now, with a test that holds `run.py`'s guard against the list. The second run (0dd65fff5) stopped a step later: `run.py` also wanted the ST-Link's own greeting and voltage. Over the share it asks for neither now, and its first line says "over the shared USB cable"; the same `symbol` and `diag` lines are a test by both ways.
+- **The whole comparison, 29 Dec 2026, 00:45 to 00:57 UTC, receive only** (the image of 0dd65fff5; no firmware file changed since): `diag`, `ts` (98 of 100 words stood still), `pmr171_nor` (1,024 of 1,024) and `pmr171_cpuload` (14 of 23) read the same by the probe, over USB and through `usbshare.py`; sectors 0, 14 and 15 have the same hashes; `txc_vul` and `pmr171_txcal` are refused, every word. The two pictures of the screen, 3 s over USB and 60 s by the probe, differ only in the clock, the S-meter, the spectrum and the waterfall.
 
 ## The next merges
 The development build stops until each new variable has its line in `tools/devpeek-secrets.txt`. After merging master in:
@@ -44,7 +45,7 @@ Without `PMR171_DEV_PEEK=1` the code isn't compiled. Layout check 9 fails any im
 | Firmware builds of f51595271 (the queue) | release, receive-only and development: rc 0, layout ok |
 
 ## Not checked
-- The firmware builds of this branch's last commit are queued. The full `test_run.py`, `test_usbctl.py` and `cargo test` were not run: the merge check does.
+- The merge check on 9776edff4 passed: the full host suite, the tool tests, `cargo test` and the release and receive-only builds.
 - The share has only met a stand-in radio. What its reads cost the radio beside a full audio stream is not known.
 - A decoder that the share lets on can answer by itself where the radio is set to (JS8's automatic replies), and VOX can key: TX lock stays on while it runs.
 
