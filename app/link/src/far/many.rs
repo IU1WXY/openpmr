@@ -115,18 +115,11 @@ fn order(named: &[u16], seed: u64) -> Vec<u16> {
 /// The device's socket that a word of the home's came to, and from where.
 pub struct Hit(pub std::net::UdpSocket, pub SocketAddrV4);
 
+/// `router`: what came of `answers_itself`, once it is known.
 /// Opens the device's sockets, as many as the system gives, each saying `word` to the home's address `to`, to the new one
 /// at once when it changes. Whichever hears the home is told; the others close when what is returned is dropped.
-pub fn open(ok: &Allowed, to: watch::Receiver<SocketAddrV4>, word: [u8; WORD], theirs: &Arc<Keys>, tell: mpsc::Sender<Hit>, router: &Arc<watch::Sender<Option<bool>>>) -> JoinSet<()> {
+pub fn open(ok: &Allowed, to: watch::Receiver<SocketAddrV4>, word: [u8; WORD], theirs: &Arc<Keys>, tell: mpsc::Sender<Hit>, router: &watch::Sender<Option<bool>>) -> JoinSet<()> {
     let mut all = JoinSet::new();
-    {
-        let (ok, home, router) = (ok.clone(), *to.borrow(), router.clone());
-        all.spawn(async move {
-            let yes = answers_itself(&ok, home, &word).await;
-            say!("the home's router answers itself: {yes}");
-            router.send_replace(Some(yes));
-        });
-    }
     for i in 0..OPEN {
         let Ok(s) = super::gate::socket(ok, None).and_then(tokio::net::UdpSocket::from_std) else { break };
         let (to, theirs, tell, router) = (to.clone(), theirs.clone(), tell.clone(), router.subscribe());
@@ -147,7 +140,7 @@ pub fn open(ok: &Allowed, to: watch::Receiver<SocketAddrV4>, word: [u8; WORD], t
 /// its own system, and there one that comes before the home has spoken to its sender takes the port: from then on the
 /// home's words leave by another, also those to everybody else, and the device's routers drop them. Asked from a socket of
 /// its own, for a second at the most.
-async fn answers_itself(ok: &Allowed, home: SocketAddrV4, word: &[u8]) -> bool {
+pub async fn answers_itself(ok: &Allowed, home: SocketAddrV4, word: &[u8]) -> bool {
     let Ok(s) = super::gate::socket(ok, None).and_then(tokio::net::UdpSocket::from_std) else { return false };
     if s.connect(home).await.is_err() {
         return false;

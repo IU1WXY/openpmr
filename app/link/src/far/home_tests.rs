@@ -198,19 +198,41 @@ fn the_old_line_is_gone_before_the_new_one_carries_anything() {
     assert_eq!(*lock(&left), [1, 1]);
 }
 
-/// A call that read the home's note and ended before it had a line: the next one knows where the home is all the same.
+/// A call that read the home's note and ended before it had a line: the next one gets the same note again.
 #[test]
 fn a_note_read_by_a_call_that_ended_still_counts() {
     let t = two(echo(), true);
-    drop(t.call().unwrap());
-    let mut b = Book::load(&t.d.0, HOMES).unwrap();
-    let heard = t.pair().heard;
-    assert!(heard > 0);
-    // as after such a call: the number is kept, and no line has shown a place. The home has nothing new to say
-    b.set(&t.pin, |p| (p.last, p.last_s) = (None, 0)).unwrap();
+    let known = Book::load(&t.d.0, HOMES).unwrap().known().to_vec();
+    let public = Keys::of(&t.pair().secret, Side::Home).public();
+    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    rt.block_on(async {
+        let l = Lookup::start(&for_a_test(), &known).await.unwrap();
+        let t0 = Instant::now();
+        let n = loop {
+            if let Some((n, _)) = l.latest(&public, 0).await {
+                break n;
+            }
+            assert!(t0.elapsed() < Duration::from_secs(20));
+            tokio::time::sleep(Duration::from_millis(300)).await;
+        };
+        assert!(l.newer(&public, n).await.is_none());
+        assert_eq!(l.latest(&public, n).await.map(|x| x.0), Some(n));
+        assert!(l.latest(&public, n + 1).await.is_none(), "an older one never");
+    });
+}
+
+/// A line, and the home's end of it. The home has it only once the device has said something.
+fn both(t: &Two, at: &Mutex<Vec<TcpStream>>) -> (device::Line, TcpStream) {
     let mut l = t.call().unwrap();
-    assert!(says(&mut l, b"again"));
-    assert_eq!(t.pair().heard, heard);
+    l.tcp.as_mut().unwrap().write_all(b"hello").unwrap();
+    let t0 = Instant::now();
+    loop {
+        if let Some(x) = lock(at).pop() {
+            return (l, x);
+        }
+        assert!(t0.elapsed() < Duration::from_secs(5));
+        std::thread::sleep(Duration::from_millis(5));
+    }
 }
 
 #[test]
@@ -218,16 +240,7 @@ fn the_app_closes_and_its_last_word_gets_out() {
     let at: Arc<Mutex<Vec<TcpStream>>> = Arc::default();
     let a = at.clone();
     let mut t = two(Arc::new(move |tcp, _| lock(&a).push(tcp)), true);
-    let mut l = t.call().unwrap();
-    // the home hands its end over a moment after the device has its own
-    let t0 = Instant::now();
-    let mut link = loop {
-        if let Some(l) = lock(&at).pop() {
-            break l;
-        }
-        assert!(t0.elapsed() < Duration::from_secs(5));
-        std::thread::sleep(Duration::from_millis(5));
-    };
+    let (mut l, mut link) = both(&t, &at);
     // the link's last word and its end, and the app closes in the same moment
     link.write_all(b"closing").unwrap();
     drop(link);
@@ -245,13 +258,14 @@ fn a_link_that_never_ends_doesnt_hold_the_app_open() {
     let at: Arc<Mutex<Vec<TcpStream>>> = Arc::default();
     let a = at.clone();
     let mut t = two(Arc::new(move |tcp, _| lock(&a).push(tcp)), true);
-    let _l = t.call().unwrap();
+    let _both = both(&t, &at);
     let t0 = Instant::now();
     t.home = None;
     assert!(t0.elapsed() < LAST + Duration::from_millis(500));
     // sharing off waits for nothing
     let mut t = two(echo(), true);
-    let _l = t.call().unwrap();
+    let mut l = t.call().unwrap();
+    assert!(says(&mut l, b"on"));
     let t0 = Instant::now();
     t.home.as_mut().unwrap().stop(Some(Say::Off));
     assert!(t0.elapsed() < Duration::from_millis(400));

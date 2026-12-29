@@ -392,6 +392,12 @@ async fn find(ok: &Allowed, mut book: Book, pin: &str, own: &Own, (wait, many): 
                 let changes = left.as_ref().map_or(false, |w| !w.kept);
                 if many && socks.is_none() && !leaving && changes && old >= wait && !aim.borrow().ip().is_unspecified() {
                     say!("many ports to {}", *aim.borrow());
+                    let (ok2, home, word, router2) = (ok.clone(), *aim.borrow(), mine.word(number), router.clone());
+                    jobs.spawn(async move {
+                        let yes = many::answers_itself(&ok2, home, &word).await;
+                        say!("the home's router answers itself: {yes}");
+                        router2.send_replace(Some(yes));
+                    });
                     socks = Some(many::open(ok, aim.subscribe(), mine.word(number), &theirs, htx.clone(), &router));
                 }
                 // one node after the other, for the home's newer note: it may take a new port in the middle of a call

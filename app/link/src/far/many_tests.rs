@@ -95,7 +95,7 @@ fn another_call_takes_the_search_over_and_gets_no_word_more() {
     assert!(s.next(now + SEARCH).is_none());
 }
 
-fn router() -> Arc<watch::Sender<Option<bool>>> { Arc::new(watch::channel(None).0) }
+fn router() -> watch::Sender<Option<bool>> { watch::channel(None).0 }
 
 #[test]
 fn a_router_that_answers_itself_is_told_from_one_that_keeps_silent() {
