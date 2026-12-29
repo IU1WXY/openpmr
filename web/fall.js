@@ -481,6 +481,7 @@
       const O = root.Oproto, s = this.s, q = share; if (!O || !s.has || !s.has(O.Cap.AUDIO)) return;
       if (there) q.seen = now;
       if (q.mine && now - q.seen > 2) this.quiet();
+      if (s.t && s.t.far) return;   // a radio at home: its sound comes over the line only when Play asks for it (rxaudio-ui.js)
       if (!there || q.no || now - q.came < 1.5 || now - q.asked < 10 || (s.ptt && s.ptt.on)) return;
       q.asked = now; q.mine = true; s.subscribe(O.Stream.AUDIO, 1, 0).then(r => { if (r && !r.rate) q.no = true; }, () => {});   // refused while a backup runs: asked again in 10 s
     }

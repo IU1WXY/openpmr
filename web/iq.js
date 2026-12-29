@@ -57,11 +57,34 @@
         if (f.format !== 1 || f.body.length !== 8 + MSG * 4) return;
         let step = this.last < 0 ? 1 : (f.counter - this.last) & 0xFFFF; if (!step) return;
         if (step > SLOTS) { this.reset(); step = 1; }
-        this.last = f.counter; let m = this.end / MSG; for (; step > 1; step--, m++) this.got[m % SLOTS] = 0;
+        this.last = f.counter; let m = this.end / MSG; const hole = m > 0 ? step - 1 : 0; for (; step > 1; step--, m++) { this.got[m % SLOTS] = 0; this.centre[m % SLOTS] = f.centre_hz; }
         const s = m % SLOTS, o = s * MSG * 2; this.bytes.set(f.body.subarray(8), o * 2); for (let b = 0; b < 7; b++) this.shift[s * 7 + b] = Math.min(8, f.body[b]);
-        this.centre[s] = f.centre_hz; this.got[s] = 1; this.end = (m + 1) * MSG;
+        this.centre[s] = f.centre_hz; this.got[s] = 1; this.end = (m + 1) * MSG; if (hole) this.mend(m - hole, hole);
         let r = 0, i = 0; for (let b = 0; b < 7; b++) { const k = 1 / 32768 / (1 << this.shift[s * 7 + b]); let x = 0, y = 0; for (let j = o + b * 64, e = j + 64; j < e; j += 2) { x += this.raw[j]; y += this.raw[j + 1]; } r += x * k; i += y * k; }
         const k = this.end > 24000 ? 0.012 : 0.1; this.dcr += (r / MSG - this.dcr) * k; this.dci += (i / MSG - this.dci) * k;   // the oscillator's own line, in the middle
+      }
+      /* Messages lost, few of them (the radio's main loop was held, or the computer read late): cut off short, a strong signal
+       * would light the whole line. What was heard on both sides goes on into the hole (Burg's linear prediction), over all of
+       * it up to 4 messages, 19 ms; from a longer one 3 at each end, dying away, and the rest stays empty. */
+      mend(m, hole) {
+        const whole = hole <= 4, L = (whole ? hole : 3) * MSG, on = this.ahead(m - 1, -1, L), back = this.ahead(m + hole, 1, L), low = Math.min(this.shift[(m - 1) % SLOTS * 7 + 6], this.shift[(m + hole) % SLOTS * 7]), sh = Math.max(0, low - 1), k = 32768 * (1 << sh);
+        const put = (i, x, y) => { const s = m * MSG + i, slot = Math.floor(s / MSG) % SLOTS, off = s % MSG, o = (slot * MSG + off) * 2; this.got[slot] = 2; this.shift[slot * 7 + (off >> 5)] = sh; this.raw[o] = Math.max(-32768, Math.min(32767, Math.round((x + this.dcr) * k))); this.raw[o + 1] = Math.max(-32768, Math.min(32767, Math.round((y + this.dci) * k))); };
+        for (let i = 0; i < L; i++) {
+          const t = (i + 1) / (L + 1), w = whole ? 0.5 + 0.5 * Math.cos(Math.PI * t) : 0.42 + 0.5 * Math.cos(Math.PI * t) + 0.08 * Math.cos(2 * Math.PI * t), j = L - 1 - i;
+          if (whole) put(i, on[2 * i] * w + back[2 * j] * (1 - w), on[2 * i + 1] * w + back[2 * j + 1] * (1 - w)); else { put(i, on[2 * i] * w, on[2 * i + 1] * w); put(hole * MSG - 1 - i, back[2 * i] * w, back[2 * i + 1] * w); }
+        }
+      }
+      ahead(m, way, L) {   // L samples on from message m, the way that leads away from what was heard (way: where that lies), as I, Q
+        const P = 24, two = this.got[(m + way + SLOTS) % SLOTS] && m + way >= 0 && (m + way + 1) * MSG <= this.end, N = two ? 2 * MSG : MSG, out = new Float64Array(2 * L), x = new Float64Array(N), y = new Float64Array(N); let e = 0;
+        for (let i = 0; i < N; i++) { const s = way < 0 ? (m + 1) * MSG - N + i : m * MSG + N - 1 - i, slot = Math.floor(s / MSG) % SLOTS, off = s % MSG, o = (slot * MSG + off) * 2, k = 1 / 32768 / (1 << this.shift[slot * 7 + (off >> 5)]); x[i] = this.raw[o] * k - this.dcr; y[i] = this.raw[o + 1] * k - this.dci; e += x[i] * x[i] + y[i] * y[i]; }
+        if (!(e > 1e-20)) return out; const fx = x.slice(), fy = y.slice(), bx = x.slice(), by = y.slice(); let ax = [1], ay = [0];
+        for (let p = 1; p <= P; p++) {
+          let u = 0, v = 0, d = 0; for (let i = p; i < N; i++) { const a = fx[i], b = fy[i], c = bx[i - 1], g = by[i - 1]; u += a * c + b * g; v += b * c - a * g; d += a * a + b * b + c * c + g * g; } if (!(d > e * 1e-13)) break;
+          u *= -2 / d; v *= -2 / d; for (let i = N - 1; i >= p; i--) { const a = fx[i], b = fy[i], c = bx[i - 1], g = by[i - 1]; fx[i] = a + u * c - v * g; fy[i] = b + u * g + v * c; bx[i] = c + u * a + v * b; by[i] = g + u * b - v * a; }
+          const nx = ax.concat(0), ny = ay.concat(0); for (let i = 0; i <= p; i++) { const c = i ? ax[p - i] : 0, g = i ? -ay[p - i] : 0; nx[i] += u * c - v * g; ny[i] += u * g + v * c; } ax = nx; ay = ny;
+        }
+        const hx = Array.from(x.subarray(N - P)), hy = Array.from(y.subarray(N - P)); for (let i = 0; i < L; i++) { let u = 0, v = 0; for (let j = 1, n = hx.length; j < ax.length; j++) { u -= ax[j] * hx[n - j] - ay[j] * hy[n - j]; v -= ax[j] * hy[n - j] + ay[j] * hx[n - j]; } hx.push(u); hy.push(v); out[2 * i] = u; out[2 * i + 1] = v; }
+        return out;
       }
       /* What to draw: { key, v: lines a second, per: Hz a column, a, n: the columns (column c is from c * per to (c + 1) * per Hz), h: lines
        * of picture to work out again, flip: the axis runs down, size: samples in a look, if the page wants its own } */
@@ -137,9 +160,11 @@
         for (let i = 0; i < N; i++) { const l = (i - 1) & M, r = (i + 1) & M, x = re[i] / 2 - (re[l] + re[r]) / 4, y = im[i] / 2 - (im[l] + im[r]) / 4, p = x * x + y * y; avg[i] += (p - avg[i]) * (avg[i] ? k : 1); }
       }
       measure(at, line) {   // the whole 48 kHz, whatever is on the screen; its noise: a third of the bins are under it by 3.7 dB
-        const N = 1024, w = this.wide || (this.wide = { p: plan(N), x: new Float64Array(N), y: new Float64Array(N), re: new Float64Array(N), im: new Float64Array(N), h: new Uint16Array(256) }), { p, x, y, re, im, h } = w, s = at - N / 2, mid = this.centre[Math.floor(at / MSG) % SLOTS], row = new Float32Array(N); if (s < 0) return; this.wides.set(line, { mid, row }); this.wides.delete(line - this.rows - 4);
+        const N = 1024, w = this.wide || (this.wide = { p: plan(N), x: new Float64Array(N), y: new Float64Array(N), re: new Float64Array(N), im: new Float64Array(N), h: new Uint16Array(256) }), { p, x, y, re, im, h } = w, s = at - N / 2, mid = this.centre[Math.floor(at / MSG) % SLOTS], row = new Float32Array(N); if (s < 0) return; let made = false; for (let j = Math.floor(s / MSG); j * MSG < s + N; j++) { const g = this.got[j % SLOTS]; if (!g) return; made = made || g === 2; }   // a hole is no quiet band
+        this.wides.set(line, { mid, row }); this.wides.delete(line - this.rows - 4);
         this.mixed(s, N, mid, x, y); for (let i = 0; i < N; i++) { re[p.rev[i]] = x[i]; im[p.rev[i]] = y[i]; } fft(p, re, im); h.fill(0); let c = 0, q = 0, i = 0;
         for (let j = 0; j < N; j++) { const l = (j - 1) & 1023, r = (j + 1) & 1023, a = re[j] / 2 - (re[l] + re[r]) / 4, b = im[j] / 2 - (im[l] + im[r]) / 4, e = 10 * Math.log10((a * a + b * b) / (N * 0.375) + 1e-20); row[(j + N / 2) & 1023] = e; if (Math.abs(j - N / 2) < N * 0.05) continue; h[Math.max(0, Math.min(255, e + 200 | 0))]++; c++; }
+        if (made && this.noise !== undefined) return;   // what mend() put there has less noise than the band
         for (; i < 255 && (q += h[i]) < c * 0.35; i++); const v = i + 0.5 - 200 + 3.7; this.noise = this.noise === undefined ? v : this.noise + (v - this.noise) * (Math.abs(v - this.noise) > 8 ? 0.3 : 0.015);
       }
       // rows lines from line q, out of from (a store)

@@ -106,6 +106,25 @@ test('the audio pages with the I/Q: it is asked for first, the receive audio onl
   } finally { [g.document, g.Oproto, g.PmrIq] = kept; }
 });
 
+test('the I/Q held up for 120 ms: the picture waits, goes on a little faster and never jumps or goes back', () => {
+  const r = rig({ trace: undefined, fine: () => ({ want(f, v) { r.v = v; } }) }), at = []; let q = 0, held = false; for (let i = 0; i < 3; i++) { r.push(14e6); r.frame(); } const t0 = r.t;
+  const lines = () => { for (const end = Math.floor((r.t - t0) / 1000 * r.v.v); q <= end; q++) r.fall.lines({ key: r.v.key, q, rows: 1, a: r.v.a, n: r.v.n, from: r.v.a, till: r.v.a + r.v.n, db: new Float32Array(r.v.n).fill(-60 - q % 7), noise: [-90], peak: [-50], live: true }); };
+  for (let i = 0; i < 300; i++) { held = i >= 150 && i < 157; if (!held) lines(); r.frame(); at.push(r.fall.p); }
+  const step = r.v.v / 60, steps = at.slice(1).map((p, i) => p - at[i]); assert.ok(r.fall.f, 'the fine lines are on'); assert.ok(steps.slice(60).every(s => s >= 0 && s <= step + 2), 'steps ' + [...new Set(steps.slice(60))].join(' ') + ', ' + step + ' wanted'); assert.ok(steps.slice(200).every(s => Math.abs(s - step) <= 1), 'even again');
+});
+
+test('a radio at home over the line: no I/Q offered, none asked for, no sound either, and the 512 points are drawn', () => {
+  const O = require('../oproto.js'), IQ = require('../iq.js'), cv = canvas(300, 80), g = globalThis, kept = [g.document, g.Oproto, g.PmrIq]; Object.assign(g, { document: { getElementById: () => cv, createElement: () => canvas(1, 1), documentElement: {} }, Oproto: O, PmrIq: IQ });
+  try {
+    for (const far of [true, false]) {   // the hub at home takes the I/Q's bit out (app/link/src/hub.rs remote_caps); on the cable the same page asks
+      const on = {}, subs = [], st = { rx_hz: 14074000, mode: 1 }, s = { t: { far }, connected: true, state: st, has: () => true, has2: c => c === O.Cap2.HAND, on(k, f) { on[k] = f; return s; }, subscribe: async (...a) => { subs.push(a[0]); throw new Error('refused'); } };
+      const wf = new AudioFall('x', { look: LOOKS.night.fall, dpr: 1, ring: canvas(1, 1) }); let t = 1000; wf.fall.now = () => t; wf.fall.raf = () => 0; wf.connected(s, () => st);
+      for (let i = 0; i < 1200; i++) { t += 50; on.spectrum({ centre_hz: st.rx_hz, span_hz: 48000, floor_dbm_x10: -1300, step_x10: 5, points: Uint8Array.from({ length: 512 }, (_, k) => (k === 272 ? 150 : 30 + rnd() * 6)) }); wf.fall.tick(); }
+      assert.equal(wf.from, 'spectrum'); assert.ok(wf.fall.heard(14074000 + 1550) > 0.8, 'the signal, from the points'); assert.ok(!subs.includes(O.Stream.IQ)); assert.equal(subs.length, far ? 0 : 6, 'a minute: ' + subs);
+    }
+  } finally { [g.document, g.Oproto, g.PmrIq] = kept; }
+});
+
 test('the pages: one drawing for all, loaded before them, and no copy of the old one left', () => {
   const read = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8'), html = read('index.html'), at = f => html.indexOf('src="' + f + '"');
   for (const f of ['app.js', 'ft8-ui.js', 'js8-ui.js', 'text-ui.js', 'dash-line.js']) { assert.ok(at('look.js') > 0 && at('look.js') < at('fall.js') && at('fall.js') < at(f), f); assert.ok(read(f).includes('PmrFall') && !/createImageData/.test(read(f)), f); }

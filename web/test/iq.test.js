@@ -61,6 +61,20 @@ test('a gap in the counter is a gap in time, the same message twice is once, and
   const s = d.s; s.iq(Object.assign({}, msgs[0], { counter: 30000 })); assert.equal(s.end, MSG, 'a radio that started again: from the start');
 });
 
+test('lost frames: two beside a strong carrier leave no mark, more of them a gap and nothing else', () => {
+  const near = (px, a, b) => { let e = 0; for (let i = a; i < b; i++) e += 10 ** (px[i] / 10); return 10 * Math.log10(e / (b - a)); }, live = (msgs, v) => { const L = new Map(), mids = new Set(), s = new Sharp(l => { if (l.live) { L.set(l.q, { px: l.db.slice(), from: l.from, till: l.till, noise: l.noise[0] }); if (l.trace) mids.add(Math.round(l.trace.centre)); } }); s.view(Object.assign({ key: 1, v: 60, h: 100 }, v)); for (const m of msgs) { s.iq(m); while (s.run(1e9)); } return { L, mids }; };
+  const msgs = bodies(3, tone(9000, 0.2, 0.0001)), first = 320, q0 = Math.floor(first * MSG / FS * 60);   // 85 dB over the noise of a pixel
+  for (const span of [24000, 6000]) for (const lost of [1, 2, 4, 30]) for (const wrap of [0, 65300]) {
+    if (wrap && (span < 24000 || lost !== 2)) continue; const v = at(LO + 9000, span, 1200), all = msgs.map((m, i) => Object.assign({}, m, { counter: (i + wrap) & 0xFFFF })), A = live(all, v), B = live(all.filter((m, i) => i < first || i >= first + lost), v), name = lost + ' lost, ' + span + ' Hz: ';
+    assert.deepEqual([...B.L.keys()], [...A.L.keys()], name + 'the same lines, in their order'); assert.deepEqual([...B.mids], [...A.mids], name + 'the trace stays where it was');
+    for (const [q, b] of B.L) {
+      const a = A.L.get(q); assert.ok(b.from === a.from && b.till === a.till, name + 'line ' + q + ' as wide'); if (q > 30) assert.ok(Math.abs(b.noise - a.noise) < 1.5, name + 'line ' + q + ' told noise ' + b.noise.toFixed(1) + ', it is ' + a.noise.toFixed(1));
+      if (q < q0 - 8 || q > q0 + lost * 0.28 + 8) continue; const beside = near(b.px, 100, 540) - near(a.px, 100, 540), top = Math.max(...b.px.slice(595, 606)) - Math.max(...a.px.slice(595, 606));
+      assert.ok(beside < (lost > 4 ? 6 : 1), name + 'line ' + q + ' beside the carrier ' + beside.toFixed(1) + ' dB up'); if (lost <= 4) assert.ok(Math.abs(top) < 0.5 && beside > -5, name + 'line ' + q + ' the carrier ' + top.toFixed(1) + ' dB, beside it ' + beside.toFixed(1));
+    }
+  }
+});
+
 test('tuned: samples from another middle stay at their own frequency', () => {
   const one = bodies(1, tone(9000, 0.05)), two = bodies(1, tone(6000, 0.05), one.length, LO + 3000), d = draw([...one, ...two], at(LO + 9000, 12000, 1200));
   for (const [q, { px }] of d.lines) if (q > 5 && q < 110) assert.ok(Math.abs(px.indexOf(Math.max(...px)) - 600) <= 2, 'line ' + q + ' at ' + px.indexOf(Math.max(...px)));
