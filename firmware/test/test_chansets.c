@@ -3,6 +3,7 @@
 #include "chansets.h"
 #include "cat_proto.h"
 #include "txpolicy.h"
+#include "txp_pmr171.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -54,7 +55,7 @@ static void t_regional_agrees(void)
     const uint32_t half = txp_mode_span[TXP_MODE_FM].above_hz;
     for (uint8_t r = 1; r < TXP_REGION_COUNT; r++) {
         txp_settings_t s;
-        txp_settings_default(&s);
+        txp_pmr171_default(&s);
         CHECK(txp_set_region(&s, r) == TXP_OK && txp_set_tx_range(&s, TXP_RANGE_REGIONAL) == TXP_OK);
         const txp_plan_t *sv = &txp_services[r];
         unsigned edge_lo[16] = { 0 }, edge_hi[16] = { 0 };

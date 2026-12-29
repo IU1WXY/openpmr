@@ -11,6 +11,7 @@
 #include "cat_status.h"
 #include "channel_manager.h"
 #include "txpolicy.h"
+#include "txp_pmr171.h"
 
 static int fails;
 #define CHECK(x) do { if (!(x)) { printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #x); fails++; } } while (0)
@@ -173,7 +174,7 @@ static void k_reset(void)
     ops.set_ptt = k_ptt; ops.set_band = k_band; ops.set_level = k_level;
     ops.in_tx = k_in_tx; ops.tick = k_tick; ops.fill_status = k_status;
     cat_ctx_init(&kc, &ops, my_send);
-    txp_settings_default(&k.txp);
+    txp_pmr171_default(&k.txp);
     k.txp.tx_lock = false; k.txp.tx_range = TXP_RANGE_FILTERS;
     k.tx_hz = 14074000u;
 }

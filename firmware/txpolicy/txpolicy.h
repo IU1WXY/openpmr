@@ -4,12 +4,14 @@
  *
  * The key-up check, txp_check_tx(settings, frequency, mode, selection, &pa):
  * allowed, with the PA to key, or refused with its reason.  The order is fixed:
+ *   0. the board: its hardware bound, by model id and board variant A
+ *      (txp_bounds); a board with no bound there is refused in every TX range;
  *   1. the TX range (a setting, Filters by default): Filters and Regional need
- *      the span inside one row of the hardware bound (a const table, no
- *      setter); Wide open needs it inside TXP_WIDE_LO-TXP_WIDE_HI;
+ *      the span inside one row of that bound (a const table, no setter);
+ *      Wide open needs it inside TXP_WIDE_LO-TXP_WIDE_HI;
  *   2. the filters: in Filters and Regional, the band-pass entry and low-pass
  *      setting the switch selects for the frequency must be the ones the row
- *      was derived from (txp_hw_path); Wide open takes what the switch picks;
+ *      was derived from (txp_path_t); Wide open takes what the switch picks;
  *   3. TX lock (a setting, off by default);
  *   4. Regional only: inside one allocation of the selected region, in a mode the
  *      region's plan doesn't leave out there (txp_narrow).
@@ -106,7 +108,12 @@ typedef struct {
     _Bool    tx_lock;
     uint8_t tx_range;           /* txp_range_choice_t */
     uint8_t region;             /* txp_region_t */
+    /* Not settings: the board the check is for (firmware/rfpath/rfp_board.h's model id
+     * and variant A), which picks the hardware bound.  txp_settings_default leaves them
+     * unknown, so a caller that never names its board is refused. */
+    uint8_t model, a;
 } txp_settings_t;
+#define TXP_BOARD_UNKNOWN 0xFFu /* as RFP_BOARD_UNKNOWN */
 
 /* What the filter switch selects for a frequency (firmware/rfpath's target):
  * band-pass entry 0-12, low-pass setting 0-7 or TXP_LPF_NONE above 108 MHz,
@@ -119,11 +126,10 @@ typedef struct { uint8_t bpf_entry; uint8_t lpf; } txp_sel_t;
  * TX filters): 0-8 and 11.  9 (219-230), 10 (230-330), 12 (480-700) are not. */
 #define TXP_BPF_TIED 0x09FFu
 
-/* Per row of txp_hw_bound, same order: the entries it was derived from (bit
+/* Per row of a hardware bound, same order: the entries it was derived from (bit
  * e for entry e), its low-pass settings (bit k for setting k; 0: the relays
  * are not in the path, the selection must be TXP_LPF_NONE) and its PA. */
 typedef struct { uint16_t bpf; uint8_t lpf; uint8_t pa; } txp_path_t;
-extern const txp_path_t  txp_hw_path[];
 
 /* A frequency range in Hz, both ends inclusive. */
 typedef struct {
@@ -138,8 +144,25 @@ typedef struct {
     size_t             count;
 } txp_plan_t;
 
-/* Hardware bound: compiled in, no setter (txpolicy_plans.c). */
+/* The hardware bound of one board: count ranges with one path each.  The table is
+ * keyed by model id and board variant A, as the receive filters are, compiled in with
+ * no setter (txpolicy_plans.c). */
+typedef struct {
+    uint8_t            model;   /* model id 0-7 */
+    uint8_t            a;       /* board variant A 1-3 */
+    const txp_range_t *ranges;
+    const txp_path_t  *paths;
+    size_t             count;
+} txp_bound_t;
+extern const txp_bound_t txp_bounds[];
+extern const size_t      txp_bound_count;
+/* The bound of exactly this model and variant; NULL for any other, never another board's. */
+const txp_bound_t *txp_bound_for(uint8_t model, uint8_t a);
+
+/* The PMR-171's, variant A 2: txp_bounds' row for it.  For the tests that pin its
+ * values; the firmware asks txp_bound_for. */
 extern const txp_range_t txp_hw_bound[];
+extern const txp_path_t  txp_hw_path[];
 extern const size_t      txp_hw_bound_count;
 
 /* Region band plans, indexed by txp_region_t; entry 0 (none) is empty. */
@@ -162,7 +185,7 @@ typedef struct { uint32_t below_hz, above_hz; } txp_span_t;
 extern const txp_span_t  txp_mode_span[TXP_MODE_COUNT];
 
 void         txp_settings_default(txp_settings_t *s);
-/* the same TX lock, TX range and region: a change while keyed asks txp_check_tx again */
+/* the same TX lock, TX range, region and board: a change while keyed asks txp_check_tx again */
 _Bool        txp_settings_same(const txp_settings_t *a, const txp_settings_t *b);
 
 /* Setters: TXP_OK when applied; otherwise the settings are left unchanged and
@@ -179,7 +202,7 @@ txp_result_t txp_check(const txp_settings_t *s, uint32_t freq_hz, txp_mode_t mod
 txp_result_t txp_check_tx(const txp_settings_t *s, uint32_t freq_hz, txp_mode_t mode,
                           const txp_sel_t *sel, uint8_t *pa);
 /* The key-up check on a board: board_known 0 (firmware/rfpath/rfp_board.h found no
- * known board) refuses every key-up with TXP_REFUSED_BOARD_UNKNOWN before any other
+ * known board), or settings naming a board with no hardware bound, refuses every key-up with TXP_REFUSED_BOARD_UNKNOWN before any other
  * rule, in every TX range choice and with TX lock off; otherwise txp_check_tx. */
 txp_result_t txp_check_tx_board(int board_known, const txp_settings_t *s, uint32_t freq_hz,
                                 txp_mode_t mode, const txp_sel_t *sel, uint8_t *pa);

@@ -52,8 +52,8 @@ check([(a.decode(), b) for a, b in fwupdate.TEST_IMAGES] == rows, "pmr171/pmr171
 
 # the app's packages are built in a container that holds only what this script gives it: every file the app's own code takes in
 build = read("tools/build-app-portable.sh")
-taken = {os.path.normpath(os.path.join("app/src", x)) for f in sorted(os.listdir(os.path.join(ROOT, "app/src"))) if f.endswith(".rs") and not f.endswith("_tests.rs")
-         for x in re.findall(r'include_(?:str|bytes)!\("([^"]+)"\)', read("app/src/" + f))}
+taken = {os.path.normpath(os.path.join(d, x)) for d in ("app/src", "app/link/src", "app/connector/src") for f in sorted(os.listdir(os.path.join(ROOT, d))) if f.endswith(".rs") and not f.endswith("_tests.rs")
+         for x in re.findall(r'include_(?:str|bytes)!\("([^"]+)"\)', read(d + "/" + f))}
 check("tools/test-images.txt" in taken, "the app takes the list in when it is built")
 for x in sorted(taken):
     check(x.startswith(("app/", "web/")) or "$ROOT/%s:/src/%s:ro" % (x, x) in build, "the packages' build has %s" % x)

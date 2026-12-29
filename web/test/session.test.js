@@ -209,7 +209,8 @@ test('an automatic reconnect refused while another program transmits: why, Stop 
   assert.match(app, /R\.rejoin\(\{[^}]*busy: \(\) => heldShown \}\)/);
   const said = [], ui = { 'cat-stop': { hidden: true } }, last = { usbVendorId: 1, usbProductId: 2 }, radio = { busy: true, detail: 1, here: true, raw: [], stops: true };
   const page = new Function('R', 'O', 'ui', 'say', 'Session', 'radio', 'last', `
-    let session = null, quietWhy = '', hush = true, lastPort = last, stopped = 0;
+    const transport = {};
+    let session = null, quietWhy = '', quietOver = false, hush = true, lastPort = last, stopped = 0;
     const listPorts = () => (radio.here ? [last] : []), stopAuto = () => { stopped++; };
     async function connect(useDemo, port, opts = {}) {
       let s = null;

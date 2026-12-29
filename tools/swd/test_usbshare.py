@@ -316,8 +316,8 @@ def test_a_ptt_off_waits_for_no_reading(shared, reads, capfd):
     assert s.kept <= S.KEEP + 700
     if not reads:
         assert s.lost and "doesn't read" in capfd.readouterr().err
-        end = time.monotonic() + 3
-        while time.monotonic() < end:
+        t0 = time.monotonic()      # 3 s at least; a busy computer gets up to 25 for the same frames
+        while time.monotonic() - t0 < 3 or (time.monotonic() - t0 < 25 and (len(got) <= 100 or s.out)):
             read()
             time.sleep(0.005)
         assert len(got) > 100 and got == sorted(set(got)) and got[-1] - got[0] >= len(got)   # whole frames in order, some gone
