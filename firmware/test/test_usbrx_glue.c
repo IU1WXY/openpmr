@@ -201,8 +201,10 @@ static uint32_t kiss_refused;
 #define PASS_FRAMES 8                       /* MW_PASS_FRAMES */
 static int setting;                         /* passes a SET_VALUE still takes: 1000 steps, 16 a pass while TX is on */
 static bool port_hold(const struct op_port *p) { return p == &ports[0] && (work >= PASS_FRAMES || setting); }
+static int early;                           /* frames sent on with a stock frame before them not read yet */
 static int Pmr171Aprs_SendKiss(int port, const uint8_t *f, uint16_t n)
 {
+    early += rx_tail != rx_head;
     (void)port;
     kiss_bad += n != 250 || f[0] != (uint8_t)kiss_n;
     for (int i = 1; i < n; i++) kiss_bad += f[i] != (uint8_t)(kiss_n + i);
@@ -1353,6 +1355,104 @@ static void shared_fend(void)
         }
     CHECK(alone > 0 && cuts > 20 * alone, "cut at every place: %d, on a shared FEND or in the packet behind it %d", cuts, alone);
 }
+/* cat-kiss-model: KISS frames right behind the CAT's bytes, before the main loop has read those: whose a byte is
+ * goes by the frames' own lengths and the packet's, so no data reaches the FT-817 driver and every frame is heard */
+static size_t frames_of(uint8_t *u, int frames, size_t m, bool shared)
+{
+    uint8_t d[256], e[540];
+    size_t n = 0;
+    for (int i = 0; i < frames; i++) {
+        for (size_t k = 0; k < m; k++) d[k] = (uint8_t)(rand() % 3 ? 0x08 : rand() % 2 ? 0 : 'x');
+        const size_t k = kiss_encode(0, KISS_DATA, d, m, e, sizeof e), from = shared && i != 0;
+        memcpy(u + n, e + from, k - from);
+        n += k - from;
+    }
+    return n;
+}
+static void behind_cat(void)
+{
+    static const uint8_t off5[5] = { 0, 0, 0, 0, 0x88 }, five[8] = { 0xC0, 0, 1, 2, 0xC3, 0x5A, 0, 1 };
+    uint8_t u[1100], text[101];
+    memset(text, 'E', sizeof text);
+    text[0] = 0x14;
+    srand(29);
+    for (int kind = 0; kind < 4; kind++)            /* a stock frame: with marks in its data, twice, CW text longer than a packet, and behind one a dead program cut */
+        for (int joined = 0; joined < 2; joined++)
+            for (int shared = 0; shared < 2; shared++) {
+                unsigned got = 0, ons = 0, lost = 0, unread = 0, kept = 0;
+                for (size_t m = 20; m < 220; m++) {
+                    fresh();
+                    if (kind == 3) { put(u, cat_frame_build(u, 0x08, text, sizeof text) - 80); passes(2); wait_ms(600); passes(2); }
+                    texts = early = 0;
+                    size_t n = kind == 2 ? cat_frame_build(u, 0x08, text, sizeof text) : cat_frame_build(u, 0x09, five, 8);
+                    if (kind == 1) n += cat_frame_build(u + n, 0x09, five, 8);
+                    if (!joined) { put(u, n); n = 0; while (src_at < src_n) ms(); }
+                    unread += !joined && !pmr_open;         /* the main loop hasn't read it */
+                    n += frames_of(u + n, 3, m, shared);
+                    const uint32_t before = ft817_put_n;
+                    put(u, n);
+                    run_out(9);
+                    got += ft817_put_n != before;
+                    ons += tx_ons != 0;
+                    lost += kiss_n != 3 || early != 0 || (kind == 2 ? texts != 1 : stock_n != 1 + (kind == 1));
+                    put_ptt_on(FT817); passes(3);
+                    const bool was = keyed_now(FT817);
+                    put(off5, 5); passes(3);
+                    kept += !was || keyed_now(FT817);
+                }
+                CHECK(unread == 0 && got == 0 && ons == 0 && lost == 0 && kept == 0,
+                      "KISS frames behind stock frame %d, %s, %s FEND: of 200, %u with bytes for the FT-817 driver, %u key-ups, %u with a frame lost, %u stops not heard (%u)",
+                      kind, joined ? "joined" : "not yet read", shared ? "a shared" : "their own", got, ons, lost, kept, unread);
+            }
+    /* a header with a length no command has: nothing goes on behind it. The parser drops it at its sixth byte; with
+     * five the frames wait for its 500 ms */
+    static const uint8_t bad[6] = { 0xA5, 0xA5, 0xA5, 0xA5, 0xF0, 0 };
+    for (size_t h = 5; h <= 6; h++) {
+        fresh();
+        const uint32_t before = ft817_put_n;
+        put(bad, h);
+        while (src_at < src_n) ms();
+        put(u, frames_of(u, 3, 100, false));
+        run_out(9);
+        passes(h == 5 ? 60 : 0);
+        CHECK(kiss_n == 3 && ft817_put_n == before, "frames behind a header of no command, %zu bytes: %d of 3 heard, %u bytes for the FT-817 driver", h, kiss_n, (unsigned)(ft817_put_n - before));
+    }
+    /* the program reads no answers, so the stock's frames wait: a KISS frame behind them waits too */
+    fresh();
+    early = 0;
+    reads = false;
+    for (int i = 0; i < 400; i++) { uint8_t b[8]; put(b, cat_frame_build(b, 0x0B, five, 0)); }
+    bool waited = false;
+    for (int i = 0; i < 400 && src_at < src_n; i++) { pass(); waited |= rx_tail != rx_head; }
+    put(u, frames_of(u, 1, 100, false));
+    passes(20);
+    reads = true;
+    run_out(100);
+    CHECK(waited && early == 0 && kiss_n == 1 && stock_n == 400, "a frame behind stock frames that wait for room to answer: sent on early %d, frames %d, stock %d, waited %d", early, kiss_n, stock_n, waited);
+    /* a CAT command and a frame that fill a packet, its last byte the FEND the next frame shares */
+    for (int stock = 0; stock < 2; stock++)
+        for (int own = 0; own < 2; own++) {                 /* the main loop runs between the packets */
+            unsigned got = 0, ons = 0, lost = 0;
+            for (size_t m = 20; m < 220; m++) {
+                fresh();
+                memset(u, 0, 5);
+                u[4] = 0xF7;
+                size_t n = stock ? cat_frame_build(u, 0x09, five, 8) : 5;
+                n += frames_of(u + n, 1, 64 - n - 3, false);
+                CHECK(n == 64 && u[63] == KISS_FEND, "a packet of %zu", n);
+                n += frames_of(u + n - 1, 2, m, true) - 1;
+                const uint32_t before = ft817_put_n;
+                if (own) { put(u, 64); while (src_at < src_n) ms(); passes(2); put(u + 64, n - 64); }
+                else put(u, n);
+                run_out(9);
+                got += ft817_put_n != before + (stock ? 0 : 5u);
+                ons += tx_ons != 0;
+                lost += kiss_n != 3 || stock_n != stock;
+            }
+            CHECK(got == 0 && ons == 0 && lost == 0, "a CAT command (%s) and frames, the shared FEND a packet's last byte, %s: of 200, %u with stray bytes, %u key-ups, %u with a frame lost",
+                  stock ? "stock" : "FT-817", own ? "a pass between" : "one write", got, ons, lost);
+        }
+}
 /* and what follows a full packet that ends on a frame's FEND, when it isn't that frame's neighbour: `ends` frames
  * in `size` bytes, then p */
 static uint32_t edge_at;
@@ -1450,6 +1550,7 @@ int main(void)
     hello_refused();
     shared_fend();
     after_edge();
+    behind_cat();
     cut_command();
     bursts();
     fuzz();
