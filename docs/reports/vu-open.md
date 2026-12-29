@@ -81,11 +81,11 @@ Numbers in `firmware/meters/vu_bench.h`, lists in `vu_open.h`. The bench reads, 
 |---|---|---|
 | O1 | Before any RF: a PTT in each sound the step leaves shut, on both bands; with bit 1 narrow FM at 430.010 too | each refused with its own words, no RF |
 | O2 | The step's own sound (sideband: TUNE) at its two ends and middle, the least and the most watts, 3 s | within 10 % of the watts on the screen, never 6 W, no trip |
-| O3 | The 3:1 with the SWR trip at 2, at the least watts, then at the most, in the step's own mode | each trips within 1 s, and the PA is off. **Fails: back to off** |
+| O3 | The 3:1 with the SWR trip at 2, at the least watts, then at the most, in the step's own mode; then the trip at 3, the default, with a load over 3.1 on the VNA (a 3:1 itself may not trip) | each trips within 1 s, and the PA is off. **Fails: back to off** |
 | O4 | Watt protection at 2 W, then a key-up that needs more | refused, "watt limit 2W, needs 3W" on 70 cm |
 | O5 | The TX timer at 40 s, 70 cm, the PA's temperature written down | ends at 40 s |
 | O6 | Keyed, the dial across `VU70_HZ_CHIP` (bit 1) and to the other band | the key-up ends |
-| O7 | 13.8 V: O2 at the frequency that gives the most (`VU70_HZ_CHIP`, 430.010 or 147.990) | under 6 W |
+| O7 | 13.8 V: O2 at the frequency that gives the most (`VU70_HZ_CHIP`, 430.010 or 147.990). For bit 1 also 14.4 and 14.8 V at 435.000 | under 6 W, and the key-up goes on. If it ends, the edge goes up to 436 or 437 MHz, with its own watts and stray signal read |
 | O8 | Bits 2 and 4: speech, 3 s, with the wide sweep | no line stronger than the stock's strongest on that band |
 
 **Then on a second radio, on an antenna that reads under 2:** O1, O2 at the least watts, and one contact or a second receiver that hears a clean signal on each band. How far two radios differ is not known, and this is the first row that shows it.

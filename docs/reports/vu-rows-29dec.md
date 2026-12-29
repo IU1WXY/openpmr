@@ -32,21 +32,49 @@
 - **The switch refuses bit 1 for row 13 alone.** `test_vu_waits` holds the exact list: `VU70_CHIP_REV_LINE`, `VU70_CHIP_LEAST_W`, and 449.990's stray signal as long as the least stands at 3.0. With a made-up row 13 (24, 30 or 40 counts a watt) and every other number the file's own, bit 1 builds and its key-ups pass on the watts read.
 - **`3095986a7`, the tests that hold the shipped image's answers** have bit 1's beside them. `test_txrefuse` needed none: its words are the same at bit 1. The words with 435 MHz are in [vu-70fm-words.md](vu-70fm-words.md).
 
-**At 0 it is master's but for numbers nothing reads.** ARM compiler, make's own flags without link-time optimisation, the five firmware objects that take in a changed header: `meters`, `txswitch`, `txrefuse` and `txpolicy` have the same code and data. `txcarrier` differs in its two tables and in the three functions that walk the watts table, which is three rows longer. With the switch at 0 a key-up is refused, and the watts on the screens answered, before that table is asked (`Pmr171TxSwitch_VuLeastW` is 0). From 432 to 435 MHz the path told for narrow FM is now the IF one, as it was under 432: by reading its callers, they ask it for 10 m, for HF's watts table, or while keyed. The cores give the same answer to 774,009 questions (100 to 530 MHz every 5 kHz, nine sounds).
+**At 0, on `d8d333f98`, it was master's but for numbers nothing reads (now: section 6).** ARM compiler, make's own flags without link-time optimisation, the five firmware objects that take in a changed header: `meters`, `txswitch`, `txrefuse` and `txpolicy` have the same code and data. `txcarrier` differs in its two tables and in the three functions that walk the watts table, which is three rows longer. With the switch at 0 a key-up is refused, and the watts on the screens answered, before that table is asked (`Pmr171TxSwitch_VuLeastW` is 0). From 432 to 435 MHz the path told for narrow FM is now the IF one, as it was under 432: by reading its callers, they ask it for 10 m, for HF's watts table, or while keyed. The cores give the same answer to 774,009 questions (100 to 530 MHz every 5 kHz, nine sounds).
 
-## 4. Row 13, and the last hour
-**It must read,** on 446.000, own FM, into the known bad load: both counts and the watts at levels 0 and 1, and the SWR a VNA shows at the radio's end. Into the good load reflected stays near 60. At 3:1, with detectors alike: 76, then 90; at 2:1: 67, then 73.
-1. `VU70_CHIP_REV_LINE` = (reflected count less 60) / (watts out x ((SWR - 1) / (SWR + 1))²), from the stronger key-up. The build takes 21 to 40.5.
+## 4. The radio's own rest (`3eb95b833`, `3602979d2`)
+A review found that the meter took 60 counts off both detectors on every radio. One resting at 48 would have tripped at 2 only from SWR 3.3. Now:
+- **Each radio reads its own rest** in receive on the band: ten results after an unkey, a band change or the start say nothing (about 0.5 s), then the mean of ten is the rest, again and again. A short unkey keeps the last one. A keyed result is moved by the difference, so the cuts (66, 72), 2 m's table and the watts all stand on it. In receive nothing moves.
+- **Refused, code 85, "TX off: meter not ready, wait":** no rest on this band yet, two results of a run over 8 counts apart (the bench's radio read 56 to 64), or one outside 45 to 68. That window is what two radios have read at rest on HF: a dead detector is under it, and it bounds what power from outside can lift. A wider one has no reading behind it.
+- **At most 4 counts over the lowest rest since the start come off,** as a rest lifted by a nearby transmitter would hide a bad SWR. A rest that truly rises by 10 still reads as none.
+- **A key-up with no rest,** which nothing lets through, reads against 45: too much reflected, never too little.
+
+The real SWR the trip acts from, the lowest and highest over rests of 45 to 68, at the least watts row 13 can give (30 counts, 2.31 W; in brackets 21 counts, 3.3 W to 40.5 counts, 1.71 W). Worked out; `test_meters t` prints it:
+
+| Reflected's rest while keyed, beside receive's | Trip at 2 | Trip at 3 |
+|---|---|---|
+| the same | 2.02 (2.02) | 3.00 (3.00) |
+| 4 counts lower | 2.32 to 2.50 (2.28 to 2.52) | 3.24 to 3.78 (3.18 to 3.88) |
+| 8 lower | 2.74 to 2.94 (2.70 to 2.96) | 3.78 to 4.38 (3.68 to 4.52) |
+| 4 higher | 1.52 to 1.72 (1.48 to 1.74) | 2.36 to 2.78 (2.30 to 2.88) |
+| 8 higher | 1.00 to 1.24: a good load ends | 1.98 to 2.36 (1.92 to 2.44) |
+
+**Not known: whether the rest is the same while keyed.** The code can't see a difference: lower, the trip comes late, as in the table; higher, good loads end. **The reading that shows it,** on 446.000: `run.py diag` after a 3 s key-up into the good load, reflected's half of "steady" less reflected's half of "rest". At SWR 1.05 and 3 W only 0.05 counts are real, so all of it is the rest's own move. For forward: levels 0 and 1 with the analyzer's watts, the straight line back to 0 W, less "rest". Both radios, three key-ups each. Two counts or less: nothing to do. More: a fixed number for it before bit 1.
+Also not known: whether the rest drifts with warmth, and whether a radio that rests elsewhere has the same counts a watt.
+
+**The review's other findings**
+- **2, the screen's watts above 12.8 V:** in words, for the manual on the day ([vu-70fm-words.md](vu-70fm-words.md)). The supply isn't in the watts table, and only 435.000 has been read at another voltage.
+- **3, `08acb5e8d`:** the 6 W stop says "TX OFF: OVER THE V/UHF LIMIT", true at the edge too.
+- **4, `20cdb0e3c`:** an own send in FM reads "70 cm needs mic audio" from 430 to 450 MHz. "FM only" told someone already in FM nothing.
+- **Region, `3eb95b833`:** 70 cm FM with no ITU region is refused, "pick a region first": the PA word is another there, and nobody has read its watts.
+- The review's patch is in, `37f3bf344`.
+
+## 5. Row 13, and the last hour
+**It must read,** on 446.000, own FM, into the known bad load: "rest" and "steady", both detectors, at levels 0 and 1, and the SWR a VNA shows at the radio's end. Into the good load reflected stays near its rest. At 3:1, with detectors alike, 16 counts over it, then 30; at 2:1, 7, then 13.
+1. `VU70_CHIP_REV_LINE` = 30 x (reflected less its rest) / ((forward less its rest) x rho²), rho = (SWR - 1) / (SWR + 1), **all from the same key-up**: into the bad load the watts may not be the good load's. Both levels agree within a tenth, or it is read again. The build takes 21 to 40.5.
 2. `VU70_CHIP_LEAST_W` = 63 / that number, and a tenth more: 30 gives 2.31 W. Under 23.7 counts it passes 2.92 W, and the build stops until `VU70_FM_449_DBM` is -15.9 and its watts 5.02.
-3. `PMR171_VU_OPEN` 1. `rm -f build/test_*` first: some test programs aren't rebuilt when only the switch's header changes. Then `make run-vuopen run-vu70 run-vu2m` and the six tests of section 3.
-4. The words, the transmit review, `fw vu-70fm-open test_txcarrier test_vu_open_own test_vu_ways_own test_unknown_board`, the merge check. Unmerged until O1 to O3 pass on its own image.
+3. `PMR171_VU_OPEN` 1. `rm -f build/test_*` first: some test programs aren't rebuilt when only the switch's header changes. Then `make run-vuopen run-vu70 run-vu2m` and the tests of section 6.
+4. The words, the transmit review, the build, the merge check. Unmerged until O1 to O3 pass on its own image. **O3 at trip 3 too, with a load over 3.1; O7 at 14.4 and 14.8 V too** ([vu-open.md](vu-open.md)).
 
-**Asked for in the same sitting, one short key-up each:** level 0 at 442.000, so a watt limit there is judged on a reading; 435.000, level 0, at 14.8 V.
+**Asked for in the same sitting, one short key-up each:** level 0 at 442.000; 435.000, level 0, at 14.8 V.
 
-## 5. Results
-All on `d8d333f98`; the commits after it are docs.
-- **The branch, switch at 0:** `make run-vuopen run-vu70 run-vu2m`, and `test_keyup_ops`, `test_meters`, `test_txrefuse`, `test_txswitch`, `test_unknown_board`, `test_txpolicy`, `test_spur`, `test_meters_glue`, `test_txcarrier`, `test_txc_glue`: all passed. `test_vu_waits`: 16 numbers and 17 stray signals each stop their step.
-- **A scratch copy with the switch at 1 and a made-up row 13 typed in** (30 counts a watt, 2.31 W): the same three `make` targets, the six tests, `test_txp_glue`, `test_linktxoff_glue`, `test_tuneoff`: all passed. In `test_unknown_board` FM from 435 MHz up keys (2,392 presses) and goes back to receive with every line dead, and all else is refused (24,908).
-- **Broken copies:** 9 of 9 caught.
-- **Tests changed because the numbers did:** `test_txc_glue` asked about 440 MHz as a place nobody had read; it asks at 438 now, and 435 and 440 have answers of their own. `test_vu_open`'s made-up radio follows the readings, and may settle over 5.1 W only at the BK4819's lowest level, never at 6 W.
-- **Not run:** the full host suite, the panel simulator, a firmware build. **Not known:** row 13; ours at 14.8 V; level 0 at 442.000; how far a second radio is from this one.
+## 6. Results
+On `3602979d2`; the commits after it are docs.
+- `make run-vuopen run-vu70 run-vu2m` and 24 more programs that use a changed file: 27 of 27 passed. `test_usbctl` on the refusals 9 passed (a sandbox with no devices), `web/test/oproto.test.js` 23 passed. ARM syntax, normal and receive-only: 48 files each, 0 errors.
+- **At 0, beside master (bfdb8ee96):** the real glue at 1,754 frequencies in 15 sounds, by six ways: every key-up and every reason the same. One answer differs: an own send in FM from 430 to 432 MHz (70, now 80). 790,933 meter results, HF keyed and not, V/UHF in receive: bit for bit the same. The 6 W stop's new line shows only while keyed on V/UHF, or with the frequency unknown.
+- **Broken copies:** 29 guards undone once each, all caught; the first run let three by, and their tests were mended.
+- **Tests changed because the answers did:** `test_vu_open` (70 to 80 for the computer's FM under 435 MHz), three texts in `test_txprotect`, and the tests that key V/UHF read a rest and pick a region first.
+- **Not run:** the full host suite, the panel simulator, a firmware build. No new static variable: the rest is in `meters`, listed already.
+- **Not known:** row 13; ours at 14.8 V; level 0 at 442.000; how far a second radio is from this one.

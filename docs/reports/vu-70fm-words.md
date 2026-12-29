@@ -11,6 +11,9 @@ The build changes no words by itself at bit 1.
 | `05-transmitting.md`, under "2 m and 70 cm" | the text below |
 | `05-transmitting.md`, the repeaters' line | OpenPMR transmits FM on 70 cm from 435 MHz up, and on 10 m and 6 m once you allow it, and not yet on 2 m, so there you can set a repeater up and listen. |
 | `06-protections.md`, "FM only on this band" and its two neighbours | On 70 cm use FM from the microphone with the 2.5 kHz deviation (Settings › Transmit). 2 m doesn't transmit yet. |
+| `06-protections.md`, "meter not ready, wait" | take out "For the day 2 m or 70 cm transmits." |
+| `06-protections.md`, "over the V/UHF limit" (new row) | The power reached 6 W, the most the radio sends on 70 cm. Set a lower power. From 435 to about 437 MHz it may be at its lowest already on a supply over 14 V: go up the band, or lower the supply. |
+| `06-protections.md`, "pick a region first" | add: On 70 cm the radio also needs an ITU region, whatever the TX range. |
 | `06-protections.md`, "FM path changes here" | While keyed in FM you tuned across 30 MHz, or on 70 cm across 435 MHz, or between HF, 2 m and 70 cm. Key again. |
 | `06-protections.md`, "V/UHF drive not known" | add: Narrow FM on 70 cm starts at 435 MHz. |
 | `10-what-it-doesnt-do-yet.md` | 70 cm sends narrow FM alone, from the microphone, from 435 MHz up. 2 m is receive only. |
@@ -18,7 +21,7 @@ The build changes no words by itself at bit 1.
 
 **Under "2 m and 70 cm":**
 
-> 70 cm transmits in FM from the microphone with the 2.5 kHz deviation, from 435 to 450 MHz, at about 3 to 5 W. The most depends on the frequency: about 4.8 W at 435 MHz, 3.5 W at 440, 3.9 W at 446 and 2.9 W at 450, read on one radio at 12.0 V. A higher supply gives a little more. The watts on the screen are about right: the true power can be up to three tenths more.
+> 70 cm transmits in FM from the microphone with the 2.5 kHz deviation, from 435 to 450 MHz, at about 3 to 5 W. The most depends on the frequency: about 4.8 W at 435 MHz, 3.5 W at 440, 3.9 W at 446 and 2.9 W at 450, read on one radio at 12.0 V. The watts on the screen are for that supply, and the true power can be up to three tenths more. A higher supply changes them, mostly to a little more. Around 446 MHz it can be less: above 12.8 V a setting of 3.9 W sends about 2.4 to 2.9 W.
 >
 > The radio needs about LEAST W to see a bad antenna, so it goes no lower. With your watt protection set under what goes out there, a key-up is refused and says both figures, for example "watt limit 2W, needs 3W". At 6 W a key-up ends, whatever the settings.
 >
