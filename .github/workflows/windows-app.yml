@@ -28,7 +28,7 @@ jobs:
 
       # The Rust version is pinned here: the repository has no rust-toolchain file, and 1.100.1 is the
       # rustc version on the maintainer's machine (checked 16 Dec 2026) (app/Cargo.toml's rust-version is only
-      # the minimum, 1.77).
+      # the minimum, 1.88).
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master, 2026-12-10 (the action has no release tags to pin)
         with:
           toolchain: 1.100.1

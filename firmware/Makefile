@@ -1532,8 +1532,8 @@ build/test_cwtext: $(CWT) test/test_cwtext.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 build/test_acall: acall/acall.c $(CWT) test/test_acall.c | build
 	$(CC) $(CFLAGS) $^ -o $@
-build/test_usbkbd: $(UKB_T) keys/usbkbd.c keys/usbkbd.h test/test_usbkbd.c ../app/src/hub.rs $(wildcard $(dir $(PTTS_SRC))pmr171_*ui*.c $(dir $(PTTS_SRC))pmr171_keys_glue.c) | build
-	$(CC) $(CFLAGS) -DGLUE_DIR='"$(abspath $(dir $(PTTS_SRC)))"' -DHUB_RS='"$(abspath ../app/src/hub.rs)"' -Ikeyscreen -Ikeyslot -Icrypt $(MONO_INC) $(filter %.c %.o,$(filter-out %_glue.c %_ui.c,$^)) -o $@
+build/test_usbkbd: $(UKB_T) keys/usbkbd.c keys/usbkbd.h test/test_usbkbd.c ../app/link/src/hub.rs $(wildcard $(dir $(PTTS_SRC))pmr171_*ui*.c $(dir $(PTTS_SRC))pmr171_keys_glue.c) | build
+	$(CC) $(CFLAGS) -DGLUE_DIR='"$(abspath $(dir $(PTTS_SRC)))"' -DHUB_RS='"$(abspath ../app/link/src/hub.rs)"' -Ikeyscreen -Ikeyslot -Icrypt $(MONO_INC) $(filter %.c %.o,$(filter-out %_glue.c %_ui.c,$^)) -o $@
 build/test_kbdask: $(UKB_T) keys/usbkbd.c keys/usbkbd.h test/test_kbdask.c $(foreach g,usbkbd keys uikeys uiapps oproto,$(UKA_D)/pmr171_$(g)_glue.c) $(UKA_D)/pmr171_keys_glue.h opctl/opctl.h | build
 	sed '/^#include/d;/^extern USBH/d' $(UKA_D)/pmr171_usbkbd_glue.c > build/kbdask_kbd.c
 	awk '/^static unsigned key_screen[(]/{k=1} k{print} k&&/^}/{k=0} /^static keys_state_t km_state;/{p=1} /^(void Pmr171Keys_Init|int Pmr171Keys_MenuHeldAtStart|static uint32_t swd_key)[(]/{s=1} p&&!s{print} s&&/^}/{s=0} /^uint32_t Pmr171Keys_Scan/{q=1} q&&/^}/{exit}' $(UKA_D)/pmr171_keys_glue.c > build/kbdask_scan.c

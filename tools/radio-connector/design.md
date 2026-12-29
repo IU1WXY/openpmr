@@ -13,7 +13,7 @@ Written 28 Dec 2026; draft 2 the same day, after Dashboard's side had read draft
 - A radio can take many seconds to open or to answer. Answer `hello`, `ping` and `stop` meanwhile, from another thread than the one that waits for the radio.
 - Dashboard kills only the program it started, not the ones that program started. So a guard of yours (see Sending, 5) lives on for a moment and can do its work.
 - When its input ends or `bye` comes, the connector stops any sending of its own, lets go of the cable and ends within 4 seconds.
-- It ends with 0 only when it is over on purpose, and says why in a `note` if nobody asked for the end. Dashboard then starts it again only when a person wants it. Any other number means a fault, and Dashboard tries again.
+- It ends with 0 only when it is over on purpose, and says why in a `note` if nobody asked for the end. A `note` and then an end with 0 means the end was meant: Dashboard shows the note, waits for "Try again", and never starts it again by itself. Any other end, by a signal too, means a fault, and Dashboard starts it again.
 - Every waiting time on both sides comes from a clock that stands still while the computer is suspended (`CLOCK_MONOTONIC`; Python's `time.monotonic()`), or every connector would count as dead after waking up. Before a suspend Dashboard sends `stop` to every radio and waits for `sending: false`: a guard program sleeps too, and couldn't end anything.
 
 | Turned down | Why |
@@ -97,7 +97,7 @@ From the connector:
 | `radio` | The radio ended it by itself: a protection, a key on it, or a reason it doesn't tell. |
 | `timer` | The transmit timer ran out, if you can tell. |
 
-`can` holds the words that apply: tune, centre, send, flat, takes-position, takes-time, meter, spectrum, sound, iq, supply, position, time, heard. The last eight are the streams `want` can ask for. Dashboard makes the page from this list and nothing else. It never looks at the name to decide what to show. Leave a word out while you aren't sure of it: the person sees nothing missing, and a word too many is a key that does nothing.
+`can` holds the words that apply: tune, centre, send, flat, takes-position, takes-time, takes-log, meter, spectrum, sound, iq, supply, position, time, heard. The last eight are the streams `want` can ask for. takes-log is for a radio that marks the stations already in the log; its messages aren't described here yet. Dashboard makes the page from this list and nothing else. It never looks at the name to decide what to show. Leave a word out while you aren't sure of it: the person sees nothing missing, and a word too many is a key that does nothing.
 
 `modes` are the radio's own names. Where one of Hamlib's fits (LSB, USB, CW, AM, FM, WFM, RTTY, PKTLSB, PKTUSB), use that, so that a tap in Dashboard's frequency lists finds it. Some radios have one CW and call it CWR whichever they were told. Then `tune` is `done`, and `state` keeps the name that was asked until somebody chooses another mode. A radio that went to the other sideband hasn't taken the mode: refuse.
 

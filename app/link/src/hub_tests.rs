@@ -3,6 +3,7 @@
 // routed to their client, the role hook, and rigctld (rigctld.rs's server) through HubLink.
 use super::*;
 use crate::rigctld::Server;
+use std::io::Write;
 use std::io::{BufRead, BufReader};
 use std::net::TcpStream;
 use std::sync::atomic::AtomicU64;
@@ -1103,7 +1104,7 @@ fn any_client_stops_a_guests_sends_with_no_lend() {
 /// same stops on both sides, and no message the hub lets through as a read that the radio wants control for.
 #[test]
 fn the_stops_are_the_radios_own_list() {
-    let (c, h) = (include_str!("../../firmware/oproto/oproto.c"), include_str!("../../firmware/oproto/oproto.h"));
+    let (c, h) = (include_str!("../../../firmware/oproto/oproto.c"), include_str!("../../../firmware/oproto/oproto.h"));
     // A name's number in oproto.h: `NAME = 0x51` in an enum, or `#define NAME 0u`.
     let number = |name: &str| -> u8 {
         let at = h.match_indices(name).map(|(i, _)| i).find(|&i| {
@@ -1475,7 +1476,7 @@ fn every_settings_row_that_can_start_a_transmission_is_on_the_guests_list() {
         (16951, "a tune after somebody's own key-up, never by itself"),
     ];
     const WORDS: &[&str] = &["beacon", "keys tx", "keys the transmitter", "on the air", "transmits by"];
-    let table = include_str!("../../web/settings-table.js");
+    let table = include_str!("../../../web/settings-table.js");
     let (mut found, mut rows) = (Vec::new(), 0);
     for l in table.lines().map(str::trim).filter(|l| l.starts_with('[')) {
         let mut n = l[1..].splitn(5, ',');
@@ -1496,7 +1497,7 @@ fn every_settings_row_that_can_start_a_transmission_is_on_the_guests_list() {
 /// Aram's review of #414: the three rows are the settings table's TX lock, TX range and Watt protection, by name.
 #[test]
 fn the_rows_that_hold_tx_are_the_settings_tables_own() {
-    let table = include_str!("../../web/settings-table.js");
+    let table = include_str!("../../../web/settings-table.js");
     let mut found: Vec<u16> = table.lines().map(str::trim)
         .filter(|l| ["\"TX lock\"", "\"TX range\"", "\"Watt protection\""].iter().any(|n| l.splitn(6, ',').nth(4) == Some(*n)))
         .filter_map(|l| l.strip_prefix('[')?.split(',').next()?.parse().ok()).collect();
@@ -1507,7 +1508,7 @@ fn the_rows_that_hold_tx_are_the_settings_tables_own() {
 /// app-small: the two rows that let another program in are the settings table's RS-232 CAT and USB control, by name.
 #[test]
 fn the_rows_that_let_another_program_in_are_the_settings_tables_own() {
-    let table = include_str!("../../web/settings-table.js");
+    let table = include_str!("../../../web/settings-table.js");
     let mut found: Vec<u16> = table.lines().map(str::trim)
         .filter(|l| ["\"RS-232 CAT\"", "\"USB control\""].iter().any(|n| l.splitn(6, ',').nth(4) == Some(*n)))
         .filter_map(|l| l.strip_prefix('[')?.split(',').next()?.parse().ok()).collect();
