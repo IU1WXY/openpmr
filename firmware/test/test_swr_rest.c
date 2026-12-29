@@ -60,15 +60,16 @@ static void every_count_test(void)
 static void joins_test(void)
 {
     const meters_rest_t *row = meters_rest(METERS_PMR171);
-    for (unsigned f = 1000; f <= 3000; f += 250) {
+    static const uint8_t cpls[] = { 70, 100, 130 };
+    for (unsigned c = 0; c < sizeof cpls; c++) for (unsigned f = 2100; f <= 3300; f += 100) {
         float r = 100.0f, under = 1.0f, over = 1.0f;
         for (; r < 125.0f; r += 0.01f) {
             meters_power_t p = { .swr = 1.0f, .rest = row };
-            meters_power_scaled(bd, (float)f, r, 100, 100, 100, METERS_SCALE_DEFAULT, &p);
-            const float gap = was_power((float)f, r, 100, 100, 100, 1.0f).rev_w - p.rev_w;
+            meters_power_scaled(bd, (float)f, r, 100, cpls[c], 100, METERS_SCALE_DEFAULT, &p);
+            const float gap = was_power((float)f, r, 100, cpls[c], 100, 1.0f).rev_w - p.rev_w;
             if (!meters_rev_seen(bd, 100, r)) under = gap; else if (gap != 0.0f || over == 1.0f) over = gap;
         }
-        CHECK(under < 0.001f && over == 0.0f, "forward %u: %.4f W apart under 0.08 W, %.4f over it", f, under, over);
+        CHECK(under < 0.001f && over == 0.0f, "forward %u, factor %u: %.4f W apart under 0.08 W, %.4f over it", f, cpls[c], under, over);
     }
 }
 
@@ -187,6 +188,15 @@ static void good_load_test(void)
     }
 }
 
+/* the highest rest recorded, 68, is what comes off: a count more is reflected power */
+static void top_test(void)
+{
+    start(METERS_PMR171);
+    idle(62, 62, REST_N);
+    tx(2000, 68); CHECK(m.pwr.rev_w == 0.0f, "reflected 68: %.4f W", m.pwr.rev_w);
+    tx(2000, 69); CHECK(m.pwr.rev_w > 0.0f && !as_was(), "reflected 69: %.4f W", m.pwr.rev_w);
+}
+
 /* what a tune carrier of 0.17 W, and anything under the least forward, shows: as it was, no made-up 1.0 */
 static void low_power_test(void)
 {
@@ -273,7 +283,7 @@ static void rest_test(void)
     /* in receive nothing is corrected, power on the forward detector or not */
     start(METERS_PMR171);
     idle(62, 62, REST_N);
-    idle(GOOD_F, 62, 1);
+    tx(GOOD_F, 62); idle(GOOD_F, 62, 1);      /* the tail: the last rest still stands */
     CHECK(as_was(), "an unkeyed result: as it was");
     /* a model nobody has measured */
     CHECK(meters_rest(METERS_PMR171) != NULL && meters_rest(0) == NULL && meters_rest(7) == NULL, "one model has a row");
@@ -375,6 +385,7 @@ int main(int argc, char **argv)
     null_test();
     sweep_test(argc > 1 && !strcmp(argv[1], "table"));
     good_load_test();
+    top_test();
     low_power_test();
     rest_test();
     trims_test();

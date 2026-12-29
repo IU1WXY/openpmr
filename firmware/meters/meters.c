@@ -119,15 +119,14 @@ static float rest_off(const meters_board_t *b, const meters_rest_t *r, float nul
                       float fwd_w, float is_w)
 {
     float rest_w, dbm;
-    if (r == NULL || !(rev_count >= r->lo_count) || !(raw_w > 0.0f) || !(raw_w < METERS_REV_FAULT_W))
+    if (r == NULL || !(rev_count >= r->lo_count) || !(raw_w < METERS_REV_FAULT_W))
         return is_w;                /* under any rest: a dead detector; at the top: reflected power is seen */
-    const float k = rev_w / raw_w;
-    if (!(fwd_w >= METERS_REST_FWD_X * METERS_REV_FAULT_W * k))
-        return is_w;
+    if (!(fwd_w * raw_w >= METERS_REST_FWD_X * METERS_REV_FAULT_W * rev_w))
+        return is_w;                /* the factor is rev_w over raw_w; raw_w may be 0 */
     power_from_adc(b, r->top_count, null_v, 0.0f, &rest_w, &dbm);
     if (!(rest_w < METERS_REV_FAULT_W))
         return is_w;                /* the null puts the rest itself at the top */
-    float w = raw_w > rest_w ? k * METERS_REV_FAULT_W * (raw_w - rest_w) / (METERS_REV_FAULT_W - rest_w) : 0.0f;
+    float w = raw_w > rest_w ? rev_w / raw_w * METERS_REV_FAULT_W * (raw_w - rest_w) / (METERS_REV_FAULT_W - rest_w) : 0.0f;
     if (w > fwd_w * 0.1f)           /* the stock's share of forward, as without this */
         w -= fwd_w * 0.1f;
     else if (w > fwd_w * 0.05f)
