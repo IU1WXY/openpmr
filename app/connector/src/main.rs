@@ -990,6 +990,7 @@ impl Con {
         }
         self.answer(id, None);
         if !sending {
+            self.placed.set(true); // a stop is answered with a state always, also where there is none
             self.say_state();
         }
     }
