@@ -19,10 +19,28 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include "cat_proto.h"   /* CAT_OFF_LEN */
 
 #define USBQ_RING 2048u   /* two whole frames */
 #define USBQ_PKT  64u     /* a full-speed packet; a longer run is handed over in pieces */
 #define USBQ_LATE_MS 500u /* a packet this long after the port asked again is late by itself (the frames' idle limit) */
+
+/* cat-unkey-3: a CAT program's PTT off among the queued bytes, so that a stop always works: the
+ * FT-817's (five bytes, the last 88) and the stock's frame. The stock's is looked for in every byte: its
+ * CRC makes a chance match out of the question. The FT-817's only in bytes that belong to no frame of
+ * ours or KISS's, told by their marks and lengths: four zeros and 88 anywhere in them, or an 88 that ends a
+ * command counted from a packet's start. */
+#define USBQ_STOP_MS  300u   /* a command left unfinished this long is dropped, as the FT-817 driver does */
+#define USBQ_FRAME_MS 500u   /* a frame's idle limit: OPROTO_IDLE_MS and KISS_PORT_IDLE_MS */
+struct usbq_stop {
+    uint8_t  all[CAT_OFF_LEN], cat[4];       /* the last bytes, and the last that are the CAT's */
+    uint8_t  n5;                             /* bytes of the FT-817 command under way */
+    uint8_t  in;                             /* where in a frame of ours or KISS's (usbq.c) */
+    uint16_t left;                           /* of ours: the bytes still to come; KISS: a byte came since the FEND */
+    bool     stock, start;                   /* the CAT's packet is the stock's; a packet began since its last byte */
+    uint32_t ms, at;                         /* the last CAT byte's arrival, and the last byte's */
+};
+bool usbq_stop_feed(struct usbq_stop *s, uint8_t b, bool start, uint32_t ms);
 
 struct usbq {
     volatile uint8_t  buf[USBQ_RING];
@@ -59,6 +77,11 @@ struct usbq {
     bool cat_wait;                           /* main loop: the packet at tail is the CAT's, waiting for room */
     uint32_t pkt_ms;                         /* main loop: the arrival of the packet being drained */
     uint32_t pass_head;                      /* main loop: the head this pass read with rx_ms (the idle close's point) */
+    /* cat-unkey-3, main loop: each byte is looked at in the pass after it came, however much waits before it */
+    uint32_t look;                           /* the first byte not looked at yet */
+    uint32_t look_ms;                        /* the arrival of the packet it is in */
+    uint32_t stop_left;                      /* bytes to drain up to the end of the last CAT PTT off seen; 0: none waits */
+    struct usbq_stop stop;
 };
 
 struct usbq_io {
@@ -68,35 +91,23 @@ struct usbq_io {
     /* master's gate for a fresh packet: the decoder or the KISS port takes it (and the CAT isn't
      * in a frame of its own); the interrupt asks with its packet, the drain with a queued one */
     bool (*wants)(void *ctx, const uint8_t *p, size_t n, uint32_t now_ms);
-    void (*link)(void *ctx, uint8_t b, bool gap, uint32_t rx_ms);   /* one byte to KISS, else the decoder */
+    /* one byte to KISS, else the decoder; true: a whole frame of ours ended with it */
+    bool (*link)(void *ctx, uint8_t b, bool gap, uint32_t rx_ms);
     /* a drained packet to the CAT's side of the gate; false: no room for all of it, none taken
-     * (it stays queued, and the drain stops until a later pass: review-264b N1) */
-    bool (*cat)(void *ctx, const uint8_t *p, size_t n);
+     * (it stays queued, and the drain stops until a later pass: review-264b N1). behind (cat-unkey-3):
+     * the rest of a packet a frame of ours began: no key-up is taken from it */
+    bool (*cat)(void *ctx, const uint8_t *p, size_t n, bool behind);
     bool (*hold)(void *ctx);                 /* the main loop's per-pass cap: the rest waits */
     void (*cat_lost)(void *ctx);             /* CAT bytes behind a BYE were lost: the CAT side drops its cut command, only that */
     void (*cut)(void *ctx);                  /* bytes lost before a packet behind a BYE: the open KISS frame and our decoder's frame end */
     void (*fall)(void *ctx);                 /* usbq-fall: the drain reached a DTR fall: the CAT's bytes handed so far came before it */
     void (*resume)(void *ctx, uint32_t rx_ms);   /* usb-rx-flow: a marked packet, arrived at rx_ms, is next: an open frame's idle time starts there */
-    /* cat-unkey-3: how much of a CAT packet comes before one of our frames joined to it (n: all of it) */
+    /* cat-unkey-3: a CAT PTT off is in the queue. first: just seen, whatever waits before it. Else the drain
+     * has reached it, or stopped short of it: what this port keyed since from the bytes before it ends too */
+    void (*stop)(void *ctx, bool first);
+    /* cat-unkey-3: how much of a CAT packet comes before a frame of ours or KISS's joined to it (n: all of it) */
     uint32_t (*cat_len)(void *ctx, const uint8_t *p, uint32_t n);
 };
-
-/* cat-unkey-3: a CAT program's PTT off among the bytes the link gets, so that a stop always works: the
- * FT-817's (five bytes, the last 88) and the stock's frame. The stock's is looked for in every byte: its
- * CRC makes a chance match out of the question. The FT-817's only in bytes that belong to no frame of
- * ours or KISS's (ours): four zeros and 88 anywhere in them, or an 88 that ends a command counted from
- * a packet's start. */
-#define USBQ_STOP_LEN 9u
-#define USBQ_STOP_MS  300u   /* a command left unfinished this long is dropped, as the FT-817 driver does */
-struct usbq_stop {
-    uint8_t  all[USBQ_STOP_LEN], cat[4];     /* the last bytes, and the last that are the CAT's */
-    uint8_t  n5;                             /* bytes of the FT-817 command under way */
-    bool     stock, start;                   /* the CAT's packet is the stock's; a packet began since its last byte */
-    uint32_t ms;
-};
-bool usbq_stop_feed(struct usbq_stop *s, uint8_t b, bool start, bool ours, uint32_t ms);
-/* the byte the drain is handing to link() starts a packet */
-bool usbq_at_start(const struct usbq *q);
 
 void usbq_init(struct usbq *q);
 /* USB interrupt: 1 when the packet is queued, 0 when it is the CAT's, -1 when the ring was full

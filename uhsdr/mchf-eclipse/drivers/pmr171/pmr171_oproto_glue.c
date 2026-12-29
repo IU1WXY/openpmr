@@ -167,7 +167,6 @@ static void kiss_access(struct kiss_port *k)
 
 /* ---- USB interrupt ---------------------------------------------------- */
 static bool port_hold(const struct op_port *p);
-static struct usbq_stop cat_stop;           /* cat-unkey-3: a CAT program's PTT off among the link's bytes */
 static uint32_t opq_lock(void) { const uint32_t pm = __get_PRIMASK(); __disable_irq(); return pm; }
 static void opq_unlock(uint32_t pm) { __set_PRIMASK(pm); }
 /* master's gate for a fresh packet: ours (C3 5A, or the decoder mid-frame) or KISS's, and the
@@ -178,32 +177,36 @@ static bool opq_wants(void *ctx, const uint8_t *p, size_t n, uint32_t now)
     (void)ctx;
     return Pmr171Cat_UsbLinkMay() && (oproto_link_wants(&ports[0].link, p, n, now) || kiss_port_wants(&kp[0], p, n, now));
 }
-static void opq_link(void *ctx, uint8_t b, bool gap, uint32_t rx_ms)
+static bool opq_link(void *ctx, uint8_t b, bool gap, uint32_t rx_ms)
 {
     (void)ctx;
     if (gap)                                /* bytes lost before this one: the open KISS frame goes */
         kiss_port_cut(&kp[0]);
-    /* cat-unkey-3: inside a frame of ours (past its first byte, which may be the CAT's) or of KISS's */
-    const bool in = (P->link.dec.n > 1 && oproto_dec_busy(&P->link.dec, rx_ms)) || kiss_port_busy(&kp[0], rx_ms);
-    const uint32_t bad = kp[0].dec.dropped;
+    const uint32_t bad = kp[0].dec.dropped, whole = P->link.dec.frames;
     const int r = kiss_port_take(&kp[0], oproto_dec_busy(&P->link.dec, rx_ms), b, rx_ms, kiss_rx, &ports[0]);
     if (r < 0)
         oproto_link_rx(&P->link, &b, 1, rx_ms);
     else if (r == 0 && kp[0].dec.dropped == bad)
-        P->link.heard_ms = rx_ms;           /* a whole KISS frame keeps the session open, as one of ours */
-    if (usbq_stop_feed(&cat_stop, b, usbq_at_start(&opq), in || P->link.dec.n > 0 || kp[0].in, rx_ms)) {
-        Pmr171Oproto_CatStop(0);
-        Pmr171Cat_UsbStop();
-    }
+        P->link.heard_ms = rx_ms;           /* cat-unkey-3: a whole KISS frame keeps the session open, as one of ours */
+    return P->link.dec.frames != whole;
 }
-static bool opq_cat(void *ctx, const uint8_t *p, size_t n) { (void)ctx; return Pmr171Cat_UsbHandOff(p, (uint32_t)n, opq.pkt_ms) != 0; }
+static bool opq_cat(void *ctx, const uint8_t *p, size_t n, bool behind) { (void)ctx; return Pmr171Cat_UsbHandOff(p, (uint32_t)n, opq.pkt_ms, behind) != 0; }
 static void opq_cat_lost(void *ctx) { (void)ctx; Pmr171Cat_UsbLost(); }
 static uint32_t opq_cat_len(void *ctx, const uint8_t *p, uint32_t n) { (void)ctx; return Pmr171Cat_LinkAt(p, n); }
-/* cat-unkey-3: and one of our frames behind a stock CAT frame just handed over waits for the CAT to read that one */
+/* cat-unkey-3: a CAT program's PTT off in the queue ends what the link and the CAT keyed over USB */
+static void opq_stop(void *ctx, bool first)
+{
+    (void)ctx;
+    Pmr171Oproto_CatStop(0);
+    if (first || Pmr171Cat_KeyedOn(0, 0))
+        Pmr171Cat_UsbStop();
+}
+/* cat-unkey-3: and a frame of ours or KISS's behind a stock CAT frame just handed over waits for the CAT to read that one */
 static bool opq_hold(void *ctx)
 {
     (void)ctx;
-    return port_hold(P) || (opq.cat_last && opq.buf[opq.tail] == OPROTO_SYNC0 && !Pmr171Cat_UsbLinkMay());
+    const uint8_t b = opq.buf[opq.tail];
+    return port_hold(P) || (opq.cat_last && (b == OPROTO_SYNC0 || b == KISS_FEND) && !Pmr171Cat_UsbLinkMay());
 }
 static void opq_cut(void *ctx) { (void)ctx; kiss_port_cut(&kp[0]); oproto_dec_cut(&ports[0].link.dec); }   /* the frames opq_wants reads */
 static void opq_fall(void *ctx) { (void)ctx; Pmr171Cat_UsbFall(); }
@@ -215,7 +218,7 @@ static void opq_resume(void *ctx, uint32_t rx_ms)
     ports[0].link.dec.last_ms = rx_ms;
     kp[0].last_ms = rx_ms;
 }
-static const struct usbq_io opq_io = { NULL, opq_lock, opq_unlock, opq_wants, opq_link, opq_cat, opq_hold, opq_cat_lost, opq_cut, opq_fall, opq_resume, opq_cat_len };
+static const struct usbq_io opq_io = { NULL, opq_lock, opq_unlock, opq_wants, opq_link, opq_cat, opq_hold, opq_cat_lost, opq_cut, opq_fall, opq_resume, opq_stop, opq_cat_len };
 /* ours or KISS's frame is open, or was when the port stopped taking packets: its rest is to come */
 static bool usb_busy(uint32_t now)
 {

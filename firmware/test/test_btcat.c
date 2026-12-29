@@ -51,6 +51,9 @@ static uint8_t started = 1;
 static uint32_t now = 100000, bt_in;
 static struct cat_ctx ctx;
 static int gone, kiss_closed, closed, mic_on;
+static int silent_n, silent_port;           /* cat-unkey-3: the glue's own unkey is test_usbq's */
+static void Pmr171Cat_PortSilent(int port) { silent_n++; silent_port = port; if (keyed) o_ptt(false); }
+static void glue_ptt_cmd(bool tx) { o_ptt(tx); }
 static void Pmr171Cat_BtGone(void) { gone++; if (keyed) o_ptt(false); }
 static void Pmr171Aprs_KissClosed(int port) { kiss_closed += port == 1; }
 void Pmr171Oproto_BtClosed(void);
@@ -780,8 +783,44 @@ static void t_mic_timer(void)
     }
 }
 
+/* cat-unkey-3: 5 s with no frame of ours on Bluetooth end the session there and a CAT key-up that came on it */
+static void t_silent(void)
+{
+    fresh();
+    line("+BLE_CONNECTED\r\n");
+    frame(CAT_PTT, ZERO, 1); answer(1); frame(CAT_PTT, ZERO, 1);
+    CHECK(keyed, "keyed over Bluetooth");
+    ports[1].link.hello = 1;
+    bt_rx_ms = now;
+    silent_n = 0; silent_port = -1;
+    now += 4999u; pass();
+    CHECK(keyed && silent_n == 0, "4.999 s: on");
+    now += 1u; pass();
+    CHECK(!keyed && silent_n == 1 && silent_port == 1, "5 s of silence end the CAT key-up of the same link (%d, %d)", silent_n, silent_port);
+    ports[1].link.hello = 0;
+}
+/* cat-unkey-3: a PTT off behind a stock frame cut short acts as it comes, not lost in the frame */
+static void t_cut(void)
+{
+    static const uint8_t off[1] = { 1 };
+    uint8_t f[CAT_MAX_FRAME], s[CAT_MAX_FRAME];
+    const size_t n = cat_frame_build(f, CAT_SET_FREQ, F, 8), sn = cat_frame_build(s, CAT_PTT, off, 1);
+    for (size_t cut = 1; cut < n; cut++) {
+        fresh();
+        line("+BLE_CONNECTED\r\n");
+        frame(CAT_PTT, ZERO, 1); answer(1); frame(CAT_PTT, ZERO, 1);
+        CHECK(keyed, "cut %zu: keyed", cut);
+        bytes(f, cut);
+        bytes(s, sn);
+        CHECK(!keyed, "a PTT off behind a frame cut at %zu", cut);
+        now += 1000u; pass();
+        line("+BLE_DISCONNECTED\r\n");
+    }
+}
+
 int main(void)
 {
+    t_silent(); t_cut();
     t_mic_timer();
     t_ask(); t_words(); t_refuse(); t_kiss(); t_kiss_settings(); t_kiss_left(); t_lines(); t_behind(); t_stop(); t_other_ports(); t_kinds(); t_ft817(); t_errors();
     printf("btcat: %d checks, %d failed\n", checks, fails);

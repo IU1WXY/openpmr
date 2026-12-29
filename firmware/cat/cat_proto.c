@@ -62,6 +62,14 @@ void cat_parser_init(cat_parser_t *p)
     p->pend_byte = 0;
 }
 
+bool cat_off_feed(uint8_t last[CAT_OFF_LEN], uint8_t b)
+{
+    static const uint8_t off[CAT_OFF_LEN] = { 0xA5, 0xA5, 0xA5, 0xA5, 0x04, 0x07, 0x01, 0x99, 0xEA };
+    memmove(last, last + 1, CAT_OFF_LEN - 1u);
+    last[CAT_OFF_LEN - 1u] = b;
+    return memcmp(last, off, CAT_OFF_LEN) == 0;
+}
+
 static bool starts_with(const uint8_t *b, uint8_t v)
 {
     return b[0] == v && b[1] == v && b[2] == v && b[3] == v;

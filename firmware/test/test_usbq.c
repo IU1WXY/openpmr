@@ -8,6 +8,7 @@
  * the settle, then the FT-817 driver and the stock parser (cat_seen). */
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
 #include <stdbool.h>
 #include "usbq.h"
 #include "kissport.h"
@@ -58,6 +59,7 @@ struct op_port {
     struct oproto_link link;
     struct opctl ctl;
     bool settings_on, ft8_on;
+    struct oproto_pager chan_pg;
 };
 static struct op_port ports[OP_PORTS], *P = &ports[0], *set_port;
 static struct kiss_port kp[OP_PORTS];
@@ -136,7 +138,8 @@ static void on_msg(void *c, struct oproto_link *l, uint8_t seq, const struct opr
         hellos++;
         rts.hello = true;                   /* rtsrule_hello */
         usbq_hello(&opq, &opq_io);
-    }
+    } else if (m->type == OP_PTT)
+        ports[0].ctl.ptt = m->u.ptt.on;     /* cat-unkey-3 */
 }
 static void send_stub(void *c, const uint8_t *f, size_t n) { (void)c; (void)f; (void)n; }
 static const struct oproto_handlers H = { send_stub, on_msg, NULL, NULL, NULL };
@@ -223,6 +226,7 @@ static void fresh(void)
 static uint8_t hello[OPROTO_FRAME_MAX], bye[OPROTO_FRAME_MAX], pk[512];
 static size_t hn, bn;
 static const uint8_t cat_get[] = { 0xA5, 0xA5, 0xA5, 0xA5, 0x03, 0x2E, 0x12, 0x34 };   /* a stock 0x2E read */
+static const uint8_t txs_poll[] = { 0, 0, 0, 0, 0xF7 };
 static const uint8_t ptt_on[] = { 0, 0, 0, 0, 0x08 }, ptt_off[] = { 0, 0, 0, 0, 0x88 };
 
 /* a session: HELLO through the queue, claimed */
@@ -774,7 +778,6 @@ static void beside_open(uint32_t t)
     ports[0].ctl = (struct opctl){ 0 };
     oproto_link_init(&ports[0].link, 0, 0, 0, 0, &HB, &ports[0]);
     ports[0].link.hello_why = link_hello_why;
-    memset(&cat_stop, 0, sizeof cat_stop);
     drv = true;
     said_n = sp_n = 0;
     Pmr171Cat_UsbLines(3);
@@ -826,7 +829,10 @@ static void orders(uint32_t t0, const char *at)
                 for (int i = 0; i < 3; i++) loop1(t += 1);   /* a stock frame handed over is read at the next look, three a pass */
                 runs++;
                 if (keyed_any() && left++ < 5) printf("  %s cat %d mask %x\n", seq[s], stock_cat, mask);
-                if (keyed_first && (mask & 3u) == 3u) { taken += !was; unheard += !refused(0) || (hellos != 0 && seq[s][3] != 'H'); }
+                /* "+HH-", the second HELLO and the stop in one pass: a stop acts before what waits ahead of it, so that HELLO finds
+                 * the key-up ended, and is taken */
+                const bool ended = seq[s][2] == 'H' && !(mask >> 2 & 1u);
+                if (keyed_first && (mask & 3u) == 3u) { taken += !was; unheard += !refused(0) || (hellos != 0 && seq[s][3] != 'H' && !ended); }
             }
         }
     CHECK(runs > 2500 && left == 0, "%s beside: no order leaves the radio keyed after the stop (%d of %d did)", at, left, runs);
@@ -996,7 +1002,247 @@ static void beside(uint32_t t0, const char *at)
     CHECK(tx_ons == 0 && ft_op_n == 1 && said[0] == OP_PONG, "%s beside: a frame joined behind a PTT off keys nothing, and is heard (%d, %zu)", at, tx_ons, ft_op_n);
 }
 
-int main(void)
+/* the glue's own set-up of its ports (Pmr171Oproto_Poll's first pass): with the refusal wired in, on both */
+static void set_up(void)
+{
+#define OP_CAPS 0u
+#define OP_RXA_CAPS(k) 0u
+#define Pmr171Tuner_Present() false
+#define Pmr171_FirmwareName() "test"
+#define caps2_now() 0u
+#define opctl_init(c) (*(c) = (struct opctl){ 0 })
+#define opctl_share(c, get, n) ((void)(c))
+#define rtsrule_init(r) ((void)(r))
+#define handlers HB
+#define chan_item NULL
+#define chan_last NULL
+    static const uint8_t pmr171_rfpath_model = 6;
+    for (int bt = 0; bt < 2; bt++) {
+        beside_open(1000u);
+        memset(&ports[bt].link, 0, sizeof ports[bt].link);
+        bool inited = false;
+#include USBQ_INIT
+        CHECK(inited, "set-up: run");
+        cat_ptt_active = true;
+        cat_ptt_iface = bt ? CAT_IF_BT : CAT_IF_USB;
+        if (bt) oproto_link_rx(&ports[1].link, hello, hn, 1001u);
+        else { host(hello, hn, 1001u); loop1(1002u); }
+        CHECK(refused(0) && hellos == 0 && !ports[bt].link.hello && cat_ptt_active, "set-up: a HELLO over a CAT key-up on port %d is refused as the glue sets it up", bt);
+    }
+}
+
+/* data never keys: random bytes behind each kind of frame in one packet, with and without a session */
+static uint32_t rnd_s = 1;
+static uint32_t rnd(void) { rnd_s ^= rnd_s << 13; rnd_s ^= rnd_s >> 17; rnd_s ^= rnd_s << 5; return rnd_s; }
+static size_t junk(uint8_t *p, size_t n)    /* one byte in four a PTT on's opcode or a zero, so that a key-up is there to take */
+{
+    for (size_t i = 0; i < n; i++) { const uint32_t r = rnd(); p[i] = (r & 0x700u) == 0 ? 0x08 : (r & 0x700u) == 0x100u ? 0x00 : (uint8_t)r; }
+    return n;
+}
+static size_t kiss_junk(uint8_t *p)
+{
+    uint8_t d[20];
+    const size_t n = junk(d, 1u + rnd() % sizeof d);
+    return kiss_encode(0, KISS_DATA, d, n, p, 64);
+}
+enum { K_KISS, K_KISS_SPLIT, K_PING, K_BYE, K_STOCK, K_FT_KISS, K_STOCK_KISS, K_FT_LINK, KINDS };
+static void data_behind(uint32_t each)
+{
+    static const char *const kind[KINDS] = { "a KISS frame", "a KISS frame begun a packet before", "a frame of ours", "a BYE", "a stock frame",
+                                             "a KISS frame behind an FT-817 poll", "a KISS frame behind a stock frame", "a frame of ours behind an FT-817 poll" };
+    static const uint8_t txs[5] = { 0, 0, 0, 0, 0xF7 };
+    uint32_t all = 0, t = 1000;
+    for (int k = 0; k < KINDS; k++)
+        for (int open = 0; open < 2; open++) {
+            if (open && k == K_BYE) continue;       /* its session is opened for each, below */
+            uint32_t ons = 0, seen = 0, frames = 0;
+            for (uint32_t i = 0; i < each; i++) {
+                if (i % 256 == 0) {
+                    beside_open(t += 10000);
+                    if (open) { host(hello, hn, t); loop1(t); CHECK(rts.hello, "a session for %s", kind[k]); }
+                    said_n = 0;
+                }
+                uint8_t p[160];
+                size_t n = 0;
+                t += open ? 600 : 1000;             /* a frame left open has gone idle, and the driver drops a cut command after 300 ms */
+                cat_head = cat_tail = 0;
+                if (open) { host(ping, pn, t); loop1(t); said_n = 0; }
+                if (k == K_FT_KISS || k == K_FT_LINK) { memcpy(p, txs, 5); n = 5; }
+                if (k == K_STOCK || k == K_STOCK_KISS) { memcpy(p, stk_poll, stk_pn); n = stk_pn; }
+                if (k == K_BYE) { host(hello, hn, t); loop1(t); memcpy(p, bye, bn); n = bn; }
+                if (k == K_PING || k == K_FT_LINK) { memcpy(p + n, ping, pn); n += pn; }
+                if (k == K_KISS || k == K_KISS_SPLIT || k == K_FT_KISS || k == K_STOCK_KISS) n += kiss_junk(p + n);
+                const size_t f = n;
+                n += junk(p + n, n < 63 ? 1u + rnd() % (64u - (uint32_t)n) : 1);
+                if (n > 64) n = 64;
+                const int ons0 = tx_ons, k0 = kiss_n;
+                size_t cut = k == K_KISS_SPLIT && f <= 64 ? 1u + rnd() % (uint32_t)(f - 1) : 0;
+                if (cut == 5) cut = 4;              /* C0, three bytes and BB or BC alone in a packet are the FT-817's, as on master */
+                if (cut) { host(p, cut, t); if (rnd() & 1u) loop1(t); }
+                host(p + cut, n - cut, t += 1);
+                for (int j = 0; j < 3; j++) loop1(t += 1);
+                ons += (uint32_t)(tx_ons - ons0);
+                frames += kiss_n != k0 || k == K_PING || k == K_BYE || k == K_STOCK || k == K_FT_LINK;
+                for (size_t j = f + 4; j < n; j += 5) if (p[j] == 0x08) { seen++; break; }
+                if (keyed_any()) { cat_ptt_active = cat_driver.cat_ptt_active = false; ports[0].ctl.ptt = false; }
+                all++;
+            }
+            CHECK(ons == 0, "data behind %s, session %d: %u of %u packets keyed", kind[k], open, ons, each);
+            CHECK(seen > each / 4 && frames > each / 2, "data behind %s, session %d: %u with a key-up in them, %u frames whole", kind[k], open, seen, frames);
+        }
+    printf("usbq: random data behind a frame, %u packets\n", all);
+    CHECK(all >= 1000000u, "a million packets (%u)", all);
+}
+/* and what is there still reaches the CAT: its polls and stops behind a frame of ours, in one packet or cut */
+static void behind_ours(void)
+{
+    static const uint8_t mix[] = { 0, 0, 0, 0, 0xF7, 0, 0, 0, 0, 0x08, 0, 0, 0, 0, 0x03 }, rd[] = { 0, 0, 0, 0, 0xF7, 0xC0, 0x00, 0x12, 0x34, 0xBB };
+    uint8_t p[80];
+    uint32_t t = 1000;
+    beside_open(t);
+    memcpy(p, ping, pn); memcpy(p + pn, mix, sizeof mix);
+    host(p, pn + sizeof mix, t);
+    loop1(t += 1);
+    CHECK(tx_ons == 0 && ft_op_n == 2 && ft_ops[0] == 0xF7 && ft_ops[1] == 0x03, "behind a frame of ours: the polls act, the PTT on between them doesn't (%d, %zu)", tx_ons, ft_op_n);
+    host(ptt_on, 5, t += 1);
+    loop1(t += 1);
+    CHECK(tx_ons == 1 && cat_keyed(), "and a PTT on in a packet of its own keys");
+    memcpy(p + pn, ptt_off, 5);
+    host(p, pn + 5, t += 1);
+    loop1(t += 1);
+    CHECK(!cat_keyed(), "a PTT off behind a frame of ours stops");
+    /* a PTT on cut around our frame: gone whole, so the stop behind it is read from its start */
+    beside_open(t += 1000);
+    host(ptt_on, 3, t);
+    memcpy(p + pn, ptt_on + 3, 2);
+    host(p, pn + 2, t += 1);
+    loop1(t += 1);
+    CHECK(tx_ons == 0 && cat_head == cat_tail, "a PTT on cut around a frame of ours leaves nothing (%d)", (int)(cat_head - cat_tail));
+    host(txs_poll, 5, t += 1);
+    loop1(t += 1);
+    CHECK(ft_op_n == 1 && ft_ops[0] == 0xF7, "and the next command is read from its start");
+    /* the FT-817's EEPROM read at C0xx behind a poll isn't a KISS frame */
+    beside_open(t += 1000);
+    host(rd, sizeof rd, t);
+    loop1(t += 1);
+    CHECK(ft_op_n == 2 && ft_ops[1] == 0xBB && kiss_n == 0, "an EEPROM read at C0xx behind a poll (%zu)", ft_op_n);
+    /* a stop behind a KISS frame, in its packet: acts, as nothing else there does */
+    for (int s = 0; s < 2; s++) {
+        beside_open(t += 1000);
+        cat_driver.cat_ptt_active = true;
+        ft817_key_port = CAT_IF_USB;
+        const size_t kn = kiss_encode(0, KISS_DATA, mix, 3, p, sizeof p);
+        host(p, kn + unit('-', s, p + kn), t);
+        loop1(t += 1);
+        CHECK(!cat_keyed() && ft_op_n == 0, "a stop behind a KISS frame (%d)", s);
+    }
+}
+
+/* a stop acts in the pass after it came, whatever waits before it: more frames than a pass takes, a SET_VALUE
+ * under way, the drain held; and what those frames key ends too, until the drain has passed the stop */
+static void look_ahead(void)
+{
+    uint8_t p[80], on[OPROTO_FRAME_MAX];
+    struct oproto_msg m = { .type = OP_PTT };
+    m.u.ptt.on = true;
+    const size_t on_n = oproto_frame_msg(&m, 1, on, sizeof on);
+    uint32_t t = 1000;
+    for (int s = 0; s < 2; s++) {
+        const size_t dn = unit('-', s, p);
+        beside_open(t += 1000);
+        host(hello, hn, t);
+        loop1(t);
+        ports[0].link.access = OPA_CONTROL;
+        host(on, on_n, t += 1);
+        loop1(t += 1);
+        CHECK(ports[0].ctl.ptt, "ahead %d: the link keys", s);
+        for (int i = 0; i < 40; i++) host(ping, pn, t);
+        host(on, on_n, t);
+        host(p, dn, t);
+        hold_on = true;
+        said_n = 0;
+        tx_offs = 0;
+        loop1(t += 1);
+        CHECK(said_n == 0 && !ports[0].ctl.ptt && tx_offs == 1, "ahead %d: a stop behind 41 frames not yet taken acts in the next pass (%d)", s, tx_offs);
+        for (int i = 0; i < 3; i++) loop1(t += 1);
+        CHECK(tx_offs == 1, "ahead %d: once, with nothing keyed (%d)", s, tx_offs);
+        cat_driver.cat_ptt_active = true;       /* a CAT key-up from before the stop, read late */
+        ft817_key_port = CAT_IF_USB;
+        loop1(t += 1);
+        CHECK(!cat_keyed() && tx_offs == 2, "ahead %d: a key-up while the stop waits ends too", s);
+        hold_on = false;
+        loop1(t += 1);
+        CHECK(said_n / 4 >= 16 && !ports[0].ctl.ptt, "ahead %d: the PTT on queued before the stop doesn't outlast it", s);
+        host(on, on_n, t += 1);
+        for (int i = 0; i < 3; i++) loop1(t += 1);
+        CHECK(ports[0].ctl.ptt, "ahead %d: a PTT on after the stop keys", s);
+        /* one behind the stop in the same packet stays, held or not; the pass's cap may fall between the two */
+        for (int held = 0; held < 2; held++) {
+            memcpy(p + dn, on, on_n);
+            hold_on = held;
+            host(p, dn + on_n, t += 1);
+            loop1(t += 1);
+            hold_on = false;
+            loop1(t += 1);
+            CHECK(ports[0].ctl.ptt, "ahead %d: a PTT on behind the stop in its packet keys (held %d)", s, held);
+        }
+    }
+    /* a stop dropped with its queue (the port closed, a new configuration) doesn't act on what comes after */
+    host(on, on_n, t += 1);
+    hold_on = true;
+    host(ptt_off, 5, t);
+    loop1(t += 1);
+    hold_on = false;
+    usbq_reset(&opq, &opq_io);
+    ports[0].ctl.ptt = true;
+    loop1(t += 1);
+    CHECK(ports[0].ctl.ptt, "ahead: a stop dropped with the queue is forgotten");
+}
+
+/* review-cat-unkey-3's broken copies that no case caught */
+static void review_6(void)
+{
+    uint32_t t = 1000;
+    uint8_t p[16];
+    /* a PTT on unread behind a PTT off: the key-up goes on, a HELLO is refused */
+    beside_open(t);
+    host(ptt_on, 5, t);
+    loop1(t += 1);
+    memcpy(p, ptt_off, 5); memcpy(p + 5, ptt_on, 5);
+    host(p, 10, t += 1);
+    CHECK(Pmr171Cat_KeyedOn(0, 0), "an over that ends and begins again in the bytes unread is a key-up");
+    host(hello, hn, t += 1);
+    tick = t += 1;
+    usb_pass(t);
+    CHECK(refused(0) && hellos == 0, "and refuses a HELLO");
+    host(p, 5, t += 1);
+    CHECK(!Pmr171Cat_KeyedOn(0, 0), "a PTT off unread behind them ends it");
+    /* a cut FT-817 command in a session is dropped after 300 ms, as the driver does: a stop with other parameters */
+    for (int late = 0; late < 2; late++) {
+        beside_open(t += 1000);
+        host(hello, hn, t);
+        loop1(t);
+        ports[0].ctl.ptt = true;
+        host((const uint8_t[]){ 1, 2 }, 2, t += 1);
+        loop1(t);
+        host((const uint8_t[]){ 1, 2, 3, 4, 0x88 }, 5, t += late ? 301 : 300);
+        loop1(t);
+        CHECK(ports[0].ctl.ptt == !late, "a stop %s 300 ms behind a cut command (%d)", late ? "over" : "within", ports[0].ctl.ptt);
+    }
+    /* a stop on USB leaves Bluetooth's key-up, and the serial port's */
+    beside_open(t += 1000);
+    host(hello, hn, t);
+    loop1(t);
+    cat_ptt_active = true;
+    cat_ptt_iface = CAT_IF_BT;
+    cat_driver.cat_ptt_active = true;
+    ft817_key_port = CAT_IF_RS232;
+    host(ptt_off, 5, t += 1);
+    loop1(t += 1);
+    CHECK(cat_ptt_active && cat_driver.cat_ptt_active, "a stop on USB leaves the other ports' CAT key-ups (%d, %d)", cat_ptt_active, cat_driver.cat_ptt_active);
+}
+
+int main(int argc, char **argv)
 {
     struct oproto_msg m = { .type = OP_HELLO };
     m.u.hello.major = 1; m.u.hello.max_payload = 256;
@@ -1010,6 +1256,11 @@ int main(void)
     (void)cat_frame_build(stk_off, 0x07, (const uint8_t[]){ 1 }, 1);
     stk_pn = cat_frame_build(stk_poll, 0x0B, NULL, 0);
     CHECK(hn > 0 && bn > 0 && pn > 0 && stk_n == 9 && stk_pn == 8, "frames built");
+    set_up();
+    behind_ours();
+    look_ahead();
+    review_6();
+    data_behind(argc > 1 ? (uint32_t)atoi(argv[1]) : 70000u);
     beside(1000u, "t=1000");
     beside(0xFFFFF000u, "t~2^32");
     orders(1000u, "t=1000");

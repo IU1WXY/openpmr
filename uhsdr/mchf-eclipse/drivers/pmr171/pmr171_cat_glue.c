@@ -280,7 +280,7 @@ void Pmr171Cat_UsbReceive(const uint8_t *buf, uint32_t len)
             usb_dropped(buf, len);
         if (r != 0)
             return;
-        /* cat-unkey-3: one of our frames joined behind the CAT's bytes is ours; as FT-817 bytes it could key */
+        /* cat-unkey-3: a frame of ours or KISS's joined behind the CAT's bytes is no CAT command; as FT-817 bytes it could key */
         const uint32_t cut = Pmr171Cat_LinkAt(buf, len);
         if (cut < len && Pmr171Oproto_UsbReceive(buf + cut, len - cut) > 0)
             len = cut;
@@ -290,22 +290,47 @@ void Pmr171Cat_UsbReceive(const uint8_t *buf, uint32_t len)
 }
 
 #ifdef PMR171_BOARD
-/* cat-unkey-3: where in a CAT packet one of our frames begins, n for nowhere: C3 5A (or a C3 the packet ends on)
- * where a command would, behind whole stock frames or FT-817 commands. No FT-817 command starts C3 5A. The USB
- * interrupt, or the main loop's drain. */
+/* cat-unkey-3: a frame of ours or KISS's begins here: C3 5A (or a C3 the packet ends on), or a FEND. Not the FT-817's
+ * EEPROM read and write (BB, BC), whose address may start C0, as a packet's last bytes; no other command starts so */
+static bool link_first(const uint8_t *p, uint32_t n)
+{
+    if (n == 0)
+        return false;
+    return p[0] == 0xC3 ? n == 1 || p[1] == 0x5A : p[0] == 0xC0 && !(n == 5 && (p[4] == 0xBB || p[4] == 0xBC));
+}
+/* cat-unkey-3: where in a CAT packet such a frame begins, n for nowhere: only where a command would, behind whole stock
+ * frames or FT-817 commands. The USB interrupt, or the main loop's drain. */
 uint32_t Pmr171Cat_LinkAt(const uint8_t *p, uint32_t n)
 {
     uint32_t i = 0;
     while (i + 5u <= n && p[i] == 0xA5 && p[i + 1u] == 0xA5 && p[i + 2u] == 0xA5 && p[i + 3u] == 0xA5)
         i += 5u + p[i + 4u];                 /* a stock frame: its LEN counts what follows it */
     if (i != 0)
-        return i < n && p[i] == 0xC3 && (i + 1u == n || p[i + 1u] == 0x5A) ? i : n;
+        return i < n && link_first(p + i, n - i) ? i : n;
     if (pmr_open || (n >= 2 && p[0] == 0xA5 && p[1] == 0xA5))
         return n;
     const uint32_t part = (PMR171_FT817_ROOM - Ft817Cat_Room()) % 5u;   /* a command begun by an earlier packet */
     for (i = (5u - part) % 5u; i < n; i += 5u)
-        if (i != 0 && p[i] == 0xC3 && (i + 1u == n || p[i + 1u] == 0x5A))
+        if (i != 0 && link_first(p + i, n - i))
             return i;
+    return n;
+}
+/* cat-unkey-3: FT-817 bytes behind a frame of ours in one packet, copied without their PTT ons: whatever a sender put
+ * there, data must not key. Returns the bytes kept. */
+static uint32_t ft817_no_key(uint8_t *to, const uint8_t *buf, uint32_t len)
+{
+    uint32_t n = 0, at = (PMR171_FT817_ROOM - Ft817Cat_Room()) % 5u;
+    for (uint32_t i = 0; i < len; i++) {
+        to[n++] = buf[i];
+        if (++at < 5u)
+            continue;
+        at = 0;
+        if (buf[i] == 0x08) {
+            if (n < 5u)                      /* its first bytes came in an earlier packet */
+                Ft817Cat_DropPort((uint8_t)CAT_IF_USB);
+            n = n < 5u ? 0 : n - 5u;
+        }
+    }
     return n;
 }
 /* cat-unkey-3, main loop: a CAT program holds TX over this port (0 USB, 1 Bluetooth), or will once the commands that
@@ -329,7 +354,7 @@ void Pmr171Cat_UsbStop(void)
 /* bye-simple, main loop: the open protocol may take a packet behind a BYE, as a fresh one */
 int Pmr171Cat_UsbLinkMay(void) { return !pmr_open; }
 /* main loop: a packet behind a BYE the open protocol didn't take: the gate's CAT side, as the interrupt */
-int Pmr171Cat_UsbHandOff(const uint8_t *buf, uint32_t len, uint32_t at_ms)
+int Pmr171Cat_UsbHandOff(const uint8_t *buf, uint32_t len, uint32_t at_ms, int behind)
 {
     if (len == 0)
         return 1;
@@ -339,7 +364,12 @@ int Pmr171Cat_UsbHandOff(const uint8_t *buf, uint32_t len, uint32_t at_ms)
      * ring the same (review-264b N4). usb-rx-flow: and leaves a packet's room, the one asked for */
     const int room = (pmr_open || stock_first(buf, len)
                       ? pmr_ring_room() : Ft817Cat_Room()) >= len + PMR171_USB_PKT;
-    if (room)
+    uint8_t kept[PMR171_USB_PKT];
+    if (room && behind && len <= sizeof kept && !pmr_open && !stock_first(buf, len)) {
+        len = ft817_no_key(kept, buf, len);
+        buf = kept;
+    }
+    if (room && len != 0)
         cat_take(buf, len, at_ms);
     __set_PRIMASK(primask);
     return room;
@@ -349,10 +379,23 @@ int Pmr171Cat_UsbHandOff(const uint8_t *buf, uint32_t len, uint32_t at_ms)
 void Pmr171Cat_UsbLost(void) { Ft817Cat_DropPort((uint8_t)CAT_IF_USB); }
 #endif
 
+/* cat-unkey-3: a stop behind a stock frame cut short, which would take its bytes for its own until 500 ms of quiet
+ * dropped them all: the FT-817's in packets of whole commands, noted here; the stock's in cat_usb_service */
+static volatile bool usb_ft_off;
+static void note_ft_off(const uint8_t *buf, uint32_t len)
+{
+    static const uint8_t off[5] = { 0, 0, 0, 0, 0x88 };
+    if (len % 5u == 0)
+        for (uint32_t i = 0; i < len; i += 5u)
+            if (memcmp(buf + i, off, sizeof off) == 0)
+                usb_ft_off = true;
+}
 /* USB interrupt (or the hand-off, masked): a packet that isn't the open protocol's */
 static void cat_take(const uint8_t *buf, uint32_t len, uint32_t at_ms)
 {
     if (pmr_open || stock_first(buf, len)) {
+        if (pmr_open)
+            note_ft_off(buf, len);
         pmr_open = true;
         for (uint32_t i = 0; i < len; i++)
             (void)pmr_ring_put(buf[i], at_ms);
@@ -602,6 +645,10 @@ static void glue_set_ptt(bool tx)
 static void glue_ptt_cmd(bool tx)
 {
     glue_set_ptt(tx);
+#ifdef PMR171_BOARD
+    if (!tx && ctx.active == CAT_IF_BT)
+        Pmr171Oproto_CatStop(1);              /* cat-unkey-3: a stop always works: the app's over on the same link ends too */
+#endif
     if (!tx)
         RadioManagement_Released((uint8_t)(1u + (unsigned)ctx.active));
 }
@@ -1419,7 +1466,11 @@ static void rs232_poll(void)
 int Pmr171Cat_BtFeed(uint8_t b)
 {
     bt_in++;
+    static uint8_t last[CAT_OFF_LEN];
+    const bool off = cat_off_feed(last, b);
     cat_rx(&ctx, CAT_IF_BT, &b, 1);
+    if (off && ctx.parser[CAT_IF_BT].len != 0)   /* cat-unkey-3: a PTT off a cut frame before it swallowed */
+        glue_ptt_cmd(false);
     return ctx.parser[CAT_IF_BT].len != 0;
 }
 
@@ -1677,19 +1728,31 @@ static void cat_usb_service(void)
         if (grew && up->len != 0 && (int32_t)(rx_first_ms - up->last_ms) < (int32_t)PMR171_FRAME_IDLE_MS)
             up->last_ms = HAL_GetTick();
         /* usb-rx-flow: with the answers' ring nearly full the rest waits a pass or 20 ms (CDC_Tx_Wait) */
+        static uint8_t off_last[CAT_OFF_LEN];
         while (rx_tail != head && !usb_new && !(n == 0 && CDC_Tx_Wait())) {
+            const bool off = cat_off_feed(off_last, rx_buf[rx_tail]);
             chunk[n++] = rx_buf[rx_tail];
             rx_chunk_ms = rx_at[rx_tail];
             rx_tail = (rx_tail + 1) % PMR171_RX_SIZE;
             rx_out++;
             /* a chunk ends at the fall, and where the bytes' arrival changes */
-            if (n == sizeof(chunk) || rx_out == fall || (rx_tail != head && rx_at[rx_tail] != rx_chunk_ms)) {
+            if (off || n == sizeof(chunk) || rx_out == fall || (rx_tail != head && rx_at[rx_tail] != rx_chunk_ms)) {
                 cat_rx(&ctx, CAT_IF_USB, chunk, n);
                 n = 0;
+#ifdef PMR171_BOARD
+                if (off && up->len != 0)        /* cat-unkey-3: a PTT off a cut frame before it swallowed */
+                    Pmr171Cat_UsbStop();
+#endif
             }
         }
         if (n)
             cat_rx(&ctx, CAT_IF_USB, chunk, n);
+#ifdef PMR171_BOARD
+        if (usb_ft_off) {
+            usb_ft_off = false;
+            Pmr171Cat_UsbStop();
+        }
+#endif
         cat_dtr_gone(false);
         pmr_frame_poll(grew);
     }

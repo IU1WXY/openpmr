@@ -188,6 +188,7 @@ static void Ft817Cat_HandleProtocol(void)
 
 static int rx_calls, parser_inits;
 static void glue_set_ptt(bool tx);
+bool cat_off_feed(uint8_t last[CAT_OFF_LEN], uint8_t b) { (void)last; (void)b; return false; }   /* test_usbrx_glue */
 void cat_parser_init(cat_parser_t *p) { (void)p; parser_inits++; }
 /* firmware/cat's parser, modelled: a byte EE is a whole PTT-on frame */
 void cat_rx(struct cat_ctx *c, enum cat_iface iface, const uint8_t *data, size_t len)

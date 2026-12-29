@@ -196,7 +196,8 @@ static bool op_dtr;
 static int work, kiss_n, kiss_bad, closes;
 static uint32_t kiss_refused;
 #define PASS_FRAMES 8                       /* MW_PASS_FRAMES */
-static bool port_hold(const struct op_port *p) { return p == &ports[0] && work >= PASS_FRAMES; }
+static int setting;                         /* passes a SET_VALUE still takes: 1000 steps, 16 a pass while TX is on */
+static bool port_hold(const struct op_port *p) { return p == &ports[0] && (work >= PASS_FRAMES || setting); }
 static int Pmr171Aprs_SendKiss(int port, const uint8_t *f, uint16_t n)
 {
     (void)port;
@@ -323,7 +324,7 @@ static void send_stub(void *c, const uint8_t *f, size_t n)
 }
 static void on_drop(void *c, struct oproto_link *l, uint8_t reason) { (void)c; (void)l; (void)reason; link_drops++; drop_ms = tick; }
 static const struct oproto_handlers H = { send_stub, on_msg, on_drop, NULL, NULL };
-static void Pmr171Oproto_PassStart(void) { work = 0; }
+static void Pmr171Oproto_PassStart(void) { work = 0; setting -= setting != 0; }
 static void Pmr171Oproto_Poll(int connected)
 {
     if (connected) { usb_pass(HAL_GetTick()); oproto_link_tick(&ports[0].link, tick); return; }
@@ -1191,8 +1192,62 @@ static void wakes(void)
 #endif
 }
 
+/* cat-unkey-3: a stop behind frames that wait, behind a SET_VALUE under way, and behind a stock frame cut short: from its
+ * arrival to TX off, and the CAT's key-up gone. In passes too, as a pass is what a busy main loop stretches */
+static void stops_behind(void)
+{
+    static const uint8_t f9[60] = { 1, 2, 3, 4, 5 };    /* long enough to take a whole stop for its own */
+    uint8_t cutf[OPROTO_FRAME_MAX], b[OPROTO_FRAME_MAX];
+    const size_t cn = cat_frame_build(cutf, 0x09, f9, sizeof f9);
+    uint32_t most[2][3] = { { 0 } };
+    for (int stop = STOCK; stop <= FT817; stop++)
+        for (int by = STOCK; by <= FT817; by++) {
+            for (int way = 0; way < 2; way++) {     /* 200 frames queued; a SET_VALUE with one frame behind it */
+                fresh();
+                put_ptt_on(by);
+                passes(3);
+                const bool was = keyed_now(by);
+                rts.hello = true;                   /* the session a program had before the CAT keyed */
+                usbq_hello(&opq, &opq_io);
+                ports[0].link.hello = 1;
+                for (int i = 0; i < (way ? 1 : 200); i++) { const struct oproto_msg m = { .type = OP_STATE_GET }; put(b, oproto_frame_msg(&m, (uint8_t)i, b, sizeof b)); }
+                put_ptt_off(stop);
+                setting = way ? 63 : 0;
+                const uint32_t t0 = tick;
+                tx_offs = 0;
+                int n = 0;
+                while (n < 400 && (src_at < src_n || !tx_offs)) { pass(); n++; }
+                const int left = way ? setting : 200 - link_n;
+                CHECK(was && tx_offs && !cat_ptt_active && !cat_driver.cat_ptt_active && left > 0, "%s: a %s stop of a %s key-up: %d passes, %d left before it", way ? "SET_VALUE" : "200 frames", name[stop], name[by], n, left);
+                if (off_ms - t0 > most[stop][way]) most[stop][way] = off_ms - t0;
+                setting = 0;
+                CHECK(run_out(400) && (way ? link_n == 1 : link_n == 200) && link_bad == 0, "and every frame before it is taken (%d)", link_n);
+            }
+            if (stop == STOCK && by == FT817) continue;     /* a stock stop leaves an FT-817 key-up, cut frame or none, as on master */
+            for (size_t cut = 1; cut < cn; cut++) {
+                fresh();
+                put_ptt_on(by);
+                passes(3);
+                const bool was = keyed_now(by);
+                put(cutf, cut);
+                passes(2);
+                put_ptt_off(stop);
+                const uint32_t t0 = tick;
+                tx_offs = 0;
+                for (int n = 0; n < 100 && !tx_offs; n++) pass();
+                CHECK(was && tx_offs && !cat_ptt_active && !cat_driver.cat_ptt_active, "a %s stop of a %s key-up behind a stock frame cut at %zu", name[stop], name[by], cut);
+                if (tx_offs && off_ms - t0 > most[stop][2]) most[stop][2] = off_ms - t0;
+            }
+        }
+    for (int s = 0; s < 2; s++) {
+        printf("PTT off, %-9s behind 200 frames %u ms, a SET_VALUE of 63 passes %u ms, a cut stock frame %u ms, passes of 6 ms\n", name[s], most[s][0], most[s][1], most[s][2]);
+        CHECK(most[s][0] <= 20 && most[s][1] <= 20 && most[s][2] <= 20, "%s: within a pass or two", name[s]);
+    }
+}
+
 int main(void)
 {
+    stops_behind();
     cut_command();
     bursts();
     fuzz();
