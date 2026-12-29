@@ -24,7 +24,8 @@ One expectation in `test_usbq`'s `orders` changed: with a second HELLO and the s
 |---|---|---|
 | Frame of ours (C3 5A), alone or behind whole CAT commands | link | link |
 | KISS frame (C0 ... C0), alone or behind whole CAT commands | KISS | KISS |
-| Behind a KISS frame, same packet | a next frame's own reader; anything else is dropped, but a PTT off stops | the same |
+| Behind a KISS frame, same packet | a frame of ours: link; anything else is the next KISS frame, up to the next FEND, in the packets behind too. A PTT off stops | the same |
+| The packet behind a full one (64 bytes) that ends on a KISS frame's FEND | KISS, when it has a FEND in it or is full itself, and starts with neither A5 nor C0, and has no FT-817 PTT off before that FEND; else as a new packet | link; a PTT off stops |
 | Behind a frame of ours, same packet | as a new packet, an FT-817 PTT on taken out | link; a PTT off stops |
 | Behind a BYE, same packet | (the BYE ends the session) | as the row above without one |
 | Stock packet (A5 A5), and what follows until its frames are whole | stock CAT, which checks each CRC | dropped; a PTT off stops |
@@ -33,6 +34,24 @@ One expectation in `test_usbq`'s `orders` changed: with a second HELLO and the s
 GPS: the module is on a serial port of its own. On USB its data only goes out, in the link's stream 6.
 
 `test_usbq` sends 1,050,000 random packets behind eight kinds of frame, with and without a session, over a quarter of them holding a PTT on: 0 key-ups asked. With the joined-frame rule taken out, 60,077 of 70,000 of one kind key.
+
+## KISS frames that share a FEND (the second look's findings, b7ed9d350 and ae42d7c30)
+The second look found that two or three KISS frames with one FEND between them, in a write longer than a USB packet and with no session, had their later packets read as FT-817 commands. The KISS port now stays open behind a shared FEND, and also when a full packet ends on it. The review's own runs, the same seeds, 10,000 writes each:
+
+| | Master | Before (965a10b3e) | Now |
+|---|---|---|---|
+| Text frames: writes that ran stray commands | 1,206 | 9,201 | 0 |
+| Any-byte frames: writes that ran stray commands | 1,652 | 9,766 | 0 |
+| Any-byte frames: writes that asked for a key-up | 186 | 1,157 | 0 |
+| A stop behind a full packet that ends on a FEND, 20,000 runs: left keyed | 8,193 | 3,124 | 1, the same run as on master |
+| A stop behind frames that share FENDs, 69,000 runs: still keyed 4 passes on | 21,436 | 345 | 12 |
+
+- Stops behind ordinary frames: 0 of 160,000 left keyed, TX off within 2 passes of arrival.
+- The 12 (finding 2, not mended): 5 are late, as the stop waits for a SET_VALUE under way. 7 are lost, each behind a KISS frame whose own data holds a whole FT-817 PTT off; 2 of the 12 were not among the 345. Without the check for that PTT off in the packet behind a full one, 229 of the 20,000 above stay keyed, so it stays.
+- For the next review: the search for a stop (`usbq.c`, `framed`) still takes a shared FEND for the end of one frame only. Pairing FENDs there as the link now does took the 5 late ones away in a scratch copy, and `test_usbq` and `test_usbrx_glue` passed.
+- An FT-817 PTT on behind a frame of ours is counted right when the serial port's command is cut short beside it (finding 3).
+- The page: an automatic reconnect that is refused says why, shows Stop transmitting and goes on trying past its first minute; the stop goes out with the next try. The text says that Disconnect lowers DTR (finding 4). `test_usbrx_glue`'s link has its owner, and the refusal is tested there (finding 5).
+- Finding 6, a frame of ours beside a stock frame still unread: left as on master.
 
 ## How long a stop takes
 Counted in main-loop passes, as a busy pass is what stretches it (153 ms at the longest in `cpu-idle.md`, 205 ms in `ft8-stall.md`).
@@ -46,16 +65,18 @@ Counted in main-loop passes, as a busy pass is what stretches it (153 ms at the 
 The test's passes last 6 ms, and it reads 2 ms in every case. 63 passes at the longest pass would be 9.6 s, so it was mended: the queue is searched for a PTT off as it comes in (`usbq.c`, `look`), and what a queued frame keys before the drain reaches that stop ends in the same pass. A stop on Bluetooth behind a cut stock frame acts at its last byte. Not mended: behind waiting frames on Bluetooth it still takes its turn, and so does the app's own PTT off on both ports, as on master.
 
 ## Tests
-- On b287825d9, the merge with master (0a3a4005b had passed 50): every host program built from the changed files, 52 of them, passes: `test_usbq` 2,521 checks, `test_usbrx_glue` 1,411, `test_btcat` 14,478, `test_pttend` 9,739, and the rest. The full suite is the merge check's.
+- On ce81c8f9f, the merge with master: 49 host programs built from the changed files pass (b287825d9 had passed 52): `test_usbq` 2,522 checks, `test_usbrx_glue` 6,022, `test_btcat` 14,478, `test_pttend` 9,739, and the rest. The full suite is the merge check's.
 - `orders`: 2,800 runs of 17 orders of the two programs' bytes, both CAT kinds, cut at every byte, with and without a pass between: none left keyed after the stop.
-- Web, on the same commit: every page test that loads `app.js`, `link.js`, `oproto.js` or `index.html`: 78 files, 874 tests, 0 failed.
+- Web, on the same commit: every page test that loads `app.js`, `link.js`, `oproto.js` or `index.html`: 78 files, 876 tests, 0 failed.
 - Broken copies: 62 of 62 caught, the review's six among them, one for each glue line that decides something. Six were missed at first for want of a case, and the cases were added: a PTT on from the serial port, a KISS frame queued behind a stock one, half a frame before a stop, zeros that don't stand together, and a new configuration. Six broke only the build and were cut again so that the test ran. One showed an exception in the code that did nothing, and it went (a40a02051).
-- ARM syntax on b287825d9: release, dev and receive only, 0 errors.
+- Broken copies of the second look's mends, on ce81c8f9f: 43 of 43 caught. Two broke only the build and three were missed at first; the cases were added (35cb76531).
+- ARM syntax on ce81c8f9f: release, dev and receive only, 0 errors.
 - Not run: a development image. Its layout check reads `tools/devpeek-secrets.txt`, where this branch names its three new counters.
 
 ## Limits
-- Five bytes alone in a packet, C0 first and BB or BC last, are the FT-817's EEPROM command, as on master. A program that cuts a KISS frame there has the rest read as CAT. So has one that shares a FEND between two frames when a packet ends on it.
-- The second of two KISS frames that share a FEND isn't decoded, as on master.
+- Five bytes alone in a packet, C0 first and BB or BC last, are the FT-817's EEPROM command, as on master. A program that cuts a KISS frame there has the rest read as CAT. So has one that shares a FEND between two frames and ends a write shorter than a full packet on it, or ends a full packet on it and then sends less than a packet with no FEND in it.
+- Right behind a full packet that ends on a KISS frame's FEND, a CAT command other than a PTT off, joined with a KISS frame in one packet, is taken for KISS's.
+- CAT bytes joined behind a KISS frame in its packet leave the KISS port open until a FEND or 0.5 s of quiet: commands in that time are dropped, a PTT off acts.
 - A stock PTT off on USB doesn't end an FT-817 program's over outside a session, as on master. The page's button sends both kinds.
 - An FT-817 stop within 300 ms of a cut FT-817 command is read out of step, as on master. The next one acts.
 - A program killed halfway through a frame of ours, with an FT-817 PTT off in the next 500 ms: those bytes are read as the frame's. A second PTT off acts.
