@@ -165,6 +165,7 @@ impl Pairing {
     fn ticked() -> Pairing {
         let p = Pairing::new();
         p.r.away(&p.h.0, &p.who(), true).unwrap();
+        closed(p.reach(&p.here(), &Stop::default()).0.unwrap_or_else(|f| panic!("{f:?}"))); // it hears of its tick
         p
     }
     fn at(&self, address: &str) -> road::Home { road::Home { name: "House".into(), address: address.into(), pin: self.pin.clone(), code: String::new() } }
@@ -356,7 +357,7 @@ fn a_try_that_no_lookup_node_answered_does_not_count() {
     let silent: Vec<std::net::UdpSocket> = (0..4).map(|_| std::net::UdpSocket::bind("127.0.0.1:0").unwrap()).collect();
     let known = silent.iter().map(|s| if let std::net::SocketAddr::V4(a) = s.local_addr().unwrap() { a } else { unreachable!() });
     let mut b = FarBook::load(&d.0, HOMES).unwrap();
-    b.put(Pair::new(&h.pin).unwrap()).unwrap();
+    b.put(Pair { away: true, ..Pair::new(&h.pin).unwrap() }).unwrap();
     b.keep_known(known).unwrap();
     let (pace, steps, stop) = (reach::Pace::default(), std::cell::Cell::new(0), Stop::default());
     let go = |stopped: bool| {
@@ -516,6 +517,8 @@ fn cutting_off_takes_the_tick_off_every_device() {
 #[test]
 fn while_it_looks_from_away_the_home_at_its_address_is_heard() {
     let p = Pairing::new(); // without the tick nobody answers from away
+    let thinks = || FarBook::load(&p.d.0, HOMES).unwrap().set(&p.pin, |x| x.away = true).unwrap(); // it was ticked once
+    thinks();
     let (at, home) = (nobody(), p.here());
     let a2 = at.clone();
     let opens = std::thread::spawn(move || {
@@ -533,6 +536,8 @@ fn while_it_looks_from_away_the_home_at_its_address_is_heard() {
     assert!(!r.away && steps.len() == 2 && (4.0..9.0).contains(&took), "{took} s, {steps:?}");
     opens.join().unwrap();
     closed(r);
+    assert!(!reach::has(&p.d.0, &p.pin), "home said that there is no tick");
+    thinks();
     p.r.remove(&p.h.0, &p.who()).unwrap();
     let (r, steps, took) = p.reach(&p.here(), &Stop::default());
     let f = why(r);
@@ -663,4 +668,30 @@ fn a_line_from_away_makes_no_address_a_paired_devices() {
     assert!(p.r.status(&p.h.0).unwrap().devices[0].far);
     assert!(lock(&lock(&p.r.server).as_ref().unwrap().sh.homes).is_empty());
     drop(r);
+}
+
+/// Until the person at home sets the tick, a paired device that isn't at home asks nobody but home's own address: no lookup
+/// network, no mobile data for it. It hears of the tick at once when it is connected, and else the next time it is.
+#[test]
+fn a_device_that_was_never_ticked_looks_for_nobody_from_away() {
+    let p = Pairing::new();
+    let away = |steps: &Steps| steps.iter().any(|s| matches!(s.1, Step::Away(_)));
+    let (r, _, _) = p.reach(&p.here(), &Stop::default());
+    closed(r.unwrap_or_else(|f| panic!("{f:?}")));
+    let (r, steps, _) = p.reach(&nobody(), &Stop::default());
+    assert!(why(r).again && !away(&steps) && !reach::has(&p.d.0, &p.pin), "{steps:?}");
+    // the tick, while it is connected: its line begins again, and with that it knows
+    let (r, _, _) = p.reach(&p.here(), &Stop::default());
+    let r = r.unwrap_or_else(|f| panic!("{f:?}"));
+    p.press(|r, d| r.away(d, &p.who(), true)).unwrap();
+    let t0 = Instant::now();
+    while !r.done.load(Ordering::Relaxed) {
+        assert!(t0.elapsed() < Duration::from_secs(4), "its line begins again");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(lock(&r.end).as_ref().is_some_and(|f| f.again && f.why.contains("from away")), "{:?}", lock(&r.end));
+    closed(p.reach(&p.here(), &Stop::default()).0.unwrap_or_else(|f| panic!("{f:?}")));
+    let (r, steps, _) = p.reach(&nobody(), &Stop::default());
+    assert!(away(&steps));
+    closed(r.unwrap_or_else(|f| panic!("{f:?}")));
 }

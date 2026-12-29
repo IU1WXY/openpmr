@@ -53,13 +53,14 @@ fn missed(no: No) -> Fault {
     }
 }
 
-/// The right to look for this home from away. None: the road is switched off, or this home handed no secret.
-fn way(dir: &Path, pin: &str) -> io::Result<Option<Allowed>> {
+/// The right to look for this home from away, and whether the person there has set this device's tick, as home last said. None:
+/// the road is switched off, or this home handed no secret.
+fn way(dir: &Path, pin: &str) -> io::Result<Option<(Allowed, bool)>> {
     let Some(ok) = far::allowed() else { return Ok(None) };
-    Ok(book::Book::load(dir, book::HOMES)?.get(pin).map(|_| ok))
+    Ok(book::Book::load(dir, book::HOMES)?.get(pin).map(|p| (ok, p.away)))
 }
 /// Whether this device looks for that home from away too.
-pub fn has(dir: &Path, pin: &str) -> bool { matches!(way(dir, pin), Ok(Some(_))) }
+pub fn has(dir: &Path, pin: &str) -> bool { matches!(way(dir, pin), Ok(Some((_, true)))) }
 
 /// One of the two ways, and its end from outside: its sockets close, and it opens no more.
 #[derive(Default)]
@@ -152,14 +153,15 @@ fn begin(who: usize, side: &mut Side, tx: &Sender<News>, find: Find) -> Result<(
 /// A line to `h` with a hub at this end, by whichever way it is there first. `step` hears what is being done, only if
 /// this device may look from away. `away`: false tries the addresses at home alone.
 pub fn reach(h: &Home, own: &Own, dir: &Path, away: bool, stop: &Stop, step: &dyn Fn(Step)) -> Result<Road, Fault> {
-    let ok = match way(dir, &h.pin) {
-        Ok(Some(ok)) if away => ok,
+    let (ok, may) = match way(dir, &h.pin) {
+        // without the tick only home's address is tried, and what home says to the hello may change that
+        Ok(Some((ok, may))) if away && (may || !h.address.trim().is_empty()) => (ok, may),
         Ok(_) => return road::line(&h.address, &h.pin, own),
         Err(_) => return road::line(&h.address, &h.pin, own).map_err(|f| if f.again { later(format!("{} {UNREAD}", f.why)) } else { f }),
     };
     // paired by a text and never at home: there is no address to look at first
     let none = h.address.trim().is_empty();
-    if !none {
+    if !none && may {
         step(Step::Home(AHEAD));
     }
     let (tx, rx) = channel();
@@ -179,7 +181,7 @@ pub fn reach(h: &Home, own: &Own, dir: &Path, away: bool, stop: &Stop, step: &dy
         if stop.load(Ordering::SeqCst) {
             return Err(never(STOPPED));
         }
-        if !looks && first.is_none() && (began.elapsed() >= AHEAD || faults[HOME].is_some()) {
+        if may && !looks && first.is_none() && (began.elapsed() >= AHEAD || faults[HOME].is_some()) {
             looks = true;
             step(Step::Away(device::longest()));
             let (ok, dir, pin, own) = (ok.clone(), dir.to_path_buf(), h.pin.clone(), own.clone());
@@ -207,11 +209,15 @@ pub fn reach(h: &Home, own: &Own, dir: &Path, away: bool, stop: &Stop, step: &dy
                 if !a.ok {
                     return Err(last_word(&a.why));
                 }
+                if let Some(now) = a.away.filter(|now| *now != may) {
+                    // what can't be written now is said again at the next hello
+                    let _ = book::Book::load(dir, book::HOMES).and_then(|mut b| b.set(&h.pin, |p| p.away = now));
+                }
                 both.0.iter_mut().for_each(|s| s.go = None); // the line is the road's now
                 return road::carried(r, line, IDLE);
             }
             // the right computer, and it doesn't know this device any more
-            Ok(News::Miss(HOME, f)) if first.is_none() && f.why == road::UNKNOWN => return Err(f),
+            Ok(News::Miss(HOME, f)) if first.is_none() && (!may || f.why == road::UNKNOWN) => return Err(f),
             // A wrong computer at an address of home's, or none, says nothing about the other way
             Ok(News::Miss(who, f)) if first.is_none() => {
                 if who == HOME {

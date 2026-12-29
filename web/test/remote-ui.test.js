@@ -180,6 +180,7 @@ test('from away: a tick for each device, off at first, with all it means in word
   assert.equal(box.hidden, false);
   for (const re of [/listen, tune if "May tune" is ticked, and stop what the radio is sending/, /can never start a sending/, /on and awake, with this app open and sharing on/,
     /no server in between, and nothing to set in your router/, /While a tick is on, strangers' computers in that network can see the internet addresses of this computer and of the device/]) assert.match(says, re);
+  assert.match(says, /the next time it connects on this home network, so let it do that before you leave/);
   assert.doesNotMatch(says, /VPN/);
   const [old, now] = p.els['remote-list'].kids;
   assert.match(texts(old), /pair it again at home to use this/);

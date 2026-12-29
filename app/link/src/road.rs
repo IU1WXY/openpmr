@@ -200,6 +200,7 @@ pub fn last_word(why: &str) -> Fault {
         "removed" => never(UNKNOWN),
         "off" => never("Sharing the radio was turned off at the computer at home."),
         "closing" => later("The app on the computer at home was closed."),
+        "tick" => later("This device may now connect from away as well. The line begins again by itself."),
         "again" => never("This device connected a second time, and the newer connection has the line."),
         "not saved" => never("The computer at home could not save the pairing. Is its disk full?"),
         "no radio" => later("The computer at home has no radio connected."),

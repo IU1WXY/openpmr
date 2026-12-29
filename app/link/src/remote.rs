@@ -324,7 +324,8 @@ pub struct Ask {
 pub const NO_AWAY: &str = "no away";
 
 /// The computer's answer, and its last word when it ends a session: `why` is "cut", "removed", "off" (the switch, by a
-/// person), "closing" (the app closes, or its computer goes down: the device tries again by itself), "no radio",
+/// person), "closing" (the app closes, or its computer goes down: the device tries again by itself), "no radio", "tick" (it may
+/// come from away from now on, which its next hello tells it),
 /// "again" (the same device connected anew), "slow", "full", "wait" or "not saved".
 #[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq, Eq)]
 pub struct Answer {
@@ -338,6 +339,10 @@ pub struct Answer {
     /// The end of a pairing: this device's secret for the line from away. Never there while `far::FAR` is false.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub far: Option<crate::far::book::Handed>,
+    /// In the answer to a hello: whether the person at home has set this device's tick "May connect from away". Without it the
+    /// device looks for nobody from away. Never there while `far::FAR` is false.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub away: Option<bool>,
 }
 
 /// A pairing code on show: at most `CODE_TRIES` devices get to try it, and the first right one uses it up.
@@ -1074,7 +1079,7 @@ fn pair(seat: &Seat, near: bool, ws: &mut WebSocket<Tls>, key: &[u8; 32], first:
     // Both devices are on this network and the code was right: here, and only here, the secret for the line from away.
     let far = lock(&sh.far).as_ref().and_then(|h| h.paired(&hex(key)).ok());
     let why = if sh.road && far.is_none() { sh.no_away() } else { "" };
-    Some(Answer { ok: true, level: Some(level), code, far, why: why.into() })
+    Some(Answer { ok: true, level: Some(level), code, far, why: why.into(), away: None })
 }
 
 /// The device is here now: written at most every `SEEN_EVERY`.
@@ -1197,6 +1202,7 @@ fn serve(seat: &Seat, doors: Doors, tcp: TcpStream) {
         Err(why) => return part(&mut ws, why),
     };
     hello.level = Some(level);
+    hello.away = lock(&sh.far).as_ref().map(|h| h.ticks().get(&key_hash) == Some(&true));
     let mut why = "";
     if paired || say(&mut ws, &hello) {
         why = pump(&mut ws, &hub, id, &out, &end, sh);
@@ -1675,7 +1681,13 @@ impl Remotes {
             _ => {}
         }
         if let Some(h) = server.as_ref().map(|s| lock(&s.sh.far)).as_ref().and_then(|h| h.as_ref()) {
-            return h.away(who, on).map_err(|e| e.to_string());
+            let had = h.ticks().get(who) == Some(&true);
+            h.away(who, on).map_err(|e| e.to_string())?;
+            if on && !had {
+                // connected at home, it says hello again at once, and hears of its tick with that
+                server.iter().for_each(|s| s.end(&|k| k == who, "tick"));
+            }
+            return Ok(());
         }
         FarBook::load(dir, DEVICES).and_then(|mut b| b.tick(who, on, crate::far::clock())).map_err(|e| e.to_string())
     }

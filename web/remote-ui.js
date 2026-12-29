@@ -61,7 +61,7 @@
   }
   // From away (app/link/src/far/): all of it only while the app says that it has this road (st.away).
   const AWAY = ['Devices with "May connect from away" ticked also reach this radio from other networks, such as mobile data. There they may do what they may do at home: listen, tune if "May tune" is ticked, '
-    + 'and stop what the radio is sending. They can never start a sending. This computer has to be on and awake, with this app open and sharing on.',
+    + 'and stop what the radio is sending. They can never start a sending. A device hears of its tick from this computer: at once when it is connected, otherwise the next time it connects on this home network, so let it do that before you leave. Until then it looks for nobody from away. This computer has to be on and awake, with this app open and sharing on.',
   'The two find each other through a public lookup network, the one BitTorrent uses, and then speak to each other alone: no server in between, and nothing to set in your router. '
     + 'While a tick is on, strangers\' computers in that network can see the internet addresses of this computer and of the device, when this computer is on, and when the device looks for it. '
     + 'Every day other computers of that network are asked, and only the addresses can tell them that it is the same two as the day before. They can also tell that it is OpenPMR that asks. They can\'t read what the two say, and they can\'t get in. '

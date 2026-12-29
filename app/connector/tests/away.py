@@ -86,9 +86,10 @@ def main(home_test, connector, kind, far, log):
     c = Talk(connector, str(far / "device"), {"road": HOME, "address": f"127.0.0.1:{home.port}", "code": home.do("code")}, inside=["ip", "netns", "exec", "pc"])
     ok(bool(c.radio()), "paired at home")
     ok(c.wait(lambda m: m["type"] == "note", 0.1) is None, "and everything was kept")
-    c.end()
     home.do("tune")
     home.do("away")
+    ok(c.wait(lambda m: m["type"] == "radio" and not m.get("name"), 5) is not None and bool(c.radio()), "its line begins again, so it hears of the tick")
+    c.end()
     address, folder = f"192.168.1.20:{home.port}", str(far / "device")
     time.sleep(2)
     if kind.endswith("-stop"):

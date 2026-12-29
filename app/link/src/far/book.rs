@@ -18,7 +18,7 @@ pub struct Pair {
     /// SHA-256 of the other end's certificate, hex: a device's `key_hash`, a home's `pin`.
     pub key: String,
     pub secret: [u8; 32],
-    /// "May connect from away", ticked by the person at home. Off until then.
+    /// "May connect from away", ticked by the person at home. Off until then. On the device: what home's last hello said.
     #[serde(default)]
     pub away: bool,
     /// The number of the last note sent, and of the last one from the other end that counted.
