@@ -438,8 +438,22 @@ static void cat_take(const uint8_t *buf, uint32_t len, uint32_t at_ms)
         stock_in.sync = s.sync;
         stock_in.left = s.left;
     } else {
-        for (uint32_t i = 0; i < len; i++)
+        /* cat-kiss-model-2: a PTT off of either kind that the FT-817 driver, five bytes by five, won't read as one. One it
+         * reads is left to it, in its turn: a PTT on behind it stands. The queue looks for its own (usbq_stop) */
+        static uint8_t ft_zeros, ft_off_n;
+        bool off = false;
+        for (uint32_t i = 0; i < len; i++) {
+            off |= buf[i] == 0x88 && ft_zeros == 4u && (PMR171_FT817_ROOM - Ft817Cat_Room()) % 5u != 4u;
+            off |= cat_off_feed(&ft_off_n, buf[i]);
+            ft_zeros = buf[i] != 0 ? 0 : ft_zeros < 4u ? ft_zeros + 1u : 4u;
             (void)ft817_put(CAT_IF_USB, buf[i], at_ms);
+        }
+#ifdef PMR171_BOARD
+        if (off && !Pmr171Oproto_UsbQueued())
+            usb_ft_off = true;
+#else
+        (void)off;
+#endif
     }
 }
 

@@ -311,6 +311,7 @@ static void rs232_poll(void)
 static void on_msg(void *c, struct oproto_link *l, uint8_t seq, const struct oproto_msg *m)
 {
     (void)c; (void)l;
+    early += rx_tail != rx_head;
     work++;
     if (m->type == OP_HELLO) { rts.hello = true; usbq_hello(&opq, &opq_io); }
     else if (m->type == OP_BYE) usbq_bye(&opq, &opq_io);
@@ -1452,6 +1453,78 @@ static void behind_cat(void)
             CHECK(got == 0 && ons == 0 && lost == 0, "a CAT command (%s) and frames, the shared FEND a packet's last byte, %s: of 200, %u with stray bytes, %u key-ups, %u with a frame lost",
                   stock ? "stock" : "FT-817", own ? "a pass between" : "one write", got, ons, lost);
         }
+    /* cat-kiss-model-2: a stock frame cut in two at any byte, frames joined behind its rest: a C0 or C3 the rest starts with
+     * is the stock frame's, and the CAT gets it now, not once it has given the frame up */
+    for (int own = 0; own < 2; own++) {
+        unsigned got = 0, lost = 0, late = 0, n9 = 0;
+        for (size_t c = 1; c == 1 || c < n9; c++) {
+            fresh();
+            n9 = (unsigned)cat_frame_build(u, 0x09, five, 8);
+            const size_t n = n9 + frames_of(u + n9, 2, 60, false);
+            const uint32_t before = ft817_put_n;
+            put(u, c);
+            while (src_at < src_n) ms();
+            if (own) passes(2);
+            put(u + c, n - c);
+            while (src_at < src_n) ms();
+            passes(3);
+            late += stock_n != 1;
+            run_out(100);
+            got += ft817_put_n != before;
+            lost += stock_n != 1 || kiss_n != 2;
+        }
+        CHECK(n9 == 16 && got == 0 && lost == 0 && late == 0, "a stock frame of %u cut in two, frames joined behind its rest, %s: %u with bytes for the FT-817 driver, %u with a frame lost, %u late",
+              n9, own ? "a pass between" : "at once", got, lost, late);
+    }
+    /* a stock frame cut in three, and one with an A5 too many before it: the frames behind are still counted from its end */
+    for (int five_a5 = 0; five_a5 < 2; five_a5++) {
+        unsigned lost = 0;
+        for (size_t c = 6; c < 14; c++) {
+            fresh();
+            u[0] = 0xA5;
+            size_t n = (size_t)five_a5 + cat_frame_build(u + five_a5, 0x09, five, 8);
+            const size_t at[4] = { 0, five_a5 ? 0 : c, five_a5 ? 0 : c + 1, n + frames_of(u + n, 2, 60, false) };
+            for (int i = 0; i < 3; i++) { put(u + at[i], at[i + 1] - at[i]); while (src_at < src_n) ms(); }
+            run_out(100);
+            lost += stock_n != 1 || kiss_n != 2;
+        }
+        CHECK(lost == 0, "a stock frame %s: of 8, %u with a frame lost", five_a5 ? "behind an A5 too many" : "cut in three", lost);
+    }
+    /* a frame of ours joined behind a stock frame is read after it */
+    fresh();
+    early = 0;
+    const size_t sn = cat_frame_build(u, 0x09, five, 8);
+    struct oproto_msg ping = { .type = OP_HELLO, .u.hello = { .major = 1, .max_payload = 256 } };
+    put(u, sn + oproto_frame_msg(&ping, 0, u + sn, sizeof u - sn));
+    run_out(9);
+    CHECK(ports[0].link.dec.frames == 1 && stock_n == 1 && early == 0, "a frame of ours behind a stock frame: %u read, %d before the CAT's", (unsigned)ports[0].link.dec.frames, early);
+    /* cat-kiss-model-2: a PTT off in a packet that goes straight to the FT-817 driver, where it won't read it: the stock's behind a
+     * poll, cut too, and its own behind bytes of no command. One it reads ends only what was keyed before it */
+    static const uint8_t poll[5] = { 0, 0, 0, 0, 0xF7 }, tx1[1] = { 1 }, on5[5] = { 0, 0, 0, 0, 0x08 };
+    for (int r = STOCK; r <= FT817; r++)
+        for (size_t c = 0; c < 9; c++) {
+            if (r == STOCK && (c == 1 || c == 2)) continue;     /* the rest, A5 A5, is the stock CAT's, which lacks the start */
+            fresh();
+            put_ptt_on(r); passes(3);
+            const bool was = keyed_now(r);
+            memcpy(u, poll, 5);
+            const size_t n = r == STOCK ? 5 + cat_frame_build(u + 5, 0x07, tx1, 1) : 5 + 1 + c % 4 + 5;
+            if (r == FT817) { memset(u + 5, 0x11, 1 + c % 4); memcpy(u + n - 5, off5, 5); }
+            const size_t k = r == STOCK ? 5 + c : 5 + c / 2;
+            put(u, k); while (src_at < src_n) ms();
+            put(u + k, n - k); while (src_at < src_n) ms();
+            passes(3);
+            CHECK(was && !keyed_now(r), "a PTT off of %s in the FT-817 driver's bytes, cut at %zu of %zu: heard (keyed before %d)", name[r], k, n, was);
+        }
+    fresh();
+    put_ptt_on(FT817); passes(3);
+    memcpy(u, off5, 5); memcpy(u + 5, on5, 5);
+    cat_usb_service();                              /* it comes between the main loop's look at the port and the driver's */
+    put(u, 10); while (src_at < src_n) ms();
+    ft817_service();
+    const int offs = tx_offs;
+    passes(3);
+    CHECK(offs != 0 && keyed_now(FT817), "a PTT off and a PTT on right behind it: the new over stands (%d)", offs);
 }
 /* and what follows a full packet that ends on a frame's FEND, when it isn't that frame's neighbour: `ends` frames
  * in `size` bytes, then p */
