@@ -60,6 +60,7 @@ select, input { background: var(--paper); border: 1px solid var(--line); border-
 #remote-bar:not([hidden]) { display: flex; align-items: center; gap: var(--s2); padding: var(--s1) var(--s3); position: sticky; top: 0; z-index: 5; }
 #remote-bar p { flex: 1 1 0; min-width: 0; margin: 0; line-height: 1.3; max-height: 3.9em; overflow-y: auto; }   /* three lines: it covers what scrolls under it */
 #remote-bar .row { flex: none; }
+@media (max-width: 40em) { #remote-bar .row { flex-direction: column; align-items: stretch; } .col:has(> #remote-bar:not([hidden]) #remote-seen:not([hidden])) { scroll-padding-top: 7.5rem; } }   /* two keys on a phone: one above the other, so the text keeps its width */
 .col:has(> #remote-bar:not([hidden])) { scroll-padding-top: 5rem; }   /* what is scrolled to stops under it, not behind it */
 @media (max-height: 34em) { #remote-bar:not([hidden]) { position: static; } .col:has(> #remote-bar:not([hidden])) { scroll-padding-top: 0; } }   /* a short window: it would cover all of the column */
 .remote-list { list-style: none; margin: 0; padding: 0; }
@@ -997,7 +998,7 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
 <div class="col">
 <section id="remote-bar" class="notice" hidden aria-label="Other devices on this radio">
   <p id="remote-bar-text" role="status" aria-live="polite"></p>
-  <div class="row"><button id="remote-cut" type="button">Cut them off</button></div>
+  <div class="row"><button id="remote-seen" type="button" aria-label="Close the line about the stop" hidden>Close</button><button id="remote-cut" type="button">Cut them off</button></div>
 </section>
 <section id="tune-link" class="notice" hidden aria-label="Tune link">
   <p><span id="tune-link-text"></span> <button id="tune-link-go" type="button" hidden>Tune</button></p>
@@ -1759,9 +1760,12 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
 </details>
 <details id="remote" open hidden>
   <summary>My other devices</summary>
-  <p>Another device of yours can listen to this radio and tune it through this app, on the same network or your own private one, while the app is open and connected. It can never transmit, change a setting, or restart or update the radio. A change made on the radio itself, or a press of Ask for control here, takes control back.</p>
+  <p>Another device of yours can listen to this radio and tune it through this app, on the same network or your own private one, while the app is open and connected. It can stop what the radio is sending. It can't start a transmission, change any other setting, or restart or update the radio. A change made on the radio itself, or a press of Ask for control here, takes control back.</p>
+  <p>No device can tune while the radio is sending, while a setting that lets it send by itself is on (CW beacon, APRS beacon, KISS TNC, VOX, PTT by USB RTS), or while a program is connected under Other programs.</p>
+  <p>While the switch is on, this computer answers on every network it joins, a café's too. Only the devices you paired get in, and they get all received text, messages sent to you included.</p>
   <p><label><input type="checkbox" id="remote-on"> Let my other devices use this radio</label></p>
   <p id="remote-text" role="status"></p>
+  <p id="remote-holds" role="status" hidden></p>
   <p><button id="remote-code-make" type="button" disabled>Add a device</button></p>
   <p id="remote-code" role="status" hidden></p>
   <ul id="remote-list" class="remote-list" aria-label="Paired devices"></ul>

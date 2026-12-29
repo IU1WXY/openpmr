@@ -126,6 +126,35 @@ pub mod why {
     pub const ROW: u8 = 0xE8;
 }
 
+/// The home end's ERROR 7 to a paired device, by its detail (`hub::why`): what is in the way and what to do. The page says the
+/// same (web/link.js AT_HOME; a test compares them).
+#[allow(dead_code)] // the connector's
+pub fn busy(detail: u8) -> &'static str {
+    match detail {
+        why::NOT_KNOWN => "The computer at home doesn't know yet whether the radio is set to send by itself. Try again in a few seconds.",
+        why::SENDING => "The radio at home is sending, or a schedule or automatic replies run there. Stop it from here, or wait until it is done.",
+        why::UPDATING => "The computer at home is updating the radio's firmware. Wait until it is done.",
+        0xE8 => "The CW beacon is on at home. Turn it off there to tune from here.",
+        0xE9 => "The APRS beacon is on at home. Turn it off there to tune from here.",
+        0xEA => "The KISS TNC is on at home. Turn it off there to tune from here.",
+        0xEB => "VOX is on at home. Turn it off there to tune from here.",
+        0xEC => "PTT by USB RTS is on at home. Turn it off there to tune from here.",
+        _ => "The radio is busy, so it stays as it is. Try again in a moment.",
+    }
+}
+/// Words of `busy` and `used` for a radio on this computer's own cable, where there is no home to speak of.
+#[allow(dead_code)]
+pub fn near(why: &str) -> String {
+    why.replace("The computer at home doesn't know yet", "It isn't known yet").replace(" at home", "").replace(" there", "")
+}
+/// Control kept at home after a key-up or a hand there: how long still, when the home end says it.
+#[allow(dead_code)]
+pub fn used(left: u8) -> String {
+    match left {
+        0 => "Your radio was just used at home. Try again in a few seconds.".into(),
+        s => format!("Your radio was used at home. Tuning from here in {}:{:02}.", s / 60, s % 60),
+    }
+}
 pub const PING_EVERY: Duration = Duration::from_millis(2000);
 pub const PTT_LAPSE: Duration = Duration::from_millis(1000);
 pub const PTT_REPEAT: Duration = Duration::from_millis(250);
@@ -1217,9 +1246,11 @@ impl Inner {
                             || (paired && self.holder == Some(Holder::Local) && idle(self.home_at))
                     }
                 };
-                let held = |at: Option<(Instant, Duration)>| at.map_or(false, |(a, d)| now.saturating_duration_since(a) < d);
-                if paired && (held(self.hand_at.map(|a| (a, HAND_HOLD))) || held(self.key_at)) {
-                    self.reply(id, t::ACCESS, f.seq, &[LISTEN, REASON_TAKEN_BACK]);
+                let left = |at: Option<(Instant, Duration)>| at.map_or(Duration::ZERO, |(a, d)| d.saturating_sub(now.saturating_duration_since(a)));
+                let wait = left(self.hand_at.map(|a| (a, HAND_HOLD))).max(left(self.key_at));
+                if paired && !wait.is_zero() {
+                    // the third byte is the app's own, for a paired device: the seconds until it may ask again
+                    self.reply(id, t::ACCESS, f.seq, &[LISTEN, REASON_TAKEN_BACK, wait.as_millis().div_ceil(1000).min(255) as u8]);
                     return;
                 }
                 if role == Role::Local {

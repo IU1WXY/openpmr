@@ -185,6 +185,7 @@
       .on('hop', showSecure)
       .on('textstate', f => { if (f.target === 1) { cwSender.radio(f); cwShowQueue(); } })
       .on('error', cwRefused)
+      .on('error', controlRefused)
       .on('fault', ({ ev, error }) => { if (!faults.has(ev)) { faults.add(ev); say('The page failed to show a ' + ev + ' update: ' + (error && error.message) + '. The link stays up.'); } })
       .on('close', ({ why }) => closed(why));
     hush = !!opts.quiet; // a quiet try that fails closes its session without "Disconnected."
@@ -267,6 +268,7 @@
     for (const id of ['ptt', 'tune']) txHub.report(id, false);
     txHub.unkeyed();   // no more TX_STATE: Keyed elsewhere ends, and an end held for the radio to unkey goes through
     const farWhy = session && session.t.far ? session.t.why : '';
+    if (window.pmrHome) window.pmrHome.count(null);
     const had = control() && !demo;   // usb-control: held control as the link dropped: rejoin asks for it again
     const again = why === 'lost' && !hush && !demo && R.findable(lastPort);   // app-replug: back by itself when the radio is back
     if (why === 'lost' && look) dropped = { look, port: look.port };
@@ -311,7 +313,13 @@
   window.addEventListener('pagehide', () => { if (session) session.close(); });
 
   // --- access ------------------------------------------------------------------------------------------
-  function showAccess({ access, reason }) {
+  // Over the line to a radio at home, the app there may refuse control and say why; no ACCESS comes then.
+  function controlRefused(f) {
+    if (!session || !session.t.far || f.about_type !== O.T.CONTROL) return;
+    window.pmrHome.count(null);
+    ui['access-text'].textContent = session.refusal(f.about_type, f).message;
+  }
+  function showAccess({ access, reason, wait }) {
     ui.access.hidden = access === O.Access.CONTROL;
     ui.ask.hidden = access !== O.Access.LISTEN;
     ui.giveback.hidden = access !== O.Access.CONTROL;
@@ -322,6 +330,7 @@
       : 'Waiting for the radio to accept. Answer the prompt on the radio’s own screen.';
     if (access === O.Access.CONTROL) { ui['ptt-why'].textContent = 'You have control.'; ui.giveback.hidden = false; ui.access.hidden = false; ui['access-text'].textContent = 'You have control of the radio.'; }
     if (access !== O.Access.CONTROL) { releasePtt(); cwStop(); }
+    if (session && session.t.far) window.pmrHome.count({ access, reason, wait });
     showOperator();
     enableControls();
   }

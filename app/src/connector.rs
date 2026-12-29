@@ -524,6 +524,8 @@ impl Con {
         let i = self.pend.iter().position(|p| p.ty == ty && p.seq == Some(seq))?;
         Some(self.pend.remove(i))
     }
+    /// `why` as it stands for a radio at home, and without the home for one on this computer's cable.
+    fn placed(&self, why: &str) -> String { if self.set.home { why.into() } else { hub::near(why) } }
     fn refuse_waiting(&mut self, why: &str) {
         let (wait, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut self.pend).into_iter().partition(|p| p.seq.is_none());
         self.pend = rest;
@@ -607,8 +609,8 @@ impl Con {
                     (1, _) => {
                         self.refuse_waiting("The radio asks whether this may control it. Answer there, then try again.");
                     }
-                    (_, REASON_TAKEN_BACK) => self.refuse_waiting("Someone just used the radio itself. Try again in a few seconds."),
-                    (_, REASON_OTHER) => self.refuse_waiting("Someone at the computer with the radio is using it. Try again in a minute."),
+                    (_, REASON_TAKEN_BACK) => self.refuse_waiting(&self.placed(&hub::used(p.get(2).copied().unwrap_or(0)))),
+                    (_, REASON_OTHER) => self.refuse_waiting("Someone at the computer with the radio is using it, or a program there is. Try again in a minute."),
                     _ => self.refuse_waiting("The radio did not give this program control."),
                 }
             }
@@ -683,10 +685,11 @@ impl Con {
     /// An ERROR: which of our messages it answers, and in what words.
     fn no(&mut self, code: u8, ty: u8, seq: u8, detail: u8) {
         let listener = code == ERR_LINK_REFUSED && detail == hub::why::LISTENER;
+        let busy = self.placed(hub::busy(detail));
         let why = match code {
             _ if listener => LISTENS,
             ERR_LINK_REFUSED => "That is not available from here.",
-            ERR_BUSY => "The radio is sending, or something at home is set to send by itself, so it stays as it is.",
+            ERR_BUSY => &busy,
             ERR_LISTEN_ONLY => "The radio did not give this program control.",
             hub::ERR_BAD_VALUE => "The radio does not take that value.",
             hub::ERR_TX_REFUSED => "The radio did not start sending. Its own screen says why.",

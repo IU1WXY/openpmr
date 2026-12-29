@@ -13,6 +13,29 @@
     return '';
   }
 
+  // Control stays at home for a while after a key-up or a hand on the radio there: how long still, in seconds.
+  const waitText = s => (s > 0 ? 'Your radio was used at home. Tuning from here in ' + Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0') + '.'
+    : 'You can ask for control again now.');
+  const BACK_HOME = 'Your radio was used at home, so control went back there. Press Ask for control to see when you can tune from here.';
+  // Counts an ACCESS's wait down in put(text), a second at a time; the next ACCESS, or null, ends it.
+  function counter(put, clock) {
+    const c = clock || { now: () => Date.now(), later: f => setTimeout(f, 1000), drop: t => clearTimeout(t) };
+    let timer = null;
+    return f => {
+      if (timer !== null) c.drop(timer);
+      timer = null;
+      if (!f || f.access !== 0 || f.reason !== 6) return;   // 0: Access.LISTEN, 6: taken back (oproto.js)
+      if (!f.wait) { put(BACK_HOME); return; }
+      const end = c.now() + f.wait * 1000;
+      const step = () => {
+        const left = Math.max(0, Math.ceil((end - c.now()) / 1000));
+        timer = left ? c.later(step) : null;
+        put(waitText(left));
+      };
+      step();
+    };
+  }
+
   function setup(doc, core, app) {
     const el = id => doc.getElementById(id), box = el('home-radio');
     if (!box || !core) return null;
@@ -55,10 +78,11 @@
     core.invoke('home_list', {}).then(show, e => say(errText(e)));
     // for Connect (app.js): what the app has now; none when it can't say
     const names = () => core.invoke('home_list', {}).then(l => (Array.isArray(l) ? l : []), () => []);
-    return { show, add, names };
+    const count = counter(t => { el('access-text').textContent = t; });
+    return { show, add, names, count };
   }
 
-  const api = { setup, lacks };
+  const api = { setup, lacks, waitText, counter };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.pmrHome = setup(document, root.__TAURI__ && root.__TAURI__.core, () => root.pmrApp);
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -2671,6 +2671,30 @@ build/test_usbhost_keyed: test/test_usbhost_keyed.c $(UID_SRC) $(USBHK_SRC) $(US
 	@test "$$(grep -c 'MX_USB_HOST_Process();' $(UID_SRC))" = 1 || { echo "usb host keyed: another call to the host in ui_driver.c"; exit 1; }
 	$(CC) $(CFLAGS) -DPMR171_BOARD -D__IO=volatile -Wno-unused-parameter -Wno-sign-compare -Wno-implicit-fallthrough -Ibuild/usbhk -isystem $(USBHK_LIB)/Inc -DUSBHK_C='"$(abspath build/usbhk/call.c)"' test/test_usbhost_keyed.c $(USBHK_SRC) -o $@
 
+# usb-a-wait: the same call over the host core and the keyboard class, with made-up devices and a made-up clock, and the
+# HAL's port interrupt, start and stop and usbh_conf.c's part of the port over made-up registers, under the address sanitizer. The calls that wait (USBH_Delay, HAL_Delay, HAL_HCD_ResetPort) stay out of a pass
+USBHW_HID = $(UID_SRC:drivers/ui/ui_driver.c=drivers/usb/host/class/HID)
+USBHW_SRC = $(addprefix $(USBHW_HID)/Src/,usbh_hid.c usbh_hid_keybd.c usbh_hid_mouse.c usbh_hid_parser.c)
+USBHW_GLUE = $(UID_SRC:drivers/ui/ui_driver.c=basesw/ovi40-h7/Src/usbh_conf.c)
+USBHW_LL = $(UID_SRC:drivers/ui/ui_driver.c=basesw/ovi40-h7/Drivers/STM32H7xx_HAL_Driver/Src/stm32h7xx_ll_usb.c)
+USBHW_HCD = $(USBHW_LL:stm32h7xx_ll_usb.c=stm32h7xx_hal_hcd.c)
+USBHW_BITS = $(UID_SRC:drivers/ui/ui_driver.c=basesw/ovi40-h7/Drivers/CMSIS/Device/ST/STM32H7xx/Include/stm32h743xx.h)
+USBHW_T = $(if $(wildcard $(UID_SRC)),build/test_usbhost_wait)
+test: run-usbhostwait
+.PHONY: run-usbhostwait
+run-usbhostwait: $(USBHW_T)
+	$(if $(USBHW_T),timeout 300 ./build/test_usbhost_wait,@echo "usb host wait: skipped, no $(UID_SRC)")
+build/test_usbhost_wait: test/test_usbhost_wait.c build/test_usbhost_keyed $(USBHK_SRC) $(USBHW_SRC) $(USBHW_GLUE) $(USBHW_LL) $(USBHW_HCD) $(USBHW_BITS) | build
+	grep -E '^#define +USB_OTG_(HPRT|GINTSTS|GINTMSK|GRSTCTL|GRXSTSP|HCCHAR|HCTSIZ|HCINTMSK|HCFG)_' $(USBHW_BITS) > build/usbhk/bits.h
+	awk '/^(void HAL_HCD_(SOF|Connect|Disconnect)_Callback|(static )?(void|uint8_t|uint32_t|USBH_StatusTypeDef) USBH_LL_(PortReset|PortBits|PortHasDevice|PortIsOn|PortClock|ResetPortStart|ResetPortEnd))[(]/{p=1} p{print} p&&/^}/{p=0}' $(USBHW_GLUE) > build/usbhk/port1.c
+	awk '!/;[ \t]*$$/&&/^(static void USB_StopFlush|HAL_StatusTypeDef USB_(StopHost|HC_StartXfer|InitFSLSPClkSel))[(]/{p=1} p{print} p&&/^}/{p=0}' $(USBHW_LL) > build/usbhk/port2.c
+	awk '!/;[ \t]*$$/&&/^(void HAL_HCD_IRQHandler|static void HCD_(Port_IRQHandler|RXQLVL_IRQHandler|ReadPacket))[ (]/{p=1} p{print} p&&/^}/{p=0}' $(USBHW_HCD) > build/usbhk/port3.c
+	@test "$$(cat build/usbhk/port[123].c | grep -c '^}')" = 18 || { echo "usb host wait: a part of the port's code isn't found"; exit 1; }
+	sed -e 's/^\(void HAL_HCD\|HAL_StatusTypeDef USB\)/static &/' -e 's/USBx_HPRT0 *= /*hprt_w() = /' -e 's/USBx_HPRT0 *&= /*hprt_w() = USBx_HPRT0 \& /' build/usbhk/port2.c build/usbhk/port1.c build/usbhk/port3.c > build/usbhk/port.c
+	@test "$$(cat $(USBHK_SRC) $(USBHW_SRC) | grep -cE '(USBH|HAL)_Delay *[(]')" = 1 || { echo "usb host wait: a wait besides USBH_ReEnumerate's, which nothing calls"; exit 1; }
+	@! grep -q 'HAL_HCD_ResetPort' $(USBHW_GLUE) || { echo "usb host wait: the HAL's port reset waits 100 ms"; exit 1; }
+	$(CC) $(CFLAGS) -DPMR171_BOARD -D__IO=volatile -Wno-unused-parameter -Wno-sign-compare -Wno-implicit-fallthrough -Wno-unused-but-set-variable -Ibuild/usbhk -isystem $(USBHK_LIB)/Inc -isystem $(USBHW_HID)/Inc -DUSBHK_C='"$(abspath build/usbhk/call.c)"' -g -fsanitize=address -DUSBPORT_C='"$(abspath build/usbhk/port.c)"' -DUSBBITS_H='"$(abspath build/usbhk/bits.h)"' test/test_usbhost_wait.c $(USBHK_SRC) $(USBHW_SRC) -o $@
+
 # small-fixes-1: Pmr171Nor_Snapshot's CFG1 put back, cut from the NOR glue, on a stubbed SPI2
 NORG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_nor_glue.c
 NORSNAP_T = $(if $(wildcard $(NORG_SRC)),build/test_nor_snap)

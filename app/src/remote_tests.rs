@@ -552,6 +552,7 @@ fn what_sends_or_sets_is_refused_one_by_one_and_never_reaches_the_radio() {
     for r in STARTS_TX.iter().chain(HOLDS_TX).chain(LETS_IN) {
         tries.push(("a setting", 0x86, row(*r, 1)));
         tries.push(("a setting, off", 0x86, row(*r, 0)));
+        tries.push(("a setting's value", 0x83, r.to_le_bytes().to_vec())); // `got` leaves the hub's own of these out
     }
     for (what, ty, p) in &tries {
         assert_eq!(d.refused(*ty, p), (ERR_LINK_REFUSED, why::NOT_FOR_REMOTES), "{what}");
@@ -617,7 +618,7 @@ fn a_doubled_or_older_frame_does_nothing() {
 }
 
 #[test]
-fn a_flood_waits_on_its_own_line() {
+fn a_flood_waits_on_its_own_line() { // reads: 20 at once, then 10 a second
     let rig = Rig::new();
     let s = rig.server();
     let mut d = paired(&s, Level::Listen);
@@ -626,7 +627,7 @@ fn a_flood_waits_on_its_own_line() {
         d.tx(t::STATE_GET, &[]);
     }
     std::thread::sleep(Duration::from_millis(300));
-    let most = (BURST + RATE * t0.elapsed().as_secs_f64()) / READ_COST + 5.0;
+    let most = 20.0 + 10.0 * t0.elapsed().as_secs_f64() + 5.0;
     let n = rig.count(t::STATE_GET, None);
     assert!(n >= 18 && (n as f64) <= most, "{n} of at most {most}");
 }
@@ -747,7 +748,7 @@ fn after_a_hand_the_device_waits_and_its_own_changes_are_no_hand() {
     assert!(!d.holds());
     d.later(HAND_HOLD - Duration::from_millis(10));
     d.dev(t::CONTROL, &[1]);
-    assert_eq!((d.holds(), d.dev_access()), (false, Some(vec![LISTEN, REASON_TAKEN_BACK])));
+    assert_eq!((d.holds(), d.dev_access()), (false, Some(vec![LISTEN, REASON_TAKEN_BACK, 1])));
     d.later(Duration::from_millis(10));
     d.dev(t::CONTROL, &[1]);
     assert!(d.holds());
@@ -805,7 +806,11 @@ fn nothing_changes_under_something_being_sent() {
         }
         assert_eq!(lock(&d.radio).seen.len(), n, "{what}");
         d.push(ty, &off);
-        d.later(crate::hub::LOOP_HOLD); // after a key-up of the radio's own
+        if ty == t::PTT_STATE {
+            d.dev(t::CONTROL, &[1]);
+            assert_eq!(d.dev_access(), Some(vec![LISTEN, REASON_TAKEN_BACK, 125]), "after a key-up of the radio's own");
+            d.later(crate::hub::LOOP_HOLD);
+        }
         d.dev(t::CONTROL, &[1]);
         d.dev(t::STATE_SET, &tune(1));
         assert_eq!(lock(&d.radio).rx, 1, "{what}");

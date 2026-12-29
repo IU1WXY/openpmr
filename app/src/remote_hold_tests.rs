@@ -92,8 +92,14 @@ fn after_a_key_up_at_home_the_device_waits_longer_than_the_next_one_takes() {
     assert!(!d.holds());
     d.later(S(200)); // a long over: the wait counts from its end
     d.push(t::PTT_STATE, &[0, 0, 0]);
-    d.later(LOOP_HOLD - S(1));
     d.dev(t::CONTROL, &[1]);
+    assert_eq!(d.dev_access(), Some(vec![LISTEN, REASON_TAKEN_BACK, 125]), "the seconds left go with the answer");
+    d.later(LOOP_HOLD - Duration::from_millis(1100));
+    d.dev(t::CONTROL, &[1]);
+    assert_eq!(d.dev_access(), Some(vec![LISTEN, REASON_TAKEN_BACK, 2]), "a part of a second counts as one");
+    d.later(Duration::from_millis(100));
+    d.dev(t::CONTROL, &[1]);
+    assert_eq!(d.dev_access(), Some(vec![LISTEN, REASON_TAKEN_BACK, 1]));
     assert!(!d.holds());
     d.later(S(1));
     d.dev(t::CONTROL, &[1]);
@@ -105,7 +111,7 @@ fn after_a_key_up_at_home_the_device_waits_longer_than_the_next_one_takes() {
     d.page(t::PTT, &[0]);
     d.later(KEY_HOLD - S(1));
     d.dev(t::CONTROL, &[1]);
-    assert!(!d.holds());
+    assert_eq!((d.holds(), d.dev_access()), (false, Some(vec![LISTEN, REASON_TAKEN_BACK, 1])));
     d.later(S(1));
     d.dev(t::CONTROL, &[1]);
     assert!(d.holds());
@@ -318,4 +324,23 @@ fn the_certificate_and_the_pairing_messages_name_nobody() {
     let pair = &pair[..pair.find("\n    }\n").unwrap()];
     assert_eq!(pair.matches("name.into()").count(), 1);
     assert!(pair.find("not the computer with the code").unwrap() < pair.find("name.into()").unwrap());
+}
+
+/// The connector's words for what is in the way at home are the page's, and there is one for each row of `STARTS_TX`.
+#[test]
+fn the_page_and_the_connector_say_the_same_about_what_is_in_the_way() {
+    let page = include_str!("../../web/link.js");
+    let (rows, others): (Vec<u8>, _) = ((0..STARTS_TX.len()).map(|i| why::ROW + i as u8).collect(), [why::NOT_KNOWN, why::SENDING, why::UPDATING]);
+    let mut seen = Vec::new();
+    for d in rows.into_iter().chain(others) {
+        let said = crate::hub::busy(d);
+        let (name, row) = (said.trim_end_matches(" is on at home. Turn it off there to tune from here."), d >= why::ROW);
+        let q = if row { format!("0x{d:X}: row('{name}')") } else if said.contains('\'') { format!("0x{d:X}: \"{said}\"") } else { format!("0x{d:X}: '{said}'") };
+        assert!(page.contains(&q), "{q}");
+        assert!(!seen.contains(&said) && said != crate::hub::busy(0), "{d:X}");
+        assert!(!crate::hub::near(said).contains("home") && !crate::hub::near(said).contains("there"), "{d:X}");
+        seen.push(said);
+    }
+    assert_eq!(crate::hub::used(100), "Your radio was used at home. Tuning from here in 1:40.");
+    assert_eq!(crate::hub::near(crate::hub::busy(why::ROW + 1)), "The APRS beacon is on. Turn it off to tune from here.");
 }

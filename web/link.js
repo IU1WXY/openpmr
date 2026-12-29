@@ -55,6 +55,15 @@
     return type === T.TEXT_SEND && f.flags === O.TS.CLEAR && !f.text ? TEXT_IDS[f.target] : null;
   }
 
+  // Why the app at home changes nothing for a paired device now: ERROR 7's detail (app/src/hub.rs why), 0xE8 to 0xEC the rows
+  // of STARTS_TX in their order. app/src/connector.rs says the same.
+  const row = name => name + ' is on at home. Turn it off there to tune from here.';
+  const AT_HOME = {
+    0xE4: "The computer at home doesn't know yet whether the radio is set to send by itself. Try again in a few seconds.",
+    0xE5: 'The radio at home is sending, or a schedule or automatic replies run there. Stop it from here, or wait until it is done.',
+    0xE6: "The computer at home is updating the radio's firmware. Wait until it is done.",
+    0xE8: row('The CW beacon'), 0xE9: row('The APRS beacon'), 0xEA: row('The KISS TNC'), 0xEB: row('VOX'), 0xEC: row('PTT by USB RTS') };
+
   class Session extends Emitter {
     constructor(transport, opts) {
       super();
@@ -235,6 +244,7 @@
           ? 'this device may only listen. Someone at home can tick "May tune" for it in the app.'
           : 'over this line the radio can be listened to and tuned.')), { detail: f.detail });
       }
+      if (this.t.far && f.code === O.Err.BUSY && AT_HOME[f.detail]) return Object.assign(new O.OprotoError(f.code, AT_HOME[f.detail]), { detail: f.detail });
       const e = new O.OprotoError(f.code, 'The radio refused ' + O.NAMES[type] + ': ' + (O.ERRORS[f.code] || 'code ' + f.code) + '.');
       e.detail = f.detail;
       return e;
@@ -583,7 +593,7 @@
     return parts.join(', ');
   }
 
-  const api = { Emitter, Session, SerialTransport, NativeTransport, dropsLine, dropsNews, cryptLine, hopLine };
+  const api = { Emitter, Session, SerialTransport, NativeTransport, dropsLine, dropsNews, cryptLine, hopLine, AT_HOME };
   root.OprotoLink = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
