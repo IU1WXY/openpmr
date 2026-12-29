@@ -44,6 +44,7 @@ class Road:
 
     def __init__(self, to, delay=0.12):
         self.to, self.delay, self.stalled, self.pairs, self.came = to, delay, False, [], 0
+        self.lags = []                          # (time, seconds that a piece went on later than its delay): this test's own lateness
         self.s = socket.create_server(("127.0.0.1", 0))
         self.port = self.s.getsockname()[1]
         threading.Thread(target=self.go, daemon=True).start()
@@ -73,6 +74,7 @@ class Road:
                 time.sleep(max(0, at - time.monotonic()))
                 while self.stalled:
                     time.sleep(0.05)
+                self.lags.append((time.monotonic(), time.monotonic() - at))
                 try:
                     y.sendall(d) if d else y.shutdown(socket.SHUT_WR)
                 except OSError:
@@ -129,6 +131,7 @@ class Talk:
     def __init__(self, program, folder, settings, words=(), inside=()):
         self.p = subprocess.Popen([*inside, program, *words], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         self.got, self.n, self.cond = [], 0, threading.Condition()
+        self.clock = time.time() - time.monotonic()
         threading.Thread(target=self.read, daemon=True).start()
         self.hello = self.ask(type="hello", speaks=1, program="run.py", settings=settings, language="en", units=["km"], folder=folder)
 
@@ -566,6 +569,10 @@ class Ear:
             got = [(at, m) for at, m in c.got if at >= t0 and m["type"] == "sound"]
         self.n = [m["n"] for _, m in got]
         self.at = [at for at, _ in got]
+        # Where lateness came from: the line of this test, and the way from the connector's word (its `at` is its buffer's delay
+        # and 20 ms before it) to this program. A computer that is too busy for the test shows here, not in the connector
+        self.line = max((x for at, x in r.road.lags if t0 <= at <= self.t1), default=0.0) if r.road else 0.0
+        self.read = max((at + c.clock - m["at"] for at, m in got), default=0.0)
         self.pcm = [array.array("h", base64.b64decode(m["data"])) for _, m in got]
         self.good = all(m["rate"] == 12000 and len(p) == 240 for (_, m), p in zip(got, self.pcm))
         self.silent = max(0.0, 1 - len(got) * 0.02 / (self.t1 - t0))
@@ -586,7 +593,8 @@ class Ear:
 
     def __str__(self):
         late = f"{statistics.median(self.late) * 1000:.0f} ms late, {max(self.late) * 1000:.0f} at most" if self.late else "no beep heard"
-        return f"{late}, {self.missing} of {len(self.late) + self.missing} beeps missing, silent {self.silent:.1%} of the time"
+        return (f"{late}, {self.missing} of {len(self.late) + self.missing} beeps missing, silent {self.silent:.1%} of the time"
+                f" (the test's own line up to {self.line * 1000:.0f} ms late, read up to {self.read * 1000:.0f} ms after the time in it)")
 
 
 def listen(r, c, seconds, first=2.0):
@@ -884,7 +892,9 @@ def everybody(pid):
 def over(r, how, t0, by, most):
     """What ended the sending, and when."""
     soon(lambda: not r.radio.keyed)
-    t, was = r.radio.offs[-1] if r.radio.offs else (0, "nothing")
+    if not r.radio.offs:
+        return r.ok(False, f"{how}: " + ("it still sends" if r.radio.keyed else "nothing was sent, so nothing ended"))
+    t, was = r.radio.offs[-1]
     r.ok(not r.radio.keyed and was == by and t - t0 < most, f"{how}: off by \"{was}\" after {t - t0:.2f} s")
 
 
@@ -931,6 +941,9 @@ def home_ends(a):
     for how, sig, by, most in (("the page is gone, the app isn't", "loose", "asked", 1.4), ("the window closes", "quit", "asked", 0.5), ("killed", signal.SIGKILL, "port", 0.2),
                                ("logout", signal.SIGTERM, "port", 0.2), ("out of memory", signal.SIGKILL, "port", 0.2)):
         with Row(f"how the home app ends while its page sends: {how}", a) as r:
+            # The app and the radio both end a key-up 1 s after its last repeat, and either may be first. Here the radio waits
+            # longer, so that it is the app that does it; the radio's own second is in "rules"
+            r.radio.lapse = 3.0 if sig == "loose" else sim_radio.LAPSE
             r.home.do("page")
             r.home.do("hold")
             time.sleep(1.3)
@@ -972,7 +985,26 @@ def checker(a):
             r.ok(p.returncode == 0, f"answer {p.returncode}: {(p.stdout.splitlines() or [p.stderr[-300:]])[-1]}")
 
 
-CASES = [line_works, line_breaks, limits, line_ends, home_closes, codes, cable, rules, ends, home_ends, sound, lossy, apart, checker]
+def first_press(a):
+    """A press that comes as soon as the connector names the radio, on a radio that takes 60 ms over each frame."""
+    with Row("the first press, at once", a, home=False) as r:
+        r.radio.pace = 0.06
+        c = r.talk()
+        c.radio()
+        got = c.ask(type="send", press=1, on=True) or {"type": "no answer"}
+        r.ok(got["type"] == "done" and bool(r.sent(sim_radio.PTT)), f"it sends ({got.get('why', got['type'])})")
+        c.say(type="send", press=1, on=False)
+        r.ok(soon(lambda: r.radio.offs and not r.radio.keyed), "and stops")
+        c.end()
+        r.radio.mute.add(sim_radio.CONTROL)
+        r.radio.log.clear()
+        c = r.talk()
+        c.radio()
+        got = c.ask(type="send", press=1, on=True) or {"type": "no answer"}
+        r.ok("has not said yet" in got.get("why", "") and not any(p[0] for p in r.sent(sim_radio.PTT)), f"no answer about control: {got.get('why', got['type'])}")
+
+
+CASES = [line_works, line_breaks, limits, line_ends, home_closes, codes, cable, first_press, rules, ends, home_ends, sound, lossy, apart, checker]
 if __name__ == "__main__":
     q = argparse.ArgumentParser()
     q.add_argument("connector")

@@ -63,6 +63,9 @@ class Radio:
         self.streams, self.due, self.control, self.keyed, self.hand, self.last_ptt, self.heard = {}, {}, 0, False, False, 0.0, 0.0
         self.open, self.silent, self.seq, self.row = False, False, 0, 0
         self.gone = False                       # the cable is out
+        self.pace = 0.0                         # seconds it takes over each frame before it answers
+        self.mute = set()                       # the kinds of frame that it never answers
+        self.lapse = LAPSE                      # longer than the firmware's: to see what a program does by itself
         self.deaf = False                       # a key held down on the radio itself: no link's PTT off ends it
         # its receive sound: what it hears, over and over; the frame it is at, the frames made, when the last one was
         self.pcm, self.at, self.made, self.made_at = beeps(), 0, 0, time.monotonic()
@@ -119,7 +122,10 @@ class Radio:
             self.state()
 
     def take(self, kind, seq, p):
+        time.sleep(self.pace)
         now = time.monotonic()
+        if kind in self.mute:
+            return None
         self.log.append((now, kind, p))
         del self.log[:-5000]
         self.heard = now
@@ -199,7 +205,7 @@ class Radio:
             self.at = self.at + 1 if 480 * (self.at + 2) <= len(self.pcm) else 0
             if self.open and self.streams.get(5, (0, 0))[0]:
                 self.say(AUDIO, struct.pack("<HB", self.made & 0xFFFF, 2) + piece)
-        if self.keyed and not self.hand and now - self.last_ptt >= LAPSE:
+        if self.keyed and not self.hand and now - self.last_ptt >= self.lapse:
             self.key(False, 3, by="repeats")    # the radio ends a held key by itself
         if self.open and now - self.heard >= SILENT:
             self.drop("silence")

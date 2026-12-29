@@ -540,14 +540,14 @@ impl Con {
                 u.ack = p.to_vec();
                 u.control = p[10] == CONTROL;
                 self.try_at = None;
+                if self.may_send() {
+                    self.ask_control(); // before all else: the radio answers in turn, so a press that comes on its first state finds it
+                }
                 self.subscribe();
                 for c in CONTROLS {
                     self.send(t::SET_GET, &c.2.to_le_bytes());
                 }
                 self.send(t::STATE_GET, &[]);
-                if self.may_send() {
-                    self.ask_control(); // so that a press finds it
-                }
             }
             t::STATE if p.len() >= 12 => {
                 let ours = self.settled(t::STATE_SET, f.seq);
@@ -897,7 +897,11 @@ impl Con {
             return Err("The radio can't send on this frequency.");
         }
         if !self.up.as_ref().map_or(false, |u| u.control) {
+            let waits = self.up.as_ref().map_or(false, |u| u.asked.is_some());
             self.ask_control();
+            if waits {
+                return Err("The radio has not said yet whether this program may control it. Press again.");
+            }
             return Err("The radio has not given this program control. Allow it on the radio, then press again.");
         }
         self.press = press;
