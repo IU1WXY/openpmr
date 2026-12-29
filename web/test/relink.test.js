@@ -75,6 +75,22 @@ test('rejoin: refused as another program transmits: the tries go on past the cap
   assert.equal(await R.rejoin(o), 'back');
   assert.ok(t >= 200000 && t < 210000 && tries > 90, t + ' ms, ' + tries + ' tries');
 });
+test('rejoin: a round whose last try failed another way goes on when an earlier one was refused; one with no refusal ends (cat-b9)', async () => {
+  const port = { getInfo: () => ({ usbVendorId: 1, usbProductId: 2 }) };
+  // the try at each round's end (60 s, then every 30 s) gets no answer, or throws; refused only once in the first round
+  for (const [how, refusedAt, back] of [['none', t => t % 30000 >= 2000, true], ['throws', t => t % 30000 >= 2000, true], ['none', t => t === 20000, true], ['none', () => false, false]]) {
+    let t = 0, tries = 0, busy = false, off = false;
+    const o = { why: 'lost', had: false, last: { usbVendorId: 1, usbProductId: 2 }, ports: () => [port], capMs: 60000, now: () => t, busy: () => busy, stop: () => off,
+      sleep: async ms => { t += ms; if (t > 1e6) off = true; }, reconnect: async () => {
+        tries++; busy = refusedAt(t);
+        if (t >= 80000 && !busy && t % 30000 >= 2000) return true;
+        if (refusedAt(500000) && t >= 600000) return true;
+        if (!busy && how === 'throws') throw new Error('no answer');
+        return false; } };
+    assert.equal(await R.rejoin(o), back ? 'back' : 'stopped', how);
+    if (!back) assert.equal(tries, 31, tries + ' tries, all in the first round');
+  }
+});
 test('rejoin: control already given back by the radio: not asked twice', async () => {
   const h = held(2500, 2);
   assert.equal(await R.rejoin({ ...h.o, had: true, why: 'lost' }), 'asked');

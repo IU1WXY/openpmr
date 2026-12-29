@@ -62,14 +62,20 @@
   // again after being gone (a replug), for as long as the user lets it. Back, it asks for control again only when the
   // page held control as the link dropped (usb-control; the radio grants it at once on "USB control: Allow"), so a
   // replug takes no control the page didn't hold (#95 review). After a stock write (hold()) it makes no try at all.
-  // busy(): the last try was refused as another program transmits over the port (cat-unkey-5): the tries go on.
+  // busy(): the last try was refused as another program transmits over the port (cat-unkey-5): the tries go on when any
+  // try of the round was, whatever ended the last one (cat-b9).
   // o: comeBack's (stop() included: the user's Disconnect, Connect or Demo), had (the page held control when the link
   // dropped), session(), last and ports() (as reconnect's), why ('lost': not the page's own close), replugMs. Resolves
   // 'none' (nothing to do, or held), 'gone' (no ports to watch, the radio not back), 'stopped', 'asked' or 'back'.
   async function rejoin(o) {
     if (o.why !== 'lost' || held) return 'none';
     const stop = o.stop || (() => false), sleep = o.sleep || (ms => new Promise(r => setTimeout(r, ms)));
-    let up = await comeBack(o), gone = false;
+    let refused = false, gone = false;
+    const round = more => {
+      refused = false;
+      return comeBack(Object.assign({}, o, more, { reconnect: () => o.reconnect().finally(() => { refused = refused || !!(o.busy && o.busy()); }) }));
+    };
+    let up = await round();
     while (!up) {
       if (stop()) return 'stopped';
       if (held) return 'none';
@@ -77,7 +83,7 @@
       if (o.open && o.open()) { up = true; break; }
       const here = (await Promise.resolve().then(o.ports).catch(() => [])).some(p => same(o.last, p));
       if (!here) gone = true;
-      else if (gone || (o.busy && o.busy())) { gone = false; up = await comeBack(Object.assign({}, o, { capMs: o.replugMs || 30000 })); continue; }
+      else if (gone || refused) { gone = false; up = await round({ capMs: o.replugMs || 30000 }); continue; }
       await sleep(o.stepMs || 2000);
     }
     if (stop()) return 'stopped';
