@@ -1765,6 +1765,7 @@ static void test_js8_speeds(void)
 #include "midnight.h"
 #ifndef PMR171_RX_ONLY
 static void test_wspr_send(void);
+static void test_wspr_vu(void);
 #endif
 _Bool Pmr171Sstv_Armed(void) { return 0; }    /* window-guard */
 int main(int argc, char **argv)
@@ -1773,6 +1774,7 @@ int main(int argc, char **argv)
     if (argc == 2 && !strcmp(argv[1], "--wspr")) {   /* a run of its own: the link sets the clock, which test_midnight must not have had */
         test_wspr_send();
         test_stops_at_switch();
+        test_wspr_vu();
         printf("test_send_glue --wspr: %d checks, %d failed\n", checks, fails);
         return fails != 0;
     }
