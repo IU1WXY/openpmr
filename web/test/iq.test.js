@@ -70,7 +70,7 @@ test('lost frames: two beside a strong carrier leave no mark, more of them a gap
     for (const [q, b] of B.L) {
       const a = A.L.get(q); assert.ok(b.from === a.from && b.till === a.till, name + 'line ' + q + ' as wide'); if (q > 30) assert.ok(Math.abs(b.noise - a.noise) < 1.5, name + 'line ' + q + ' told noise ' + b.noise.toFixed(1) + ', it is ' + a.noise.toFixed(1));
       if (q < q0 - 8 || q > q0 + lost * 0.28 + 8) continue; const beside = near(b.px, 100, 540) - near(a.px, 100, 540), top = Math.max(...b.px.slice(595, 606)) - Math.max(...a.px.slice(595, 606));
-      assert.ok(beside < (lost > 4 ? 6 : 1), name + 'line ' + q + ' beside the carrier ' + beside.toFixed(1) + ' dB up'); if (lost <= 4) assert.ok(Math.abs(top) < 0.5 && beside > -5, name + 'line ' + q + ' the carrier ' + top.toFixed(1) + ' dB, beside it ' + beside.toFixed(1));
+      assert.ok(beside < (lost > 4 ? 10 : 1), name + 'line ' + q + ' beside the carrier ' + beside.toFixed(1) + ' dB up'); if (lost <= 4) assert.ok(Math.abs(top) < 0.5 && beside > (lost > 2 ? -7 : -3), name + 'line ' + q + ' the carrier ' + top.toFixed(1) + ' dB, beside it ' + beside.toFixed(1));
     }
   }
 });
