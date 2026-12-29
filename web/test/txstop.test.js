@@ -384,3 +384,24 @@ test('the stop sets its 3 s look the way a browser allows: setTimeout is the pag
     assert.deepEqual(hub.stop().sent, ['ft8']); assert.deepEqual(set, [T.CONFIRM_MS]);
   } finally { globalThis.setTimeout = real; }
 });
+
+test('a held Enter with Ctrl, Alt or the like presses a key once too, and Esc with them is still not the stop', () => {
+  const T = require('../txstop.js'); let down = null, stops = 0;
+  T.keys({ addEventListener: (n, f) => { if (n === 'keydown') down = f; } }, {}, { stop() { stops++; }, stopFirst() {} });
+  const press = (mod, repeat, key) => { let used = 0; down({ key, repeat, [mod]: true, target: { tagName: 'BUTTON' }, preventDefault() { used++; }, stopPropagation() {} }); return used; };
+  for (const m of ['ctrlKey', 'metaKey', 'altKey', 'shiftKey']) assert.deepEqual([press(m, false, 'Enter'), press(m, true, 'Enter')], [0, 1], m);
+  press('ctrlKey', false, 'Escape'); assert.equal(stops, 0);
+});
+
+test('Space meant for a key that has just gone keys nothing, once', () => {
+  const T = require('../txstop.js'), on = {}, went = T.lostKey({ addEventListener: (n, f) => { on[n] = f; } });
+  assert.equal(went(), false, 'nothing had the focus');
+  const key = { isConnected: true, disabled: false };
+  on.focusin({ target: key }); on.focusout({}); assert.equal(went(), false, 'the key is still there: you left it yourself');
+  on.focusin({ target: key }); key.disabled = true; on.focusout({}); key.disabled = false; assert.equal(went(), true, 'switched off and on again');
+  on.focusin({ target: key }); on.focusout({}); key.isConnected = false; assert.equal(went(), true, 'its list was drawn again'); assert.equal(went(), false, 'the next press is meant');
+  key.isConnected = key.disabled = true; on.focusin({ target: key }); on.focusout({}); assert.equal(went(), true, 'switched off');
+  on.focusin({ target: key }); on.pointerdown({}); assert.equal(went(), false, 'a tap on the page since');
+  const app = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'app.js'), 'utf8');
+  assert.match(app, /if \(keyWent\(\)\) stopSay\(PmrTxStop\.LOST\); else pressPtt\(\);/);
+});

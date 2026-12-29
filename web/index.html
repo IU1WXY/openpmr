@@ -884,7 +884,8 @@ main#app .view table, main#app output, .scale { font-variant-numeric: tabular-nu
 .ft8-rx .dec > :nth-child(n+3):not(.msg) { display: none; } .ft8-rx .dec > span:not(.msg) { color: var(--ink2); font-size: 0.9375rem; } #app .ft8-rx .dec.sent .msg { font-weight: 700; color: var(--ink); }
 .m-send { flex: none; display: grid; gap: var(--s2); margin: 0; padding: 0 var(--s3) var(--s2); }
 .m-head { display: flex; align-items: center; gap: var(--s3); border-top: 2px solid var(--ink); } .m-head h3 { flex: 1; margin: 0; font: 600 1rem var(--semi); } .m-head span { font: 500 0.9375rem var(--semi); color: var(--ink2); }
-#app .ft8-msgs { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1px; padding: 1px; background: var(--rule); }
+/* Two a row where the longest message fits whole beside its number and Now (--msg: its characters, ft8-ui.js), else one: what tells one from the next, the report or 73, stands at its end */
+#app .ft8-msgs { grid-template-columns: repeat(auto-fit, minmax(min(100%, max(50% - 1px, var(--msg, 18) * 0.5rem + 5.5rem)), 1fr)); gap: 1px; padding: 1px; background: var(--rule); }
 .ft8-txrow { min-height: 48px; padding-left: var(--s2); gap: var(--s1); background: var(--field); }
 #ft8 .ft8-txrow .ft8-next { min-width: 0; min-height: 44px; padding-right: 2px; font: 600 1rem var(--semi); color: var(--ink2); } .ft8-next input { position: absolute; opacity: 0; width: 1px; min-height: 0; height: 1px; }
 .ft8-txrow input[maxlength] { min-height: 44px; padding: 0; border: 0; background: none; color: var(--ink); font: 600 0.9375rem var(--semi); } .ft8-txrow input[readonly] { cursor: pointer; } #ft8 .ft8-txrow input:not([readonly])[maxlength] { background: var(--sheet); color: var(--ink); }
@@ -1365,7 +1366,7 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
   </section>
   <section class="m-send" id="ft8-send" aria-label="Send" hidden>
     <div class="m-head"><h3>Next to send</h3><span id="ft8-offsets"></span><button type="button" id="ft8-edit" aria-pressed="false" title="Change the words of the six messages">Edit</button></div>
-    <ol class="ft8-msgs">
+    <ol class="ft8-msgs" id="ft8-msgs">
 <li class="ft8-txrow"><label class="lab ft8-next"><input type="radio" name="ft8-next" id="ft8-next-1" value="1" aria-label="Message 1 next">1</label><input id="ft8-tx-1" maxlength="35" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Message 1" readonly><button id="ft8-now-1" class="ft8-now" disabled aria-label="Send message 1 now">Now</button></li>
 <li class="ft8-txrow"><label class="lab ft8-next"><input type="radio" name="ft8-next" id="ft8-next-2" value="2" aria-label="Message 2 next">2</label><input id="ft8-tx-2" maxlength="35" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Message 2" readonly><button id="ft8-now-2" class="ft8-now" disabled aria-label="Send message 2 now">Now</button></li>
 <li class="ft8-txrow"><label class="lab ft8-next"><input type="radio" name="ft8-next" id="ft8-next-3" value="3" aria-label="Message 3 next">3</label><input id="ft8-tx-3" maxlength="35" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Message 3" readonly><button id="ft8-now-3" class="ft8-now" disabled aria-label="Send message 3 now">Now</button></li>

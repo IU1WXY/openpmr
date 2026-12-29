@@ -137,3 +137,9 @@ test('every key of FT8 and JS8 that sends asks first whether it has just moved',
   assert.match(read('nav.js'), /\[type=button\], \[readonly\]\)/, 'words picked, not typed in, do not scroll the page');
   assert.match(read('index.html'), /:root\[data-held\] #ft8 #ft8-tx \{ min-height: 2\.6em; \}/);
 });
+
+test('FT8: the six messages stand two a row only where the longest shows whole, so 2, 3, 4 and 5 never look alike', () => {
+  const read = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+  assert.match(read('ft8-ui.js'), /setProperty\('--msg', String\(Math\.max\(\.\.\.msgs\.map\(m => m\.length\)\)\)\)/);
+  assert.match(html, /<ol class="ft8-msgs" id="ft8-msgs">/); assert.match(html, /^#app \.ft8-msgs \{ grid-template-columns: repeat\(auto-fit, minmax\(min\(100%, max\(50% - 1px, var\(--msg, 18\)/m);
+});

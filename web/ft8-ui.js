@@ -171,6 +171,7 @@
     const msgs = dx && me ? [to + (grid ? ' ' + grid : ''), to + ' ' + r, to + ' R' + r, to + ' RR73', to + ' 73'] : ['', '', '', '', ''];
     msgs.push(me ? 'CQ ' + me + (grid ? ' ' + grid : '') : '');
     msgs.forEach((m, i) => { $('ft8-tx-' + (i + 1)).value = m; });
+    const box = $('ft8-msgs'); if (box && box.style && box.style.setProperty) box.style.setProperty('--msg', String(Math.max(...msgs.map(m => m.length))));   // one a row when two would cut them
   }
   // Tab stops at the lit message and at its Now; the arrows light another
   function setNext(n) { next = n; for (let i = 1; i <= 6; i++) { $('ft8-next-' + i).checked = i === n; $('ft8-now-' + i).tabIndex = i === n ? 0 : -1; } }
