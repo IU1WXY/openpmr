@@ -123,11 +123,12 @@ test("a page handler that throws is reported once per frame and the link stays u
 
 // cat-unkey-3: a CAT program (WSJT-X, Hamlib) transmits over the same port: the radio refuses HELLO with ERROR 7, detail 1
 test('a HELLO refused while another program transmits: said once, asked again on the open port, connected after the over', async () => {
-  const setup1 = busy => {
-    const sent = [];
+  const setup1 = (busy, stops) => {
+    const sent = [], raw = [];
     let opens = 0, s = null;
     const t = {
       async open() { opens++; }, async close() {}, write(b) {
+        if (b[0] !== 0xC3) { raw.push([...b]); if (raw.length === stops) busy = 0; return; }
         const f = new O.Decoder().feed(b)[0];
         sent.push(f.type);
         if (f.type !== O.T.HELLO) return;
@@ -138,7 +139,7 @@ test('a HELLO refused while another program transmits: said once, asked again on
     s = new Session(t, { name: 'node test' });
     const held = [];
     s.on('held', e => held.push(e.text));
-    return { s, t, sent, held, opens: () => opens };
+    return { s, t, sent, raw, held, opens: () => opens };
   };
   const a = setup1(3);
   const ack = await a.s.open({ wait: true, stepMs: 5 });
@@ -146,7 +147,9 @@ test('a HELLO refused while another program transmits: said once, asked again on
   assert.deepEqual(a.held, ['Another program is transmitting over this cable']);
   assert.equal(a.sent.filter(x => x === O.T.HELLO).length, 4);
   assert.equal(a.opens(), 1);
-  assert.equal(a.t.shared, false);
+  assert.ok(!a.t.shared);
+  assert.equal(await a.s.stopOther(0), false, 'connected: nothing of another program to stop');
+  assert.deepEqual(a.raw, []);
 
   const b = setup1(1000);   // Disconnect while it waits: no more tries, and no fault to show
   const p = b.s.open({ wait: true, stepMs: 5 }).then(() => null, e => e);
@@ -154,10 +157,21 @@ test('a HELLO refused while another program transmits: said once, asked again on
   await b.s.close();
   const e = await p, n = b.sent.length;
   assert.equal(e.closed, true);
-  assert.equal(b.t.shared, true);   // the lines stay as they are: DTR falling would end the other program's over
+  assert.ok(!b.t.shared);   // Disconnect lowers DTR as it does from a session, which ends a CAT key-up outside CW (review-cat-unkey-3, 3)
+  assert.equal(await b.s.stopOther(0), false, 'closed: nothing is written');
+  assert.deepEqual(b.raw, []);
   await new Promise(r => setTimeout(r, 30));
   assert.equal(b.sent.length, n);
 
   const c = setup1(1);      // a quiet try doesn't wait: its caller tries again
   await assert.rejects(c.s.open(), /^Error: Another program is transmitting over this cable\.$/);
+  assert.equal(c.t.shared, true);   // and its close leaves the lines alone: DTR falling would end the other program's over
+
+  const d = setup1(1000, 2);   // that program is gone: Stop transmitting sends both kinds of PTT off, and asks again at once
+  const q = d.s.open({ wait: true, stepMs: 60000 });
+  while (!d.held.length || !d.s.waiting) await flush();
+  assert.equal(await d.s.stopOther(0), true);
+  assert.equal((await q).major, 1);
+  assert.deepEqual(d.raw, [[0, 0, 0, 0, 0x88], [0xA5, 0xA5, 0xA5, 0xA5, 0x04, 0x07, 0x01, 0x99, 0xEA]]);
+  assert.equal(d.sent.filter(x => x === O.T.HELLO).length, 2);
 });

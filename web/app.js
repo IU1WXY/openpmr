@@ -5,7 +5,7 @@
   const O = window.Oproto, { Session, SerialTransport, NativeTransport, dropsLine, dropsNews, cryptLine, hopLine } = window.OprotoLink, { DemoTransport } = window.OprotoDemo;
   const $ = id => document.getElementById(id);
   const ui = {};
-  for (const id of ['connect', 'demo', 'disconnect', 'theme', 'no-serial', 'no-secure', 'access', 'access-text', 'ask',
+  for (const id of ['connect', 'demo', 'disconnect', 'cat-stop', 'theme', 'no-serial', 'no-secure', 'access', 'access-text', 'ask',
     'giveback', 'operator', 'operator-text', 'op-accept', 'op-refuse', 'op-takeback', 'status', 'drops', 'secure', 'freq', 'txfreq', 'mode',
     'filter', 'power', 'step', 'down', 'up', 'm-sig', 'm-fwd', 'm-swr', 'm-bat', 'm-pa', 'm-bar', 'spectrum', 'waterfall',
     'lo', 'span', 'hi', 'ptt', 'ptt-why', 'tx-state', 'sideband', 'strip', 'ctl']) {
@@ -188,8 +188,9 @@
       .on('fault', ({ ev, error }) => { if (!faults.has(ev)) { faults.add(ev); say('The page failed to show a ' + ev + ' update: ' + (error && error.message) + '. The link stays up.'); } })
       .on('held', ({ text }) => {   // cat-unkey-3: the page asks again by itself; Disconnect stops that
         ui.connect.hidden = ui.demo.hidden = true;
-        ui.disconnect.hidden = false;
-        say(text + '. This page connects by itself when that ends; Disconnect stops the wait.');
+        ui.disconnect.hidden = ui['cat-stop'].hidden = false;
+        say(text + '. This page connects by itself when that ends. If that program has closed or stopped working, press Stop transmitting or pull '
+          + 'the USB cable: with the radio\'s TX timer off, the radio may go on transmitting until you do. Disconnect stops the wait.');
       })
       .on('close', ({ why }) => closed(why));
     hush = !!opts.quiet; // a quiet try that fails closes its session without "Disconnected."
@@ -197,6 +198,7 @@
     try {
       const ack = await session.open({ wait: !opts.quiet });   // a quiet try is made again by its caller
       hush = false;
+      ui['cat-stop'].hidden = true;
       // the update's writer answers only HELLO, PING, BYE and the update messages (anything else: ERROR 7, busy)
       const app = await R.startUp(ack, async () => {
         state = await session.getState();
@@ -282,7 +284,7 @@
     if (window.pmrViews) window.pmrViews.closed();
     showPttButton();
     ui.connect.hidden = ui.demo.hidden = false;
-    ui.disconnect.hidden = true;
+    ui.disconnect.hidden = ui['cat-stop'].hidden = true;
     chLink(null);
     ui.access.hidden = ui.operator.hidden = true;
     cwStop();
@@ -309,6 +311,11 @@
   ui.disconnect.onclick = () => {
     const waiting = auto && !auto.stopped;
     take().then(() => { if (waiting) { ui.disconnect.hidden = true; say('Disconnected. It won\'t reconnect by itself.'); } });
+  };
+  ui['cat-stop'].onclick = async () => {   // cat-unkey-3: another program's over, while this page waits for it
+    if (session && await session.stopOther() && !ui['cat-stop'].hidden)
+      say('Sent the radio both kinds of PTT off that programs use, the FT-817\'s and the stock radio\'s. This page connects once the radio has stopped. '
+        + 'If it goes on transmitting, press Stop transmitting again, or pull the USB cable.');
   };
   window.addEventListener('pagehide', () => { if (session) session.close(); });
 
