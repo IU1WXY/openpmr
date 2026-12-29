@@ -6,7 +6,8 @@
 //! holds it to `hub::remote_rule`: listening, tuning, and ending what is sent, never sending. Pairing is a code of 8 digits through SPAKE2,
 //! bound to the TLS session it runs in. A connection that closes, stalls or falls behind is dropped, and the hub takes
 //! back all it held.
-use crate::hub::{frame, t, Clock, Decoder, Delivery, Frame, Hub, Level, Sink, Slot};
+use crate::hub::{frame, t, Clock, Decoder, Delivery, Frame, Hub, Level, Sink, Slot, STREAM_AUDIO};
+use crate::sound::{Heard, Talker, BETTER, FORMAT, MARK, PACK, PAYLOAD};
 use ring::digest::{digest, SHA256};
 use ring::rand::{SecureRandom, SystemRandom};
 use ring::{hkdf, hmac};
@@ -23,7 +24,7 @@ use std::io::{self, ErrorKind, Read, Write};
 use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream, UdpSocket};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tungstenite::{Message, WebSocket};
@@ -67,6 +68,11 @@ const LOOK: Duration = Duration::from_millis(100);
 /// What waits for a slow device: the newest frames of what it can do without, and bytes of what it can't.
 pub const STREAM_FRAMES: usize = 8;
 pub const WORDS_MAX: usize = 256 * 1024;
+/// The radio's sound that waits for a device, half a second, and the longest a frame waits for the others of its message.
+pub const SOUND_FRAMES: usize = 25;
+const SOUND_WAIT: Duration = Duration::from_millis(100);
+/// With sound on, the longest that what a device sends waits before it is read.
+const QUICK: Duration = Duration::from_millis(5);
 /// Frames written before the device is heard again.
 const BATCH: usize = 32;
 /// Bytes the system may hold for a device (what it holds is late when it comes).
@@ -403,6 +409,8 @@ struct Timed {
     until: Cell<Option<Instant>>,
     /// Until when a read may go on for the pump (`LOOK`): a message in endless pieces never comes back by itself.
     look: Cell<Option<Instant>>,
+    /// A read takes what is there and doesn't wait: the sound's 20 ms don't hang on how a system keeps a read's timeout.
+    quick: Cell<bool>,
 }
 
 impl Timed {
@@ -430,7 +438,13 @@ impl Read for Timed {
         if self.look.get().map_or(false, |l| Instant::now() >= l) {
             return Err(ErrorKind::WouldBlock.into());
         }
-        self.tcp.read(b)
+        if !self.quick.get() {
+            return self.tcp.read(b);
+        }
+        self.tcp.set_nonblocking(true)?;
+        let r = self.tcp.read(b);
+        self.tcp.set_nonblocking(false)?;
+        r
     }
 }
 
@@ -715,13 +729,14 @@ fn channel_told(p: &[u8]) -> Vec<u8> {
 /// What the hub has for a device, until its line takes it. The hub only puts it here, so a slow line holds nobody: of
 /// the streams the oldest frame goes first, and past `WORDS_MAX` of the rest the hub drops the device.
 #[derive(Default)]
-pub struct Outbox(Mutex<Out>);
+pub struct Outbox(Mutex<Out>, Condvar);
 
 #[derive(Default)]
 struct Out {
     words: VecDeque<Vec<u8>>,
     held: usize,
     streams: VecDeque<Vec<u8>>,
+    sound: VecDeque<Heard>,
     /// The streams this device asked for, a bit each: the others' are not its business.
     wants: u8,
     lost: bool,
@@ -741,8 +756,25 @@ impl Outbox {
             }
             Delivery::Bytes(b) => b,
         };
-        if b.len() < crate::hub::HEADER + 2 || !tells(b[4], &b[crate::hub::HEADER..b.len() - 2]) {
+        if b.len() < crate::hub::HEADER + 2 {
             return true;
+        }
+        let p = &b[crate::hub::HEADER..b.len() - 2];
+        if b[4] == t::AUDIO {
+            if g.wants & (1 << STREAM_AUDIO) != 0 && p.len() == PAYLOAD && p[2] == FORMAT {
+                if g.sound.len() >= SOUND_FRAMES {
+                    g.sound.pop_front();
+                }
+                g.sound.push_back(Heard { at: Instant::now(), counter: u16::from_le_bytes([p[0], p[1]]), pcm: p[3..].to_vec() });
+                self.1.notify_all();
+            }
+            return true;
+        }
+        if !tells(b[4], p) {
+            return true;
+        }
+        if b[4] == t::SUBSCRIBED && p.starts_with(&[STREAM_AUDIO, 0]) {
+            g.sound.clear(); // it says that the sound ends: none comes after it
         }
         let stream = match b[4] {
             t::METERS | t::TX_STATE => 2,
@@ -765,19 +797,40 @@ impl Outbox {
             g.held += b.len();
             g.words.push_back(b);
         }
+        self.1.notify_all();
         true
     }
     fn wants(&self, stream: u8, on: bool) {
         let mut g = lock(&self.0);
         g.wants = if on { g.wants | 1 << stream } else { g.wants & !(1 << stream) };
-    }
-    fn take(&self) -> Option<Vec<u8>> {
-        let mut g = lock(&self.0);
-        if let Some(b) = g.words.pop_front() {
-            g.held -= b.len();
-            return Some(b);
+        if stream == STREAM_AUDIO {
+            g.sound.clear();
         }
-        g.streams.pop_front()
+    }
+    fn word(&self) -> Option<Vec<u8>> {
+        let mut g = lock(&self.0);
+        let b = g.words.pop_front()?;
+        g.held -= b.len();
+        Some(b)
+    }
+    fn stream(&self) -> Option<Vec<u8>> { lock(&self.0).streams.pop_front() }
+    fn take(&self) -> Option<Vec<u8>> { self.word().or_else(|| self.stream()) }
+    /// `n` frames of sound in a row, or fewer where the row breaks or the rest is late.
+    fn sound(&self, n: usize) -> Option<Vec<Heard>> {
+        let mut g = lock(&self.0);
+        let first = g.sound.front()?;
+        let k = g.sound.iter().take(n).enumerate().take_while(|(i, h)| h.counter == first.counter.wrapping_add(*i as u16)).count();
+        if k < n && k == g.sound.len() && first.at.elapsed() < SOUND_WAIT {
+            return None;
+        }
+        Some(g.sound.drain(..k).collect())
+    }
+    /// Waits for something to send, `QUICK` at the most. A line that is behind (`held`) takes words alone.
+    fn wait(&self, held: bool) {
+        let g = lock(&self.0);
+        if g.words.is_empty() && (held || (g.streams.is_empty() && g.sound.len() < PACK)) {
+            drop(self.1.wait_timeout(g, QUICK));
+        }
     }
     /// Why the hub is done with this device, once it is.
     fn over(&self) -> &'static str {
@@ -923,7 +976,7 @@ fn serve(seat: &Seat, tls: Arc<ServerConfig>, tcp: TcpStream) {
     let _ = tcp.set_nodelay(true);
     let _ = socket2::SockRef::from(&tcp).set_send_buffer_size(SEND_BUFFER);
     // One deadline for TLS, the WebSocket upgrade and the hello: a client trickling bytes can't hold the thread.
-    let tcp = Timed { tcp, until: Cell::new(Some(Instant::now() + FIRST)), look: Cell::new(None) };
+    let tcp = Timed { tcp, until: Cell::new(Some(Instant::now() + FIRST)), look: Cell::new(None), quick: Cell::new(false) };
     let Ok(conn) = ServerConnection::new(tls) else { return };
     let mut s = StreamOwned::new(conn, tcp);
     while s.conn.is_handshaking() {
@@ -987,7 +1040,14 @@ fn serve(seat: &Seat, tls: Arc<ServerConfig>, tcp: TcpStream) {
 /// Frames both ways until the device goes, stalls for `Config::idle`, falls behind, or is ended from here; its last word.
 fn pump(ws: &mut WebSocket<Tls>, hub: &Hub, id: u32, out: &Outbox, end: &Mutex<Option<&'static str>>, sh: &Shared) -> &'static str {
     let (mut heard, mut at, mut room) = ((sh.cfg.clock)(), Instant::now(), BURST);
+    let (mut talker, mut listens) = (Talker::new(Instant::now()), false);
     loop {
+        // With sound on, this waits for the sound and for what the device sends in turns. The sound is made small here, in the
+        // device's own thread, so that neither the hub nor another device waits for it.
+        let held = listens && talker.held(Instant::now());
+        if listens {
+            out.wait(held);
+        }
         if let Some(why) = *lock(end) {
             return why;
         }
@@ -1008,8 +1068,13 @@ fn pump(ws: &mut WebSocket<Tls>, hub: &Hub, id: u32, out: &Outbox, end: &Mutex<O
                     // With nobody else on a stream, each start and stop of it goes on to the radio too.
                     let asks = matches!(f.ty, t::STATE_GET | t::SET_GET | t::MEM_GET | t::CHAN_INFO_GET | t::CHAN_READ | t::SUBSCRIBE);
                     room -= if asks { READ_COST } else { 1.0 };
-                    if let (t::SUBSCRIBE, [stream @ 1..=4, rate, _, _]) = (f.ty, &f.payload[..]) {
+                    if let (t::SUBSCRIBE, [stream @ 1..=STREAM_AUDIO, rate, points, _]) = (f.ty, &f.payload[..]) {
                         out.wants(*stream, *rate != 0);
+                        if *stream == STREAM_AUDIO {
+                            listens = *rate != 0;
+                            ws.get_ref().sock.quick.set(listens);
+                            talker.rest(*points == BETTER);
+                        }
                     }
                     if !hub.from_client(id, &b) {
                         continue; // gone from the hub: the top says why
@@ -1018,9 +1083,12 @@ fn pump(ws: &mut WebSocket<Tls>, hub: &Hub, id: u32, out: &Outbox, end: &Mutex<O
                         sh.stopped_by(id);
                     }
                 }
-                Ok(Some(Message::Ping(_) | Message::Pong(_))) => {
+                Ok(Some(m @ (Message::Ping(_) | Message::Pong(_)))) => {
                     heard = (sh.cfg.clock)();
                     room -= 1.0;
+                    if let Message::Pong(b) = m {
+                        talker.echoed(&b, Instant::now());
+                    }
                 }
                 Ok(Some(_)) | Err(()) => return "",
                 Ok(None) => {}
@@ -1030,9 +1098,21 @@ fn pump(ws: &mut WebSocket<Tls>, hub: &Hub, id: u32, out: &Outbox, end: &Mutex<O
             return "";
         }
         for _ in 0..BATCH {
-            let Some(b) = out.take() else { break };
+            // Words first, then the sound, then the pictures.
+            let b = if listens {
+                out.word().or_else(|| if held { None } else { out.sound(PACK).and_then(|l| talker.pack(&l)).or_else(|| out.stream()) })
+            } else {
+                out.take()
+            };
+            let Some(b) = b else { break };
+            let sound = b[0] == MARK;
             if ws.write(Message::Binary(b)).is_err() {
                 return "";
+            }
+            if let Some(no) = if sound { talker.echo(Instant::now()) } else { None } {
+                if ws.write(Message::Ping(no)).is_err() {
+                    return "";
+                }
             }
         }
         if ws.flush().is_err() {
@@ -1143,11 +1223,11 @@ impl Remote {
     #[cfg(test)]
     pub fn send(&mut self, ty: u8, seq: u8, payload: &[u8]) -> Result<(), String> { self.raw(frame(ty, seq, payload)) }
     pub fn raw(&mut self, b: Vec<u8>) -> Result<(), String> { self.ws.send(Message::Binary(b)).map_err(|e| e.to_string()) }
-    /// The next frame's bytes; Ok(None) when none came within `wait`, Err when the line is over (`why` may say more).
+    /// The next frame's or sound message's bytes; Ok(None) when none came within `wait`, Err when the line is over (`why` may say more).
     pub fn next(&mut self, wait: Duration) -> Result<Option<Vec<u8>>, ()> {
         let _ = self.ws.get_ref().sock.set_read_timeout(Some(wait));
         match self.ws.read() {
-            Ok(Message::Binary(b)) => Ok(one_frame(&b).map(|_| b)),
+            Ok(Message::Binary(b)) => Ok((b.first() == Some(&MARK) || one_frame(&b).is_some()).then_some(b)),
             Ok(Message::Text(t)) => {
                 self.why = serde_json::from_str::<Answer>(&t).map(|a| a.why).unwrap_or_default();
                 Err(())

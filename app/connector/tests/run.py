@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
 """openpmr-connector on both roads, end to end on a simulated radio (sim_radio.py): no radio, no network but this computer's own.
 
-    python3 run.py CONNECTOR HOME-TEST [--check CHECK.PY] [--only WORD]
+    python3 run.py CONNECTOR HOME-TEST [--check CHECK.PY] [--only WORD] [--net] [--ears WORK]
 
 CONNECTOR is the built program. HOME-TEST is the app's test program (app/target/debug/deps/openpmr-*), whose ignored test
 `road::tests::home_end` plays the computer at home. CHECK.PY is tools/radio-connector/check.py. The line goes over Road, a
-pretended bad line with a delay that can stall and break. Ends with the counts; 0 when nothing failed.
+pretended bad line with a delay that can stall and break. --net adds the sound over a line that really loses packets
+(netem): run it as root of networks of its own, `unshare -rn sh -c "ip link set lo up && python3 run.py ... --net"`. --ears is a
+folder ears.py built its decoders in: FT8 recordings are then read from the far sound. Ends with the counts; 0 when nothing failed.
 """
 import argparse
+import array
+import base64
 import json
 import os
 import pathlib
@@ -15,6 +19,7 @@ import queue
 import shutil
 import signal
 import socket
+import statistics
 import subprocess
 import sys
 import tempfile
@@ -93,9 +98,9 @@ class Road:
 class Home:
     """The app at home, without its window, on the simulated radio."""
 
-    def __init__(self, program, port, folder):
+    def __init__(self, program, port, folder, bind="127.0.0.1"):
         self.p = subprocess.Popen([program, "road::tests::home_end", "--exact", "--ignored", "--nocapture"], stdin=subprocess.PIPE,
-                                  stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, env={**os.environ, "HOME_PORT": port, "HOME_DIR": folder})
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, env={**os.environ, "HOME_PORT": port, "HOME_DIR": folder, "HOME_BIND": bind})
         self.port = int(self.line())
 
     def line(self):
@@ -117,8 +122,8 @@ class Home:
 class Talk:
     """The connector as Dashboard runs it."""
 
-    def __init__(self, program, folder, settings, words=()):
-        self.p = subprocess.Popen([program, *words], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    def __init__(self, program, folder, settings, words=(), inside=()):
+        self.p = subprocess.Popen([*inside, program, *words], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         self.got, self.n, self.cond = [], 0, threading.Condition()
         threading.Thread(target=self.read, daemon=True).start()
         self.hello = self.ask(type="hello", speaks=1, program="run.py", settings=settings, language="en", units=["km"], folder=folder)
@@ -185,7 +190,7 @@ class Row:
     """One case: a radio of its own, and what it needs around it."""
     good, bad = 0, []
 
-    def __init__(self, name, a, delay=0.12, home=True):
+    def __init__(self, name, a, delay=0.12, home=True, bind="127.0.0.1"):
         self.name, self.a, self.talks, self.home, self.road = name, a, [], None, None
         self.folder = pathlib.Path(tempfile.mkdtemp(prefix="openpmr-run-"))
         (self.folder / "home").mkdir()
@@ -193,7 +198,7 @@ class Row:
         self.radio = sim_radio.Radio()
         threading.Thread(target=self.radio.run, daemon=True).start()
         if home:
-            self.home = Home(a.home, self.radio.port, str(self.folder / "home"))
+            self.home = Home(a.home, self.radio.port, str(self.folder / "home"), bind)
             self.road = Road(self.home.port, delay)
 
     def __enter__(self):
@@ -460,6 +465,239 @@ def cable(a):
         r.ok(c.ask(6, type="tune", hz=7_112_000).get("why") == "The radio did not answer.", "a silent radio: the tune is refused")
 
 
+class Ear:
+    """What a device heard from `t0` to now, against what the radio made."""
+
+    def __init__(self, r, c, t0):
+        self.t0, self.t1 = t0, time.monotonic()
+        with c.cond:
+            got = [(at, m) for at, m in c.got if at >= t0 and m["type"] == "sound"]
+        self.n = [m["n"] for _, m in got]
+        self.at = [at for at, _ in got]
+        self.pcm = [array.array("h", base64.b64decode(m["data"])) for _, m in got]
+        self.good = all(m["rate"] == 12000 and len(p) == 240 for (_, m), p in zip(got, self.pcm))
+        self.silent = max(0.0, 1 - len(got) * 0.02 / (self.t1 - t0))
+        loud = [sum(abs(v) for v in p) / 240 > 1500 for p in self.pcm]
+        rises = []                              # each beep that begins here, and which it is, by its pitch
+        for i in range(len(loud) - 3):
+            if loud[i] and not (i and loud[i - 1]):
+                p = self.pcm[i + 1] + self.pcm[i + 2]
+                hz = sum(1 for a, b in zip(p, p[1:]) if (a < 0) != (b < 0)) * 12000 / 2 / len(p)
+                rises.append((self.at[i], min(range(5), key=lambda k: abs(sim_radio.TONES[k] - hz))))
+        self.late, self.missing = [], 0         # each beep that the radio began, at the far end
+        for s, k in [s for s in r.radio.starts if t0 <= s[0] < self.t1 - 2]:
+            here = [x - s for x, which in rises if which == k and 0 <= x - s < 4]
+            if here:
+                self.late.append(here[0])
+            else:
+                self.missing += 1
+
+    def __str__(self):
+        late = f"{statistics.median(self.late) * 1000:.0f} ms late, {max(self.late) * 1000:.0f} at most" if self.late else "no beep heard"
+        return f"{late}, {self.missing} of {len(self.late) + self.missing} beeps missing, silent {self.silent:.1%} of the time"
+
+
+def listen(r, c, seconds, first=2.0):
+    """The sound asked for, left to settle, then heard for `seconds`."""
+    c.ask(type="want", list=["sound"])
+    time.sleep(first)
+    t0 = time.monotonic()
+    time.sleep(seconds)
+    return Ear(r, c, t0)
+
+
+def told(r):
+    """What the radio was last asked about its sound."""
+    return next((p[1] for p in reversed(r.sent(sim_radio.SUBSCRIBE)) if p[0] == 5), None)
+
+
+def soon(f, seconds=2.0):
+    end = time.monotonic() + seconds
+    while not f() and time.monotonic() < end:
+        time.sleep(0.01)
+    return f()
+
+
+def sound(a):
+    with Row("the radio's sound over the line", a) as r:
+        c = r.paired(tune=False)
+        r.ok("sound" in c.radio()["can"] and "flat" not in c.radio()["can"], "can: sound, not flat")
+        r.ok(told(r) is None, "nobody asked, so the radio sends none")
+        no = c.ask(type="want", list=[{"stream": "sound", "flat": True}])
+        r.ok(no["type"] == "refused" and told(r) is None, f"flat: {no.get('why')}")
+        e = listen(r, c, 10)
+        r.ok(e.good and e.n == list(range(e.n[0], e.n[0] + len(e.n))), "20 ms a message, 12 kHz, no number missing")
+        r.ok(len(e.late) >= 7 and not e.missing and e.silent < 0.01 and max(e.late) < 0.4, f"120 ms each way: {e}")
+        first = c.wait(lambda m: m["type"] == "sound")
+        r.ok(first["n"] == 0 and 0 < time.time() - first["at"] < 60, "it counts from 0")
+        other = r.home.do("code")
+        (r.folder / "far2").mkdir()
+        d = Talk(a.connector, str(r.folder / "far2"), {"road": HOME, "address": f"127.0.0.1:{r.road.port}", "code": other})
+        r.talks.append(d)
+        r.ok(bool(d.radio()), "a second device")
+        listen(r, d, 6)
+        t0 = time.monotonic() - 6
+        both = [Ear(r, x, t0) for x in (c, d)]
+        r.ok(all(e.late and not e.missing and e.silent < 0.02 for e in both), f"both at once: {both[0]}; {both[1]}")
+        c.ask(type="want", list=[])
+        time.sleep(1)
+        t0 = time.monotonic()
+        time.sleep(3)
+        r.ok(not Ear(r, c, t0).n and Ear(r, d, t0).silent < 0.02 and told(r) == 1, "one stops: the other goes on, and the radio too")
+        d.p.kill()
+        r.ok(soon(lambda: told(r) == 0), "the other is killed: the radio is told to stop")
+
+    with Row("the sound and a key at home", a) as r:
+        c = r.paired(tune=False)
+        listen(r, c, 1)
+        r.radio.order("ptt 1")
+        c.wait(lambda m: m["type"] == "state" and m["sending"])
+        time.sleep(1)
+        t0 = time.monotonic()
+        time.sleep(1)
+        r.ok(not Ear(r, c, t0).n, "silent while the radio sends")
+        t0 = time.monotonic()
+        yes = c.ask(type="stop")
+        r.ok(yes["type"] == "done" and time.monotonic() - t0 < 0.6, f"stop, with the sound on, after {time.monotonic() - t0:.2f} s")
+        time.sleep(1)
+        t0 = time.monotonic()
+        time.sleep(5)
+        e = Ear(r, c, t0)
+        r.ok(e.late and max(e.late) < 0.4 and e.silent < 0.01, f"then it goes on, no later than before: {e}")
+
+    with Row("the sound on a line that breaks", a) as r:
+        c = r.paired(tune=False)
+        listen(r, c, 2)
+        t0 = time.monotonic()
+        r.road.cut()
+        time.sleep(2)
+        e = Ear(r, c, t0)
+        r.ok(not e.at or e.at[-1] - t0 < 0.5, f"cut in the middle: silent after {(e.at or [t0])[-1] - t0:.2f} s")
+        r.ok(told(r) == 0, "nobody listens then, and the radio is told")
+        r.ok(bool(c.wait(lambda m: m["type"] == "sound", 10, t0 + 2)), "back by itself, and the sound with it")
+        time.sleep(2)
+        t0 = time.monotonic()
+        r.road.stalled = True
+        time.sleep(4)
+        e = Ear(r, c, t0)
+        r.ok(e.at[-1] - t0 < 1 and sum(map(abs, e.pcm[-1])) / 240 < 1500, f"stalled: silent after {e.at[-1] - t0:.2f} s")
+        r.road.stalled = False
+        time.sleep(3)
+        t0 = time.monotonic()
+        time.sleep(6)
+        e = Ear(r, c, t0)
+        r.ok(e.late and max(e.late) < 1.0 and not e.missing, f"on again after 4 s: {e}")
+        with c.cond:
+            top = max(sum(1 for x, m in c.got if m["type"] == "sound" and s <= x < s + 1) for s in range(int(t0) - 4, int(t0)))
+        r.ok(top <= 60, f"what was missed isn't played in a rush: {top} frames in a second at most")
+
+    for order in ("cut", "remove", "off", "close"):
+        with Row(f"the sound, and the device ended at home: {order}", a) as r:
+            c = r.paired(tune=False)
+            listen(r, c, 2)
+            t0 = time.monotonic()
+            r.home.do(order)
+            time.sleep(2)
+            e = Ear(r, c, t0)
+            r.ok(not e.at or e.at[-1] - t0 < 0.5, f"silent after {(e.at or [t0])[-1] - t0:.2f} s, 0.12 s of it the way")
+            r.ok(told(r) == 0, "and the radio is told to stop")
+
+    with Row("the sound on the cable", a, home=False) as r:
+        c = r.talk()
+        c.radio()
+        e = listen(r, c, 5, 1)
+        r.ok(e.good and e.late and not e.missing and max(e.late) < 0.1 and e.silent < 0.02, str(e))
+        c.ask(type="want", list=["meter"])
+        r.ok(soon(lambda: told(r) == 0), "not wanted any more: the radio is told")
+
+
+class Net:
+    """Three computers' networks in this one's kernel: home, a router whose way out loses and delays packets, and the
+    device. The delay is the router's, not the sender's: TCP lets few packets wait in its own computer."""
+
+    def __init__(self):
+        self.held = [subprocess.Popen(["unshare", "-n", "cat"], stdin=subprocess.PIPE) for _ in range(2)]
+        me = os.readlink("/proc/self/ns/net")
+        soon(lambda: all(os.readlink(f"/proc/{p.pid}/ns/net") != me for p in self.held))
+        self.router, self.far = (["nsenter", "-t", str(p.pid), "-n"] for p in self.held)
+        r, f = (str(p.pid) for p in self.held)
+        for w in (["ip", "link", "add", "h0", "type", "veth", "peer", "name", "h1", "netns", r],
+                  [*self.router, "ip", "link", "add", "d1", "type", "veth", "peer", "name", "d0", "netns", f],
+                  ["ip", "addr", "add", "10.9.1.1/24", "dev", "h0"], [*self.router, "ip", "addr", "add", "10.9.1.2/24", "dev", "h1"],
+                  [*self.router, "ip", "addr", "add", "10.9.2.2/24", "dev", "d1"], [*self.far, "ip", "addr", "add", "10.9.2.1/24", "dev", "d0"],
+                  ["ip", "link", "set", "h0", "up"], [*self.router, "ip", "link", "set", "h1", "up"], [*self.router, "ip", "link", "set", "d1", "up"],
+                  [*self.far, "ip", "link", "set", "d0", "up"], ["ip", "route", "add", "10.9.2.0/24", "via", "10.9.1.2"],
+                  [*self.far, "ip", "route", "add", "default", "via", "10.9.2.2"], [*self.router, "sysctl", "-qw", "net.ipv4.ip_forward=1"]):
+            subprocess.run(w, check=True)
+
+    def line(self, ms, loss):
+        for d in ("h1", "d1"):
+            subprocess.run([*self.router, "tc", "qdisc", "replace", "dev", d, "root", "netem", "delay", f"{ms}ms", "loss", f"{loss}%", "limit", "10000"], check=True)
+
+    def bytes(self):
+        return sum(json.loads(subprocess.run([*self.router, "tc", "-s", "-j", "qdisc", "show", "dev", d], capture_output=True, text=True).stdout)[0]["bytes"] for d in ("h1", "d1"))
+
+    def end(self):
+        for p in self.held:
+            p.kill()
+            p.wait()
+
+
+def ticks(p):
+    """The CPU time of a program so far, in s."""
+    f = pathlib.Path(f"/proc/{p.pid}/stat").read_text().rsplit(")", 1)[1].split()
+    return (int(f[11]) + int(f[12])) / os.sysconf("SC_CLK_TCK")
+
+
+def lossy(a):
+    """The line without Road: real TCP through a router that loses packets and delays each by the same time, both ways."""
+    if not a.net:
+        return print("the sound with real lost packets: not run (no --net)")
+    airs = []
+    if a.ears:
+        import wave
+        import ears
+        work = pathlib.Path(a.ears)
+        for f in sorted(ears.LIB.glob("test/wav/20m_busy/*.wav"))[:4]:
+            with wave.open(str(f)) as w:
+                airs.append(w.readframes(w.getnframes()))
+        was = [ears.ft8(work, x) for x in airs]
+    net = Net()
+    for ms, loss in [x for x in ((0, 0), (20, 0), (20, 1), (20, 5), (20, 10), (300, 0), (300, 1)) if not a.line or a.line == f"{x[0]},{x[1]}"]:
+        with Row(f"the sound at {ms} ms each way, {loss} % lost", a, bind="10.9.1.1") as r:
+            net.line(ms, loss)
+            c = Talk(a.connector, str(r.folder / "far"), {"road": HOME, "address": f"10.9.1.1:{r.home.port}", "code": r.home.do("code")}, inside=net.far)
+            r.talks.append(c)
+            r.ok(bool(c.radio(seconds=20)), "paired")
+            time.sleep(2)
+            time.sleep(3)
+            cpu, b0, t0 = [ticks(r.home.p), ticks(c.p)], net.bytes(), time.monotonic()
+            time.sleep(10)
+            idle = (net.bytes() - b0) / (time.monotonic() - t0)
+            still = [(ticks(p) - x) / (time.monotonic() - t0) for p, x in zip((r.home.p, c.p), cpu)]
+            c.ask(20, type="want", list=["sound"])
+            time.sleep(5)
+            cpu, b0, t0 = [ticks(r.home.p), ticks(c.p)], net.bytes(), time.monotonic()
+            time.sleep(a.seconds)
+            busy = [(ticks(p) - x) / (time.monotonic() - t0) for p, x in zip((r.home.p, c.p), cpu)]
+            rate = (net.bytes() - b0) / (time.monotonic() - t0) - idle
+            e = Ear(r, c, t0)
+            print(f"         {e}")
+            print(f"         {rate * 60 / 1000:.0f} kB a minute on the wire, both ways, {rate * 3600 / 1e6:.0f} MB an hour; "
+                  f"CPU s an hour: home {3600 * (busy[0] - still[0]):.0f}, far {3600 * (busy[1] - still[1]):.0f}")
+            r.ok(e.late and max(e.late) < 1.1 + ms / 1000, "never more than a second behind the line")
+            r.ok(e.silent < 0.01 or loss, "no hole without a loss")
+            if airs:
+                kept = 0
+                for x, w in zip(airs, was):
+                    r.radio.pcm, r.radio.at = x + bytes(480 * 100), 0
+                    t0 = time.monotonic()
+                    time.sleep(len(x) / 24000 + 1.5)
+                    kept += len(ears.ft8(work, b"".join(p.tobytes() for p in Ear(r, c, t0).pcm)[:360_000]) & w)
+                print(f"         FT8: {kept} of {sum(map(len, was))} messages read from the far sound", flush=True)
+    net.end()
+
+
 def checker(a):
     if not a.check:
         return print("check.py: not run (no --check)")
@@ -486,7 +724,7 @@ def checker(a):
             r.ok(p.returncode == 0, f"answer {p.returncode}: {(p.stdout.splitlines() or [p.stderr[-300:]])[-1]}")
 
 
-CASES = [line_works, line_breaks, line_ends, home_closes, codes, cable, checker]
+CASES = [line_works, line_breaks, line_ends, home_closes, codes, cable, sound, lossy, checker]
 if __name__ == "__main__":
     q = argparse.ArgumentParser()
     q.add_argument("connector")
@@ -494,6 +732,10 @@ if __name__ == "__main__":
     q.add_argument("--check")
     q.add_argument("--only")
     q.add_argument("--verbose", action="store_true")
+    q.add_argument("--net", action="store_true")
+    q.add_argument("--ears")
+    q.add_argument("--line", help="one of --net's lines alone, as 20,5: ms each way and the share lost")
+    q.add_argument("--seconds", type=float, default=40)
     args = q.parse_args()
     args.connector = str(pathlib.Path(args.connector).resolve())
     for case in CASES:

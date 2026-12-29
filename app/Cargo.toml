@@ -33,6 +33,7 @@ rcgen = { version = "0.13", default-features = false, features = ["crypto", "rin
 tungstenite = { version = "0.24", default-features = false, features = ["handshake"] }
 spake2 = "0.4"
 socket2 = "0.6"
+opus = "0.4" # Opus itself comes with it, in C: the build needs cmake and a C compiler, no library on the system
 
 [target.'cfg(target_os = "linux")'.dependencies]
 zbus = "5"
@@ -40,6 +41,10 @@ libc = "0.2"
 
 [dev-dependencies]
 serde_json = "1"
+
+# Opus is C and does arithmetic all day: made fast in a test build too
+[profile.dev.package.opusic-sys]
+opt-level = 3
 
 [profile.release]
 strip = true

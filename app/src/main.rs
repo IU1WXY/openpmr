@@ -8,6 +8,7 @@ mod remote;
 mod rigctld;
 mod road;
 mod serial;
+mod sound;
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 mod stick;
 

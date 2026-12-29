@@ -559,7 +559,7 @@ fn what_sends_or_sets_is_refused_one_by_one_and_never_reaches_the_radio() {
         ("clear the crypt keys", 0xA2, vec![255]), ("the clock", 0xA6, vec![0; 10]), ("tuner memory", 0xAF, vec![255]), ("a satellite", 0xAB, vec![0; 160]),
         ("a restart", 0xD2, vec![0]), ("the updater", 0xB6, vec![]), ("an update", 0xB8, vec![0; 48]), ("an update's piece", 0xBA, vec![0; 40]),
         ("an update's end", 0xBC, vec![]), ("a backup", 0xBD, vec![0, 0, 0, 0, 32, 0]), ("the update's state", 0xBF, vec![]), ("the diagnosis", 0xD0, vec![0, 0]),
-        ("the radio's sound", 0x24, vec![5, 50, 0, 0]), ("its place", 0x24, vec![6, 1, 0, 0]), ("the log", 0x68, vec![0; 6]),
+        ("sound to send, as the radio's own", 0x70, vec![2; PAYLOAD]), ("a stream past the last", 0x24, vec![7, 1, 0, 0]), ("its place", 0x24, vec![6, 1, 0, 0]), ("the log", 0x68, vec![0; 6]),
         ("the TX frequency", 0x22, vec![2, 0, 0, 0, 1]), ("the watts", 0x22, vec![0x10, 200, 0]), ("the power step", 0x22, vec![0x20, 30]),
         ("a type nobody knows", 0x7E, vec![1]), ("the relay of remote-key", 0xCE, vec![0, 0, 0, 0, 0, 0, 0, 0, 0, 0x30, 1]),
     ];
@@ -959,6 +959,160 @@ fn a_devices_streams_leave_the_pages_alone() {
     d.hub.detach(d.dev.0);
     d.serve();
     assert_eq!(subs(&d), vec![vec![2, 0, 0, 0]]);
+}
+
+/// The radio's frame of sound, a 1 kHz tone.
+fn audio(no: u16) -> Vec<u8> {
+    let mut p = no.to_le_bytes().to_vec();
+    p.push(FORMAT);
+    p.extend((0..240).flat_map(|i| (((i as f64 * std::f64::consts::TAU / 12.0).sin() * 8000.0) as i16).to_le_bytes()));
+    frame(t::AUDIO, no as u8, &p)
+}
+/// The sound messages that come to a device within `time`: their counters, and all the bytes.
+fn sounds(d: &mut Dev, time: Duration) -> (Vec<u16>, usize) {
+    let (t0, mut l, mut n) = (Instant::now(), Vec::new(), 0);
+    while t0.elapsed() < time {
+        if let Some(b) = d.r.next(Duration::from_millis(20)).unwrap().filter(|b| b[0] == MARK) {
+            let (no, _, f) = crate::sound::unpack(&b).unwrap();
+            l.extend((0..f.len()).map(|i| no + i as u16));
+            n += b.len();
+        }
+    }
+    (l, n)
+}
+
+/// A device that only listens starts the radio's sound with nobody else on it, and gets it small; another that didn't
+/// ask gets none; and it ends with the asking.
+#[test]
+fn the_radios_sound_goes_to_who_asked_and_ends_with_it() {
+    let rig = Rig::new();
+    let s = rig.server();
+    let (mut d, mut e) = (paired(&s, Level::Listen), paired(&s, Level::Tune));
+    let play = |from: u16| {
+        for i in from..from + 50 {
+            rig.hub.from_radio(&audio(i));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    d.tx(t::SUBSCRIBE, &[5, 1, 0, 0]);
+    assert!(soon(|| rig.count(t::SUBSCRIBE, Some(5)) == 1), "it reaches the radio");
+    std::thread::sleep(Duration::from_millis(30));
+    let ((got, bytes), none) = std::thread::scope(|sc| {
+        let (a, b) = (sc.spawn(|| sounds(&mut d, Duration::from_millis(1500))), sc.spawn(|| sounds(&mut e, Duration::from_millis(1500))));
+        play(1);
+        (a.join().unwrap(), b.join().unwrap())
+    });
+    assert_eq!(got, (1..=50).collect::<Vec<_>>());
+    assert!((1000..6000).contains(&bytes), "{bytes} bytes for 1 s, 24,150 of the radio's");
+    assert_eq!(none.0.len(), 0, "the other did not ask");
+    d.tx(t::SUBSCRIBE, &[5, 0, 0, 0]);
+    assert!(soon(|| rig.count(t::SUBSCRIBE, Some(5)) == 2), "the last one's going stops the radio");
+    std::thread::sleep(Duration::from_millis(30));
+    play(51);
+    assert_eq!(sounds(&mut d, Duration::from_millis(100)).0.len(), 0);
+}
+
+/// A page that opens at home starts the radio's session anew. The device didn't ask for that: its sound goes on.
+#[test]
+fn a_new_session_at_home_leaves_a_devices_sound_on() {
+    let subs = |d: &Desk| -> Vec<Vec<u8>> { std::mem::take(&mut lock(&d.radio).seen).into_iter().filter(|(_, f)| f.ty == t::SUBSCRIBE).map(|(_, f)| f.payload).collect() };
+    let d = Desk::new();
+    let heard = |d: &Desk| {
+        lock(&d.dev.1).clear();
+        d.push(t::AUDIO, &[1, 0, 2, 0, 0]);
+        Desk::last(&d.dev.1, t::AUDIO).is_some()
+    };
+    d.dev(t::SUBSCRIBE, &[5, 1, 0, 0]);
+    d.serve();
+    assert!(heard(&d));
+    subs(&d);
+    d.page(t::HELLO, &[1, 6, 0, 4, 0]);
+    d.serve();
+    assert_eq!(subs(&d), vec![vec![5, 1, 0, 0]], "asked for again, once");
+    assert!(heard(&d));
+    d.dev(t::SUBSCRIBE, &[5, 0, 0, 0]);
+    d.serve();
+    subs(&d);
+    d.page(t::HELLO, &[1, 6, 0, 4, 0]);
+    d.serve();
+    assert!(subs(&d).is_empty() && !heard(&d), "nobody listens: nothing is asked");
+}
+
+/// A device that turns its sound on and off without end costs the radio's link no more than its other questions do; and
+/// better sound is its own.
+#[test]
+fn asking_for_sound_again_and_again_is_slowed() {
+    let rig = Rig::new();
+    let s = rig.server();
+    let mut d = paired(&s, Level::Listen);
+    let t0 = Instant::now();
+    for i in 0..60u8 {
+        d.tx(t::SUBSCRIBE, &[5, i % 2, 0, 0]);
+    }
+    assert!(soon(|| rig.count(t::SUBSCRIBE, Some(5)) >= 25));
+    std::thread::sleep(Duration::from_millis(500).saturating_sub(t0.elapsed()));
+    let n = rig.count(t::SUBSCRIBE, Some(5));
+    assert!(n <= 30 + 10 * t0.elapsed().as_secs() as usize, "{n} at once");
+    let mut size = |better: u8| {
+        d.tx(t::SUBSCRIBE, &[5, 0, 0, 0]);
+        d.tx(t::SUBSCRIBE, &[5, 1, better, 0]);
+        std::thread::sleep(Duration::from_millis(9000 * u64::from(better == 0) + 1000));
+        sounds(&mut d, Duration::from_millis(100));
+        std::thread::scope(|sc| {
+            sc.spawn(|| (0..50).for_each(|i| {
+                rig.hub.from_radio(&audio(i));
+                std::thread::sleep(Duration::from_millis(5));
+            }));
+            sounds(&mut d, Duration::from_millis(1000)).1
+        })
+    };
+    let (normal, better) = (size(0), size(1));
+    assert!(normal > 1000 && better > normal * 3 / 2, "{normal} and {better} bytes");
+}
+
+/// There is no way for sound toward the radio: neither as the link's own frame (refused above) nor as the line's message.
+#[test]
+fn a_device_that_sends_sound_is_dropped() {
+    let rig = Rig::new();
+    let s = rig.server();
+    let mut d = paired(&s, Level::Tune);
+    d.tx(t::SUBSCRIBE, &[5, 1, 0, 0]);
+    assert!(soon(|| rig.count(t::SUBSCRIBE, Some(5)) == 1));
+    let before = rig.got().len();
+    let h = Heard { at: Instant::now(), counter: 1, pcm: vec![0; 480] };
+    d.r.raw(Talker::new(Instant::now()).pack(&[h]).unwrap()).unwrap();
+    assert!(soon(|| s.here().0.is_empty()), "its line is closed");
+    assert!(soon(|| rig.got().len() == before + 1), "the radio's sound is turned off, and nothing else");
+}
+
+/// What waits for a device: half a second of sound at the most, none that it didn't ask for, none after the radio said
+/// that it ends, and words before it.
+#[test]
+fn a_slow_devices_sound_is_dropped_from_the_old_end() {
+    let o = Outbox::default();
+    let put = |no: u16| assert!(o.put(Delivery::Bytes(audio(no))));
+    let nos = |n: usize| o.sound(n).map(|l| l.iter().map(|h| h.counter).collect::<Vec<_>>());
+    put(1);
+    assert_eq!(nos(1), None, "not asked for");
+    o.wants(5, true);
+    (0..100).for_each(put);
+    assert!(o.put(Delivery::Bytes(frame(t::STATE, 1, &[0; 14]))) && o.take().is_some() && o.take().is_none());
+    assert_eq!(nos(3), Some(vec![75, 76, 77]));
+    let left: Vec<_> = std::iter::from_fn(|| nos(1)).flatten().collect();
+    assert_eq!(left, (78..100).collect::<Vec<_>>());
+    [7, 8, 20].into_iter().for_each(put);
+    assert_eq!(nos(3), Some(vec![7, 8]), "a row that breaks is not one message");
+    assert_eq!(nos(3), None, "it waits for the others");
+    std::thread::sleep(SOUND_WAIT);
+    assert_eq!(nos(3), Some(vec![20]), "but not for long");
+    put(21);
+    o.put(Delivery::Bytes(frame(t::SUBSCRIBED, 1, &[5, 0, 0, 0])));
+    assert_eq!(nos(1), None, "the radio pauses it");
+    put(22);
+    o.wants(5, false);
+    assert_eq!(nos(1), None);
+    o.put(Delivery::Bytes(frame(t::AUDIO, 1, &[0, 0, 1, 0, 0])));
+    assert_eq!(nos(1), None, "another format");
 }
 
 #[test]

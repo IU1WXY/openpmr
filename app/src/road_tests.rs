@@ -54,7 +54,7 @@ fn what_ends_by_a_persons_hand_is_not_tried_again() {
 }
 
 /// Not a test: the home app without its window, for connector/tests/run.py. HOME_PORT is the simulated radio's port,
-/// HOME_DIR a folder. Orders on standard input: code, tune, listen, cut, let, remove, off, on, close and open (the
+/// HOME_DIR a folder, HOME_BIND the address it listens on (127.0.0.1). Orders on standard input: code, tune, listen, cut, let, remove, off, on, close and open (the
 /// app, its switch left on), who (stopped a sending), page (the person at the page asks for control), quit. Answers a line each.
 #[test]
 #[ignore]
@@ -76,7 +76,7 @@ fn home_end() {
         std::thread::sleep(Duration::from_millis(10));
     }
     let slot = Arc::new(Mutex::new(Some(road.hub.clone())));
-    let bind = { std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap() };
+    let bind = { std::net::TcpListener::bind((std::env::var("HOME_BIND").unwrap_or("127.0.0.1".into()), 0)).unwrap().local_addr().unwrap() };
     let r = Remotes::default();
     r.switch(slot.clone(), &dir, bind, true).unwrap();
     say(&bind.port().to_string());

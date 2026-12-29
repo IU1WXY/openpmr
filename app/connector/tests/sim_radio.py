@@ -5,7 +5,9 @@
                             knob HZ (a hand on the dial), ptt 1 or ptt 0 (a hand on the radio's key), quiet 1 or 0 (it stops answering)
 """
 import fcntl
+import math
 import os
+import random
 import select
 import struct
 import sys
@@ -15,10 +17,20 @@ import tty
 
 HELLO, ACK, BYE, PING, PONG, ERROR, CONTROL, ACCESS = 1, 2, 3, 4, 5, 6, 0x10, 0x11
 STATE_GET, STATE, STATE_SET, METERS, SUBSCRIBE, SUBSCRIBED = 0x20, 0x21, 0x22, 0x23, 0x24, 0x25
+AUDIO = 0x70
 PTT, PTT_STATE, SPECTRUM, TEXT, SET_GET, SETTING, SET_VALUE = 0x30, 0x31, 0x40, 0x50, 0x83, 0x84, 0x86
-CAPS = 1 | 2 | 4 | 8 | 16 | 1 << 10             # state, meters, PTT, spectrum, text, settings
+CAPS = 1 | 2 | 4 | 8 | 16 | 1 << 8 | 1 << 10    # state, meters, PTT, spectrum, text, sound, settings
 # Volume, FM squelch, and the rows that let the radio send by itself: CW beacon, APRS beacon, KISS TNC, VOX, PTT by USB RTS
 ROWS = {4154: [15, 0, 30], 16688: [3, 0, 20], 4127: [0, 0, 1], 16928: [0, 0, 60], 16932: [0, 0, 1], 16890: [0, 0, 1], 16793: [0, 0, 1]}
+
+
+TONES = (600, 900, 1200, 1500, 1800)
+
+
+def beeps():
+    """The radio's sound: each second 0.1 s of a tone, one of TONES in turn, then faint noise. 12 kHz, 16-bit."""
+    dice = random.Random(1)
+    return b"".join(struct.pack("<h", int(8000 * math.sin(i * math.tau * hz / 12000)) if i < 1200 else dice.randint(-30, 30)) for hz in TONES for i in range(12000))
 
 
 def crc(data):
@@ -45,6 +57,9 @@ class Radio:
         self.streams, self.due, self.control, self.keyed, self.hand, self.last_ptt, self.heard = {}, {}, 0, False, False, 0.0, 0.0
         self.open, self.silent, self.seq, self.row = False, False, 0, 0
         self.deaf = False                       # a key held down on the radio itself: no link's PTT off ends it
+        # its receive sound: what it hears, over and over; the frame it is at, the frames made, when the last one was
+        self.pcm, self.at, self.made, self.made_at = beeps(), 0, 0, time.monotonic()
+        self.starts = []                        # when each second of `pcm` began, and which it is
         self.log = []                           # (time, kind, payload) of every frame that came
 
     def say(self, kind, payload=b"", seq=None):
@@ -93,6 +108,8 @@ class Radio:
             stream, rate, points = struct.unpack("<BBH", p)
             points = min(max(points, 32), 512)
             self.streams[stream] = (rate, points)
+            if stream == 5:
+                rate, points = 50 if rate else 0, 0
             return self.say(SUBSCRIBED, struct.pack("<BBH", stream, rate, points if stream == 3 else 0), seq)
         if kind == SET_GET and struct.unpack("<H", p)[0] in ROWS:
             return self.setting(struct.unpack("<H", p)[0], seq)
@@ -137,6 +154,17 @@ class Radio:
         # A program that is killed leaves its hold on the port (TIOCEXCL) as long as anybody has it open, which here is this
         # file. On a real port nobody else has it, and the hold goes with the program.
         fcntl.ioctl(self.slave, termios.TIOCNXCL)
+        while self.made_at + 0.02 <= now:
+            self.made_at += 0.02
+            if self.keyed:                      # no sound while it sends, and its counter waits
+                continue
+            self.made += 1
+            if self.at % 50 == 0:
+                self.starts.append((now, self.at // 50))
+            piece = self.pcm[480 * self.at:480 * self.at + 480]
+            self.at = self.at + 1 if 480 * (self.at + 2) <= len(self.pcm) else 0
+            if self.open and self.streams.get(5, (0, 0))[0]:
+                self.say(AUDIO, struct.pack("<HB", self.made & 0xFFFF, 2) + piece)
         if self.keyed and not self.hand and now - self.last_ptt > 1:
             self.key(False, 2)                  # the radio ends a held key by itself 1 s after the last repeat
         if self.open and now - self.heard > 5:

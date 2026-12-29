@@ -6,7 +6,7 @@
 FROM docker.io/library/ubuntu:22.04@sha256:9040fa528ca1bf83869d9572c53fa2047335e980ac5606774b369d3363d97591
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      build-essential ca-certificates curl file pkg-config xdg-utils \
+      build-essential ca-certificates cmake curl file pkg-config xdg-utils \
       libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev libxdo-dev libssl-dev libudev-dev \
     && rm -rf /var/lib/apt/lists/*
 # Rust and the Tauri CLI at the versions the app was last built with on the build machine (21 Dec 2026).
