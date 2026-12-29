@@ -19,7 +19,6 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
-#include "cat_proto.h"   /* CAT_OFF_LEN */
 
 #define USBQ_RING 2048u   /* two whole frames */
 #define USBQ_PKT  64u     /* a full-speed packet; a longer run is handed over in pieces */
@@ -33,7 +32,8 @@
 #define USBQ_STOP_MS  300u   /* a command left unfinished this long is dropped, as the FT-817 driver does */
 #define USBQ_FRAME_MS 500u   /* a frame's idle limit: OPROTO_IDLE_MS and KISS_PORT_IDLE_MS */
 struct usbq_stop {
-    uint8_t  all[CAT_OFF_LEN], cat[4];       /* the last bytes, and the last that are the CAT's */
+    /* counts alone, never the bytes: a KEY_SET's key passes by */
+    uint8_t  stock_n, zeros;                 /* the stock's stop so far; the zeros the CAT's bytes end on, up to 4 */
     uint8_t  n5;                             /* bytes of the FT-817 command under way */
     uint8_t  in;                             /* where in a frame of ours or KISS's (usbq.c) */
     uint16_t left;                           /* of ours: the bytes still to come; KISS: a byte came since the FEND */

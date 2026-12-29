@@ -1466,8 +1466,8 @@ static void rs232_poll(void)
 int Pmr171Cat_BtFeed(uint8_t b)
 {
     bt_in++;
-    static uint8_t last[CAT_OFF_LEN];
-    const bool off = cat_off_feed(last, b);
+    static uint8_t bt_off_n;
+    const bool off = cat_off_feed(&bt_off_n, b);
     cat_rx(&ctx, CAT_IF_BT, &b, 1);
     if (off && ctx.parser[CAT_IF_BT].len != 0)   /* cat-unkey-3: a PTT off a cut frame before it swallowed */
         glue_ptt_cmd(false);
@@ -1728,9 +1728,9 @@ static void cat_usb_service(void)
         if (grew && up->len != 0 && (int32_t)(rx_first_ms - up->last_ms) < (int32_t)PMR171_FRAME_IDLE_MS)
             up->last_ms = HAL_GetTick();
         /* usb-rx-flow: with the answers' ring nearly full the rest waits a pass or 20 ms (CDC_Tx_Wait) */
-        static uint8_t off_last[CAT_OFF_LEN];
+        static uint8_t usb_off_n;               /* cat-unkey-3: the stock's PTT off so far */
         while (rx_tail != head && !usb_new && !(n == 0 && CDC_Tx_Wait())) {
-            const bool off = cat_off_feed(off_last, rx_buf[rx_tail]);
+            const bool off = cat_off_feed(&usb_off_n, rx_buf[rx_tail]);
             chunk[n++] = rx_buf[rx_tail];
             rx_chunk_ms = rx_at[rx_tail];
             rx_tail = (rx_tail + 1) % PMR171_RX_SIZE;

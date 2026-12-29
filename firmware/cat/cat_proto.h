@@ -155,9 +155,9 @@ bool cat_parser_feed_at(cat_parser_t *p, uint8_t byte, uint32_t now_ms,
                         cat_frame_t *out);
 
 /* cat-unkey-3: whether b ends the stock's PTT off frame, wherever its bytes stand: a header cut before it can swallow
- * it. last: the bytes before, this caller's own. Its CRC makes a chance match out of the question. */
-#define CAT_OFF_LEN 9u
-bool cat_off_feed(uint8_t last[CAT_OFF_LEN], uint8_t b);
+ * it. n: how many of the frame's bytes stand before b, this caller's own, from 0 (no byte itself is kept: a key may pass
+ * by). Its CRC makes a chance match out of the question. */
+bool cat_off_feed(uint8_t *n, uint8_t b);
 
 /* The 7E frame's point count: 80 (the stock's Bluetooth frame) by default. */
 void cat_parser_set_spectrum_len(cat_parser_t *p, uint8_t n);

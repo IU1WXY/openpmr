@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * The USB port's queue for the open protocol: usbq.h. */
 #include "usbq.h"
+#include "cat_proto.h"
 #include "oproto.h"
 #include "kiss.h"
 #include <string.h>
@@ -264,15 +265,14 @@ bool usbq_stop_feed(struct usbq_stop *s, uint8_t b, bool start, uint32_t ms)
 {
     const bool ours = framed(s, b, ms);
     s->start |= start;
-    if (cat_off_feed(s->all, b)) {
+    if (cat_off_feed(&s->stock_n, b)) {
         s->n5 = 0;
         return true;
     }
     if (ours)
         return false;
-    bool off = b == 0x88 && !(s->cat[0] | s->cat[1] | s->cat[2] | s->cat[3]);
-    memmove(s->cat, s->cat + 1, 3);
-    s->cat[3] = b;
+    bool off = b == 0x88 && s->zeros == 4;
+    s->zeros = b != 0 ? 0 : s->zeros < 4 ? s->zeros + 1u : 4u;
     if (s->start && (s->stock || b == 0xA5)) {
         s->stock = b == 0xA5;
         s->n5 = 0;
@@ -285,10 +285,8 @@ bool usbq_stop_feed(struct usbq_stop *s, uint8_t b, bool start, uint32_t ms)
         s->n5 = 0;
         off |= b == 0x88;
     }
-    if (off) {
+    if (off)
         s->n5 = 0;
-        memset(s->cat, 0xFF, sizeof s->cat);
-    }
     return off;
 }
 
