@@ -255,6 +255,9 @@ class Radio:
                 self.say(ACCESS, bytes([0, 6]))
             self.hand = rest == "1"
             self.key(self.hand)
+        if word == "take":                      # the operator takes control back while nothing is sent
+            self.control, self.off_first = 0, 6
+            self.say(ACCESS, bytes([0, 6]))
         if word == "trip":                      # its transmit timer or a protection ends what a link sends
             if rest == "state":                 # and its state happens to say so first
                 self.keyed = False

@@ -1063,6 +1063,13 @@ def by_itself(a):
         t0 = time.monotonic()
         yes = c.ask(type="stop") or {"type": "no answer"}
         r.ok(yes["type"] == "done" and soon(lambda: not r.radio.keyed, 0.5), f"Stop ends it, after {time.monotonic() - t0:.2f} s")
+        r.radio.order("take")
+        time.sleep(0.2)
+        no = press(5)
+        time.sleep(0.2)
+        r.ok(no["type"] == "refused" and "control" in no["why"] and not ptts(), f"control taken back with nothing sent: {no.get('why')}")
+        yes = press(6)
+        r.ok(yes["type"] == "done" and r.radio.keyed and ptts() == b"\0\1", f"and the next press sends ({yes.get('why', yes['type'])})")
 
 
 CASES = [line_works, line_breaks, limits, line_ends, home_closes, codes, cable, first_press, by_itself, rules, ends, home_ends, sound, lossy, apart, checker]
