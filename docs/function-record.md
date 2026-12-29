@@ -37,10 +37,10 @@ Every function a user of this radio has, and whether it has been seen to work on
 
 | Function | Ours | Shown on a radio | Who can try it | Matters |
 |---|---|---|---|---|
-| SSB, CW, AM and FM heard on HF | built | **worked in part**: 1 Dec 2026, by ear: clean audio; bands and modes not written down. Every mode set and read back 10 and 23 Dec (radio-check-2, -14; usb-run-5) | hands at the radio | 1 |
+| SSB, CW, AM and FM heard on HF | built | **worked in part**: 1 Dec 2026, by ear: clean audio; bands and modes not written down. Every mode set and read back 11 and 22 Dec (radio-check-14, usb-run-5) | hands at the radio | 1 |
 | A station heard on 2 m or 70 cm | built | **ran, not checked**: 10 Dec: 2 m FM gives a level, nobody listened (radio-check-4). 23 Dec: 144 to 162 MHz searched, no station, with the receiver at fault that day. APRS, 1,800 s, 0 packets | computer, listening only, with a 2 m/70 cm antenna | 1 |
 | 4 m and 6 m receive | built | **never tried**: no record found of a signal heard | computer, listening only | 3 |
-| Shortwave AM broadcast | built | **ran, not checked**: 23 Dec: steady AM levels on two time-signal frequencies; not listened to (local run radio-decode-1) | computer, listening only | 3 |
+| Shortwave AM broadcast | built | **ran, not checked**: 22 Dec: steady AM levels on two time-signal frequencies; not listened to (local run radio-decode-1) | computer, listening only | 3 |
 | Broadcast FM (RADIO tile) | built | **ran, not checked**: 23 Dec: the chip reads local stations well above its floor, volume 0; sound not on record | hands, nothing sent | 2 |
 | Tuning, steps, typed frequency | built | **worked**: 23 and 24 Dec, test.13: 126 frequencies set and read back over USB; knob turns by the link (radio-check-12). The typed entry by hand: no record found | computer, listening only | 1 |
 | Band list, each band keeps its own dial and mode | built | **worked**: 11 Dec, merge 23 and later (radio-check-10, -11) | computer, listening only | 1 |
