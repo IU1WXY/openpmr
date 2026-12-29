@@ -143,6 +143,7 @@ static void t_messages(void)
     M(OP_STATE_SET); m.u.state_set.mask = OPROTO_SET_ALL; m.u.state_set.v.tx_hz = 1; m.u.state_set.v.filter_hz = 2400; roundtrip(&m, 6);
     /* power-steps (1.6): STATE's step at the end, only when nonzero; STATE_SET bit 5 */
     M(OP_STATE_SET); m.u.state_set.mask = OPROTO_SET_STEP; m.u.state_set.v.power_step = 7; roundtrip(&m, 6);
+    M(OP_STATE_SET); m.u.state_set.mask = OPROTO_SET_RX | OPROTO_SET_BY; m.u.state_set.v.rx_hz = 7; m.u.state_set.by = OPROTO_BY_DIAL; roundtrip(&m, 6);
     M(OP_STATE); m.u.state.power_dw = 50; m.u.state.power_step = 15; roundtrip(&m, 6);
     {
         uint8_t g[64]; struct oproto_msg a, b;
@@ -227,7 +228,7 @@ static void t_messages(void)
     M(OP_SPECTRUM); m.u.spectrum.count = 513; m.u.spectrum.points = pcm; CHECK(oproto_frame_msg(&m, 0, f, sizeof f) == 0, "513 points framed");
     M(OP_HELLO); m.u.hello.name_len = 33; m.u.hello.name = pcm; CHECK(oproto_frame_msg(&m, 0, f, sizeof f) == 0, "33-byte name framed");
     M(OP_AUDIO); m.u.audio.format = 1; m.u.audio.len = 1022; m.u.audio.samples = pcm; CHECK(oproto_frame_msg(&m, 0, f, sizeof f) == 0, "1025-byte payload framed");
-    M(OP_STATE_SET); m.u.state_set.mask = 0x40; CHECK(oproto_frame_msg(&m, 0, f, sizeof f) == 0, "unknown mask bit framed");
+    M(OP_STATE_SET); m.u.state_set.mask = 0x80; CHECK(oproto_frame_msg(&m, 0, f, sizeof f) == 0, "unknown mask bit framed");
     /* short payloads and bad values */
     struct oproto_msg b;
     CHECK(oproto_msg_decode(OP_STATE, f, 13, &b) == OPE_BAD_LENGTH, "STATE of 13 bytes");
@@ -761,6 +762,30 @@ static void t_diag(void)
     CHECK(oproto_msg_encode(&m, b, sizeof b) == 19 && oproto_msg_decode(OP_HELLO_ACK, b, 19, &d) == OPE_OK && d.u.hello_ack.caps2 == 0x80000001u
           && d.u.hello_ack.name_len == 3, "HELLO_ACK: the second word");
     CHECK(oproto_msg_decode(OP_HELLO_ACK, b, 17, &d) == OPE_OK && d.u.hello_ack.caps2 == 0, "HELLO_ACK: a cut second word is none");
+}
+
+/* fall-hd: the checksum four bits at a time against the one it replaced, on every length and on odd addresses */
+static uint16_t crc_by_bit(const uint8_t *p, size_t n)
+{
+    uint16_t crc = 0xFFFFu;
+    while (n--) {
+        crc ^= (uint16_t)(*p++ << 8);
+        for (int i = 0; i < 8; i++)
+            crc = (uint16_t)((crc & 0x8000u) ? (((unsigned)crc << 1) ^ 0x1021u) : ((unsigned)crc << 1));
+    }
+    return crc;
+}
+static void t_crc(void)
+{
+    static _Alignas(8) uint8_t b[1108];
+    uint32_t x = 171;
+    for (size_t i = 0; i < sizeof b; i++) { x = x * 1103515245u + 12345u; b[i] = (uint8_t)(x >> 16); }
+    int off = 0;
+    for (size_t n = 0; n <= 1100; n++)
+        for (size_t at = 0; at < 8; at++)
+            off += oproto_crc16(b + at, n) != crc_by_bit(b + at, n);
+    CHECK(off == 0, "the checksum differs from the old one %d times", off);
+    CHECK(oproto_crc16((const uint8_t *)"123456789", 9) == 0x29B1, "CCITT-FALSE");
 }
 
 /* firmware/oproto/vectors.json: one vector a line, read by the Python tests too */
@@ -1840,6 +1865,7 @@ static void t_vfo_ctl(void)
 
 int main(void)
 {
+    t_crc();
     t_keydone();
     t_restart_link();
     t_pager();

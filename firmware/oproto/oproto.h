@@ -182,7 +182,8 @@ enum oproto_link_kind { OPL_USB = 0, OPL_BT = 1, OPL_LAN = 2 };
  * leave the radio needing hands (RESTART today). It knows the link, not who is behind it: what relays frames for
  * somebody else (the app's hub, #269's RELAY) refuses theirs itself. */
 bool oproto_link_near(uint8_t kind);
-enum oproto_stream { OPS_STATE = 1, OPS_METERS = 2, OPS_SPECTRUM = 3, OPS_TEXT = 4, OPS_AUDIO = 5, OPS_GPS = 6, OPS_IQ = 7 };
+enum oproto_stream { OPS_STATE = 1, OPS_METERS = 2, OPS_SPECTRUM = 3, OPS_TEXT = 4, OPS_AUDIO = 5, OPS_GPS = 6, OPS_IQ = 7,
+    OPS_END };                          /* stays last: one past the last stream, what SUBSCRIBE and each port's list go by */
 
 #define OPROTO_MODE_MAX         7u
 #define OPROTO_SET_RX           0x01u
@@ -191,7 +192,10 @@ enum oproto_stream { OPS_STATE = 1, OPS_METERS = 2, OPS_SPECTRUM = 3, OPS_TEXT =
 #define OPROTO_SET_FILTER       0x08u
 #define OPROTO_SET_POWER        0x10u
 #define OPROTO_SET_STEP         0x20u   /* 1.6 (power-steps): u8 power step 1-25 */
-#define OPROTO_SET_ALL          0x3Fu
+#define OPROTO_SET_BY           0x40u   /* app-hand (OPROTO_CAP2_HAND): u8 enum oproto_by, who sets the frequency and mode; left out: a program */
+#define OPROTO_SET_ALL          0x7Fu
+/* a program: a side it set stays over its own band changes; a key or a typed frequency, and the dial: as the radio's own */
+enum oproto_by { OPROTO_BY_PROGRAM = 0, OPROTO_BY_KEY = 1, OPROTO_BY_DIAL = 2, OPROTO_BY_MAX = 2 };
 
 /* Channels (1.1, capability bit 9): CHAN and CHAN_SET carry u16 index, then tags: u8 tag, u8 length, value. */
 #define OPROTO_CAP_CHANNELS     (1u << 9)
@@ -290,7 +294,7 @@ struct oproto_msg {
         struct { uint8_t want; } control;
         struct { uint8_t access, reason; } access;
         struct oproto_state state;
-        struct { uint8_t mask; struct oproto_state v; } state_set;
+        struct { uint8_t mask, by; struct oproto_state v; } state_set;
         struct { int16_t signal_dbm_x10; uint16_t fwd_dw, swr_x100, battery_mv; int16_t pa_temp_x10; } meters;
         struct { uint8_t stream, rate; uint16_t points; } sub;           /* SUBSCRIBE, SUBSCRIBED */
         struct { uint8_t on; } ptt;
@@ -508,6 +512,7 @@ int oproto_vfo_ctl_check(uint8_t action, int16_t value);   /* 0: VFO_CTL's actio
    one), u32 seconds to the schedule's end, text. Never the call sign or grid. */
 #define OPROTO_CAP2_WSPR        (1u << 6)
 #define OPROTO_CAP2_HELL        (1u << 7)   /* hell-send: TEXT_SEND target 5, Feld Hell */
+#define OPROTO_CAP2_HAND        (1u << 8)   /* app-hand: STATE_SET takes OPROTO_SET_BY */
 #define OPROTO_WSPR_CTL_LEN     7u
 #define OPROTO_WSPR_STATE_LEN   25u         /* and the text */
 #define OPROTO_WSPR_TEXT_MAX    64u

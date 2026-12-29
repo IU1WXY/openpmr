@@ -92,9 +92,9 @@ int main(void)
     fill(3);
     CHECK(a.full == 3, "then the newest are lost");
     unsigned n = opiq_pump(&a, &l, room(NULL), 24, false);
-    CHECK(n == 3 && size - used >= OPIQ_KEEP, "three frames a load, the largest reply still fits");
-    CHECK(opiq_pump(&a, &l, room(NULL), 24, false) == 0 && a.head - a.tail == 20, "a full link: they wait");
-    for (int k = 0; k < 8; k++) { reads(); opiq_pump(&a, &l, room(NULL), 24, false); }
+    CHECK(n == 2 && size - used >= OPIQ_KEEP, "two frames a load, and the room kept");
+    CHECK(opiq_pump(&a, &l, room(NULL), 24, false) == 0 && a.head - a.tail == 21, "a full link: they wait");
+    for (int k = 0; k < 12; k++) { reads(); opiq_pump(&a, &l, room(NULL), 24, false); }
     fill(1);
     opiq_pump(&a, &l, room(NULL), 24, false);
     reads();

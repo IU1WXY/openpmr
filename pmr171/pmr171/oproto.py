@@ -77,6 +77,7 @@ CAP2_TUNE = 1 << 3                                # TUNER_CTL (ctl-tune)
 CAP2_DIAG = 1 << 0                                # HELLO_ACK's second word: DIAG_GET, DIAG, RESTART
 STATE_ABOUT = 0x40                                # STATE flags: the watts on the TX frequency are a guess, not measured there
 CAP2_IQ = 1 << 9                                  # IQ, stream 7: the receiver's I/Q
+CAP2_HAND = 1 << 8                                # STATE_SET takes "by": a person's tap or a program's set
 CAP2_WSPR = 1 << 6                                # WSPR_CTL, WSPR_STATE: the radio's WSPR beacons
 WSPR_TEXT_MAX = 64
 CAP2_WATTS = 1 << 5                               # STATE_SET takes watts, STATE tells them, a channel has WATTS
@@ -258,8 +259,8 @@ class Stream(enum.IntEnum):
     SPECTRUM = 3
     TEXT = 4
     AUDIO = 5
-    IQ = 7
     GPS = 6
+    IQ = 7
 
 
 class OprotoError(ValueError):
@@ -356,7 +357,8 @@ _LAYOUT = {
 # STATE_SET: mask bit, field, format
 _SET_FIELDS = ((0x01, "rx_hz", "I"), (0x02, "tx_hz", "I"), (0x04, "mode", "B"),
                (0x08, "filter_hz", "H"), (0x10, "power_dw", "H"),
-               (0x20, "power_step", "B"))   # 1.6: the power step, the radio holds it to 1-25
+               (0x20, "power_step", "B"),   # 1.6: the power step, the radio holds it to 1-25
+               (0x40, "by", "B"))   # app-hand, only to a radio with CAP2_HAND: 0 a program (as without it), 1 a key or typed, 2 the dial
 
 CONTROL_TYPES = {T.STATE_SET, T.TEXT_SEND, T.MEM_SET, T.CHAN_SET, T.LOG_ADD, T.AUDIO,
                  T.SET_STEP, T.SET_VALUE, T.KEY, T.FT8_CTL, T.FT8_CLOCK, T.JS8_CTL, T.JS8_SEND,
@@ -554,7 +556,7 @@ def decode_payload(mtype: int, p: bytes) -> dict:
         if not p:
             raise OprotoError(Err.BAD_LENGTH, "STATE_SET: empty")
         mask, i, out = p[0], 1, {"mask": p[0]}
-        if mask & ~0x3F:
+        if mask & ~0x7F:
             raise OprotoError(Err.BAD_VALUE, f"STATE_SET mask 0x{mask:02x}")
         for bit, name, fmt in _SET_FIELDS:
             if mask & bit:
@@ -565,6 +567,8 @@ def decode_payload(mtype: int, p: bytes) -> dict:
                 i += size
         if out.get("mode", 0) > MODE_MAX:
             raise OprotoError(Err.BAD_VALUE, f"mode {out['mode']}")
+        if out.get("by", 0) > 2:
+            raise OprotoError(Err.BAD_VALUE, f"by {out['by']}")
         return out
     fmt, names, tail = _LAYOUT[mtype]
     size = struct.calcsize("<" + fmt)
@@ -606,7 +610,7 @@ def _check_values(mtype: T, f: dict) -> None:
     """Value checks the radio makes on what a client sends (as firmware/oproto does)."""
     bad = ((mtype == T.HELLO and f["max_payload"] < CLIENT_MIN)
            or (mtype == T.CONTROL and f["want"] > 1)
-           or (mtype == T.SUBSCRIBE and not Stream.STATE <= f["stream"] <= Stream.GPS)
+           or (mtype == T.SUBSCRIBE and not Stream.STATE <= f["stream"] <= max(Stream))
            or (mtype == T.PTT and f["on"] > 1)
            or (mtype == T.FT8_SEND and (f["action"] > 3 or f["parity"] > 1))
            or (mtype == T.TEXT_SEND and not 1 <= f["target"] <= 5)

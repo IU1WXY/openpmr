@@ -7,7 +7,7 @@ without asking for control, asks for the stream, keeps what comes, and asks for 
 
 band.cf32 holds I and Q as 32-bit floats, -1 to 1, 48 000 pairs a second (GNU Radio, SDR++ and inspectrum read it);
 band.cf32.json beside it the middle's frequency, and what was lost. A lost frame is 224 pairs of zeros, so time stays
-right. Only the first frequency is kept: a dial turned while it records ends the recording. The file is what was on the
+right, but for the time the radio itself sends: that isn't counted, and shows as one lost frame. Only the first frequency is kept: a dial turned while it records ends the recording. The file is what was on the
 air: it stays on your computer and is never committed."""
 import array, binascii, importlib.util, io, json, pathlib, struct, sys, time
 
@@ -70,6 +70,26 @@ def check():
     print("record-iq: the check passed")
 
 
+def record(rx, port, secs):
+    """The bytes of `secs` seconds of the stream from the port; ends the program where the radio hasn't got it."""
+    link = rx.Link(port, io.StringIO())
+    if not rx.hello(link, control=False).get("caps2", 0) & CAP2_IQ:
+        sys.exit("this radio's firmware doesn't list the I/Q (second capability word, bit 9): nothing was asked for")
+    told = link.request(rx.T.SUBSCRIBE, struct.pack("<BBH", STREAM, 1, 0), {rx.T.SUBSCRIBED})
+    if not told[1]:
+        sys.exit("this link doesn't carry the I/Q: only the USB cable does")
+    raw, ping, end = bytearray(), time.monotonic(), time.monotonic() + secs
+    try:
+        while time.monotonic() < end:
+            raw += port.read(0.1)                          # read now, taken apart after: Python must not hold the cable up
+            if time.monotonic() - ping > 2:                # the radio closes a session silent for 5 s
+                link.send(rx.T.PING, struct.pack("<I", link.seq))
+                ping = time.monotonic()
+    finally:
+        link.send(rx.T.SUBSCRIBE, struct.pack("<BBH", STREAM, 0, 0))
+    return raw
+
+
 def main():
     if sys.argv[1:] == ["--check"]:
         return check()
@@ -81,21 +101,10 @@ def main():
     sys.modules["rx_trial"] = rx
     spec.loader.exec_module(rx)
     port, secs, out = rx.Port(sys.argv[1]), float(sys.argv[2]), pathlib.Path(sys.argv[3])
-    link = rx.Link(port, io.StringIO())
-    rx.hello(link, control=False)
-    told = link.request(rx.T.SUBSCRIBE, struct.pack("<BBH", STREAM, 1, 0), {rx.T.SUBSCRIBED})
-    raw, ping, end = bytearray(), time.monotonic(), time.monotonic() + secs
-    try:
-        while time.monotonic() < end:
-            raw += port.read(0.1)                          # read now, taken apart after: Python must not hold the cable up
-            if time.monotonic() - ping > 2:                # the radio closes a session silent for 5 s
-                link.send(rx.T.PING, struct.pack("<I", link.seq))
-                ping = time.monotonic()
-    finally:
-        link.send(rx.T.SUBSCRIBE, struct.pack("<BBH", STREAM, 0, 0))
+    raw = record(rx, port, secs)
     got, bad = frames(raw)
     if not got:
-        sys.exit(f"no I/Q came (SUBSCRIBED: {told}): is this image new enough, and nothing sending?")
+        sys.exit("the radio took the request and no I/Q came: is it sending?")
     pcm, centre, lost = samples(got)
     out.write_bytes(pcm.tobytes())
     top = max(max(pcm), -min(pcm))

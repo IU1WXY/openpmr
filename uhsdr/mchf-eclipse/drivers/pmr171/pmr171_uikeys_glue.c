@@ -422,7 +422,16 @@ static void tune_by(int64_t delta)
 void Pmr171UiKeys_TuneBand(uint32_t hz)
 {
     if (!ready) { df.tune_new = hz; return; }   /* before the key line's start: as before */
+    Pmr171ModeKey_Prog(1);    /* sb-pick: a side the program set stays */
     band_to(hz, true);   /* ft8-stall-4: timed inside */
+    Pmr171ModeKey_Prog(0);
+}
+
+/* app-hand: the app's dial, dragged or stepped: as the radio's knob, the mode, its side and the band memory in use stay */
+void Pmr171UiKeys_TuneDial(uint32_t hz)
+{
+    if (!ready) { df.tune_new = hz; return; }
+    tune_to(hz);
 }
 
 /* am-level: the same for a frequency a program sets by CAT right after a mode (glue_set_freq): that mode holds */
