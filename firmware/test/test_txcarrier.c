@@ -338,11 +338,18 @@ static void vu_least_test(void)
             }
     VC(lows > 100u && keyed > 1000u);
     static const float dead[8] = { 0 }, at450[8] = { 1.46f, 2.64f, 3.82f, 4.6f, 4.6f, 4.6f, 4.6f, 4.6f };
+    static const float read450[8] = { 1.45f, 2.92f, 5.02f, 6.53f, 6.53f, 6.53f, 6.53f, 6.53f };     /* rows 12 and 45, 449.990 */
     uint8_t end;
     (void)vu_run_w(dead, 3, least, 1, TXC_VU_STUCK + 1u, &end);
     VC(vu_low && end == 0u);                     /* no power read: low, and nothing climbed */
     (void)vu_run_w(at450, 3, least, 1, 60, &end);
     VC(!vu_low && end == 2u);                    /* step 1 on 449.990: 3.8 W, not 1.5 */
+    (void)vu_run_w(read450, 3, least, 1, 60, &end);
+    VC(!vu_low && end == (VU70_HOLD != 0u ? 1u : 2u));      /* as read there, with a least of 3 W: 5.02 W, or 2.92 held */
+    for (uint8_t step = 1; step <= 25u; step += 12u) {      /* and with the least row 13 gives if reflected reads as forward: level 1, where row 45's stray signals are */
+        const float most = vu_run_w(read450, 3, 2.31f, step, 60, &end);
+        VC(!vu_low && end == 1u && most == 2.92f);
+    }
     txc_vu_loop_t l;
     txc_vu_start(&l, 3, least);
     for (unsigned i = 0; i < 6u; i++) (void)txc_vu_next(&l, 1.0f, at450[l.level]);

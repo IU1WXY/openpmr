@@ -908,8 +908,8 @@ static void t_vuwatts(void)
     least_w = 3.0f;
     CHECK(Pmr171TxCarrier_VuBand(446000000u) == TXC_VU_70 && Pmr171TxCarrier_VuBand(146520000u) == TXC_VU_2M && Pmr171TxCarrier_VuBand(14200000u) == -1, "the bands");
     /* 70 cm by the BK4819's own FM: one power everywhere: the first level at 3 W or more where they were read, else the top */
-    static const struct { uint32_t hz; uint16_t dw; } chip[5] = { { 446000000u, 39u }, { 446400000u, 39u }, { 432010000u, 50u }, { 440000000u, 50u }, { 449990000u, 50u } };
-    for (unsigned k = 0; k < 5u; k++) {
+    static const struct { uint32_t hz; uint16_t dw; } chip[8] = { { 446000000u, 39u }, { 446400000u, 39u }, { 432010000u, 50u }, { 435000000u, 48u }, { 438000000u, 50u }, { 440000000u, 35u }, { 442000000u, 47u }, { 449990000u, 50u } };
+    for (unsigned k = 0; k < 8u; k++) {
         const uint32_t hz = chip[k].hz;
         CHECK(Pmr171TxCarrier_VuStop(hz, 1, 0, 1) == chip[k].dw && Pmr171TxCarrier_VuStop(hz, 1, chip[k].dw, 1) == 0u && Pmr171TxCarrier_VuStop(hz, 1, chip[k].dw, -1) == 0u
               && Pmr171TxCarrier_VuStop(hz, -1, 0xFFFFu, -1) == chip[k].dw, "chip %u: %u", k, Pmr171TxCarrier_VuStop(hz, 1, 0, 1));
@@ -986,10 +986,12 @@ static void t_vuwatts(void)
     ts.dmod_mode = DEMOD_FM;
     /* the user's limit under what goes out there: never gone over, and the refusal says both figures */
     static const struct { uint32_t hz; uint8_t lim; const char *says; } lims[] = {
-        { 440000000u, 1u, "TX off: watt limit 1W, needs 3W" }, { 440000000u, 2u, "TX off: watt limit 2W, needs 3W" }, { 440000000u, 3u, NULL },
+        { 438000000u, 1u, "TX off: watt limit 1W, needs 3W" }, { 438000000u, 2u, "TX off: watt limit 2W, needs 3W" }, { 438000000u, 3u, NULL },    /* not read there: the band's least */
+        { 435000000u, 4u, "TX off: watt limit 4W, needs 5W" }, { 435000000u, 5u, NULL }, { 440000000u, 3u, "TX off: watt limit 3W, needs 4W" }, { 440000000u, 4u, NULL },
+        { 442000000u, 4u, "TX off: watt limit 4W, needs 5W" }, { 449990000u, 5u, "TX off: watt limit 5W, needs 6W" }, { 449990000u, 6u, NULL },
         { 446000000u, 3u, "TX off: watt limit 3W, needs 4W" }, { 446000000u, 4u, NULL },      /* the BK4819's lowest level there */
         { 430010000u, 2u, "TX off: watt limit 2W, needs 3W" }, { 430010000u, 3u, NULL },     /* by the IF path: its least, not the BK4819's 5.45 W */
-        { 14200000u, 1u, NULL }, { 440000000u, 0u, NULL } };
+        { 14200000u, 1u, NULL }, { 438000000u, 0u, NULL } };
     for (unsigned k = 0; k < sizeof lims / sizeof lims[0]; k++)
         for (unsigned by = 0; by < 2u; by++) {
             watt_lim = lims[k].lim, vu_dw_set = by ? 0u : watt_lim ? watt_lim * 10u : 35u;
@@ -1004,9 +1006,9 @@ static void t_vuwatts(void)
     for (unsigned by = 0; by < 2u; by++) {
         vu_dw_set = by ? 0u : 35u;
         held_level = PMR171_POWER_STEPS - 12u;
-        CHECK(txc_vu_target_w(12) < 3.0f && Pmr171TxCarrier_VuHeld(440000000u) == 77 && Pmr171TxCarrier_VuNo(440000000u) == 0u && Pmr171TxCarrier_VuHeld(14200000u) == 0, "held to step 12");
+        CHECK(txc_vu_target_w(12) < 3.0f && Pmr171TxCarrier_VuHeld(438000000u) == 77 && Pmr171TxCarrier_VuNo(438000000u) == 0u && Pmr171TxCarrier_VuHeld(14200000u) == 0, "held to step 12");
         held_level = PMR171_POWER_STEPS - 13u;
-        CHECK(txc_vu_target_w(13) == 3.0f && Pmr171TxCarrier_VuHeld(440000000u) == 0 && Pmr171TxCarrier_VuHeld(446000000u) == 77, "held to step 13: 3 W");
+        CHECK(txc_vu_target_w(13) == 3.0f && Pmr171TxCarrier_VuHeld(438000000u) == 0 && Pmr171TxCarrier_VuHeld(440000000u) == 77 && Pmr171TxCarrier_VuHeld(446000000u) == 77, "held to step 13: 3 W");
     }
     held_level = 0;
     /* keyed: the hold or a lower limit comes: a steady carrier ends, never raised */
@@ -1027,18 +1029,18 @@ static void t_vuwatts(void)
     for (unsigned k = 0; k < 3u; k++) {
         const uint16_t aim = dw0[k] < 30u ? 30u : dw0[k];
         memset(&txc_vu_was, 0, sizeof txc_vu_was);
-        pmr171_vu_gives_t g = Pmr171TxCarrier_VuGives(440000000u, -1, dw0[k]);
+        pmr171_vu_gives_t g = Pmr171TxCarrier_VuGives(438000000u, -1, dw0[k]);
         CHECK(g.low == 30u && g.dw == 50u && g.aim == aim && !g.raised, "%u: not read there: 3 to 5 W", dw0[k]);
         /* a key-up there: its reading, for the same aim, near there, in the same sound */
         sw_vu = 1, least_w = 3.0f, vu_dw_set = dw0[k];
-        CHECK(Pmr171TxCarrier_Key(440000000u) == 0 && txc_vu_on, "keyed");
+        CHECK(Pmr171TxCarrier_Key(438000000u) == 0 && txc_vu_on, "keyed");
         for (unsigned i = 0; i < 5u; i++) { tick_ms += 50u; Pmr171TxCarrier_Reading(4.3f, 4.3f); }
         Pmr171TxCarrier_Abort(rx_tune);
-        g = Pmr171TxCarrier_VuGives(440000000u, -1, dw0[k]);
+        g = Pmr171TxCarrier_VuGives(438000000u, -1, dw0[k]);
         CHECK(g.low == 0u && g.dw == 43u && g.aim == aim && g.raised == (dw0[k] < 30u), "%u: read: %u, from %u", dw0[k], g.dw, g.low);
-        CHECK(Pmr171TxCarrier_VuGives(440000000u, -1, 35u).low == 30u && Pmr171TxCarrier_VuGives(441000000u, -1, dw0[k]).low == 30u && Pmr171TxCarrier_VuGives(440000000u, 1, dw0[k]).low == 30u, "another figure, another place, a channel's row");
+        CHECK(Pmr171TxCarrier_VuGives(438000000u, -1, 35u).low == 30u && Pmr171TxCarrier_VuGives(439000000u, -1, dw0[k]).low == 30u && Pmr171TxCarrier_VuGives(438000000u, 1, dw0[k]).low == 30u, "another figure, another place, a channel's row");
         txc_vu_was.f = 0.1f;
-        CHECK(Pmr171TxCarrier_VuGives(440000000u, -1, dw0[k]).low == 30u, "read by the other path");
+        CHECK(Pmr171TxCarrier_VuGives(438000000u, -1, dw0[k]).low == 30u, "read by the other path");
         sw_vu = 0, vu_dw_set = 0;
     }
     memset(&txc_vu_was, 0, sizeof txc_vu_was);
@@ -1050,9 +1052,9 @@ static void t_vuwatts(void)
     }
     /* a channel's own width, not the sound now: narrow FM's row and the rest's */
     if (txc_vu_row(6, 2, 440000000u, 0) != txc_vu_row(6, 2, 440000000u, 1)) {
-        CHECK(ts.dmod_mode == DEMOD_FM && Pmr171TxCarrier_VuStop(440000000u, 1, 0, 1) == 50u && Pmr171TxCarrier_VuStop(440000000u, 0, 0, 1) == 30u, "narrow and wide: %u, %u", Pmr171TxCarrier_VuStop(440000000u, 1, 0, 1), Pmr171TxCarrier_VuStop(440000000u, 0, 0, 1));
+        CHECK(ts.dmod_mode == DEMOD_FM && Pmr171TxCarrier_VuStop(440000000u, 1, 0, 1) == 35u && Pmr171TxCarrier_VuStop(440000000u, 0, 0, 1) == 30u, "narrow and wide: %u, %u", Pmr171TxCarrier_VuStop(440000000u, 1, 0, 1), Pmr171TxCarrier_VuStop(440000000u, 0, 0, 1));
         ts.dmod_mode = DEMOD_USB;
-        CHECK(Pmr171TxCarrier_VuStop(440000000u, 1, 0, 1) == 50u && Pmr171TxCarrier_VuStop(440000000u, -1, 0, 1) == 30u, "a narrow channel looked at from SSB");
+        CHECK(Pmr171TxCarrier_VuStop(440000000u, 1, 0, 1) == 35u && Pmr171TxCarrier_VuStop(440000000u, -1, 0, 1) == 30u, "a narrow channel looked at from SSB");
         ts.dmod_mode = DEMOD_FM;
     }
 #if TXC_VU_2M_READY && TXC_VU_70_IF_READY     /* test_vu70g2 */
