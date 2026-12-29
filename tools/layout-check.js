@@ -245,7 +245,8 @@ const HELD = String.raw`(() => {
   const seen = e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && e.checkVisibility({ visibilityProperty: true }); };
   const keys = [...document.querySelectorAll('button, nav a[href], .dash-foot a[href], select, summary')].filter(e => seen(e) && !e.closest('.ft8-dl, .js8-dl, .wf-marks, .sheet:not(.open)'));
   for (const e of keys) { const h = e.getBoundingClientRect().height; if (h < 51.5) out.push('inside Dashboard: key under 52 px: ' + desc(e) + ' ' + n(h)); }
-  const R = keys.filter(e => !e.closest('.pn-group, .pad')).map(e => [e, e.getBoundingClientRect()]);
+  const C = document.querySelector('.col').getBoundingClientRect(), clip = e => { const r = e.getBoundingClientRect(); return e.closest('.col') ? { left: r.left, right: r.right, top: Math.max(r.top, C.top), bottom: Math.min(r.bottom, C.bottom) } : r; };
+  const R = keys.filter(e => !e.closest('.pn-group, .pad')).map(e => [e, clip(e)]).filter(([, r]) => r.bottom - r.top > 1);   // the part in sight: a key scrolled behind the band is near nothing
   for (let i = 0; i < R.length; i++) for (let j = i + 1; j < R.length; j++) {
     const [a, p] = R[i], [b, q] = R[j], x = Math.max(p.left, q.left) - Math.min(p.right, q.right), y = Math.max(p.top, q.top) - Math.min(p.bottom, q.bottom);
     if (a.contains(b) || b.contains(a) || Math.max(x, y) >= 7.5 || Math.max(x, y) < -2) continue;   // well over one another: a sheet or the menu on the page
