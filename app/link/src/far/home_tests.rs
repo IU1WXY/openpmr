@@ -19,8 +19,11 @@ struct Two {
 }
 
 /// A home and a paired device that know the lookup network and not each other's address.
-fn two(inlet: Inlet, away: bool) -> Two {
-    let (n, known) = net();
+fn two(inlet: Inlet, away: bool) -> Two { two_with(inlet, away, |l| [l.clone(), l]) }
+/// The same; `books`: what the home knows of the lookup network, and what the device does.
+fn two_with(inlet: Inlet, away: bool, books: impl FnOnce(Vec<SocketAddrV4>) -> [Vec<SocketAddrV4>; 2]) -> Two {
+    let (n, l) = net();
+    let [known, his] = books(l);
     let (h, d) = (Dir::new(), Dir::new());
     let (home, own) = (Own::load(Some(&h.0)).unwrap(), Own::make().unwrap());
     let mut p = Pair::new(&own.pin()).unwrap();
@@ -31,7 +34,7 @@ fn two(inlet: Inlet, away: bool) -> Two {
     b.set_stay(0, 0).unwrap();
     let mut b = Book::load(&d.0, HOMES).unwrap();
     b.put(Pair { key: home.pin(), ..p }).unwrap();
-    b.keep_known(known).unwrap();
+    b.keep_known(his).unwrap();
     let pin = home.pin();
     Two { home: Some(Home::start(for_a_test(), &h.0, home, inlet.clone()).unwrap()), inlet, h, d, own, pin, _net: n }
 }
@@ -990,4 +993,33 @@ fn when_the_time_is_over_the_line_ends_and_the_device_is_told_and_it_can_begin_a
     h.set_stay(24).unwrap();
     let mut l = (0..3).find_map(|_| t.call().ok()).expect("a line again");
     assert!(says(&mut l, b"again"));
+}
+
+/// Lookup nodes that are gone: open sockets that say nothing.
+fn gone(net: u8, n: u8) -> (Vec<std::net::UdpSocket>, Vec<SocketAddrV4>) {
+    let l: Vec<_> = (1..=n).map(|i| { let s = std::net::UdpSocket::bind((Ipv4Addr::new(127, 0, net, i), 0)).unwrap(); s.set_nonblocking(true).unwrap(); s }).collect();
+    let at = l.iter().map(|s| s.local_addr().unwrap().to_string().parse().unwrap()).collect();
+    (l, at)
+}
+/// As on the real network, 29 Dec 2026: a device that knows 180 nodes calls for the first time after its pairing, and the home
+/// begins a day with as many.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_new_pair_with_full_books_gets_its_line_and_begins_with_a_few_nodes() {
+    let ((h, hat), (d, dat)) = (gone(21, 180), gone(22, 180));
+    let t = two_with(echo(), true, |l| [[l.clone(), hat].concat(), [l, dat].concat()]);
+    let mut l = t.call().unwrap();
+    assert!(says(&mut l, b"here"));
+    let asked = |l: &[std::net::UdpSocket]| l.iter().filter(|s| drain(std::slice::from_ref(*s)) > 0).count();
+    let n = (asked(&h), asked(&d));
+    assert!(n.0 < super::super::lookup::FIRST && n.1 < super::super::lookup::FIRST, "{n:?} of the 180 others were asked");
+}
+/// The nodes that answered last are all gone, and good ones stand behind them in the book.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_book_that_begins_with_nodes_that_are_gone_still_gets_a_line() {
+    let ((_h, hat), (_d, dat)) = (gone(23, 150), gone(24, 150));
+    let t = two_with(echo(), true, |l| [[hat, l.clone()].concat(), [dat, l].concat()]);
+    let mut l = (0..2).find_map(|_| t.call().ok()).expect("a line");
+    assert!(says(&mut l, b"here"));
 }

@@ -1,6 +1,6 @@
 //! The device's end: it calls the computer at home, and has a line or knows why not within 40 s.
 use super::book::{Book, HOMES};
-use super::lookup::Lookup;
+use super::lookup::{Lookup, FIRST};
 use super::many::{self, Hit};
 use super::port::{expect, places, Got, Meet, Port};
 use super::record::{Keys, Note, Say, Side, Way};
@@ -56,9 +56,6 @@ const LONG: Duration = Duration::from_secs(60);
 const AGAIN: Duration = Duration::from_secs(12);
 /// Lookup nodes that were asked and all kept silent for so long, and then one answers: the network has just come back.
 const SILENT: Duration = Duration::from_secs(4);
-/// So many nodes start the lookup library while the meeting nodes are known. It asks all it was started with again in every
-/// walk until it knows as many others, and each costs about 1 kB.
-const FIRST: usize = 16;
 
 /// The home's day may be another one than this device's: right at midnight (UTC), or when one of the two clocks is wrong. So
 /// near, the neighbour's place is looked at as well; a note further from this clock than the home's hourly one can be, or
@@ -264,8 +261,9 @@ async fn find(ok: &Allowed, mut book: Book, pin: &str, own: &Own, (wait, many, t
         walks.spawn(async move { drop(tx.send(News::Ready(Lookup::start(&ok, &l).await.ok().map(Arc::new))).await) });
     };
     let known = p.meet.len() >= 3;
-    // the first call of a day has no meeting nodes: some of the known ones, and all only when those don't help
-    let some = known || !stale.is_empty();
+    // the first call of a day, or after the pairing, has no meeting nodes: some of the known ones, and all only when those
+    // don't help
+    let some = known || first.len() > FIRST || !stale.is_empty();
     let mut poor = !known;
     start(&mut walks, &ltx, if some { FIRST } else { usize::MAX });
     let (mut meet, mut watch) = (Meet::new(p.meet.clone()), Meet::default());
