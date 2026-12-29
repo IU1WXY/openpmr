@@ -98,7 +98,7 @@ hop_err_t hop_set_build(hop_set_t *set, const hop_settings_t *s, const uint32_t 
                         uint32_t *bad_hz)
 {
     hop_err_t e;
-    txp_settings_t tx;
+    txp_settings_t tx = { 0 };
     if (!set || !v) return HOP_ERR_ARG;
     set->n = 0;
     if ((e = hop_settings_validate(s)) != HOP_OK) return e;
