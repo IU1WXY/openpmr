@@ -1,6 +1,6 @@
 # cat-b9: the small CAT mends left after #489, and what the stock does with CAT 0x08
 
-**A done, 3f86e8cdb** (draft #496; the last firmware change is 64614b318, two test cases came after). Part B, CW text by CAT 0x08, has no code yet: its plan is under Next.
+**A done, 3f86e8cdb** (draft #496; the last firmware change is 64614b318, two test cases came after; then the second look's mend, below). Part B, CW text by CAT 0x08, has no code yet: its plan is under Next.
 Branch `cat-b9`, from master at 8b4124476, 29 Dec 2026. No radio, no TX: host tests and reading only.
 
 ## Part 1, with the transmit review's findings in
@@ -15,7 +15,7 @@ Branch `cat-b9`, from master at 8b4124476, 29 Dec 2026. No radio, no TX: host te
 - **The D of a call sign: not taken as it was.** It ignored every 88 behind a shared FEND. That loses a PTT off with other bytes in it when it is joined to a frame in one write: 674 of 679, where master and the head before lose none. My rule in 1 keeps both.
 - **The frame that ends with its write: taken**, and the count of a command cut there goes on.
 - **New:** a full packet that ends on the shared FEND, its queue empty before the next one came, made the look forget the FEND. That was what was left of both the lost stops and the false ones.
-- The pages and `listen.py`: taken as they are, with tests. `web/text-ui.js` line 40 has the same fault (AM as FM on the Text tab). The review didn't name it, so it isn't changed.
+- The pages and `listen.py`: taken as they are, with tests. `web/text-ui.js` line 40 had the same fault (AM as FM on the Text tab): mended with the second look.
 
 The same random input for each (the review's runs, and one of mine for a stop joined to the frames):
 
@@ -34,8 +34,14 @@ The same random input for each (the review's runs, and one of mine for a stop jo
 
 - The 10 of 679: the stop's last byte fills a 64-byte packet, so it may be a frame's data. The next command or poll shows it. No program known to me sends such a stop: whether one does is not known.
 - Data with many zeros is still taken for a stop often (own FENDs with a poll between: 675 of 1,466, master 5). Four zeros and 88 is the stop programs do send, so there I kept the stop too many.
-- 8 stops of 5,362 in the mixed runs stay unheard for 2.5 s. Master loses the same 8 (22 in all). Each has a stock CAT frame between an FT-817 key-up and its stop. The cause is not traced.
+- 8 stops of 5,362 in the mixed runs stay unheard for 2.5 s. Master loses the same 8 (22 in all). Each has a stock CAT frame between an FT-817 key-up and its stop. Two are traced: see the second look.
 - A short frame's key-ups (4 to 15 bytes, any or zeros) are master's within 11 in 96,000. Any-byte frames of 5, 10 or 15 bytes can still set the dial (183 and 207; master 0), as the review said.
+
+## The second look (29 Dec 2026)
+- **A stop lost where master hears it, mended.** A write that isn't a full packet could cut a KISS frame that comes behind another frame or a CAT command. Its last FEND was then taken for a first one, and the stop behind it for data. Written in blocks of 1 to 200 bytes, as a serial bridge over the network might: 76 of 1,480 lost, master 2 of 1,497, now 3 of 1,479 (a FEND at each end); with shared FENDs 393 of 1,456, master 348 of 1,402, now 47 of 1,442.
+- **A fifth page:** the JS8 page looked for a mode number the radio never sends, so a radio in DIG-U was moved to USB by the band list. `mode-names.test.js` now reads every page.
+- **Left, on master too, a job of its own:** two of the 8 mixed runs were traced: a stock CAT frame, then a KISS frame of several packets, leaves two stray bytes in the FT-817 driver, and the next stop is read wrongly. DTR (not in CW) and the TX timer end that over. And a CAT command and a KISS frame that together fill a packet, ending on a shared FEND, send the next frames' bytes to the FT-817 driver. Text can't key there; other data could.
+- With it: `test_usbq` 2,674 checks, `test_usbrx_glue` 6,842, `test_pttend` 9,739, `test_btcat` 14,478, 41 page tests, ARM syntax of 20 files: 0 failed.
 
 ## Tests, on 64614b318
 - The 43 host programs built from the changed files pass: `test_usbq` 2,671 checks and `test_usbrx_glue` 6,842 (both on 3f86e8cdb), `test_btcat` 14,478, `test_pttend` 9,739, `test_catmode` 98,311.
