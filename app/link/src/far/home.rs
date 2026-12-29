@@ -34,6 +34,10 @@ const RENEW: Duration = Duration::from_secs(4);
 /// Until then, or until the device is heard there, the home's words from that second port are short ones (gate.rs): the
 /// device's router may be of the same kind, and must hear its own end first.
 const SHY: Duration = Duration::from_secs(20);
+/// The same for the first port, for as long as a device may take to read where the home is. A full word that comes before the
+/// device has spoken makes such a router send all of the device's later words from another port, those to the home's second
+/// port too, and no note names that one.
+const SHY_FIRST: Duration = Duration::from_secs(12);
 /// While the device was heard so lately, a search waits: its handshake is on the way.
 const HEARD: Duration = Duration::from_secs(3);
 /// The device's last address stays open this long after its line.
@@ -330,8 +334,17 @@ struct Call {
     began: Instant,
     until: Instant,
     renewed: bool,
-    /// The port whose words are short ones.
+    /// The second port, while its words are short ones, and the ports at which the device was heard.
     shy: Option<u32>,
+    heard: Vec<u32>,
+}
+impl Call {
+    /// Whether port `no`, whose way is `mine`, speaks so that only this end's router hears it. An end whose port changes gets
+    /// full words at once: there nothing is lost by them, and they may be the only ones that get in.
+    fn short(&self, no: u32, mine: Option<&Way>, now: Instant) -> bool {
+        let keep = mine.map_or(true, |w| w.kept) && self.ways.iter().all(|w| w.kept);
+        !self.heard.contains(&no) && (self.shy == Some(no) || (keep && now.duration_since(self.began) < SHY_FIRST))
+    }
 }
 
 enum News {
@@ -494,8 +507,8 @@ async fn pair(sh: Arc<Shared>, key: String) {
             // the device at its last address, or in a call: it hears the same number back, no more than it sent
             Some(News::Port(Got::Word { no, from, number })) => {
                 say!("port {no}: word {number} from {from}");
-                if let Some(c) = call.as_mut().filter(|c| c.shy == Some(no)) {
-                    c.shy = None;
+                if let Some(c) = call.as_mut().filter(|c| !c.heard.contains(&no)) {
+                    c.heard.push(no);
                 }
                 if let Some(p) = ports.iter().find(|p| p.no == no) {
                     p.door.send(from, &mine.word(number));
@@ -536,12 +549,12 @@ async fn pair(sh: Arc<Shared>, key: String) {
                         }
                         // a device that has heard nothing leaves its call again: from the same address that is one call
                         let same = |c: &Call| c.ways.iter().map(|w| w.ip).eq(x.ways.iter().map(|w| w.ip));
-                        let (began, renewed, shy) = call.take().filter(same).map_or((now, false, None), |c| (c.began, c.renewed, c.shy));
+                        let (began, renewed, shy, spoke) = call.take().filter(same).map_or((now, false, None, vec![]), |c| (c.began, c.renewed, c.shy, c.heard));
                         // the device is somewhere else now: nobody is left at the old address
                         if let Some((_, s)) = search.take_if(|(_, s)| x.ways.iter().all(|w| w.ip != s.ip())) {
                             rest.push((s.ip(), s.began()));
                         }
-                        call = Some(Call { number: n, ways: x.ways, began, until: now + CALL, renewed, shy });
+                        call = Some(Call { number: n, ways: x.ways, began, until: now + CALL, renewed, shy, heard: spoke });
                     }
                     Rung::Unwritten => {
                         say!("a call that can't be written down");
@@ -658,7 +671,7 @@ async fn pair(sh: Arc<Shared>, key: String) {
                         let mut to: Vec<SocketAddrV4> = Vec::new();
                         c.ways.iter().flat_map(|w| w.places()).for_each(|a| if to.len() < super::record::PORTS && !to.contains(&a) { to.push(a) });
                         for a in to {
-                            ports.iter().for_each(|p| if c.shy == Some(p.no) { p.door.send_short(a, &w) } else { p.door.send(a, &w) });
+                            ports.iter().for_each(|p| if c.short(p.no, p.way().as_ref(), now) { p.door.send_short(a, &w) } else { p.door.send(a, &w) });
                         }
                     }
                 }

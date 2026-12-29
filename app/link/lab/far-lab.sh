@@ -7,7 +7,7 @@
 #   steady            two routers that keep a port and drop strangers
 #   steady-open       the home's router lets strangers' packets into its own system; whichever end speaks first
 #   steady-open-late  the same, the device silent for 9 s, so that the home speaks first
-#   away-open         the device's router does so; both-open: both
+#   away-open         the device's router does so; both-open: both; both-open-late: both, and the home speaks first
 #   again             three calls, one after the other     again-open: the same behind the open router
 # The device behind a hotspot (tools/road-try/lab2.sh: two routers in a row, another port for every address, 60 to 100 ms and
 # 1 % lost each way), the many ports on:
@@ -96,8 +96,8 @@ for r in hr mr; do
     for x in mr phone; do n $x sh -c 'cd /proc/sys/net/netfilter; echo 60 > nf_conntrack_udp_timeout; echo 60 > nf_conntrack_udp_timeout_stream'; done
   else n $r iptables -t nat -A POSTROUTING -o wan0 -j MASQUERADE; fi
 done
-case $kind in steady-open*|again-open|both-open|hotspot-open) ;; *) n hr iptables -P INPUT DROP;; esac
-case $kind in away-open|both-open) ;; *) n mr iptables -P INPUT DROP;; esac
+case $kind in steady-open*|again-open|both-open*|hotspot-open) ;; *) n hr iptables -P INPUT DROP;; esac
+case $kind in away-open|both-open*) ;; *) n mr iptables -P INPUT DROP;; esac
 ip -n pc route add default via 192.168.1.1; ip -n tab route add default via $awaygw
 if has 'vpn*'; then # the computer's traffic goes to a VPN machine at home, which changes the port
   ip netns add vpn; wire vpn eth0 hlan 192.168.1.30/24; ip -n vpn link set lo up; ip -n vpn route add default via 192.168.1.1
@@ -143,7 +143,7 @@ if [ -n "$con" ]; then
 fi
 if [ -n "${WALKS:-}" ]; then n tab python3 -I "$(dirname "$me")/walks.py" "$log/walks" > /dev/null 2>&1 < /dev/null & fi
 wait=0 calls=1
-case $kind in steady-open-late) wait=9;; again*|hotspot-again) calls=3;; esac
+case $kind in steady-open-late|both-open-late) wait=9;; again*|hotspot-again) calls=3;; esac
 if [ "$kind" = off ]; then
   be pc off > "$log/home" 2>&1
   grep -q 'OFF ran' "$log/home" && [ "$(sent pc)" = "0 0" ] && [ "$(sent tab)" = "0 0" ] && r=ok || r=FAIL
