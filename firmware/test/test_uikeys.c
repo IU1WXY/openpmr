@@ -7,6 +7,7 @@
 #include <string.h>
 #include "uikeys.h"
 #include "txpolicy.h"
+#include "txp_pmr171.h"
 #include "txprotect.h"
 #include "rxpanel.h"
 #include "cwpanel.h"
@@ -84,7 +85,7 @@ static void test_keys_ind(void)
     CHECK(s.panel == UK_P_NONE);
     /* PA hold: TX off asked for; the notice once the glue reads the TX lock row back */
     txp_settings_t pol;
-    txp_settings_default(&pol);
+    txp_pmr171_default(&pol);
     CHECK(txp_check(&pol, 14200000u, TXP_MODE_USB) != TXP_REFUSED_TX_LOCK);
     o = uk_press(&s, UK_PA, 1, 0);
     CHECK(o.act == UK_A_TX_LOCK && o.arg == 1 && o.tx == 0 && uk_notice(&s) == NULL);

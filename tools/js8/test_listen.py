@@ -248,7 +248,7 @@ class Radio(threading.Thread):
             if mode != self.st['mode']:                 # each mode has its own filter
                 self.st['filter_hz'] = {0: 2400, 5: 12000}.get(mode, 2700)
             self.look()
-            self.st['mode'] = 2 if mode == 3 else mode
+            self.st['mode'] = mode                      # 3, CW reverse, reads back as told (cat-b9)
             self.look()
             self.state(seq)
         elif m in (T.SET_GET, T.SET_VALUE):
@@ -1247,7 +1247,7 @@ def test_fw_control_taken_back(rig):
 
 
 # --- fix-360-3 ---------------------------------------------------------------------------------------------------------
-@pytest.mark.parametrize('home', [(3700000, 0, 0), (3700000, 0, 1), (7100000, 1, 0), (7074000, 1, 1), (14250000, 1, 0), (14074000, 1, 2), (14250000, 2, 0)])
+@pytest.mark.parametrize('home', [(3700000, 0, 0), (3700000, 0, 1), (7100000, 1, 0), (7074000, 1, 1), (14250000, 1, 0), (14074000, 1, 2), (14250000, 2, 0), (14250000, 3, 0)])
 @pytest.mark.parametrize('dials', [(7078000,), (14078000, 7078000), (7078000, 14078000)])
 def test_f3_m1_the_radios_own_sideband_change_is_no_person(rig, home, dials):
     """stopping JS8 gives voice its own side back, LSB under 10 MHz: the end still puts back all that was found"""

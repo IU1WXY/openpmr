@@ -12,6 +12,15 @@ void txp_settings_default(txp_settings_t *s)
     s->tx_lock = false;
     s->tx_range = TXP_RANGE_FILTERS;
     s->region = TXP_REGION_NONE;
+    s->model = TXP_BOARD_UNKNOWN;
+    s->a = TXP_BOARD_UNKNOWN;
+}
+
+const txp_bound_t *txp_bound_for(uint8_t model, uint8_t a)
+{
+    for (size_t i = 0; i < txp_bound_count; i++)
+        if (txp_bounds[i].model == model && txp_bounds[i].a == a) return &txp_bounds[i];
+    return NULL;
 }
 
 txp_result_t txp_set_tx_lock(txp_settings_t *s, bool on)
@@ -66,10 +75,10 @@ static bool too_wide(uint8_t region, txp_mode_t mode, uint32_t lo, uint32_t hi)
     return false;
 }
 
-static int row_of(uint32_t lo, uint32_t hi)
+static int row_of(const txp_bound_t *b, uint32_t lo, uint32_t hi)
 {
-    for (size_t i = 0; i < txp_hw_bound_count; i++)
-        if (lo >= txp_hw_bound[i].lo_hz && hi <= txp_hw_bound[i].hi_hz) return (int)i;
+    for (size_t i = 0; i < b->count; i++)
+        if (lo >= b->ranges[i].lo_hz && hi <= b->ranges[i].hi_hz) return (int)i;
     return -1;
 }
 
@@ -94,6 +103,9 @@ static txp_result_t check(const txp_settings_t *s, uint32_t freq_hz, txp_mode_t 
     uint8_t p;
     if (pa) *pa = TXP_PA_NONE;
     if (!s) { txp_settings_default(&def); s = &def; }
+    /* 0. The board's own bound: none, no TX in any range (Wide open too). */
+    const txp_bound_t *const b = txp_bound_for(s->model, s->a);
+    if (!b) return TXP_REFUSED_BOARD_UNKNOWN;
     if ((unsigned)mode >= TXP_MODE_COUNT) return TXP_REFUSED_BAD_MODE;
     if (s->tx_range >= TXP_RANGE_COUNT) return TXP_REFUSED_BAD_RANGE;
 
@@ -111,13 +123,13 @@ static txp_result_t check(const txp_settings_t *s, uint32_t freq_hz, txp_mode_t 
             return TXP_REFUSED_FILTER_UNKNOWN;
         p = freq_hz < TXP_PA_VU_FROM_HZ ? TXP_PA_HF : TXP_PA_VU;
     } else {
-        const int row = row_of(lo, hi);
+        const int row = row_of(b, lo, hi);
         if (row < 0) return TXP_REFUSED_HW_BOUND;
         if (with_path) {
-            const txp_result_t r = path_check(&txp_hw_path[row], sel);
+            const txp_result_t r = path_check(&b->paths[row], sel);
             if (r != TXP_OK) return r;
         }
-        p = txp_hw_path[row].pa;
+        p = b->paths[row].pa;
     }
 
     /* 3. TX lock. */
@@ -149,17 +161,23 @@ txp_result_t txp_check_tx(const txp_settings_t *s, uint32_t freq_hz, txp_mode_t 
     return check(s, freq_hz, mode, true, sel, pa);
 }
 
+/* A known board the table has no bound for is refused as an unknown one is. */
+static bool no_bound(const txp_settings_t *s)
+{
+    return !s || !txp_bound_for(s->model, s->a);
+}
+
 txp_result_t txp_check_tx_board(int board_known, const txp_settings_t *s, uint32_t freq_hz,
                                 txp_mode_t mode, const txp_sel_t *sel, uint8_t *pa)
 {
-    if (!board_known) return TXP_REFUSED_BOARD_UNKNOWN;
+    if (!board_known || no_bound(s)) return TXP_REFUSED_BOARD_UNKNOWN;
     return check(s, freq_hz, mode, true, sel, pa);
 }
 
 txp_result_t txp_check_tx_cal(int board_known, int cal_loaded, const txp_settings_t *s, uint32_t freq_hz,
                               txp_mode_t mode, const txp_sel_t *sel, uint8_t *pa)
 {
-    if (!board_known) return TXP_REFUSED_BOARD_UNKNOWN;
+    if (!board_known || no_bound(s)) return TXP_REFUSED_BOARD_UNKNOWN;
     if (!cal_loaded) return TXP_REFUSED_NO_CALIB;
     return check(s, freq_hz, mode, true, sel, pa);
 }
@@ -222,7 +240,8 @@ txp_result_t txp_check_dmr(const txp_settings_t *s, uint32_t hz)
 
 _Bool txp_settings_same(const txp_settings_t *a, const txp_settings_t *b)
 {
-    return a->tx_lock == b->tx_lock && a->tx_range == b->tx_range && a->region == b->region;
+    return a->tx_lock == b->tx_lock && a->tx_range == b->tx_range && a->region == b->region
+           && a->model == b->model && a->a == b->a;
 }
 
 uint32_t txp_tx_hz(uint32_t dial_hz, int32_t xit_hz)

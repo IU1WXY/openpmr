@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "tuner.h"
+#include "txp_pmr171.h"
 #include "txswitch.h"
 /* fix-26-5 (#26 review, M3): the relay planner's old PMR-171 constants; the tests below check the PMR-171
  * row (tun_layout()->rly) against them, so its pulses stay as they were */
@@ -229,7 +230,7 @@ static void test_tune_power(void)
 static void setup(tun_t *t, pctx_t *pc, const tun_cfg_t *c)
 {
     memset(pc, 0, sizeof *pc);
-    txp_settings_default(&pc->pol);
+    txp_pmr171_default(&pc->pol);
     tun_port_t port = { pcheck, pc, NULL };
     tun_init(t, L, c, &port);
 }
@@ -2081,7 +2082,7 @@ int main(void)
         int found = 0;
         for (uint8_t rg = 0; rg < TXP_RANGE_COUNT && !found; rg++)
             for (size_t i = 0; i < sizeof probe / sizeof probe[0] && !found; i++) {
-                txp_settings_t ps; txp_settings_default(&ps); txp_set_tx_range(&ps, rg);
+                txp_settings_t ps; txp_pmr171_default(&ps); txp_set_tx_range(&ps, rg);
                 if (tun_band(probe[i]) != TUN_NO_BAND && txp_check(&ps, probe[i], TXP_MODE_CW) != TXP_OK) {
                     range_out = rg; hz_out = probe[i]; found = 1;
                 }

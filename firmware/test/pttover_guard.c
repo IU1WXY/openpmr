@@ -2,6 +2,7 @@
  * test_pttover's TX lock and TX timer: the radio's own checks (txpolicy.c, txprotect.c), built apart from its stand-ins. */
 #include "txpolicy.h"
 #include "txprotect.h"
+#include "txp_pmr171.h"
 int guard_refuses(int lock, int cw);
 void guard_timer_start(void);
 int guard_timer(int keyed, int asked);
@@ -13,7 +14,7 @@ int guard_refuses(int lock, int cw)
     txp_settings_t s;
     txp_sel_t sel = { 0, 0 };
     uint8_t pa = 0;
-    txp_settings_default(&s);
+    txp_pmr171_default(&s);
     (void)txp_set_tx_lock(&s, lock != 0);
     for (size_t i = 0; i < txp_hw_bound_count; i++)
         if (hz >= txp_hw_bound[i].lo_hz && hz <= txp_hw_bound[i].hi_hz) {

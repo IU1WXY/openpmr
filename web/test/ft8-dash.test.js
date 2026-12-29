@@ -61,6 +61,15 @@ async function start() {
   return Object.assign(p, { radio, s, clock, lists, slots });
 }
 
+// cat-b9: STATE's mode by STATE's own list, not the Mode key's, where 3 is AM and 4 FM
+test('the radio line names CW reverse and AM', async () => {
+  const p = await start();
+  for (const [mode, name] of [[3, /^CW-R/], [4, /^AM/], [5, /^FM/]]) {
+    await p.s.setState({ mode }); await flush(); await flush();
+    assert.match(p.$('ft8-rmode').textContent, name);
+  }
+});
+
 test('each box fills from the demo\'s decodes; CQs and calls to you are marked', async () => {
   const p = await start();
   assert.match(p.$('ft8-station').textContent, /X1DEMO in FN00/);

@@ -8,7 +8,7 @@
 #define M(x)  ((uint32_t)(x) * 1000000u)    /* MHz */
 #define N(a)  (sizeof(a) / sizeof((a)[0]))
 
-/* Hardware bound (roadmap 20, docs/reports/tx-bound.md).  The stock picks
+/* The PMR-171's hardware bound, variant A 2 (roadmap 20, docs/reports/tx-bound.md).  The stock picks
  * the TX filter (expander 7 bank: 13 entries, one per filter on the board's
  * TX_FILTER section) and the low-pass relays (expander 3) by frequency alone.
  * Each row is a stretch where the filter picked is clean under the low-pass
@@ -79,6 +79,14 @@ const txp_path_t txp_hw_path[] = {
     { E(11),         0,             TXP_PA_VU },   /* 330-480   */
 };
 _Static_assert(N(txp_hw_path) == N(txp_hw_bound), "one path per bound row");
+
+/* The bounds by model id and board variant A: one row per board whose filters
+ * and PA were measured or traced.  No other board's are known, so none has a
+ * row and txp_check refuses it: never add one with another board's figures. */
+const txp_bound_t txp_bounds[] = {
+    { 6u, 2u, txp_hw_bound, txp_hw_path, N(txp_hw_bound) },     /* PMR-171, as rfp_board_rows */
+};
+const size_t txp_bound_count = N(txp_bounds);
 
 /* DMR module TX: the rows of the bound on the module's output path, which
  * isn't traced (tx-bound, DMR TX), so none yet: txp_check_dmr() refuses

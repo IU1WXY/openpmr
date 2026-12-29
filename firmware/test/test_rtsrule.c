@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include "rtsrule.h"
 #include "txpolicy.h"
+#include "txp_pmr171.h"
 #include "txprotect.h"
 
 static int fails;
@@ -41,7 +42,7 @@ static void result(float swr, float fwd_w, unsigned n)
 static void test_rts_tx(void)
 {
     txp_settings_t s;
-    txp_settings_default(&s);
+    txp_pmr171_default(&s);
     pfresh();
     CHECK(rts_keys(&s, true), "RTS with TX lock off: no key-up");
     CHECK(txp_set_tx_lock(&s, true) == TXP_OK && !rts_keys(&s, true), "RTS with TX lock on: keyed");

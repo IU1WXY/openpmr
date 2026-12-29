@@ -28,6 +28,7 @@ static int fails, checks, requests, offs, ptt, other, path = 1, music, latch, pr
 static int trip_why, slow, tuner, sweep, keyup_ans, switch_latch, off_ticks, off_left;
 static uint32_t trip_at, latch_at;
 static uint8_t tot_s = 61;
+#include "txp_pmr171.h"
 static txp_settings_t S;
 #define CHECK(c, ...) do { checks++; if (!(c)) { fails++; printf("FAIL %s:%d ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
 
@@ -131,7 +132,7 @@ static void fresh(void)
     keys = 0; ptt = other = music = latch = protect_refuse = stick = no_audio = trip_why = slow = 0; trip_at = 0;
     tuner = sweep = keyup_ans = switch_latch = off_ticks = off_left = 0; latch_at = 0;
     path = 1; tot_s = 61; freq = 14200000u;
-    txp_settings_default(&S);
+    txp_pmr171_default(&S);
     Pmr171Keyer_Init();
     CHECK(Pmr171Keyer_Fill(0, tone, 8000) == KEYER_OK, "a 1 s clip fills slot 0");
     requests = offs = 0; txn = mic_in_tx = loud_silence = 0;
@@ -173,7 +174,7 @@ int main(void)
 
     /* power-up and reset: empty slots, nothing keys */
     memset(&ts, 0, sizeof ts);
-    txp_settings_default(&S);
+    txp_pmr171_default(&S);
     pass(60000);
     CHECK(requests == 0 && !Pmr171Keyer_Holding() && Pmr171Keyer_State() == KEYER_IDLE, "power-up: no key-up in 60 s");
     CHECK(Pmr171Keyer_Send(0, 0) == KEYER_EEMPTY && requests == 0, "an empty slot is refused before any key-up");

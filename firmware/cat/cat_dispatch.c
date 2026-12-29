@@ -137,6 +137,11 @@ uint8_t cat_rsel_to_link(const struct cat_rsel *s)
     return s->mode < CAT_RM_COUNT ? m[s->mode] : 1;
 }
 
+uint8_t cat_cw_answer(uint8_t told, uint8_t code)
+{
+    return code == CAT_M_CWR && told == CAT_M_CWL ? told : code;   /* the link's CW and CW reverse are 2 and 3 too */
+}
+
 int cat_rsel_set(struct cat_rsel *now, const struct cat_rsel *want, int fm_path)
 {
     if (!cat_mode_applies(cat_rsel_to_cat(want), fm_path))

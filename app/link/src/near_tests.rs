@@ -53,6 +53,7 @@ pub fn places() -> Vec<(&'static str, bool)> { networks().into_iter().map(|n| (n
 pub fn pretended(peer: IpAddr) -> Option<bool> {
     match peer {
         IpAddr::V4(v) if v.octets()[..3] == [127, 9, 0] => Some(rule(&networks()[v.octets()[3] as usize].2())),
+        IpAddr::V4(v) if v.octets()[..3] == [127, 9, 1] => None, // the system's own word, and the rule on it
         ip if ip.is_loopback() => Some(true),
         _ => None,
     }
@@ -123,6 +124,17 @@ fn the_gateways_are_read_and_the_kernel_says_which_card_a_line_came_in_on() {
     let lo = cards.iter().find(|c| c.nets.iter().any(|n| n.0.is_loopback())).unwrap();
     assert_eq!((system::came_in_on(&a, &cards), lo.real), (Some(lo.no), false));
     assert_eq!(system::came_in_on(&c, &cards), None, "the end that called has none, and isn't guessed at");
+}
+
+/// What `near` itself makes of the system's word, with no network made up: this computer is never near.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_look_ends_in_the_rule() {
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let k = socket2::Socket::new(socket2::Domain::IPV4, socket2::Type::STREAM, None).unwrap();
+    k.bind(&std::net::SocketAddr::from(([127, 9, 1, 1], 0)).into()).unwrap();
+    k.connect(&l.local_addr().unwrap().into()).unwrap();
+    assert!(!near(&l.accept().unwrap().0));
 }
 
 /// The rule takes a connection and nothing else, and the program has no words, settings or build options near it.

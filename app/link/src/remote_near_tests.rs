@@ -83,6 +83,8 @@ fn no_setting_reaches_the_rule() {
     let src = include_str!("remote.rs");
     assert_eq!(src.matches("near::near(").count(), 1);
     assert!(src.contains("let near = crate::near::near(&tcp);\n"), "nothing beside the rule decides");
+    assert_eq!((src.matches("let near").count(), src.matches("doors.near").count(), src.matches("ServerConnection::new(if near { doors.near } else { doors.far })").count()), (1, 1, 1));
+    assert!(!src.contains("env::") && !src.contains("cfg!("), "a word from outside, or a kind of build, could reach the rule");
     assert_eq!(src.matches("near: ").count(), 7, "a new `near` in remote.rs has to be looked at");
     assert_eq!(include_str!("road.rs").matches("if !near::reached(&tcp) {").count(), 1);
 }
