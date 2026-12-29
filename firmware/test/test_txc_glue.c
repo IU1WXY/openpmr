@@ -908,7 +908,7 @@ static void t_vuwatts(void)
     least_w = 3.0f;
     CHECK(Pmr171TxCarrier_VuBand(446000000u) == TXC_VU_70 && Pmr171TxCarrier_VuBand(146520000u) == TXC_VU_2M && Pmr171TxCarrier_VuBand(14200000u) == -1, "the bands");
     /* 70 cm by the BK4819's own FM: one power everywhere: the first level at 3 W or more where they were read, else the top */
-    static const struct { uint32_t hz; uint16_t dw; } chip[8] = { { 446000000u, 39u }, { 446400000u, 39u }, { 432010000u, 50u }, { 435000000u, 48u }, { 438000000u, 50u }, { 440000000u, 35u }, { 442000000u, 47u }, { 449990000u, 50u } };
+    static const struct { uint32_t hz; uint16_t dw; } chip[8] = { { 446000000u, 39u }, { 446400000u, 39u }, { 432010000u, 50u }, { 435000000u, 48u }, { 438000000u, 50u }, { 440000000u, 35u }, { 442000000u, 50u }, { 449990000u, 50u } };
     for (unsigned k = 0; k < 8u; k++) {
         const uint32_t hz = chip[k].hz;
         CHECK(Pmr171TxCarrier_VuStop(hz, 1, 0, 1) == chip[k].dw && Pmr171TxCarrier_VuStop(hz, 1, chip[k].dw, 1) == 0u && Pmr171TxCarrier_VuStop(hz, 1, chip[k].dw, -1) == 0u
@@ -988,7 +988,7 @@ static void t_vuwatts(void)
     static const struct { uint32_t hz; uint8_t lim; const char *says; } lims[] = {
         { 438000000u, 1u, "TX off: watt limit 1W, needs 3W" }, { 438000000u, 2u, "TX off: watt limit 2W, needs 3W" }, { 438000000u, 3u, NULL },    /* not read there: the band's least */
         { 435000000u, 4u, "TX off: watt limit 4W, needs 5W" }, { 435000000u, 5u, NULL }, { 440000000u, 3u, "TX off: watt limit 3W, needs 4W" }, { 440000000u, 4u, NULL },
-        { 442000000u, 4u, "TX off: watt limit 4W, needs 5W" }, { 449990000u, 5u, "TX off: watt limit 5W, needs 6W" }, { 449990000u, 6u, NULL },
+        { 442000000u, 2u, "TX off: watt limit 2W, needs 3W" }, { 442000000u, 3u, NULL }, { 449990000u, 2u, "TX off: watt limit 2W, needs 3W" },
         { 446000000u, 3u, "TX off: watt limit 3W, needs 4W" }, { 446000000u, 4u, NULL },      /* the BK4819's lowest level there */
         { 430010000u, 2u, "TX off: watt limit 2W, needs 3W" }, { 430010000u, 3u, NULL },     /* by the IF path: its least, not the BK4819's 5.45 W */
         { 14200000u, 1u, NULL }, { 438000000u, 0u, NULL } };

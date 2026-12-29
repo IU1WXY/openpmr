@@ -350,6 +350,20 @@ static void vu_least_test(void)
         const float most = vu_run_w(read450, 3, 2.31f, step, 60, &end);
         VC(!vu_low && end == 1u && most == 2.92f);
     }
+    /* vu-70fm-open: with that least, the watts the screen has near each place read are those a key-up settles at there, at any step, and the only ones */
+    static const struct { uint32_t hz; float lvl[8]; } rd[] = { { 435000000u, { 4.763f, 7.5f, 9.0f, 9.0f, 9.0f, 9.0f, 9.0f, 9.0f } }, { 440000000u, { 3.50f, 5.7f, 8.0f, 9.0f, 9.0f, 9.0f, 9.0f, 9.0f } },
+        { 446000000u, { 2.13f, 3.86f, 5.7f, 6.9f, 6.9f, 6.9f, 6.9f, 6.9f } }, { 449990000u, { 1.45f, 2.92f, 5.02f, 6.53f, 6.53f, 6.53f, 6.53f, 6.53f } } };    /* 435 and 440 over level 0: worked out */
+    txc_vu_t b13 = *txc_vu_band(6, 2, 446000000u);
+    b13.least_w = 2.31f;
+    for (unsigned i = 0; i < sizeof rd / sizeof rd[0]; i++)
+        for (uint8_t step = 1; step <= 25u; step += 6u) {
+            (void)vu_run_w(rd[i].lvl, 3, 2.31f, step, 60, &end);
+            const float w = rd[i].lvl[end];
+            const uint16_t dw = (uint16_t)(w * 10.0f + 0.5f);
+            CHECK(!vu_low && txc_vu_known(&b13, rd[i].hz) && txc_vu_need_w(&b13, rd[i].hz) == w && txc_vu_stop(&b13, rd[i].hz, 0u, 1) == dw && txc_vu_stop(&b13, rd[i].hz, dw, 1) == 0u
+                  && txc_vu_fit(&b13, rd[i].hz, 50u) == dw, "%u Hz, step %u: settles at %.2f W, the table has %.2f, the screen %u", (unsigned)rd[i].hz, step, (double)w, (double)txc_vu_need_w(&b13, rd[i].hz), txc_vu_fit(&b13, rd[i].hz, 50u));
+        }
+    VC(!txc_vu_known(&b13, 442000000u) && txc_vu_need_w(&b13, 442000000u) == 2.31f);     /* not read at the level it settles at: the band's least */
     txc_vu_loop_t l;
     txc_vu_start(&l, 3, least);
     for (unsigned i = 0; i < 6u; i++) (void)txc_vu_next(&l, 1.0f, at450[l.level]);
