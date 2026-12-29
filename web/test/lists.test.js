@@ -110,3 +110,10 @@ test('a phone keeps the strip on top: its own rule shows the strip the older rul
   const phone = html.slice(html.lastIndexOf('grid-template: "dash" 3rem "side" auto'));
   assert.match(phone.slice(0, 900), /#app \.dash-top, #app \.dash-top > :is\(\.dash-name, \.dash-state\) \{ display: flex; \}/);
 });
+
+test('every key of the bars has its picture, and the rules beside the pages\' old grids are still there', () => {
+  const N = require('../nav.js');
+  for (const t of N.BAR) assert.ok(N.PICS[t.name], t.name);
+  for (const t of N.PHONE_TABS) assert.ok(N.PICS[N.PHONE_PICS[t.name]], t.name);
+  assert.match(html, /^#rxctl \.lab, #rxa \.lab \{ display: grid;/m); assert.match(html, /^\.wspr-now \{/m);
+});

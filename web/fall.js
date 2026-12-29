@@ -376,8 +376,9 @@
       const cw = w / d, ch = h / d;
       g.setTransform(d, 0, 0, d, 0, 0);
       const said = [];
-      if (this.o.scale) {   // a line every 10 dB; its words at the left come last, over the trace on a plate of the ground
-        for (let v = Math.ceil(lo / 10) * 10; v < hi; v += 10) { const yy = Math.round(y(v) / d) + 0.5; if (yy < 16 || yy > ch - 3) continue; g.fillStyle = alpha(c.grid, 1); g.fillRect(0, yy - 0.5, cw, 1); said.push([this.o.scale(v), yy - 4]); }
+      if (this.o.scale) {   // a line every 10 dB, or 20; its words at the left come last, over the trace on a plate of the ground
+        const gap = Math.abs(y(10) - y(0)) / d < 16 ? 20 : 10;   // a short spectrum has room for every other one
+        for (let v = Math.ceil(lo / gap) * gap; v < hi; v += gap) { const yy = Math.round(y(v) / d) + 0.5; if (yy < 16 || yy > ch - 3) continue; g.fillStyle = alpha(c.grid, 1); g.fillRect(0, yy - 0.5, cw, 1); said.push([this.o.scale(v), yy - 4]); }
       }
       if (this.pass) this.passband(g, ch, 1);
       if (this.o.marks) this.o.marks(g, this, 'under');

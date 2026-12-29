@@ -696,6 +696,18 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
   body[data-view="digital/js8"] .view[data-view="digital/js8"] { overflow: hidden; }
   #js8 .js8-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
+/* app-small: the WSPR beacon view. The rows are the views' own (nav-polish). */
+.wspr-now { margin: var(--s3) 0; padding: var(--s2) var(--s3); background: var(--panel); border: 1px solid var(--line); }
+.wspr-now p { margin: var(--s1) 0; }
+#wspr-run { font: 600 1.125rem var(--mono); } #wspr-run.on { color: var(--tx); }
+#wspr-call, #wspr-grid { text-transform: uppercase; font-family: var(--mono); }
+#wspr h3 { font-size: 1rem; margin: var(--s4) 0 var(--s1); }
+#wspr p:empty { display: none; }
+/* app-small: the Receive panel's sliders, one to a row: the name, the control across the row, its value */
+#rxctl .lab, #rxa .lab { display: grid; grid-template-columns: 6rem minmax(0, 1fr) 4rem; align-items: center; column-gap: var(--s3); margin: var(--s2) 0; max-width: 36rem; }
+#rxctl .lab > input, #rxa .lab > input { width: 100%; min-width: 0; margin: 0; }
+#rxctl .lab > select { justify-self: start; }
+#rxctl .lab > output, #rxa .lab > output { text-align: right; font-family: var(--mono); white-space: nowrap; }
 /* dash-text: the Text modes dashboard (docs/app-dashboard.md § 4, "Text"): RTTY, PSK, Olivia, Contestia, NBEMS, NavTex,
    DSC, Hell and APRS on one page with a mode switch. A radio line, the switch, the decoder's state, the mode's pane
    (today's sections, ids unchanged: the text newest at the foot and its send line; APRS adds the station list), the
@@ -966,9 +978,8 @@ main#app .view table, main#app output, .scale { font-variant-numeric: tabular-nu
 #app .m-tabs { display: flex; padding: 0; border-bottom: 1px solid var(--rule); overflow-x: auto; flex: none; }
 #app .m-tabs button { min-height: 44px; padding: 0 var(--s3); border: 0; border-bottom: 3px solid transparent; border-right: 1px solid var(--rule); background: none; color: var(--ink); font: 600 1rem var(--semi); white-space: nowrap; }
 #app .m-tabs button[aria-selected=true] { background: var(--field); border-bottom-color: var(--ink); }
-.ft8-rx { display: flex; flex-direction: column; flex: 1 1 0; min-height: 11rem; }
-.ft8-rx .dec { display: grid; grid-template-columns: 3.6em 2.4em minmax(0, 1fr); gap: var(--s2); align-items: center; width: 100%; min-height: 28px; padding: 0 var(--s3); border: 0; background: none; color: var(--ink); font: 500 1.0625rem/1.2 var(--semi); text-align: left; }
-@media (pointer: coarse) { .ft8-rx .dec { min-height: 36px; } }
+.ft8-rx { display: flex; flex-direction: column; flex: 1 1 0; min-height: 12rem; }
+.ft8-rx .dec { display: grid; grid-template-columns: 3.6em 2.4em minmax(0, 1fr); gap: var(--s2); align-items: center; width: 100%; min-height: 27px; padding: 0 var(--s3); border: 0; background: none; color: var(--ink); font: 500 1.0625rem/1.2 var(--semi); text-align: left; }
 .ft8-rx .dec > :nth-child(n+3):not(.msg) { display: none; } .ft8-rx .dec > span:not(.msg) { color: var(--ink2); font-size: 0.9375rem; } #app .ft8-rx .dec.sent .msg { font-weight: 700; color: var(--ink); }
 .m-send { flex: none; display: grid; gap: var(--s2); margin: 0; padding: 0 var(--s3) var(--s2); }
 .m-head { display: flex; align-items: center; gap: var(--s3); border-top: 2px solid var(--ink); } .m-head h3 { flex: 1; margin: 0; font: 600 1rem var(--semi); } .m-head span { font: 500 0.9375rem var(--semi); color: var(--ink2); }
@@ -980,6 +991,7 @@ main#app .view table, main#app output, .scale { font-variant-numeric: tabular-nu
 .ft8-txrow:focus-within { outline: 2px solid var(--ink); outline-offset: -2px; }
 .ft8-txrow .ft8-now { border: 0; border-left: 1px solid var(--rule); font-size: 0.9375rem; }
 #ft8 .ft8-ticks { gap: 0 var(--s3); } #ft8 .ft8-ticks .lab, #js8 .lab { font: 500 0.9375rem var(--semi); color: var(--ink); }
+.m-send { grid-template-columns: minmax(0, 1fr) auto; } .m-send > * { grid-column: 1 / -1; min-width: 0; } .m-send > #ft8-tx { grid-column: 1; align-self: center; } .m-send > .m-set { grid-column: 2; margin: 0; padding: 0; border: 0; } .m-send > .m-set[open] { grid-column: 1 / -1; }
 .m-set > summary { min-height: 44px; display: flex; align-items: center; font: 600 1rem var(--semi); cursor: pointer; } .m-set > summary::before { content: "+"; width: 1.2em; } .m-set[open] > summary::before { content: "\2212"; } .m-set > div { display: grid; gap: var(--s2); }
 .hrow .call { display: flex; align-items: center; gap: var(--s2); overflow: hidden; } .hrow .st { order: 0; font-size: 0.875rem; color: var(--ink2); }
 #js8 .m-lines .tm { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s2); padding: 7px var(--s3); border-bottom: 1px solid var(--rule); font: 500 1.0625rem/1.3 var(--semi); }
@@ -990,6 +1002,7 @@ main#app .view table, main#app output, .scale { font-variant-numeric: tabular-nu
 #app .js8-quick { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 1px; padding: 1px; background: var(--rule); } #app .js8-quick button { border: 0; padding: 0 2px; font-size: 0.9375rem; }
 .js8-go > #js8-tx { flex: 1 1 8rem; }
 #app .m-send .ft8-note, #app .m-send .js8-note { font: 500 0.875rem/1.3 var(--semi); }
+.ic { flex: none; width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; } #app .dash-foot :is(a, #dash-menu) { display: flex; align-items: center; justify-content: center; gap: var(--s2); } @media (max-width: 72rem) { .dash-foot a .ic, .dash-foot #dash-menu .ic { display: none; } }
 #strip > .slot { display: none; } #ft8 .m-set input[type=number] { width: 5rem; }
 body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8"] #app #strip #js8-slot { display: flex; }
 @media (min-width: 40.0625rem) {
@@ -1005,7 +1018,7 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
   #app .m-notes p { white-space: nowrap; }
   #app #cwd, #app #pic { padding: var(--s2) 0 0; } #app #cwd > :not(.wfs), #app #pic > :not(.wfs) { margin-left: var(--s3); margin-right: var(--s3); } #app :is(#cwd, #pic, #txt) > .wfs { height: var(--strip); }
   #app #cwd { grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto minmax(0, 1fr) auto; } #app #cwd > :is(.cp-state, .cwd-main, .wfs) { grid-column: 1 / -1; } #app #cwd > .cp-rline { grid-column: 2; grid-row: 1; border: 0; background: none; }
-  #app #cwd > .cp-tabs { grid-column: 1; grid-row: 1; }
+  #app #cwd > .cp-tabs { grid-column: 1; grid-row: 1; } #app .cwd-main > .cp-pane { margin: 0; border-radius: 0; }
   body:is([data-view="digital/ft8"], [data-view="digital/js8"]) #app #strip :is(.tune, #st-nr, #st-nb, .scr-status, .scr-sub:not(.split)) { display: none; }
   body:is([data-view="digital/ft8"], [data-view="digital/js8"]) #app #smeter { order: 5; }
   #app #strip > .slot { order: 4; align-self: stretch; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; min-width: 7rem; padding: 0 var(--s3); border-left: 1px solid var(--rule); font: 500 0.875rem var(--semi); color: var(--ink2); }
@@ -1019,7 +1032,9 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
   .m-list > ol { flex: none; max-height: 45vh; overflow-y: auto; } .m-side { overflow: visible; } .ft8-rx > ol, .m-side ol.m-lines { flex: none; max-height: 40vh; overflow-y: auto; }
   .ft8-act :is(.m-cols, .dec) { grid-template-columns: 3.9em 2em minmax(0, 1fr) 4.6em; gap: 6px; } .ft8-act :is(.m-cols, .dec) > :is(:nth-child(3), :nth-child(4), :nth-child(7)) { display: none; }
   .js8-heard :is(.m-cols, .hrow) { grid-template-columns: minmax(0, 1fr) 2.2em 2.9em 4.8em 3em; } .js8-heard :is(.m-cols, .hrow) > :nth-child(5) { display: none; }
-  #strip > .slot { align-items: center; gap: var(--s2); font: 500 0.875rem var(--semi); } .m-notes { display: block; } #app .js8-quick { grid-template-columns: repeat(3, minmax(0, 1fr)); } .js8-say { grid-template-columns: minmax(0, 1fr) 6rem; } .js8-say textarea { grid-column: 1 / -1; order: -1; }
+  #strip > .slot { order: 20; flex: 1 1 100%; grid-column: 1 / -1; align-items: center; gap: var(--s2); font: 500 0.875rem var(--semi); }
+  #app #dash #dash-utc { display: none; } #app .dash-top > span { padding: 0 var(--s2); } .dash-state > * { font-size: 1.0625rem; } #dash-ctl { padding: 0 var(--s2); }
+  .bar a { flex-direction: column; gap: 1px; font-size: 0.8125rem; } .m-notes { display: block; } #app .js8-quick { grid-template-columns: repeat(3, minmax(0, 1fr)); } .js8-say { grid-template-columns: minmax(0, 1fr) 6rem; } .js8-say textarea { grid-column: 1 / -1; order: -1; }
 }
 #dash-ctl { align-self: stretch; margin: 0; padding: 0 var(--s3); min-height: 44px; border: solid var(--rule); border-width: 0 1px; background: none; color: var(--ink); font: 600 0.9375rem var(--semi); white-space: nowrap; } #dash-ctl[aria-expanded=true] { background: var(--fill); color: var(--on-fill); } body:not(.held) #dash-ctl { display: none; }
 </style>
@@ -1034,7 +1049,7 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
   </div>
   <div class="dash-foot frame">
   <nav id="dash-tabs" class="dash-tabs" aria-label="Dashboards"></nav>
-  <button type="button" id="dash-menu" aria-controls="menu" aria-expanded="false" aria-haspopup="dialog" title="Menu (F9)">Menu</button>
+  <button type="button" id="dash-menu" aria-controls="menu" aria-expanded="false" aria-haspopup="dialog" title="Menu (F9)"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path stroke-width="3" d="M5 12h.01M12 12h.01M19 12h.01"/></svg>Menu</button>
   <button type="button" id="dash-look" aria-label="Dark or Light" title="Dark or Light"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></svg></button>
   </div>
   <div class="ptt-row">
