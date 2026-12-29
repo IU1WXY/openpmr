@@ -1,9 +1,10 @@
 //! The device's end: it calls the computer at home, and has a line or knows why not within 40 s.
 use super::book::{Book, HOMES};
 use super::lookup::Lookup;
+use super::many::{self, Hit};
 use super::port::{expect, places, Got, Meet, Port};
 use super::record::{Keys, Note, Say, Side, Way};
-use super::{clock, gate::Place, lock, outside, pipe, quic, Allowed};
+use super::{clock, gate, gate::Place, lock, outside, pipe, quic, Allowed};
 use crate::remote::Own;
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpStream};
 use std::path::Path;
@@ -38,13 +39,19 @@ impl Drop for Line {
 }
 
 const NODES: usize = 16;
+const NOWHERE: SocketAddrV4 = SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, 0);
+/// How long a call is tried when the port changes and the home has to search for one.
+const LONG: Duration = Duration::from_secs(60);
+/// No word from the home this long after the call was left: it goes out again, after a new search for its place.
+const AGAIN: Duration = Duration::from_secs(12);
 
 /// Calls the home with this pin. `wait`: how long the device keeps silent towards the home's address (none but in a test).
 pub fn call(ok: &Allowed, dir: &Path, pin: &str, own: &Own, wait: Duration) -> Result<Line, No> {
     let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(1).thread_name("far-line").enable_all().build().map_err(|_| No::Line)?;
     let (tx, rx) = sync_channel(1);
     let (ok, book, pin, own) = (ok.clone(), Book::load(dir, HOMES).map_err(|_| No::Pair)?, pin.to_string(), own.clone());
-    rt.spawn(async move { run(ok, book, pin, own, wait, tx).await });
+    let many = many::on();
+    rt.spawn(async move { run(ok, book, pin, own, (wait, many), tx).await });
     match rx.recv().unwrap_or(Err(No::Line)) {
         Ok((tcp, home)) => Ok(Line { tcp: Some(tcp), home, rt: Some(rt) }),
         Err(no) => {
@@ -62,13 +69,15 @@ enum News {
     Watch(Vec<SocketAddrV4>),
     Note(Option<(i64, Vec<u8>)>),
     Left(bool),
-    Greeted(SocketAddrV4, Option<(quinn::Connection, quinn::SendStream, quinn::RecvStream)>),
+    /// One of the many sockets heard the home.
+    Hit(Hit),
+    Greeted(u32, SocketAddrV4, Option<(quinn::Connection, quinn::SendStream, quinn::RecvStream)>),
 }
 
 type Told = SyncSender<Result<(TcpStream, SocketAddr), No>>;
 
-async fn run(ok: Allowed, book: Book, pin: String, own: Own, wait: Duration, tell: Told) {
-    let r = find(&ok, book, &pin, &own, wait).await;
+async fn run(ok: Allowed, book: Book, pin: String, own: Own, how: (Duration, bool), tell: Told) {
+    let r = find(&ok, book, &pin, &own, how).await;
     let (port, book, c, send, recv) = match r {
         Ok(l) => l,
         Err(no) => return drop(tell.send(Err(no))),
@@ -78,7 +87,7 @@ async fn run(ok: Allowed, book: Book, pin: String, own: Own, wait: Duration, tel
         Ok((link, tcp)) => {
             if tell.send(Ok((link, home))).is_ok() {
                 tokio::select! {
-                    _ = pipe::carry(&c, send, recv, tcp) => {}
+                    _ = pipe::carry(&c, send, recv, tcp, || port.door.quiet(&pin)) => {}
                     _ = told(&c, &book, &pin) => {}
                 }
             }
@@ -104,19 +113,27 @@ async fn told(c: &quinn::Connection, book: &Mutex<Book>, pin: &str) {
 
 type Found = (Port, Mutex<Book>, quinn::Connection, quinn::SendStream, quinn::RecvStream);
 
-async fn find(ok: &Allowed, mut book: Book, pin: &str, own: &Own, wait: Duration) -> Result<Found, No> {
+async fn find(ok: &Allowed, mut book: Book, pin: &str, own: &Own, (wait, many): (Duration, bool)) -> Result<Found, No> {
     let p = book.get(pin).cloned().ok_or(No::Pair)?;
     let want: [u8; 32] = crate::remote::unhex(pin).and_then(|b| b.try_into().ok()).ok_or(No::Pair)?;
     let (mine, theirs) = (Arc::new(Keys::of(&p.secret, Side::Device)), Arc::new(Keys::of(&p.secret, Side::Home)));
     let (tx, mut rx) = mpsc::channel::<News>(64);
     let (ptx, mut prx) = mpsc::channel::<Got>(64);
     let mut greeting = None;
-    let port = Port::open(ok, 0, ptx, |d| {
-        let (e, c) = quic::away(ok, d, own, want)?;
-        greeting = Some(c);
-        Ok(e)
-    });
-    let (Ok(port), Some(greeting)) = (port, greeting) else { return Err(No::Line) };
+    let mut open = |s: std::net::UdpSocket, no: u32| {
+        Port::open(s, no, ptx.clone(), |d| {
+            let (e, c) = quic::away(ok, d, own, want)?;
+            greeting = Some(c);
+            Ok(e)
+        })
+        .and_then(|p| Ok((p, greeting.take().ok_or(std::io::ErrorKind::Other)?)))
+    };
+    let Ok((port, greeting)) = gate::socket(ok, None).and_then(|s| open(s, 0)) else { return Err(No::Line) };
+    // the many: their sockets, where they speak to, and those that heard the home
+    let (htx, mut hrx) = mpsc::channel::<Hit>(4);
+    let mut socks: Option<JoinSet<()>> = None;
+    let mut hits: Vec<Port> = Vec::new();
+    let aim = tokio::sync::watch::channel(p.last.unwrap_or(NOWHERE)).0;
     let mut jobs: JoinSet<()> = JoinSet::new();
     {
         let tx = tx.clone();
@@ -129,6 +146,16 @@ async fn find(ok: &Allowed, mut book: Book, pin: &str, own: &Own, wait: Duration
         });
     }
     let (public, call_place, home_place) = (theirs.public(), mine.place(), theirs.place());
+    {
+        let tx = tx.clone();
+        jobs.spawn(async move {
+            while let Some(h) = hrx.recv().await {
+                if tx.send(News::Hit(h)).await.is_err() {
+                    return;
+                }
+            }
+        });
+    }
     // where the home was last, and where its note says it is
     let mut homes: Vec<Place> = p.last.iter().map(|a| Place { ip: *a.ip(), port: Some(a.port()) }).collect();
     let mut knock: Vec<SocketAddrV4> = p.last.into_iter().collect();
@@ -145,7 +172,21 @@ async fn find(ok: &Allowed, mut book: Book, pin: &str, own: &Own, wait: Duration
     let (mut fetching, mut rung, mut fetched): (bool, bool, Option<Instant>) = (false, true, None);
     let mut heard = p.heard;
     let mut number = 0;
-    let mut greeted: Vec<SocketAddrV4> = Vec::new();
+    let mut greeted: Vec<(u32, SocketAddrV4)> = Vec::new();
+    let greet = |jobs: &mut JoinSet<()>, no: u32, e: &quinn::Endpoint, c: quinn::ClientConfig, from: SocketAddrV4| {
+        let (e, tx) = (e.clone(), tx.clone());
+        jobs.spawn(async move {
+            let r = async {
+                let c = quic::greet(&e, &c, from.into()).await.ok()?;
+                let (s, r) = c.open_bi().await.ok()?;
+                Some((c, s, r))
+            };
+            let _ = tx.send(News::Greeted(no, from, r.await)).await;
+        });
+    };
+    // when the call was last left, while no word has come
+    let mut unheard: Option<Instant> = None;
+    let mut spoken = false;
     let began = Instant::now();
     let mut asked = began;
     let mut tick = tokio::time::interval(super::home::WORD_EVERY);
@@ -164,26 +205,33 @@ async fn find(ok: &Allowed, mut book: Book, pin: &str, own: &Own, wait: Duration
                 rung |= a.note.map_or(false, |n| n > heard);
             }
             // the home speaks from here: greet it there
-            Some(News::Port(Got::Word { from, .. })) => {
+            Some(News::Port(Got::Word { no: 0, from, .. })) => {
                 say!("word from {from}");
-                if !greeted.contains(&from) && greeted.len() < 4 {
-                    greeted.push(from);
-                    let (e, c, tx) = (port.end.clone(), greeting.clone(), tx.clone());
-                    jobs.spawn(async move {
-                        let r = async {
-                            let c = quic::greet(&e, &c, from.into()).await.ok()?;
-                            let (s, r) = c.open_bi().await.ok()?;
-                            Some((c, s, r))
-                        };
-                        let _ = tx.send(News::Greeted(from, r.await)).await;
-                    });
+                spoken = true;
+                if !greeted.contains(&(0, from)) && greeted.len() < 4 {
+                    greeted.push((0, from));
+                    greet(&mut jobs, 0, &port.end, greeting.clone(), from);
                 }
             }
-            Some(News::Greeted(from, None)) => {
-                say!("no greeting at {from}");
-                greeted.retain(|a| *a != from);
+            // that socket goes to QUIC. The home is told at once, so that it stops trying
+            Some(News::Hit(Hit(s, from))) => {
+                spoken = true;
+                let no = hits.len() as u32 + 1;
+                say!("hit {no} from {from}");
+                if let Some((q, c)) = (hits.len() < 4).then(|| open(s, no).ok()).flatten() {
+                    expect(&q, pin, &theirs, vec![Place { ip: *from.ip(), port: Some(from.port()) }], None);
+                    q.door.send(from, &mine.word(number));
+                    greet(&mut jobs, no, &q.end, c, from);
+                    hits.push(q);
+                }
             }
-            Some(News::Greeted(from, Some((c, s, r)))) => {
+            Some(News::Port(Got::Word { .. })) => {}
+            Some(News::Greeted(no, from, None)) => {
+                say!("no greeting at {from}");
+                greeted.retain(|a| *a != (no, from));
+            }
+            Some(News::Greeted(no, from, Some((c, s, r)))) => {
+                let port = hits.into_iter().find(|p| p.no == no).unwrap_or(port);
                 expect(&port, pin, &theirs, vec![Place { ip: *from.ip(), port: Some(from.port()) }], None);
                 let _ = book.set(pin, |p| (p.last, p.last_s) = (Some(from), clock()));
                 if let Some(l) = &look {
@@ -224,6 +272,12 @@ async fn find(ok: &Allowed, mut book: Book, pin: &str, own: &Own, wait: Duration
                         homes = homes.split_off(homes.len().saturating_sub(3));
                         knock.extend(note.ways.iter().flat_map(|w| w.places()));
                         knock = knock.split_off(knock.len().saturating_sub(super::record::PORTS));
+                        // a home whose port changes too can't be reached by the many
+                        let steady = note.ways.iter().find(|w| w.kept).and_then(|w| w.places().next());
+                        aim.send_replace(steady.unwrap_or(NOWHERE));
+                        if steady.is_none() {
+                            socks = None;
+                        }
                         expect(&port, pin, &theirs, homes.clone(), None);
                     }
                 }
@@ -233,15 +287,23 @@ async fn find(ok: &Allowed, mut book: Book, pin: &str, own: &Own, wait: Duration
                 leaving = false;
                 if !good {
                     left = None;
+                } else {
+                    unheard = Some(Instant::now());
                 }
             }
             None => {
-                if old >= super::home::CALL {
+                if old >= if socks.is_some() { LONG } else { super::home::CALL } {
                     return Err(if answers == 0 { No::Lookup } else { No::Line });
                 }
                 if old >= wait {
                     let w = mine.word(number.max(p.sent));
                     knock.iter().for_each(|a| port.door.send(*a, &w));
+                }
+                // the call is out, and this end's port changes: the home needs many to find one
+                let changes = left.as_ref().map_or(false, |w| !w.kept);
+                if many && socks.is_none() && !leaving && changes && old >= wait && !aim.borrow().ip().is_unspecified() {
+                    say!("many ports to {}", *aim.borrow());
+                    socks = Some(many::open(ok, aim.subscribe(), mine.word(number), &theirs, htx.clone()));
                 }
                 // one node after the other, for the home's newer note: it may take a new port in the middle of a call
                 if asked.elapsed() >= Duration::from_millis(500) {
@@ -264,12 +326,19 @@ async fn find(ok: &Allowed, mut book: Book, pin: &str, own: &Own, wait: Duration
             let (l, tx) = (l.clone(), tx.clone());
             jobs.spawn(async move { drop(tx.send(News::Note(l.newer(&public, heard).await)).await) });
         }
-        if let Some(w) = port.way().filter(|w| !leaving && (walked || !walking) && left.as_ref().map_or(true, |o| o.ip != w.ip || (w.kept && o != w))) {
+        let anew = !spoken && unheard.map_or(false, |t| t.elapsed() >= AGAIN);
+        if let Some(w) = port.way().filter(|w| !leaving && (walked || !walking) && (anew || left.as_ref().map_or(true, |o| o.ip != w.ip || (w.kept && o != w)))) {
+            unheard = None;
             number = book.next(pin, clock(), 0).map_err(|_| No::Pair)?;
             let b = mine.seal(&Note { say: Say::Call, ways: vec![w.clone()] }, number).map_err(|_| No::Line)?;
             (leaving, left) = (true, Some(w));
             let (l, tx, k, n) = (l.clone(), tx.clone(), mine.clone(), number);
-            jobs.spawn(async move { drop(tx.send(News::Left(l.leave(&k, &b, n).await.is_ok())).await) });
+            jobs.spawn(async move {
+                if anew {
+                    let _ = tx.send(News::Near(l.near(call_place).await)).await;
+                }
+                drop(tx.send(News::Left(l.leave(&k, &b, n).await.is_ok())).await)
+            });
         }
     }
 }

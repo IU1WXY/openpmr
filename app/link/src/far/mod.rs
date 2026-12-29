@@ -19,6 +19,7 @@ pub mod device;
 pub mod gate;
 pub mod home;
 pub mod lookup;
+pub mod many;
 pub mod pipe;
 pub mod port;
 pub mod question;

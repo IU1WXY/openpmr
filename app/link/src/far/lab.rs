@@ -65,8 +65,16 @@ fn run() {
             }
         }
         "home" => {
-            let _h = Home::start(for_a_test(), &h, own(&h), echo()).unwrap();
-            std::thread::sleep(Duration::from_secs(600));
+            let home = Home::start(for_a_test(), &h, own(&h), echo()).unwrap();
+            home.go_round(num("FAR_ROUND") == 1).unwrap();
+            let (key, mut was) = (own(&d).pin(), None);
+            loop {
+                if home.round(&key) != was {
+                    was = home.round(&key);
+                    println!("ROUND {was:?}");
+                }
+                std::thread::sleep(Duration::from_millis(500));
+            }
         }
         // the program as everybody gets it: the same folder, with a device ticked, and sharing on
         "off" => {
@@ -105,6 +113,37 @@ fn run() {
                 drop(l);
                 std::thread::sleep(Duration::from_secs(1));
             }
+        }
+        // a line in use for FAR_HOLD seconds, made again by itself whenever it breaks; FAR_STILL: nothing is said on it
+        "hold" => {
+            let at = || std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs_f64();
+            let until = Instant::now() + Duration::from_secs(num("FAR_HOLD"));
+            while Instant::now() < until {
+                println!("CALLS {:.2}", at());
+                let Ok(mut l) = device::call(&for_a_test(), &d, &own(&h).pin(), &own(&d), Duration::ZERO).map_err(|e| println!("NO {:.2} {e:?}", at())) else { continue };
+                let t = l.tcp.as_mut().unwrap();
+                t.set_read_timeout(Some(Duration::from_secs(30))).unwrap();
+                let mut b = [0; 200];
+                let mut lives = || t.write_all(&[7; 200]).is_ok() && t.read_exact(&mut b).is_ok();
+                if !lives() {
+                    println!("STILLBORN {:.2}", at());
+                    continue;
+                }
+                println!("LINE {:.2}", at());
+                if num("FAR_STILL") == 1 {
+                    std::thread::sleep(until.saturating_duration_since(Instant::now()));
+                    println!("{} {:.2}", if lives() { "KEPT" } else { "LOST" }, at());
+                    return;
+                }
+                while Instant::now() < until {
+                    if !lives() {
+                        println!("LOST {:.2}", at());
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+            }
+            println!("ENDED {:.2}", at());
         }
         x => panic!("{x}?"),
     }

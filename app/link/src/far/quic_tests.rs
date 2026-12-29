@@ -40,6 +40,43 @@ fn the_opening_message_names_nobody_and_offers_nothing_old() {
     assert_eq!((h.send_tls13_tickets, h.max_early_data_size, h.alpn_protocols.len()), (0, 0, 0));
 }
 
+/// 2 s without a packet after something was sent; a line on which nobody says anything may be silent for longer.
+#[tokio::test]
+async fn a_line_that_does_not_answer_is_over_in_two_seconds() {
+    use std::time::Instant;
+    use tokio::io::AsyncWriteExt;
+    let (own, mine) = (Own::make().unwrap(), Own::make().unwrap());
+    let b = both(&own, Arc::new(|_| true));
+    let (e, cfg) = away(&for_a_test(), &b.door, &mine, sha256(own.parts().unwrap().0.as_ref())).unwrap();
+    let home = b.home.clone();
+    tokio::spawn(async move {
+        let c = home.accept().await.unwrap().await.unwrap();
+        let (_s, mut r) = c.accept_bi().await.unwrap();
+        while let Ok(Some(_)) = r.read(&mut [0; 99]).await {}
+    });
+    let c = greet(&e, &cfg, b.at).await.unwrap();
+    for (what, talks, answers, over) in [("nothing said", false, false, false), ("answered", true, true, false), ("no answer", true, false, true)] {
+        let (s, r) = if c.close_reason().is_none() { c.open_bi().await.unwrap() } else { panic!("{what}: closed before") };
+        let (link, tcp) = crate::far::pipe::halves().await.unwrap();
+        link.set_nonblocking(true).unwrap();
+        let mut link = tokio::net::TcpStream::from_std(link).unwrap();
+        let t0 = Instant::now();
+        let quiet = move || Some(if answers { Duration::ZERO } else { t0.elapsed() + Duration::from_secs(9) });
+        let line = async {
+            tokio::select! {
+                _ = crate::far::pipe::carry(&c, s, r, tcp, quiet) => true,
+                _ = async { loop {
+                    if talks { link.write_all(b"x").await.unwrap(); }
+                    tokio::time::sleep(Duration::from_millis(200)).await;
+                } } => false,
+            }
+        };
+        let r = tokio::time::timeout(Duration::from_secs(3), line).await;
+        assert_eq!(r.is_ok(), over, "{what}");
+        assert!(!over || (1900..2900).contains(&t0.elapsed().as_millis()), "{what}: {:?}", t0.elapsed());
+    }
+}
+
 struct Both {
     home: Endpoint,
     door: Arc<Door>,

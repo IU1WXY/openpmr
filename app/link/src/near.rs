@@ -72,6 +72,22 @@ pub fn reached(tcp: &TcpStream) -> bool {
     rule(&Sight { cards, gateways, card, peer })
 }
 
+/// The network card that leads out of the home without any VPN: real, with a gateway in one of its own subnets. The
+/// first one the system lists; None when there is none, or when the system doesn't say.
+pub fn way_out() -> Option<u32> {
+    #[cfg(test)]
+    if let Some(no) = std::env::var("FAR_CARD").ok().and_then(|v| v.parse().ok()) {
+        return Some(no); // the sealed lab's cards aren't hardware
+    }
+    let (cards, gateways) = system::cards()?;
+    leads_out(&cards, &gateways)
+}
+fn leads_out(cards: &[Card], gateways: &[Ipv4Addr]) -> Option<u32> {
+    cards.iter().find(|c| c.real && c.nets.iter().any(|n| gateways.iter().any(|g| within(*g, n.0, n.1)))).map(|c| c.no)
+}
+/// Everything this socket sends goes out by that card, whatever a VPN has put in front of it.
+pub fn keep_to(s: &std::net::UdpSocket, card: u32) -> std::io::Result<()> { system::keep_to(s, card) }
+
 /// The card that has the address `me`.
 fn with(cards: &[Card], me: IpAddr) -> Option<u32> {
     let me = v4(me)?;
@@ -154,6 +170,20 @@ mod system {
         table.lines().skip(1).filter_map(one).collect()
     }
 
+    /// SO_BINDTODEVICE, which an ordinary program may use since Linux 5.7.
+    pub fn keep_to(s: &std::net::UdpSocket, card: u32) -> std::io::Result<()> {
+        let mut name = [0 as libc::c_char; libc::IF_NAMESIZE];
+        // SAFETY: if_indextoname fills at most IF_NAMESIZE bytes, and setsockopt reads no more than that.
+        unsafe {
+            if libc::if_indextoname(card, name.as_mut_ptr()).is_null()
+                || libc::setsockopt(s.as_raw_fd(), libc::SOL_SOCKET, libc::SO_BINDTODEVICE, name.as_ptr().cast(), libc::IF_NAMESIZE as libc::socklen_t) != 0
+            {
+                return Err(std::io::Error::last_os_error());
+            }
+        }
+        Ok(())
+    }
+
     /// The card the connection's own packets came in on, as the kernel kept it, whichever of this computer's addresses
     /// they asked for: a VPN's far end that asks for the home network's address still came in on the VPN's card.
     pub fn came_in_on(tcp: &TcpStream, _: &[Card]) -> Option<u32> {
@@ -187,7 +217,7 @@ mod system {
     use std::net::{Ipv4Addr, TcpStream};
     use windows_sys::Win32::Foundation::{ERROR_BUFFER_OVERFLOW, ERROR_SUCCESS};
     use windows_sys::Win32::NetworkManagement::IpHelper::*;
-    use windows_sys::Win32::Networking::WinSock::{AF_INET, SOCKADDR_IN, SOCKET_ADDRESS};
+    use windows_sys::Win32::Networking::WinSock::{setsockopt, AF_INET, IPPROTO_IP, IP_UNICAST_IF, SOCKADDR_IN, SOCKET, SOCKET_ADDRESS};
 
     /// SAFETY: `a` is one the system filled.
     unsafe fn ip(a: &SOCKET_ADDRESS) -> Option<Ipv4Addr> {
@@ -243,6 +273,15 @@ mod system {
         (cards, gateways)
     }
 
+    /// IP_UNICAST_IF: the card's number, in network byte order.
+    pub fn keep_to(s: &std::net::UdpSocket, card: u32) -> std::io::Result<()> {
+        use std::os::windows::io::AsRawSocket;
+        let no = card.to_be();
+        // SAFETY: it reads the four bytes of `no`.
+        let r = unsafe { setsockopt(s.as_raw_socket() as SOCKET, IPPROTO_IP, IP_UNICAST_IF, (&no as *const u32).cast(), 4) };
+        if r == 0 { Ok(()) } else { Err(std::io::Error::last_os_error()) }
+    }
+
     /// The card that has the address the connection asked for, which is the one it came in on unless this computer passes
     /// packets on; so the way back to the other end must lie over that card too.
     pub fn came_in_on(tcp: &TcpStream, cards: &[Card]) -> Option<u32> {
@@ -261,6 +300,7 @@ mod system {
     use super::Card;
     use std::net::{Ipv4Addr, TcpStream};
     pub fn cards() -> Option<(Vec<Card>, Vec<Ipv4Addr>)> { None }
+    pub fn keep_to(_: &std::net::UdpSocket, _: u32) -> std::io::Result<()> { Err(std::io::ErrorKind::Unsupported.into()) }
     pub fn came_in_on(_: &TcpStream, _: &[Card]) -> Option<u32> { None }
 }
 

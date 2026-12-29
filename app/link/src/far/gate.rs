@@ -123,12 +123,21 @@ impl std::fmt::Debug for Door {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str("Door") }
 }
 
+/// A socket at a port the system picks. `card`: it sends by that network card and no other way (near.rs).
+pub fn socket(_: &Allowed, card: Option<u32>) -> io::Result<std::net::UdpSocket> {
+    let at = if cfg!(test) && std::env::var_os("FAR_LAB").is_none() { Ipv4Addr::LOCALHOST } else { Ipv4Addr::UNSPECIFIED };
+    let s = std::net::UdpSocket::bind((at, 0))?;
+    if let Some(c) = card {
+        crate::near::keep_to(&s, c)?;
+    }
+    s.set_nonblocking(true)?;
+    Ok(s)
+}
+
 impl Door {
-    /// A socket at a port the system picks.
-    pub fn open(_: &Allowed) -> io::Result<(Arc<Door>, mpsc::Receiver<Event>)> {
-        let at = if cfg!(test) && std::env::var_os("FAR_LAB").is_none() { Ipv4Addr::LOCALHOST } else { Ipv4Addr::UNSPECIFIED };
-        let s = std::net::UdpSocket::bind((at, 0))?;
-        s.set_nonblocking(true)?;
+    #[cfg(test)]
+    pub fn open(ok: &Allowed) -> io::Result<(Arc<Door>, mpsc::Receiver<Event>)> { Door::around(socket(ok, None)?) }
+    pub fn around(s: std::net::UdpSocket) -> io::Result<(Arc<Door>, mpsc::Receiver<Event>)> {
         let (raw, full) = (s.try_clone()?, s.ttl()?);
         let (events, rx) = mpsc::channel(EVENTS);
         Ok((Arc::new(Door { inner: TokioRuntime.wrap_udp_socket(s)?, raw, full, table: Mutex::default(), events }), rx))

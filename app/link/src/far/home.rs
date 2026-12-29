@@ -3,14 +3,16 @@
 //! carries a higher number than any before makes it send anything to anyone but a lookup node.
 use super::book::{Book, Handed, Pair, DEVICES, HAND};
 use super::lookup::Lookup;
+use super::many::{self, Search, Turn};
 use super::port::{choose, expect, places, Got, Meet, Port};
 use super::record::{Keys, Note, Say, Side, Way};
-use super::{clock, lock, pipe, quic, Allowed};
+use super::{clock, gate, lock, pipe, quic, Allowed};
 use crate::remote::Own;
 use std::collections::HashMap;
 use std::io;
 use std::net::{SocketAddr, SocketAddrV4, TcpStream};
 use std::path::Path;
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
@@ -28,8 +30,29 @@ const RENEW: Duration = Duration::from_secs(4);
 /// Until then, or until the device is heard there, the home's words from that second port are short ones (gate.rs): the
 /// device's router may be of the same kind, and must hear its own end first.
 const SHY: Duration = Duration::from_secs(20);
+/// While the device was heard so lately, a search waits: its handshake is on the way.
+const HEARD: Duration = Duration::from_secs(3);
 /// The device's last address stays open this long after its line.
 const AFTER: Duration = Duration::from_secs(600);
+/// Going round a VPN: how long the lookup nodes may take to answer there, when it is tried again after nothing came, and
+/// after it was no help.
+const ROUND: Duration = Duration::from_secs(8);
+const ROUND_AGAIN: Duration = Duration::from_secs(60);
+const ROUND_LATER: Duration = Duration::from_secs(600);
+
+/// What came of the tick "round the VPN", for a device's line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Round {
+    /// The line goes past the VPN, by the real network card.
+    Past,
+    /// The ordinary way out changes the port, and nothing comes back past the VPN: it blocks everything but itself. That
+    /// is left as it is, and no line can be had while it is on.
+    Blocked,
+    /// Past the VPN the port changes too.
+    NoHelp,
+    /// No network card was found, or the system doesn't let a program choose one.
+    NoCard,
+}
 
 /// Hands a line to the link: the socket, and the key the device showed outside.
 pub type Inlet = Arc<dyn Fn(TcpStream, [u8; 32]) + Send + Sync>;
@@ -40,6 +63,10 @@ struct Shared {
     book: Mutex<Book>,
     inlet: Inlet,
     look: tokio::sync::OnceCell<Lookup>,
+    /// Many ports (many.rs): whether this home tries them, and its one turn.
+    many: bool,
+    turn: Arc<AtomicBool>,
+    round: Mutex<HashMap<String, Round>>,
 }
 
 pub struct Home {
@@ -53,7 +80,7 @@ impl Home {
         let book = Book::load(dir, DEVICES)?;
         let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(1).thread_name("far-home").enable_all().build()?;
         let away: Vec<String> = book.pairs().iter().filter(|p| p.away).map(|p| p.key.clone()).collect();
-        let sh = Arc::new(Shared { ok, own, book: Mutex::new(book), inlet, look: tokio::sync::OnceCell::new() });
+        let sh = Arc::new(Shared { ok, own, book: Mutex::new(book), inlet, look: tokio::sync::OnceCell::new(), many: many::on(), turn: Arc::default(), round: Mutex::default() });
         let h = Home { sh, rt: Some(rt), pairs: Mutex::default() };
         away.iter().for_each(|k| h.begin(k));
         Ok(h)
@@ -96,6 +123,29 @@ impl Home {
         }
         Ok(())
     }
+    /// The tick "round the VPN", for all devices: it is off until set. A change ends the lines that stand, which then come
+    /// back by the other way.
+    pub fn go_round(&self, on: bool) -> io::Result<()> {
+        let mut b = lock(&self.sh.book);
+        if b.round() == on {
+            return Ok(());
+        }
+        // the disk first when it goes on; when it goes off the lines past the VPN end whatever the disk says
+        let done = b.set_round(on);
+        drop(b);
+        if on && done.is_err() {
+            return done;
+        }
+        let keys: Vec<String> = lock(&self.pairs).keys().cloned().collect();
+        keys.iter().for_each(|k| self.halt(k));
+        lock(&self.sh.round).clear();
+        if done.is_ok() {
+            keys.iter().for_each(|k| self.begin(k));
+        }
+        done
+    }
+    /// What came of that tick for a device; None while the ordinary way out is good enough, or nobody has looked yet.
+    pub fn round(&self, key: &str) -> Option<Round> { lock(&self.sh.round).get(key).copied() }
     /// Ends the pair's line, its socket and its question before it returns, and the secret too, unless only the tick went
     /// off. The last word for the device goes out after that.
     pub fn end(&self, key: &str, say: Say) -> io::Result<()> {
@@ -164,6 +214,7 @@ struct Call {
     number: i64,
     ways: Vec<Way>,
     began: Instant,
+    until: Instant,
     renewed: bool,
     /// The port whose words are short ones.
     shy: Option<u32>,
@@ -211,16 +262,17 @@ async fn pair(sh: Arc<Shared>, key: String) {
         });
     }
     let mut made = 0;
-    let open = |made: &mut u32| -> io::Result<Port> {
+    let open = |made: &mut u32, card: Option<u32>| -> io::Result<Port> {
         *made += 1;
         let (s2, k2) = (sh.clone(), key.clone());
         let may: quic::May = Arc::new(move |h: &str| h == k2 && lock(&s2.book).get(h).map_or(false, |p| p.away));
-        let mut p = Port::open(&sh.ok, *made, ptx.clone(), |d| quic::at_home(&sh.ok, d, &sh.own, may))?;
+        let mut p = Port::open(gate::socket(&sh.ok, card)?, *made, ptx.clone(), |d| quic::at_home(&sh.ok, d, &sh.own, may))?;
+        p.card = card;
         let (no, end, door, tx, k) = (*made, p.end.clone(), p.door.clone(), tx.clone(), key.clone());
         p.tasks.spawn(async move { accept(no, end, door, k, tx).await });
         Ok(p)
     };
-    let mut ports = match open(&mut made) {
+    let mut ports = match open(&mut made, None) {
         Ok(p) => vec![p],
         Err(_) => return,
     };
@@ -230,7 +282,14 @@ async fn pair(sh: Arc<Shared>, key: String) {
     let (mut walks, mut next_walk) = (0u32, Instant::now());
     let (mut heard, mut fetching) = (p.heard, false);
     let mut call: Option<Call> = None;
-    let mut line: Option<(usize, quinn::Connection)> = None;
+    // the third: ends when nothing of the line is left
+    let mut line: Option<(usize, quinn::Connection, tokio::sync::oneshot::Receiver<()>)> = None;
+    let mut search: Option<(u32, Search)> = None;
+    let mut rest: Option<(std::net::Ipv4Addr, Instant)> = None;
+    let round = lock(&sh.book).round();
+    let (mut past, mut next_past, mut lost): (Option<(Port, Instant)>, Instant, Option<Instant>) = (None, Instant::now(), None);
+    let mut pace = tokio::time::interval(many::PACE);
+    pace.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut note: Option<(Way, Instant)> = None;
     let mut leaving: Option<Way> = None;
     let mut asked: Option<Instant> = None;
@@ -241,6 +300,25 @@ async fn pair(sh: Arc<Shared>, key: String) {
         let news = tokio::select! {
             n = rx.recv() => n,
             _ = tick.tick() => None,
+            _ = pace.tick(), if search.is_some() => {
+                let now = Instant::now();
+                if let Some((no, s)) = &mut search {
+                    let door = ports.iter().find(|p| p.no == *no).map(|p| p.door.clone());
+                    // it was heard: a line is on its way
+                    if door.as_ref().and_then(|d| d.quiet(&key)).map_or(false, |q| q < HEARD) {
+                        continue;
+                    }
+                    match (door, s.next(now), &call) {
+                        (Some(d), Some(a), Some(c)) => d.send(a, &mine.word(c.number)),
+                        _ => {
+                            say!("search over after {:?}", s.began().elapsed());
+                            rest = Some((s.ip(), s.began()));
+                            search = None;
+                        }
+                    }
+                }
+                continue;
+            }
         };
         let now = Instant::now();
         match news {
@@ -250,7 +328,7 @@ async fn pair(sh: Arc<Shared>, key: String) {
                 if choosing.is_some() {
                     answered.insert(from, a.me.is_some());
                 }
-                if let Some(p) = ports.iter().find(|p| p.no == no) {
+                if let Some(p) = ports.iter().chain(past.iter().map(|p| &p.0)).find(|p| p.no == no) {
                     p.heard(from, &a);
                 }
                 if a.note.map_or(false, |n| n > heard) && !fetching {
@@ -294,9 +372,15 @@ async fn pair(sh: Arc<Shared>, key: String) {
                         heard = n;
                         let mut l = places(&x.ways);
                         // the line that stands goes on until the new one is there
-                        l.extend(line.iter().filter_map(|(_, c)| of(c.remote_address())));
+                        l.extend(line.iter().filter_map(|(_, c, _)| of(c.remote_address())));
                         ports.iter().for_each(|p| expect(p, &key, &theirs, l.clone(), Some(CALL + Duration::from_secs(5))));
-                        call = Some(Call { number: n, ways: x.ways, began: now, renewed: false, shy: None });
+                        // a device that has heard nothing leaves its call again: from the same address that is one call
+                        let same = |c: &Call| c.ways.iter().map(|w| w.ip).eq(x.ways.iter().map(|w| w.ip));
+                        let (began, renewed, shy) = call.take().filter(same).map_or((now, false, None), |c| (c.began, c.renewed, c.shy));
+                        if let Some((_, s)) = search.take_if(|(_, s)| !x.ways.iter().any(|w| w.ip == s.ip())) {
+                            say!("search of an old address ended after {:?}", s.began().elapsed());
+                        }
+                        call = Some(Call { number: n, ways: x.ways, began, until: now + CALL, renewed, shy });
                     }
                     _ => meet.false_alarm(rung),
                 }
@@ -309,32 +393,44 @@ async fn pair(sh: Arc<Shared>, key: String) {
             }
             Some(News::Line { no, c, send, recv }) => {
                 say!("line at port {no} from {}", c.remote_address());
-                call = None;
-                if let Some((_, old)) = line.take() {
+                (call, search, rest) = (None, None, None);
+                let before = line.take().map(|(_, old, gone)| {
                     old.close(0u32.into(), b"");
-                }
+                    gone
+                });
                 ports.retain(|p| p.no == no); // the other one, if there is one, closes
                 let (id, from) = (c.stable_id(), c.remote_address());
                 if let Some(p) = ports.first() {
                     expect(p, &key, &theirs, of(from).into_iter().collect(), None);
                 }
                 let _ = lock(&sh.book).set(&key, |p| (p.last, p.last_s) = (v4(from), clock()));
-                line = Some((id, c.clone()));
+                let (left, gone) = tokio::sync::oneshot::channel::<()>();
+                line = Some((id, c.clone(), gone));
                 tell(&mut jobs, &c, &meet.nodes);
-                let (sh, tx, k) = (sh.clone(), tx.clone(), key.clone());
+                let (sh, tx, k, door) = (sh.clone(), tx.clone(), key.clone(), ports.first().map(|p| p.door.clone()));
                 jobs.spawn(async move {
+                    // nothing of the old line is left before the new one carries anything
+                    if let Some(gone) = before {
+                        let _ = gone.await;
+                    }
                     if let (Ok((link, tcp)), Some(shown)) = (pipe::halves().await, quic::shown(&c)) {
                         if crate::remote::hex(&shown) == k {
                             (sh.inlet)(link, shown);
-                            pipe::carry(&c, send, recv, tcp).await;
+                            pipe::carry(&c, send, recv, tcp, || door.as_ref()?.quiet(&k)).await;
                         }
                     }
                     c.close(0u32.into(), b"");
+                    drop(left);
                     let _ = tx.send(News::Over { id }).await;
                 });
             }
             Some(News::Over { id }) => {
-                if let Some((_, c)) = line.take_if(|(i, _)| *i == id) {
+                if let Some((_, c, _)) = line.take_if(|(i, _, _)| *i == id) {
+                    // either end's address may have changed: this end's is asked for at once
+                    if let Some(p) = ports.first() {
+                        p.ask_anew();
+                        asked = None;
+                    }
                     if call.is_none() {
                         if let Some(p) = ports.first() {
                             expect(p, &key, &theirs, of(c.remote_address()).into_iter().collect(), Some(AFTER));
@@ -346,13 +442,21 @@ async fn pair(sh: Arc<Shared>, key: String) {
             None => {
                 if let Some(c) = &mut call {
                     let old = now.duration_since(c.began);
-                    if old >= CALL {
-                        call = None;
+                    if now >= c.until {
+                        (call, search) = (None, None);
                         ports.truncate(1);
                     } else {
-                        if old >= RENEW && !c.renewed {
+                        // another port here is no help to a device whose own port changes, and would mislead its many
+                        let tries = sh.many && c.ways.iter().all(|w| !w.kept);
+                        let steady = ports[0].way().map_or(false, |w| w.kept);
+                        let rested = |w: &&Way| rest.map_or(true, |(ip, t)| ip != w.ip || now.duration_since(t) >= many::REST);
+                        if let Some(w) = c.ways.first().filter(|_| tries && steady && search.is_none()).filter(rested) {
+                            search = Turn::take(&sh.turn).and_then(|t| Search::new(w, t, now).ok()).map(|s| (ports[0].no, s));
+                            say!("search begins: {}", search.is_some());
+                        }
+                        if old >= RENEW && !c.renewed && !tries {
                             c.renewed = true;
-                            if let Ok(p) = open(&mut made) {
+                            if let Ok(p) = open(&mut made, ports[0].card) {
                                 expect(&p, &key, &theirs, places(&c.ways), Some(CALL));
                                 c.shy = Some(p.no);
                                 ports.insert(0, p); // it speaks to the device below, before any note names it
@@ -368,7 +472,53 @@ async fn pair(sh: Arc<Shared>, key: String) {
                         }
                     }
                 }
-                let way = ports[0].way();
+                let mut way = ports[0].way();
+                if round {
+                    let changes = way.as_ref().map_or(false, |w| !w.kept);
+                    if ports[0].card.is_none() && changes && past.is_none() && line.is_none() && now >= next_past {
+                        past = crate::near::way_out().and_then(|c| open(&mut made, Some(c)).ok()).map(|p| (p, now));
+                        match &past {
+                            Some((p, _)) => meet.nodes.iter().for_each(|n| p.ask(*n, &place, heard)),
+                            None => {
+                                next_past = now + ROUND_LATER;
+                                lock(&sh.round).insert(key.clone(), Round::NoCard);
+                            }
+                        }
+                    }
+                    if let Some((p, began)) = past.take() {
+                        match p.way() {
+                            Some(w) if w.kept => {
+                                say!("past the VPN: {w:?}");
+                                if let Some(c) = &call {
+                                    expect(&p, &key, &theirs, places(&c.ways), Some(CALL));
+                                }
+                                ports.insert(0, p);
+                                if call.is_none() && line.is_none() {
+                                    ports.truncate(1);
+                                }
+                                (way, asked) = (Some(w), Some(now));
+                                lock(&sh.round).insert(key.clone(), Round::Past);
+                            }
+                            w if w.is_some() || now.duration_since(began) >= ROUND => {
+                                let (what, wait) = if w.is_some() { (Round::NoHelp, ROUND_LATER) } else { (Round::Blocked, ROUND_AGAIN) };
+                                say!("past the VPN: {what:?}");
+                                next_past = now + wait;
+                                lock(&sh.round).insert(key.clone(), what);
+                            }
+                            _ => past = Some((p, began)),
+                        }
+                    }
+                    // the card went away, or the VPN now blocks it: the ordinary way again
+                    if ports[0].card.is_some() && way.is_none() && line.is_none() && call.is_none() {
+                        if lost.get_or_insert(now).elapsed() >= ROUND_AGAIN {
+                            if let Ok(p) = open(&mut made, None) {
+                                (ports, lost, asked) = (vec![p], None, None);
+                            }
+                        }
+                    } else {
+                        lost = None;
+                    }
+                }
                 // a new socket asks all of them at once, then one after the other
                 if way.is_none() && asked.is_none() {
                     meet.nodes.iter().for_each(|n| ports[0].ask(*n, &place, heard));
@@ -396,7 +546,7 @@ async fn pair(sh: Arc<Shared>, key: String) {
                         walks = 0;
                         meet = Meet::new(l);
                         let _ = lock(&sh.book).set(&key, |p| p.meet = meet.nodes.clone());
-                        line.iter().for_each(|(_, c)| tell(&mut jobs, c, &meet.nodes));
+                        line.iter().for_each(|(_, c, _)| tell(&mut jobs, c, &meet.nodes));
                     }
                 }
                 let stale = |w: &Way| note.as_ref().map_or(true, |(o, t)| t.elapsed() >= NOTE_EVERY || o.ip != w.ip || o.kept != w.kept || (w.kept && o.ports != w.ports));

@@ -57,6 +57,154 @@ fn says(l: &mut device::Line, w: &[u8]) -> bool {
     t.write_all(w).is_ok() && t.read_exact(&mut b).is_ok() && b == w
 }
 
+/// Sockets of a device whose port changes for every address: a stretch of ports at 127.0.0.1, and one at another address.
+struct Street {
+    t: Two,
+    here: Vec<std::net::UdpSocket>,
+    there: Vec<std::net::UdpSocket>,
+}
+const NAMED: [usize; 3] = [0, 40, 199];
+impl Street {
+    fn new() -> Street {
+        let t = two(echo(), true);
+        let street = |ip: &str| {
+            let first = std::net::UdpSocket::bind((ip, 0)).unwrap().local_addr().unwrap().port().clamp(20000, 60000);
+            let l: Vec<_> = (first..).filter_map(|p| std::net::UdpSocket::bind((ip, p)).ok()).take(200).collect();
+            l.iter().for_each(|s| s.set_nonblocking(true).unwrap());
+            l
+        };
+        Street { here: street("127.0.0.1"), there: street("127.0.0.2"), t }
+    }
+    /// Leaves the device's call: its port changes, and it names both addresses.
+    fn calls(&self) {
+        let way = |l: &[std::net::UdpSocket]| {
+            let SocketAddr::V4(a) = l[0].local_addr().unwrap() else { unreachable!() };
+            Way { ip: *a.ip(), ports: NAMED.iter().map(|i| l[*i].local_addr().unwrap().port()).collect(), kept: false }
+        };
+        let k = Keys::of(&self.t.pair().secret, Side::Device);
+        let (n, known) = (clock(), Book::load(&self.t.d.0, HOMES).unwrap().known().to_vec());
+        let b = k.seal(&Note { say: Say::Call, ways: vec![way(&self.here), way(&self.there)] }, n).unwrap();
+        let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().unwrap();
+        rt.block_on(async { Lookup::start(&for_a_test(), &known).await.unwrap().leave(&k, &b, n).await.unwrap() });
+    }
+    /// How many of the ports that no note named got a word since the last look, at each address.
+    fn tried(&self) -> (usize, usize) {
+        let count = |l: &[std::net::UdpSocket]| {
+            let one = |s: &std::net::UdpSocket| (0..).take_while(|_| s.recv(&mut [0; 99]).is_ok()).count();
+            l.iter().enumerate().map(|(i, s)| (i, one(s))).filter(|(i, n)| !NAMED.contains(i) && *n > 0).count()
+        };
+        (count(&self.here), count(&self.there))
+    }
+    fn waits(&self, s: u64) -> usize {
+        let (t0, mut n) = (Instant::now(), 0);
+        while n < 5 && t0.elapsed() < Duration::from_secs(s) {
+            std::thread::sleep(Duration::from_millis(100));
+            n += self.tried().0;
+        }
+        n
+    }
+}
+
+/// The search of many.rs from outside: only with its switch, at one address only, and over when any of the presses returns.
+#[test]
+fn a_search_keeps_to_one_address_and_ends_with_every_press() {
+    many::ON_HERE.set(true);
+    for press in ["remove", "cut", "tick", "sharing"] {
+        let mut s = Street::new();
+        s.calls();
+        assert!(s.waits(25) >= 5, "{press}: the home looks for a port");
+        let h = s.t.home.as_mut().unwrap();
+        match press {
+            "remove" => h.end(&s.t.own.pin(), Say::Removed).unwrap(),
+            "cut" => h.end(&s.t.own.pin(), Say::Cut).unwrap(),
+            "tick" => h.away(&s.t.own.pin(), false).unwrap(),
+            _ => h.stop(Some(Say::Off)),
+        }
+        assert_eq!(s.tried().1, 0, "the second address in the note is never searched");
+        std::thread::sleep(Duration::from_millis(1500));
+        assert_eq!(s.tried(), (0, 0), "{press}: not a word after it");
+    }
+}
+
+#[test]
+fn switched_off_nothing_is_searched() {
+    let s = Street::new();
+    s.calls();
+    let named = &s.here[NAMED[0]];
+    let t0 = Instant::now();
+    while named.peek(&mut [0; 99]).is_err() {
+        assert!(t0.elapsed() < Duration::from_secs(25), "the call is heard");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert_eq!(s.waits(4), 0);
+}
+
+/// The home's program has gone, and nobody hears the call: it goes out again, under a new number.
+#[test]
+fn a_call_nobody_hears_goes_out_again() {
+    let mut t = two(echo(), true);
+    t.home = None;
+    let t = Arc::new(t);
+    let t2 = t.clone();
+    let _call = std::thread::spawn(move || t2.call().is_ok());
+    let sent = |after: i64| {
+        let t0 = Instant::now();
+        loop {
+            if let Some(n) = Some(t.pair().sent).filter(|n| *n > after) {
+                return (n, Instant::now());
+            }
+            assert!(t0.elapsed() < Duration::from_secs(25), "no call after {after}");
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    };
+    let (n, at) = sent(0);
+    let (_, again) = sent(n);
+    assert!((11..25).contains(&again.duration_since(at).as_secs()));
+}
+
+/// The same device calls while its old line still stands: when the new one is handed to the link, the old one is over.
+#[test]
+fn the_old_line_is_gone_before_the_new_one_carries_anything() {
+    let old: Arc<Mutex<Vec<TcpStream>>> = Arc::default();
+    let seen: Arc<Mutex<Vec<bool>>> = Arc::default();
+    let (o, s, talk) = (old.clone(), seen.clone(), echo());
+    let t = two(
+        Arc::new(move |tcp, key| {
+            let mut l = lock(&o);
+            // an end of file, not "nothing yet"
+            lock(&s).extend(l.iter().map(|x| x.set_nonblocking(true).is_ok() && matches!(x.peek(&mut [0; 1]), Ok(0))));
+            l.push(tcp.try_clone().unwrap());
+            drop(l);
+            talk(tcp, key);
+        }),
+        true,
+    );
+    let mut a = t.call().unwrap();
+    assert!(says(&mut a, b"one"));
+    // the echo's own socket shares the flag that the look above sets, so nothing more is asked of the first line
+    let mut b = t.call().unwrap();
+    assert!(says(&mut b, b"two"));
+    assert_eq!(*lock(&seen), [true]);
+}
+
+#[test]
+fn the_tick_round_the_vpn_is_off_until_set_and_stays() {
+    let mut t = two(echo(), true);
+    let round = |t: &Two| Book::load(&t.h.0, DEVICES).unwrap().round();
+    let h = t.home.as_ref().unwrap();
+    assert!(!round(&t) && h.round(&t.own.pin()).is_none());
+    let mut l = t.call().unwrap();
+    assert!(says(&mut l, b"before"));
+    h.go_round(false).unwrap();
+    assert!(says(&mut l, b"as it was"));
+    h.go_round(true).unwrap();
+    assert!(!says(&mut l, b"after"), "the line comes back by the new way");
+    assert!(round(&t));
+    t.home = None;
+    assert!(round(&t) && t.pair().away == false);
+    assert!(Book::load(&t.h.0, DEVICES).unwrap().pairs()[0].away, "and the other tick is as it was");
+}
+
 #[test]
 fn a_call_a_line_and_a_removal() {
     let mut t = two(echo(), true);

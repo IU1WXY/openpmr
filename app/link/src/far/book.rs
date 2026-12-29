@@ -72,6 +72,9 @@ struct Page {
     pairs: Vec<Pair>,
     #[serde(default)]
     known: Vec<SocketAddrV4>,
+    /// At home: this road may go round a VPN. Off until the person there ticks it.
+    #[serde(default)]
+    round: bool,
 }
 
 pub struct Book {
@@ -93,10 +96,12 @@ impl Book {
     pub fn pairs(&self) -> &[Pair] { &self.page.pairs }
     pub fn get(&self, key: &str) -> Option<&Pair> { self.page.pairs.iter().find(|p| p.key == key) }
     pub fn known(&self) -> &[SocketAddrV4] { &self.page.known }
+    pub fn round(&self) -> bool { self.page.round }
+    pub fn set_round(&mut self, on: bool) -> io::Result<()> { self.change(|p| p.round = on) }
 
     /// Changes the book on disk first; when that fails nothing has changed.
     fn change<T>(&mut self, f: impl FnOnce(&mut Page) -> T) -> io::Result<T> {
-        let mut next = Page { pairs: self.page.pairs.clone(), known: self.page.known.clone() };
+        let mut next = Page { pairs: self.page.pairs.clone(), known: self.page.known.clone(), round: self.page.round };
         let r = f(&mut next);
         write_private(&self.path, &serde_json::to_vec(&next).map_err(io::Error::other)?)?;
         self.page = next;

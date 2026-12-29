@@ -3,7 +3,7 @@
 use super::gate::{Door, Event, Place};
 use super::question::{self, Answer, Told};
 use super::record::{Keys, Way};
-use super::{lock, Allowed};
+use super::lock;
 use std::collections::HashMap;
 use std::io;
 use std::net::SocketAddrV4;
@@ -20,6 +20,8 @@ pub enum Got {
 
 pub struct Port {
     pub no: u32,
+    /// The network card it is held to, round a VPN.
+    pub card: Option<u32>,
     pub door: Arc<Door>,
     pub end: quinn::Endpoint,
     pub told: Mutex<Told>,
@@ -30,8 +32,8 @@ pub struct Port {
 }
 
 impl Port {
-    pub fn open(ok: &Allowed, no: u32, tell: mpsc::Sender<Got>, quic: impl FnOnce(&Arc<Door>) -> io::Result<quinn::Endpoint>) -> io::Result<Port> {
-        let (door, mut events) = Door::open(ok)?;
+    pub fn open(s: std::net::UdpSocket, no: u32, tell: mpsc::Sender<Got>, quic: impl FnOnce(&Arc<Door>) -> io::Result<quinn::Endpoint>) -> io::Result<Port> {
+        let (door, mut events) = Door::around(s)?;
         let end = quic(&door)?;
         let mut tasks = JoinSet::new();
         tasks.spawn(async move {
@@ -47,7 +49,7 @@ impl Port {
                 }
             }
         });
-        Ok(Port { no, door, end, told: Mutex::default(), me: super::random()?, asked: Mutex::new(u32::from_be_bytes(super::random()?)), tasks })
+        Ok(Port { no, card: None, door, end, told: Mutex::default(), me: super::random()?, asked: Mutex::new(u32::from_be_bytes(super::random()?)), tasks })
     }
     pub fn ask(&self, node: SocketAddrV4, place: &mainline::Id, above: i64) {
         let q = {
@@ -62,6 +64,8 @@ impl Port {
             lock(&self.told).add(from, me, Instant::now());
         }
     }
+    /// Its outside address may be another one by now: what the nodes said before counts no more.
+    pub fn ask_anew(&self) { *lock(&self.told) = Told::default() }
     pub fn way(&self) -> Option<Way> { lock(&self.told).way(Instant::now()) }
 }
 impl Drop for Port {
