@@ -4,8 +4,8 @@ The maintainer's rule (25 Dec 2026): the SWR on transmit is always below 2; abov
 key-up, 3 s at most each, and a tuning carrier only on the maintainer's word. The order is a test key-up, a reading under GO,
 then the row.
 
-GO is 1.5, not 2, because the radio may show less than the truth: a true 2.0 shows as 1.8 to 2.0 if its two detectors are alike
-and as 1.45 to 1.75 if the reflected one is 1 dB weaker. Which is so isn't known until a known mismatch has been measured.
+GO is 1.5, not 2, because the radio may show less than the truth, the more so if its reflected detector is the weaker one. By how
+much isn't known until a known mismatch has been measured.
 Under about 0.7 W the radio works out no SWR and shows 1.00 for any load, and near 1 W a good load can show 2.0, so a reading
 counts from MIN_W up."""
 import math
