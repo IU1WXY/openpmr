@@ -86,6 +86,7 @@ static bool is_demod_rtty(void) { return false; }
 static int Psk_Modulator_GetState(void) { return PSK_MOD_OFF; }
 static void Psk_Modulator_SetState(int s) { (void)s; }
 static bool app_ptt(void);
+static void Pmr171Oproto_CatStop(int port);
 #define Pmr171Oproto_PttActive() app_ptt()
 #define Pmr171Bt_PttActive() (bt.keyed != 0)
 #define Pmr171Tuner_CwHeld() false
@@ -315,6 +316,8 @@ static void plain(int way, int len)
     CHECK(keyups == 1 && ts.txrx_mode == TRX_MODE_RX, "keyed again by itself");
 }
 
+/* cat-unkey-3: pmr171_oproto_glue.c's */
+static void Pmr171Oproto_CatStop(int port) { P = &ports[port]; run(opctl_stopped(&P->ctl, &P->link, now_ms)); }
 /* keyed, and an end that is no release: off within 10 ms */
 #define END(way, what, act) do { \
     NAME("mode %u, %s, keyed by %s", mode, what, way_name[way]); \
@@ -331,6 +334,7 @@ static void ends(void)
     END(FT817, "USB gone", cat_link_gone(CAT_IF_USB));
     END(APP, "the link lapsed", (P = &ports[0], run(opctl_drop(&P->ctl, OPP_LAPSED))));
     END(APP, "control given back", app_send(0, OP_BYE, false));
+    END(APP_BT, "a CAT PTT off on its Bluetooth", key(CAT_BT, false));
     /* asked, not switched: the retune's own refusal, and the recheck's with the lock taken back before the handler looks */
     END(MIC, "a retune off the TX switch band", (sw_ref = true, retune(14300000u)));
     END(CAT, "a retune off the TX switch band", (sw_ref = true, retune(14300000u)));
@@ -530,8 +534,19 @@ static void beside(int first, int way)
     talk(first, 700); key(MIC, true); key(way, true); ALONE("the mic pressed since");
     ms(300); CHECK(ts.txrx_mode == TRX_MODE_TX && unkeys == 0, "the mic's over ended"); key(MIC, false); ms(50); OFF("the mic pressed since");
     rest(); key(MIC, true); ms(700); key(first, true); ms(100); key(first, false); key(way, true); ALONE("the mic held all along"); key(MIC, false); OFF("the mic held all along");
-    rest(); key(other, true); ms(700); key(first, true); ms(100); key(first, false); ms(50); key(way, true); ALONE("the other link's app");
-    ms(300); CHECK(ts.txrx_mode == TRX_MODE_TX && unkeys == 0, "the other app's over ended"); key(other, false); OFF("the other link's app");
+    rest(); key(other, true); ms(700); key(first, true); ms(100); key(first, false); ms(50);
+    if (first == CAT_BT && other == APP_BT) {
+        /* cat-unkey-3: "the other link's app" is here the app on the CAT's own link, Bluetooth, and a stop always works: the
+         * CAT's PTT off there ends the app's over too, as on USB. So nobody holds TX, and the press on USB is an over of its own */
+        CHECK(ts.txrx_mode == TRX_MODE_RX && unkeys == 1 && !ports[1].ctl.ptt, "the app's over on the same link went on after the CAT's stop");
+        key(way, true); ms(300);
+        CHECK(ts.txrx_mode == TRX_MODE_TX && keyups == 2 && ports[port].ctl.ptt, "a press after that stop doesn't key");
+        key(way, false); ms(50);
+        CHECK(ts.txrx_mode == TRX_MODE_RX && unkeys == 2 && !app_ptt(), "and its release doesn't end it");
+    } else {
+        key(way, true); ALONE("the other link's app");
+        ms(300); CHECK(ts.txrx_mode == TRX_MODE_TX && unkeys == 0, "the other app's over ended"); key(other, false); OFF("the other link's app");
+    }
     talk(first, 700); RadioManagement_Request_TxOnPaddle(); key(way, true); ALONE("a tap of the paddle since"); ms(50); OFF("a tap of the paddle since");
     rest(); key(other, true); ms(700); app_send(1 - port, OP_BYE, false); key(way, true); ALONE("the other app's link gone, a stop"); OFF("the other app's link gone, a stop");
 }

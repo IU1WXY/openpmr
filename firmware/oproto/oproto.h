@@ -181,6 +181,7 @@ enum oproto_err {
     OPE_HELLO_FIRST = 5, OPE_VERSION = 6, OPE_BUSY = 7, OPE_WRONG_SIDE = 8, OPE_TX_REFUSED = 9, OPE_NOT_STORED = 10,
     OPE_RX_ONLY = 14,
     OPE_LINK_REFUSED = 15,
+    OPE_WHY_CAT_KEYED = 1,              /* ERROR 7's detail to a HELLO: a CAT program transmits over this port (cat-unkey-3) */
     OPE_TOO_BIG = 17,                   /* the stream's messages pass the client's max payload (rxaudio-followups) */
 };
 /* ERROR details: 15 about RESTART, not from a client near the radio (oproto_link_near); 7 about DIAG_GET, the sector was written */
@@ -640,6 +641,10 @@ struct oproto_link {
     const char *release;                /* the firmware's release name for HELLO_ACK (1.3); NULL: the 1.2 layout */
     uint32_t too_big;                   /* messages dropped: bigger than this client's max payload; in PONG to a 1.2 client */
     uint32_t now_ms;
+    uint32_t heard_ms;                  /* cat-unkey-3: the arrival of the last whole frame */
+    /* cat-unkey-3: why a HELLO can't be taken now, 0: it can; NULL: always. Set after oproto_link_init. Not
+     * taken: ERROR 7 with this detail (OPE_WHY_*), and the link stays as it was */
+    uint8_t (*hello_why)(void *ctx);
     struct oproto_ka ka;
     uint8_t out[OPROTO_FRAME_MAX];
 };

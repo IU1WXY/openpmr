@@ -1277,6 +1277,30 @@ static void t_idle_hunt(void)
     CHECK(hunt_feed(&p, poll + 1, np - 1, &t, cmds) == 1 && cmds[0] == CAT_STATUS && p.len == 0);
 }
 
+/* cat-unkey-3: the stock's PTT off found wherever it stands, against a look at the last nine bytes, over runs made of its own bytes */
+static void test_off_feed(void)
+{
+    static const uint8_t set[] = { 0xA5, 0xA5, 0xA5, 0xA5, 0xA5, 0x04, 0x07, 0x01, 0x99, 0xEA, 0x00 };
+    static const uint8_t one[1] = { 1 };
+    uint8_t off[CAT_MAX_FRAME], last[9] = { 0 }, n = 0;
+    CHECK(cat_frame_build(off, 0x07, one, 1) == sizeof last);
+    uint32_t r = 1;
+    int found = 0, wrong = 0;
+    size_t in = 0;
+    for (long i = 0; i < 3000000; i++) {
+        r ^= r << 13; r ^= r >> 17; r ^= r << 5;
+        /* its next byte three times in four, so that whole ones and near ones come often */
+        const uint8_t b = r & 0x300u ? off[in % 9u] : set[(r >> 12) % sizeof set];
+        in = r & 0x300u ? in + 1u : b == 0xA5 ? 1u + (r >> 20) % 4u : 0u;
+        memmove(last, last + 1, sizeof last - 1u);
+        last[sizeof last - 1u] = b;
+        const bool want = memcmp(last, off, sizeof last) == 0;
+        found += want;
+        wrong += cat_off_feed(&n, b) != want;
+    }
+    CHECK(wrong == 0 && found > 10000);
+}
+
 int main(void)
 {
     t_crc(); t_roundtrip(); t_parser_stream(); t_spectrum();
@@ -1286,6 +1310,8 @@ int main(void)
     t_pancat(); t_hamlib(); t_cw_cat(); t_spectrum_reply(); t_cat_mode(); t_cat_mode_keyed(); t_cat_vfo_keyed();
     t_cat_fill(); t_idle(); t_resync(); t_idle_hunt();
     if (fails) { printf("%d CHECK(s) failed\n", fails); return 1; }
+    test_off_feed();
+    if (fails) return 1;
     printf("all firmware/cat + channel_manager self-tests passed\n");
     return 0;
 }

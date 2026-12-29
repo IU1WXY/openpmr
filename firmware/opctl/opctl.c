@@ -268,6 +268,16 @@ uint8_t opctl_refused(struct opctl *c, struct oproto_link *l, uint8_t txcheck, u
     return tx;
 }
 
+uint8_t opctl_stopped(struct opctl *c, struct oproto_link *l, uint32_t now)
+{
+    if (!c->ptt)
+        return OPCTL_TX_KEEP;
+    const uint8_t tx = release(c);
+    unasked(c, OPP_OPERATOR);
+    oproto_link_ptt_result(l, -1, false, OPP_OPERATOR, 0, now);
+    return tx;
+}
+
 bool opctl_may_retune(const struct opctl *c, const struct opctl_radio *r)
 {
     return !c->ptt && !r->tx && !r->tx_req && !r->on_air;

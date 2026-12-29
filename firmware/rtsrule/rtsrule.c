@@ -22,6 +22,7 @@ bool rtsrule_lines(struct rtsrule *r, bool dtr, bool rts, uint32_t now_ms)
         r->keyed = false;
     } else if (rts_rose) {              /* a late rise keys, unless our protocol is on the port */
         r->keyed = !r->hello && (uint32_t)(now_ms - r->dtr_ms) >= RTSRULE_SETTLE_MS;
+        r->key_ms = now_ms;
     }                                   /* else RTS held high: no change */
     r->dtr = dtr;
     r->rts = rts;
@@ -54,6 +55,11 @@ bool rtsrule_keyed(const struct rtsrule *r)
 bool rtsrule_idle(const struct rtsrule *r, uint32_t last_rx_ms, uint32_t now_ms)
 {
     return r->hello && (int32_t)(now_ms - last_rx_ms) >= (int32_t)RTSRULE_IDLE_MS;
+}
+
+bool rtsrule_holds(const struct rtsrule *r, uint32_t at_ms)
+{
+    return r->keyed && (int32_t)(at_ms - r->key_ms) >= (int32_t)RTSRULE_OPEN_MS;
 }
 
 bool rtsrule_ptt(bool enabled, bool keyed) { return enabled && keyed; }
