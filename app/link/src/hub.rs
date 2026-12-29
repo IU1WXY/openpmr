@@ -41,6 +41,7 @@ pub mod t {
     pub const PTT_STATE: u8 = 0x31;
     pub const TX_STATE: u8 = 0x34;
     pub const SPECTRUM: u8 = 0x40;
+    pub const IQ: u8 = 0xDC;
     pub const TEXT_SEND: u8 = 0x51;
     pub const TEXT_STATE: u8 = 0x52;
     pub const TEXT_STATE_GET: u8 = 0x53;
@@ -178,10 +179,20 @@ const UPDATE_HOLD: Duration = Duration::from_secs(30);
 const EXCUSES: usize = 2;
 /// A settings row that moves again this soon was turned by hand, not moved by a device's change.
 const ROW_ONCE: Duration = Duration::from_secs(5);
-/// The settings row "Mode": STATE shows it too, so a device's change of mode is told from a hand there.
+/// The settings row "Mode": STATE shows it too, so a hand on the mode is told there and never by this row, which comes up
+/// to a second later.
 const MODE_ROW: u16 = 4145;
+/// The rows of the radio's own clock: hour, minute, second (web/settings-table.js). It pushes them as the time goes, the
+/// second once a second, with nobody there.
+const CLOCK_ROWS: std::ops::RangeInclusive<u16> = 4123..=4125;
+/// Rows whose words the radio changes by itself while the value stays: "Satellite" (its next pass), "Tune power" and
+/// "Power in watts" (what the radio gives at the frequency it is on).
+pub(crate) const WORDS_MOVE: [u16; 3] = [4116, 16697, 17373];
 /// The radio's STATE this soon after a paired device's own change may still be that change settling.
 const SETTLE: Duration = Duration::from_millis(1000);
+/// The same for a settings row. The radio looks through all its rows in turn, 0.7 s a round at best, and a busy computer
+/// takes them in later still.
+const ROW_SETTLE: Duration = Duration::from_millis(2500);
 /// How far a mode change alone may move the frequency shown (CW's pitch).
 const MODE_SHIFT: u32 = 1000;
 const ROUTE_AGE: Duration = Duration::from_secs(5);
@@ -207,7 +218,7 @@ const TEXT_CLEAR: u8 = 2;
 /// SUBSCRIBED here is any stream's but the receive audio, which `subscribed` answers.
 const ANSWER_ALL: &[u8] = &[t::TUNER_STATE, t::SCAN_STATE, t::WSPR_STATE, t::SUBSCRIBED];
 /// Radio frames every client gets whatever their sequence number. AUDIO goes to those who asked (`listens`).
-const TO_ALL: &[u8] = &[t::METERS, t::TX_STATE, t::SPECTRUM, t::PTT_STATE, t::PONG];
+const TO_ALL: &[u8] = &[t::METERS, t::TX_STATE, t::SPECTRUM, t::IQ, t::PTT_STATE, t::PONG];
 
 /// The frame only stops something: a first byte 0 of `STOPS`, or a text's plain clear for one of its five targets.
 fn is_stop(ty: u8, p: &[u8]) -> bool {
@@ -608,6 +619,10 @@ struct Inner {
     /// When a paired device's changes explained something that moved by itself, and the rows they did it for.
     excused: Vec<Instant>,
     rows_moved: Vec<(u16, Instant)>,
+    /// The last change of frequency or mode by a paired device.
+    set_at: Option<Instant>,
+    /// The value each row of `WORDS_MOVE` had when the radio last said it; `ask_rows` asks for one that isn't here.
+    row_values: HashMap<u16, i32>,
     /// `REMOTE_MAY_SEND`; only a test sets another.
     send: bool,
     /// The paired device whose stop last ended something, until `Hub::took_stop` asks.
@@ -835,13 +850,14 @@ impl Inner {
     }
     fn updating(&self, now: Instant) -> bool { self.update_at.map_or(false, |a| now.saturating_duration_since(a) < UPDATE_HOLD) }
     /// Asks the radio for the rows of `STARTS_TX`, for as long as it is shared or a paired device is here: a row changed at the radio's
-    /// front panel shows within `PING_EVERY`, and the radio's own push of it often sooner.
+    /// front panel shows within `PING_EVERY`, and the radio's own push of it often sooner. And for the rows of `WORDS_MOVE`
+    /// whose value isn't known.
     fn ask_rows(&mut self, now: Instant) {
         if self.ack.is_none() || self.updating(now) || !(self.shared || self.clients.values().any(|c| c.grant.is_some())) {
             return;
         }
         self.rows_at = Some(now);
-        for row in STARTS_TX {
+        for row in STARTS_TX.iter().chain(WORDS_MOVE.iter().filter(|r| !self.row_values.contains_key(r)).copied().collect::<Vec<_>>().iter()) {
             let s = self.next_seq();
             self.row_asks.push((s, *row));
             self.to_radio(t::SET_GET, s, &row.to_le_bytes());
@@ -886,12 +902,16 @@ impl Inner {
         }
         yes
     }
-    /// A row the radio says was changed, while a paired device's change settles: that change may have moved it, once.
+    /// A row the radio says was changed. The clock's are nobody's hand, and STATE tells of the mode. While a paired
+    /// device's change settles, that change may have moved a row, once.
     fn row_by_hand(&mut self, row: u16, now: Instant) -> bool {
-        if self.moved.is_empty() {
+        if CLOCK_ROWS.contains(&row) || row == MODE_ROW {
+            return false;
+        }
+        if self.set_at.map_or(true, |a| now.saturating_duration_since(a) >= ROW_SETTLE) {
             return true;
         }
-        if row == MODE_ROW || REMOTE_ROWS.iter().any(|r| r.0 == row) {
+        if REMOTE_ROWS.iter().any(|r| r.0 == row) {
             return false;
         }
         self.rows_moved.retain(|r| now.saturating_duration_since(r.1) < ROW_ONCE);
@@ -1035,6 +1055,7 @@ impl Inner {
                     // the same mode again moves nothing
                     let set_mode = set_mode && old.as_ref().map_or(true, |o| o[8] != mode);
                     self.moved.push(Moved { at: now, rx, mode, set_mode, shifted: None });
+                    self.set_at = Some(now);
                     flags
                 } else if self.moved.is_empty() {
                     old.map_or(false, |o| o != new)
@@ -1051,7 +1072,22 @@ impl Inner {
                     }
                 }
             }
-            t::SETTING => matches!(f.payload[..], [lo, hi, x, ..] if x & 2 != 0 && self.row_by_hand(u16::from_le_bytes([lo, hi]), now)),
+            t::SETTING => match f.payload[..] {
+                // the same value in other words is nobody's turn of these
+                [lo, hi, x, a, b, c, d, ..] if x & 1 != 0 && WORDS_MOVE.contains(&u16::from_le_bytes([lo, hi])) => {
+                    let (row, v) = (u16::from_le_bytes([lo, hi]), i32::from_le_bytes([a, b, c, d]));
+                    let known = self.row_values.get(&row).copied();
+                    if x & 2 == 0 && known.map_or(false, |k| k != v) {
+                        // an answer ahead of the radio's own push: that push must still count
+                        self.row_values.remove(&row);
+                    } else {
+                        self.row_values.insert(row, v);
+                    }
+                    known != Some(v) && x & 2 != 0 && self.row_by_hand(row, now)
+                }
+                [lo, hi, x, ..] => x & 2 != 0 && self.row_by_hand(u16::from_le_bytes([lo, hi]), now),
+                _ => false,
+            },
             t::PTT_STATE => {
                 if first != 0 && !mine(self.keyed_by) {
                     self.key_at = Some((now, if self.keyed_by.is_some() { KEY_HOLD } else { LOOP_HOLD }));
@@ -1462,6 +1498,7 @@ impl Inner {
                 self.self_send.clear();
                 self.unknown = STARTS_TX.iter().copied().collect();
                 self.row_asks.clear();
+                self.row_values.clear();
                 self.ask_rows(now);
                 if self.access == CONTROL {
                     self.replies_off(now);
@@ -1606,6 +1643,8 @@ impl Hub {
                 update_at: None,
                 excused: Vec::new(),
                 rows_moved: Vec::new(),
+                set_at: None,
+                row_values: HashMap::new(),
                 send: REMOTE_MAY_SEND,
                 stopped_by: None,
                 listens: BTreeMap::new(),

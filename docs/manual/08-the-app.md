@@ -49,6 +49,7 @@ The radio's screen, larger, with its keys around it.
 - The status line has Mode, VFO, Filter, NR, NB, PA and the battery. Mode, VFO, Filter and PA open a small popup; NR and NB open the DSP section.
 - Tune the frequency digit by digit: pick a digit, then use the wheel, a drag or the arrow keys. Typing a number opens the frequency box (7.074 is MHz, 7074 is kHz). A/B, A=B, Split, RIT and XIT are there too.
 - The S-meter shows S units and dBm, and forward power and SWR while keyed. A click or tap on the spectrum tunes. <!-- TX -->
+- The spectrum and waterfall: drag sideways to tune. Two fingers, the mouse wheel or the + and - keys zoom, from 48 kHz wide down to 3; 0 goes back to how it started. Tuning needs control, zooming doesn't. Over the USB cable the picture is fine enough to show a voice's separate harmonics. Over Bluetooth, with older firmware, on a device linked to a radio at home and while the radio transmits it is coarser. When a few thousandths of a second are lost on the way, the app fills them from what came before and after. <!-- TX -->
 - Receive: Volume, RF gain, Squelch and Preamp (B holds RF gain to 48), then DSP and Scan. Changing anything needs control.
 - Listen plays the radio's receive audio on your computer.
 - Tune and Stop in the tuner section do what holding TUNE on the radio does, so Tune transmits unless a stored match fits. <!-- TX -->
@@ -57,7 +58,7 @@ The radio's screen, larger, with its keys around it.
 
 The keys are drawn around the screen (under 40 rem it is its own view, Operate › Front panel). A key drawn dashed has no command on the link yet and says why. The number keys, MODE, BAND, RF, BW, AF, PA, MENU, the arrows and the knob act. Keys that open something only the radio's screen shows do so there. The app sends a short press only for keys 1 to 4 and PA, so A-CALL and TX lock aren't reachable from them. PTT here is the same as Hold to transmit. Turn the knob by dragging its ring or cap, with the wheel or with the arrow keys. <!-- TX -->
 
-<!-- source: web/README.md, web/face.js -->
+<!-- source: web/README.md, web/face.js, web/zoom.js, web/iq.js -->
 
 ## Menu and pages
 
@@ -109,11 +110,11 @@ The desktop app can share its radio with your other devices, on the same network
 2. Pair at home, with both devices on the same Wi-Fi or cable network. Press "Add a device". On the other device, open Connection, My radio at home, type the address shown at home and the 8 digits, give it a name and press Pair. The code works once, for 5 minutes, and dies after three wrong tries. Somebody else on the network can use up those tries, so a code can die though you typed it right: show a new one.
 3. A new device can listen: frequency, meters, waterfall, received text, channels and the sound. Tick "May tune" to let it change the frequency, mode, filter, volume and squelch.
 
-Pairing works on the home network only, and no setting changes that. A device that comes over a VPN or a private network between your devices, from another network behind your router, or from the internet is refused, even with the right code, and the code stays good. The device says why. Where only the computer at home can tell, the app there says that one asked.
+Pairing works on the home network only, and no setting changes that. A device that comes over a VPN or a private network between your devices, from another network behind your router, or from the internet is refused, even with the right code, and the code stays good. The device says why. Where only the computer at home can tell, the app there says that one asked. It also says when connections by no device of yours hold the places for new ones; those that come from outside your home network share a few places of their own, so pairing at home still works beside them. If very many come at once, a new device may be turned away: press Pair again.
 
 One way in from outside looks like home: a VPN that ends in your router, or a box or a program on another computer at home that passes a line on, when what comes through has an address of your home network. The code is the only guard there. Press "Add a device" only when you are about to pair, and "Put the code away" if you don't.
 
-Two devices on one phone's hotspot count as together, but the one that makes the hotspot can't be one of the two. A computer that reaches its network through a virtual switch or a network bridge, as computers with virtual machines do, is refused too: use a plain Wi-Fi or cable connection for the pairing.
+Two devices on one phone's hotspot count as together, but the one that makes the hotspot can't be one of the two. A computer that reaches its network through a virtual switch or a network bridge, as computers with virtual machines do, is refused too: use a plain Wi-Fi or cable connection for the pairing. When the computer at home has none, its app says so in place of the address and the code.
 
 Once paired, the device can connect over your private network too. If the computer at home has another address there, type the radio's name and the new address under My radio at home on the device, leave the code empty and press Pair.
 

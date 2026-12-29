@@ -187,7 +187,7 @@ pub(crate) fn after_knock(e: String) -> Fault {
 /// It broke off before it had shown who it is.
 const STRANGER: &str = "The computer that answers at that address refuses the connection and doesn't show that it is yours. Is the address right?";
 /// Said by the computer with the right pin alone.
-pub(crate) const UNKNOWN: &str = "The computer at home doesn't know this device, or has removed it. Pair it with a new code.";
+pub(crate) const UNKNOWN: &str = "The computer at home doesn't know this device, or has removed it. Pair it at home, with a new code.";
 
 /// The home end's last word (`remote::Answer::why`).
 pub fn last_word(why: &str) -> Fault {
