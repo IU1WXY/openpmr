@@ -1,4 +1,4 @@
-/* My radio at home (app/src/road.rs), in Connection: this device is paired once with the app on the computer at home, by
+/* My radio at home (app/link/src/road.rs), in Connection: this device is paired once with the app on the computer at home, by
  * its address and the code it shows, and is known by a name from then on. Connect goes there over an encrypted line. What
  * may be done from here is decided at home: listening and tuning. Only in the app: a browser can't open the line.
  */

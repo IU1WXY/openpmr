@@ -106,7 +106,7 @@ test('a pairing says what is missing before anything is sent', () => {
 test('each row that sends by itself has its words at both ends, by the settings table\'s own name', () => {
   const { AT_HOME } = require('../link.js'), { ROWS } = require('../remote-ui.js'), fs = require('node:fs'), path = require('node:path');
   const read = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
-  const ids = /STARTS_TX: &\[u16\] = &\[([\d, ]+)\]/.exec(read('../app/src/hub.rs'))[1].split(', ').map(Number);
+  const ids = /STARTS_TX: &\[u16\] = &\[([\d, ]+)\]/.exec(read('../app/link/src/hub.rs'))[1].split(', ').map(Number);
   assert.equal(ids.length, 5);
   assert.deepEqual(Object.keys(ROWS).map(Number).sort(), [...ids].sort());
   assert.deepEqual(Object.keys(AT_HOME).map(Number), [0xE4, 0xE5, 0xE6, ...ids.map((_, i) => 0xE8 + i)]);

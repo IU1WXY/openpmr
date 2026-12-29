@@ -443,7 +443,7 @@ fn every_type_is_refused_but_the_list() {
     assert!(!REMOTE_MAY_SEND, "sending from a paired device is the owner's word to give (docs/reports/remote-link.md)");
     const LISTENS: &[&str] = &["HELLO", "BYE", "PING", "PONG", "STATE_GET", "MEM_GET", "CHAN_INFO_GET", "CHAN_READ", "SUBSCRIBE", "SET_GET", "CONTROL", "PTT"]; // PTT off alone: the test after this one
     const TUNES: &[&str] = &["STATE_SET", "SET_VALUE"];
-    let js = include_str!("../../web/oproto.js");
+    let js = include_str!("../../../web/oproto.js");
     let body = js.split("const T = {").nth(1).and_then(|s| s.split("};").next()).expect("oproto.js T");
     let mut names: HashMap<u8, String> = HashMap::new();
     for l in body.lines() {
@@ -500,7 +500,7 @@ fn of_ptt_only_off_goes_through() {
 /// The two rows are Volume and FM squelch in the settings table, and no other row is taken, by value, step or text.
 #[test]
 fn only_the_volume_and_the_squelch_are_set() {
-    let table = include_str!("../../web/settings-table.js");
+    let table = include_str!("../../../web/settings-table.js");
     let mut rows = 0;
     for l in table.lines().map(str::trim).filter(|l| l.starts_with('[')) {
         let f: Vec<&str> = l[1..].splitn(6, ',').collect();

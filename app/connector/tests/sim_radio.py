@@ -56,6 +56,7 @@ class Radio:
         self.buf, self.hz, self.mode, self.width = b"", 7_074_000, 1, 2700
         self.streams, self.due, self.control, self.keyed, self.hand, self.last_ptt, self.heard = {}, {}, 0, False, False, 0.0, 0.0
         self.open, self.silent, self.seq, self.row = False, False, 0, 0
+        self.gone = False                       # the cable is out
         self.deaf = False                       # a key held down on the radio itself: no link's PTT off ends it
         # its receive sound: what it hears, over and over; the frame it is at, the frames made, when the last one was
         self.pcm, self.at, self.made, self.made_at = beeps(), 0, 0, time.monotonic()
@@ -198,9 +199,11 @@ class Radio:
             self.key(self.hand)
         if word == "quiet":
             self.silent = rest == "1"
+        if word == "pull":
+            self.gone = True
 
     def run(self, orders=None):
-        while True:
+        while not self.gone:
             ready = select.select([self.master] + ([orders] if orders else []), [], [], 0.02)[0]
             if self.master in ready:
                 try:
@@ -213,6 +216,8 @@ class Radio:
                     return
                 self.order(line)
             self.tick()
+        os.close(self.master)
+        os.close(self.slave)
 
 
 if __name__ == "__main__":

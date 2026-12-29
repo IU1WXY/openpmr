@@ -1,17 +1,12 @@
-// OpenPMR in its own window: the page in web/, built in, and the radio's link in a hub (hub.rs) that link.js's
+// OpenPMR in its own window: the page in web/, built in, and the radio's link in a hub (link/src/hub.rs) that link.js's
 // NativeTransport and the rigctld server use. One instance only, so two windows never fight over the radio's port.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod commands;
-mod hub;
-mod remote;
-mod rigctld;
-mod road;
-mod serial;
-mod sound;
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 mod stick;
 
+use openpmr_link::{hub, remote, rigctld, road, serial};
 use tauri::Manager;
 
 /// A file of the firmware built into the app (`firmware/` beside the page), from the app's embedded files. The page

@@ -7,14 +7,8 @@
 // frame, and the radio does so by itself when this program is killed. With --listen-only the program is held to the
 // list for paired devices (hub::remote_rule), and over the line the computer at home holds it to the same one.
 #![cfg_attr(windows, windows_subsystem = "windows")]
-#![allow(dead_code)] // it shares its files with the app, and uses less of them
 
-mod hub;
-mod remote;
-mod rigctld;
-mod road;
-mod serial;
-mod sound;
+use openpmr_link::{hub, remote, rigctld, road, serial, sound};
 
 use hub::{t, Decoder, Delivery, Frame, Hub, Level, Role, CONTROL, ERR_BUSY, ERR_LINK_REFUSED, ERR_LISTEN_ONLY, REASON_OTHER, REASON_TAKEN_BACK, STREAM_AUDIO};
 use road::{later, never, Fault};

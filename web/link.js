@@ -55,8 +55,8 @@
     return type === T.TEXT_SEND && f.flags === O.TS.CLEAR && !f.text ? TEXT_IDS[f.target] : null;
   }
 
-  // Why the app at home changes nothing for a paired device now: ERROR 7's detail (app/src/hub.rs why), 0xE8 to 0xEC the rows
-  // of STARTS_TX in their order. app/src/connector.rs says the same.
+  // Why the app at home changes nothing for a paired device now: ERROR 7's detail (app/link/src/hub.rs why), 0xE8 to 0xEC the rows
+  // of STARTS_TX in their order. app/connector/src/main.rs says the same.
   const row = name => name + ' is on at home. Turn it off there to tune from here.';
   const AT_HOME = {
     0xE4: "The computer at home doesn't know yet whether the radio is set to send by itself. Try again in a few seconds.",
@@ -384,7 +384,7 @@
     pttOn() { return this.connected && this.has(O.Cap.PTT) && this.keep.press(this.now()); }
     pttOff() { return this.keep.release(); }
     // Another program's stop: PTT off goes out even with no key-up held here, as VOX may be what it means to stop.
-    // Over the line to a radio at home a stop is the one thing about sending that goes through (app/src/hub.rs remote_rule).
+    // Over the line to a radio at home a stop is the one thing about sending that goes through (app/link/src/hub.rs remote_rule).
     pttStop() { return this.pttOff() || (this.connected && (this.has(O.Cap.PTT) || !!this.t.far) && this.send(T.PTT, { on: 0 }) >= 0); }
     // The stops any link may send for what this page didn't start: PTT off ends an APRS frame, VOX's TX and a tune; the
     // text clears end any link's text, the CW beacon and A-CALL's run (3 is RTTY too). Never a key-up. True when one went.
@@ -488,7 +488,7 @@
     }
   }
 
-  // The OpenPMR app's own serial bridge (app/src/serial.rs), used in place of Web Serial when the page runs in the app.
+  // The OpenPMR app's own serial bridge (app/link/src/serial.rs), used in place of Web Serial when the page runs in the app.
   // The bridge finds the radio by its USB ids (no chooser unless there are two) and opens the port with DTR on and RTS
   // off before it answers, so before the first write. `bridge` is Tauri's core (invoke, Channel), or a fake in tests.
   const radioError = msg => Object.assign(new Error(msg), { name: 'NotFoundError' });
@@ -509,9 +509,9 @@
     constructor(port, baudRate, bridge) {
       this.port = port; this.baudRate = baudRate || 115200; this.bridge = bridge || NativeTransport.bridge();
       this.info = { usbVendorId: port.vid, usbProductId: port.pid };
-      this.far = !!port.home;   // over the line to the app at home (app/src/road.rs), which decides what may be done from here
+      this.far = !!port.home;   // over the line to the app at home (app/link/src/road.rs), which decides what may be done from here
       this.label = this.far ? 'radio at home (' + port.home + ')' : 'USB serial, ' + port.path;
-      this.hubPings = true; // the app's hub (app/src/hub.rs) owns the port and keeps the session open
+      this.hubPings = true; // the app's hub (app/link/src/hub.rs) owns the port and keeps the session open
     }
     async open() {
       const b = this.bridge, data = new b.Channel(), events = new b.Channel();

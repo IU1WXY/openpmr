@@ -3,8 +3,9 @@
 
     python3 run.py CONNECTOR HOME-TEST [--check CHECK.PY] [--only WORD] [--net] [--ears WORK]
 
-CONNECTOR is the built program. HOME-TEST is the app's test program (app/target/debug/deps/openpmr-*), whose ignored test
-`road::tests::home_end` plays the computer at home. CHECK.PY is tools/radio-connector/check.py. The line goes over Road, a
+CONNECTOR is the built program: `cargo build -p openpmr-connector` in app/. HOME-TEST is the link's test program, which
+`cargo test -p openpmr-link --no-run` builds and names (app/target/debug/deps/openpmr_link-*); its ignored test
+`road::tests::home_end` plays the computer at home. Neither needs Tauri or a web view. CHECK.PY is tools/radio-connector/check.py. The line goes over Road, a
 pretended bad line with a delay that can stall and break. --net adds the sound over a line that really loses packets
 (netem): run it as root of networks of its own, `unshare -rn sh -c "ip link set lo up && python3 run.py ... --net"`. --ears is a
 folder ears.py built its decoders in: FT8 recordings are then read from the far sound. Ends with the counts; 0 when nothing failed.
@@ -348,6 +349,94 @@ def line_breaks(a):
         time.sleep(3)
         r.ok(not r.radio.streams.get(2, (0, 0))[0], "the far end killed: the home end lets go of its streams")
         r.ok(r.road.came == came, "and nothing connects any more")
+
+
+class Pings:
+    """A ping every 0.2 s, as Dashboard asks whether the connector still lives, and how long each answer took."""
+
+    def __init__(self, c):
+        self.c, self.asked, self.on = c, [], True
+        self.t = threading.Thread(target=self.go, daemon=True)
+        self.t.start()
+
+    def go(self):
+        while self.on:
+            t = time.monotonic()                # before the number: an answer can't be older than its question
+            self.asked.append((t, self.c.later(type="ping")))
+            time.sleep(0.2)
+
+    def end(self):
+        """How many, and the longest wait for an answer; one that never came counts as 99 s."""
+        self.on = False
+        self.t.join()
+        self.c.wait(lambda m: m.get("id") == self.asked[-1][1], 12)
+        with self.c.cond:
+            came = {m["id"]: at for at, m in self.c.got if m.get("id") and m["type"] == "done"}
+        return len(self.asked), max(came.get(n, t + 99) - t for t, n in self.asked)
+
+
+def after_a_break(r, c, t0, what, why, seconds=25):
+    """What Dashboard is told when a radio that sends goes away: the first word is no radio and why, then a state that doesn't send."""
+    gone = c.radio(False, seconds, t0)
+    c.wait(lambda m: m["type"] == "state" and not m["sending"], 2, t0)
+    time.sleep(0.5)
+    with c.cond:
+        got = [m for at, m in c.got if at >= t0 and m["type"] in ("radio", "state")]
+    first = next((i for i, m in enumerate(got) if m["type"] == "radio"), len(got))
+    r.ok(bool(gone) and got[first] is gone and gone["name"] is None and gone["why"] in why, f"{what}: no radio, and why: {gone and gone['why']}")
+    states = [m for m in got[first:] if m["type"] == "state"]
+    r.ok(bool(states) and states[0]["sending"] is False and not any(m["sending"] for m in states), f"{what}: the first state after it says sending false, and none says true")
+
+
+# Dashboard ends a connector that leaves a ping without an answer for 10 s, or for 2 s while its last state says sending
+PING, PING_SENDING = 10, 2
+
+
+def limits(a):
+    with Row("Dashboard's limits: a line that breaks while the radio at home sends", a) as r:
+        c = r.paired()
+        r.radio.order("ptt 1")
+        r.ok(bool(c.wait(lambda m: m["type"] == "state" and m["sending"])), "someone at home sends")
+        pings = Pings(c)
+        r.road.stalled = True                   # nothing arrives and nothing closes: it goes on saying sending until it knows
+        t0 = time.monotonic()
+        after_a_break(r, c, t0, "stalled", (BROKE,))
+        n, most = pings.end()
+        r.ok(most < PING_SENDING, f"{n} pings until then, the longest answer after {most * 1000:.0f} ms")
+        pings, tries = Pings(c), r.road.came
+        time.sleep(3 + 5 + 10 + 4)              # the first three pauses; each try gets no answer
+        tries, (n, most) = r.road.came - tries, pings.end()
+        r.ok(tries >= 1 and most < PING, f"{n} pings through {tries} tries that nobody answers, the longest after {most * 1000:.0f} ms")
+        r.road.stalled = False
+        r.road.cut()
+        t1 = time.monotonic()
+        r.ok(bool(c.radio(True, 45, t1)) and bool(c.wait(lambda m: m["type"] == "state" and m["sending"], 5, t1)), "back, and the radio at home sends still")
+        t0 = time.monotonic()
+        pings = Pings(c)
+        r.home.end()                            # the computer at home goes down: each try is refused at once
+        r.road.cut()
+        after_a_break(r, c, t0, "cut", (BROKE,))
+        time.sleep(3 + 5 + 2)
+        n, most = pings.end()
+        r.ok(most < PING_SENDING and c.p.poll() is None, f"{n} pings through tries that are refused, the longest after {most * 1000:.0f} ms")
+
+    with Row("Dashboard's limits: the cable pulled out while this screen sends", a, home=False) as r:
+        c = r.talk()
+        c.radio()
+        r.ok(c.ask(type="send", press=1, on=True)["type"] == "done" and c.state()["sending"], "it sends")
+        pings = Pings(c)
+        time.sleep(0.4)
+        c.say(type="send", press=1, on=True)
+        t0 = time.monotonic()
+        r.radio.order("pull")
+        after_a_break(r, c, t0, "pulled out", (CABLE_GONE,), 5)
+        for _ in range(12):                     # the finger is still down, and Dashboard says so
+            c.say(type="send", press=1, on=True)
+            time.sleep(0.25)
+        r.ok(c.state()["sending"] is False, "the finger still down changes nothing")
+        time.sleep(6)
+        n, most = pings.end()
+        r.ok(most < PING_SENDING and c.p.poll() is None, f"{n} pings, before and through the tries, the longest after {most * 1000:.0f} ms")
 
 
 def line_ends(a):
@@ -724,7 +813,7 @@ def checker(a):
             r.ok(p.returncode == 0, f"answer {p.returncode}: {(p.stdout.splitlines() or [p.stderr[-300:]])[-1]}")
 
 
-CASES = [line_works, line_breaks, line_ends, home_closes, codes, cable, sound, lossy, checker]
+CASES = [line_works, line_breaks, limits, line_ends, home_closes, codes, cable, sound, lossy, checker]
 if __name__ == "__main__":
     q = argparse.ArgumentParser()
     q.add_argument("connector")

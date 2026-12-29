@@ -1,5 +1,5 @@
 'use strict';
-// remote-ui.js: the switch, the code, the list and the line on every page, over a stub of the app's commands (app/src/remote.rs).
+// remote-ui.js: the switch, the code, the list and the line on every page, over a stub of the app's commands (app/link/src/remote.rs).
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');

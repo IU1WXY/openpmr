@@ -84,7 +84,7 @@ fn no_change_from_afar_while_a_schedule_or_replies_run() {
 #[test]
 fn after_a_key_up_at_home_the_device_waits_longer_than_the_next_one_takes() {
     // the radio's own: a mic, A-CALL or the voice keyer's loop, whose longest gap is in keyer.h
-    let gap = include_str!("../../firmware/keyer/keyer.h").lines().find_map(|l| l.strip_prefix("#define KEYER_LOOP_GAP_MS_MAX")).unwrap();
+    let gap = include_str!("../../../firmware/keyer/keyer.h").lines().find_map(|l| l.strip_prefix("#define KEYER_LOOP_GAP_MS_MAX")).unwrap();
     assert!(LOOP_HOLD > Duration::from_millis(gap.trim().trim_end_matches('u').parse().unwrap()));
     let d = Desk::new();
     d.dev(t::CONTROL, &[1]);
@@ -333,7 +333,7 @@ fn the_certificate_and_the_pairing_messages_name_nobody() {
 /// The connector's words for what is in the way at home are the page's, and there is one for each row of `STARTS_TX`.
 #[test]
 fn the_page_and_the_connector_say_the_same_about_what_is_in_the_way() {
-    let page = include_str!("../../web/link.js");
+    let page = include_str!("../../../web/link.js");
     let (rows, others): (Vec<u8>, _) = ((0..STARTS_TX.len()).map(|i| why::ROW + i as u8).collect(), [why::NOT_KNOWN, why::SENDING, why::UPDATING]);
     let mut seen = Vec::new();
     for d in rows.into_iter().chain(others) {

@@ -1,4 +1,4 @@
-/* "Let my other devices use this radio" (app/src/remote.rs): the switch, the pairing code and the list in This app, and
+/* "Let my other devices use this radio" (app/link/src/remote.rs): the switch, the pairing code and the list in This app, and
  * the line that says who is connected, on every page, with the one key that cuts them off. The app's server holds all of
  * it; the page only shows its state and passes presses on. Only in the app: a browser has no server.
  */
@@ -25,7 +25,7 @@
     if (!st.on) return 'Off. No other device can reach the radio.';
     return 'On, at ' + (st.address || "this computer's address") + ', port ' + st.port + '. Only the devices listed here get in.';
   }
-  // Why no device can tune now (app/src/hub.rs holds_off): a word, or the settings row in the way by its id. Nothing while
+  // Why no device can tune now (app/link/src/hub.rs holds_off): a word, or the settings row in the way by its id. Nothing while
   // no device may tune anyway.
   const HOLDS = { update: "the radio's firmware is being updated.", sending: 'the radio is sending, or a schedule or automatic replies run.',
     program: 'a program is connected, under Other programs.', unknown: "the radio hasn't said yet whether it is set to send by itself." };
