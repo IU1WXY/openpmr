@@ -1,6 +1,6 @@
 # Function record: what has really worked on a radio
 
-Every function a user of this radio has, and whether it has been seen to work on one. Written 29 Dec 2026 by reading the records; nothing was run for it. 141 functions: 42 worked, 24 worked in part, 17 ran but the result was never checked, 2 failed at their last check, 47 never tried, 9 not there to try.
+Every function a user of this radio has, and whether it has been seen to work on one. Written 29 Dec 2026 by reading the records; nothing was run for it. 141 functions: 42 worked, 24 worked in part, 17 ran but the result was never checked, 2 failed at their last check, 48 never tried, 8 not there to try.
 
 ## Not proven yet, worst first (weights 1 and 2)
 
@@ -24,13 +24,13 @@ Every function a user of this radio has, and whether it has been seen to work on
 18. VOX, compressor and mic gain, A-CALL: short key-ups.
 19. Frequency hopping between two radios.
 
-**In the stock, not in ours, and no decision found:** the PTT output on the ACC socket, squelch in every mode, GPS data passed to the computer, the call sign at start-up, and FT8 from a phone over Bluetooth.
+**In the stock, not in ours, decided on 29 Dec 2026:** squelch in every mode, GPS data passed to the computer and the call sign at start-up come in 1.1; FT8 from a phone comes with our own app on Android.
 
 ## How to read it
 
 - **Shown on a radio** counts only a radio: tests on a computer don't. "Ran, not checked" means it did something and nobody confirmed the result was right. "No record found" means the records were searched, not that it certainly never happened. Without a login named, it is the owner's radio.
 - **Matters**: 1, it isn't a radio without it; 2, the stock has it and people use it; 3, the rest.
-- **Records**: names such as `radio-check-5` are files in [reports](reports/). "Rota" is the round-the-clock receive run of 25 to 29 Dec, whose table is kept locally, as are the runs called local. "Test.13 notes" are the [release notes](public/).
+- **Records**: names such as `radio-check-5` are files in [reports](.). "Rota" is the round-the-clock receive run of 25 to 29 Dec, whose table is kept locally, as are the runs called local. "Test.13 notes" are the [release notes](public/).
 - A row changes when a run ends, in the same pull request as the run's report: the date, the image and what was read. An image named by date alone wasn't named in the record used.
 
 ## Receive
@@ -51,7 +51,7 @@ Every function a user of this radio has, and whether it has been seen to work on
 | RF gain, preamp A/B | built | **worked in part**: 23 Dec: levels moved with both, measured, on a radio at fault that day (local run rx-amp) | computer, listening only | 2 |
 | AGC speeds, IF gain | built | **never tried**: no record found | hands at the radio | 2 |
 | FM squelch | built | **worked**: 25 Dec, test.15 code: opened on steady signals, shut on noise (release notes) | computer, listening only | 2 |
-| Squelch in every mode (stock EX_SQL) | not there | not there to try: no decision found; the manual says "None" | - | 2 |
+| Squelch in every mode (stock EX_SQL) | not there | not there to try: planned for 1.1 (decided 29 Dec) | - | 2 |
 | CTCSS on receive | built | **never tried**: no record found | dummy load or another antenna | 2 |
 | NFM and WFM | built | **worked in part**: both set and read back (radio-check-14); not compared by ear | computer, listening only | 2 |
 | Noise reduction | built | **failed**: 1 Dec: did nothing. Mended (dsp-fix); switched by CAT 10 Dec, not listened to since | hands, nothing sent | 2 |
@@ -83,7 +83,7 @@ Every function a user of this radio has, and whether it has been seen to work on
 | Hand microphone keys | built | **never tried**: no record found; its PTT is a line of its own | hands, nothing sent | 2 |
 | USB keyboard | built | **never tried**: manual chapter 3 says none has been tried | hands, nothing sent | 2 |
 | USB encoder wheel | part of it | **never tried**: whether ours reads one is not known; no record found | hands, nothing sent | 3 |
-| Call sign at start-up (stock ABOUT) | not there | not there to try: none found in the code; no decision found | - | 3 |
+| Call sign at start-up (stock ABOUT) | not there | not there to try: planned for 1.1 (decided 29 Dec) | - | 3 |
 | Start-up, restart, power key off and on | built | **worked in part**: many restarts by the computer; POWER off and on by hand clears a fault (known issue 26) | hands, nothing sent | 1 |
 | Settings and channels kept | built | **worked**: 24 Dec, test.14: 209 settings and 35 channels over two restarts; 26 Dec, test.16: 215 and 177. After POWER off by hand: no record found | hands, nothing sent | 1 |
 | Fan by temperature | built | **never tried**: no record found of it switching; a noisy start-up fan was mended 5 Dec | hands at the radio | 2 |
@@ -130,7 +130,7 @@ Every function a user of this radio has, and whether it has been seen to work on
 | Auto tune on SWR, saved matches | built | **never tried**: test.13 and .14 notes: never | hands at the radio | 2 |
 | Carrier for an outside tuner | built | **worked**: 24 and 25 Dec on 40, 20 and 17 m: the tuner matched during it | short key-up | 3 |
 | SWR sweep | built | **failed**: 29 Dec, first run: flat curves, the frequency very likely stayed put. Being mended | short key-up | 2 |
-| PTT output on the ACC socket | not there | not there to try: the stock keys an amplifier by it; manual chapter 11 says ours doesn't; no decision found | - | 2 |
+| PTT output on the ACC socket | probably | **never tried**: the stock drives no pin of its own for it, and ours drives every pin the stock moves on transmit (`stock-cmp-a.md`). A meter on the socket settles it | dummy load or another antenna | 2 |
 
 ## Protections
 
@@ -187,7 +187,7 @@ Every function a user of this radio has, and whether it has been seen to work on
 | RS232 port | built | **never tried**: manual chapter 11: not yet seen | hands at the radio | 2 |
 | Bluetooth: control | built | **never tried**: no record found | hands, a phone | 2 |
 | Bluetooth: music (MUSIC tile) | built | **never tried**: no record found | hands, a phone | 2 |
-| Bluetooth: FT8 from a phone | not there | not there to try: manual chapter 7 says it isn't built; no decision names it (audio over Bluetooth is "planned" in coverage) | - | 2 |
+| Bluetooth: FT8 from a phone | not there | not there to try: comes with our own app on Android, after 1.0 (decided 29 Dec) | - | 2 |
 | Network socket, remote through the maker's site | not there | not there to try: later: release-1-roadmap leaves the LAN out of the first beta | - | 2 |
 | App: connect, control, settings | built | **worked**: 6 Dec, by the owner on Linux; the link under it used by scripts since 10 Dec | computer, listening only | 1 |
 | App: other pages (channels, log, spots, pictures, new layout) | built | **never tried**: manual chapter 10: no radio test on record | hands, nothing sent | 3 |
@@ -213,7 +213,7 @@ Every function a user of this radio has, and whether it has been seen to work on
 |---|---|---|---|---|
 | GPS fix and time | built | **worked**: 10 Dec: 9 satellites, clocked FT8; 22 Dec: 6. The GPS screen: no record found | hands, nothing sent | 2 |
 | Compass | built | **ran, not checked**: 11 Dec: the sensor answers; no reading taken (radio-check-15) | hands, nothing sent | 3 |
-| GPS data passed to the computer (stock GPS_TRANS) | not there | not there to try: no decision found; the manual says "None" | - | 3 |
+| GPS data passed to the computer (stock GPS_TRANS) | not there | not there to try: planned for 1.1 (decided 29 Dec) | - | 3 |
 | Satellite passes and Doppler | built | **never tried**: no record found | computer, listening only | 3 |
 | Frequency hopping | built | **ran, not checked**: 10 Dec: starts and stops with a made-up key (radio-check-5); never between two radios | two radios | 2 |
 | Encryption | built | **never tried**: a made-up key stored and cleared 10 Dec; nothing sealed or opened on a radio. The stock only stores the setting | two radios | 3 |
