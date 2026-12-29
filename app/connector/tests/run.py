@@ -1026,6 +1026,7 @@ def by_itself(a):
             r.ok(got["type"] == "done" and r.radio.keyed and ptts() == (b"\0\1" if ended else b"\1"),
                  f"press {n} sends ({got.get('why', got['type'])}), {'a PTT off before it' if ended else 'and no PTT off before it'}: {ptts().hex()}")
             ended = how != "let go"
+            r.radio.log.clear()
             if ended:
                 if how:
                     r.radio.order(how)
