@@ -27,7 +27,7 @@ static int cal_ok = 1;
 static int32_t cal;
 int Pmr171EepromCal_BkCal(int32_t *c) { if (!cal_ok) return -1; *c = cal; return 0; }
 /* txc-fm-digi-3: the band index is 20 + the dial in MHz / 100; the level of each band is in fm_lvl[], -1 not held */
-static uint8_t plan_v = EEPROMCAL_PLAN_ALL, pwr_step = 5;
+static uint8_t plan_v = EEPROMCAL_PLAN_ALL, pwr_step = 5;      /* the V/UHF tests pick a region: 70 cm asks for one */
 static int fm_lvl[256];
 uint8_t Pmr171EepromCal_Plan(void) { return plan_v; }
 uint8_t Pmr171EepromCal_BandIndex(uint32_t hz) { return (uint8_t)(20u + hz / 100000000u); }
@@ -80,6 +80,8 @@ static int pins_low, pins_low_at;     /* vu-join: PB1 and PA9 put low by the unk
 void Pmr171TxSwitch_PinsLow(void) { if (!pins_low++) pins_low_at = (int)delays; }
 static float least_w;       /* vu-join: the band's least watts */
 float Pmr171TxSwitch_VuLeastW(uint32_t hz) { return hz >= 118000000u ? least_w : 0.0f; }
+static int rested = 1;      /* vu-70fm-rest: the meter's own rest read on the band */
+int Pmr171Meters_VuRested(uint32_t hz) { (void)hz; return rested; }
 static int sw_vu;   /* vu-drive: the switch keyed V/UHF (its confirm switch on) */
 int Pmr171TxSwitch_VuKeyed(uint32_t hz) { return sw_vu && hz >= 118000000u; }
 int Pmr171TxSwitch_VuPath(uint32_t hz) { return hz >= 118000000u; }
@@ -684,6 +686,7 @@ static void t_vu2m(void)
  * other cause its own refusal, 70, 80, 81.  Ready (test_vu70g, test_vu70g2 with 2 m too): narrow FM the same, the rest by the IF path */
 static void t_vu70(void)
 {
+    plan_v = EEPROMCAL_PLAN_ITU2;
     static const uint8_t mode[6] = { DEMOD_FM, DEMOD_CW, DEMOD_USB, DEMOD_LSB, DEMOD_AM, DEMOD_DIGI };
     static const uint32_t at[7] = { 430010000u, 431999990u, VU70_HZ_CHIP, 432010000u, 440000000u, 446000000u, 449990000u };
     const uint8_t step = pwr_step;
@@ -901,6 +904,7 @@ static void t_vu70(void)
 /* vu-watts: 2 m and 70 cm in watts: the stops, what a figure gives, and what the drive rules aim at for one */
 static void t_vuwatts(void)
 {
+    plan_v = EEPROMCAL_PLAN_ITU2;
     const uint8_t mode = ts.dmod_mode, step = pwr_step, a = var_a, b = var_b;
     var_a = 2, var_b = 6, ts.dmod_mode = DEMOD_FM, ts.flags2 = 0, ts.tx_audio_source = TX_AUDIO_MIC;
     least_w = 0.0f;
@@ -997,6 +1001,18 @@ static void t_vuwatts(void)
             watt_lim = lims[k].lim, vu_dw_set = by ? 0u : watt_lim ? watt_lim * 10u : 35u;
             const uint8_t no = Pmr171TxCarrier_VuNo(lims[k].hz);
             CHECK(no == (lims[k].says ? TXR_VU_WATT : TXR_NONE) && (!lims[k].says || strcmp(txr_text(TXR_VU_WATT), lims[k].says) == 0), "limit %u at %u: %u, %s", watt_lim, (unsigned)lims[k].hz, no, txr_text(TXR_VU_WATT));
+            /* vu-70fm-rest: the limit is the user's, so it is said first; then a region, then the rest, on V/UHF alone */
+            if (lims[k].says == NULL) {
+                const int vu = lims[k].hz > 300000000u, by_if = lims[k].hz < VU70_HZ_CHIP;
+                rested = 0;
+                CHECK(Pmr171TxCarrier_VuNo(lims[k].hz) == (vu ? TXR_VU_REST : TXR_NONE), "no rest read at %u: %u", (unsigned)lims[k].hz, Pmr171TxCarrier_VuNo(lims[k].hz));
+                plan_v = EEPROMCAL_PLAN_ALL;
+                CHECK(Pmr171TxCarrier_VuNo(lims[k].hz) == (!vu ? TXR_NONE : by_if ? TXR_VU_REST : TXR_NO_REGION), "nor a region picked at %u: %u", (unsigned)lims[k].hz, Pmr171TxCarrier_VuNo(lims[k].hz));
+                const float open = least_w;
+                least_w = 0.0f;
+                CHECK(Pmr171TxCarrier_VuNo(lims[k].hz) == TXR_NONE, "a shut band asks for neither at %u", (unsigned)lims[k].hz);
+                least_w = open, rested = 1, plan_v = EEPROMCAL_PLAN_ITU2;
+            }
             CHECK(Pmr171TxCarrier_VuUnder(lims[k].hz) == (lims[k].says != NULL) && Pmr171TxCarrier_VuHeld(lims[k].hz) == 0, "and to the words");
             if (watt_lim != 0u && !by && lims[k].hz > 300000000u)
                 CHECK(vu_target_at(lims[k].hz) <= (float)watt_lim, "%u W: aims at %f", watt_lim, (double)vu_target_at(lims[k].hz));
