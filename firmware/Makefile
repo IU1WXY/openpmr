@@ -2850,3 +2850,19 @@ run-fftwin: $(FFTW_T)
 build/test_fftwin: test/test_fftwin.c test/glue_cut.awk $(UISPEC_SRC) | build
 	awk -f test/glue_cut.awk -v re='^static void UiSpectrum_FFTWindowFunction[(]' $(UISPEC_SRC) > build/fftwin_fn.c
 	$(CC) $(CFLAGS) -DFFTWIN='"$(abspath build/fftwin_fn.c)"' test/test_fftwin.c -o $@ -lm
+
+# swr-rest: PMR171_SWR_REST at 1 beside the same meters at 0 (every other name of that object made local), and the meters' own tests at 1
+SWRR_T = build/test_swr_rest build/test_meters_rest $(if $(MTRG_T),build/test_meters_glue_rest)
+test: run-swrrest
+.PHONY: run-swrrest
+run-swrrest: $(SWRR_T)
+	@for t in $(SWRR_T); do timeout 300 ./$$t || exit 1; done
+build/swr_rest_was.o: test/swr_rest_was.c test/swr_rest_was.h $(MTR) meters/meters.h meters/vu_bench.h | build
+	$(CC) $(CFLAGS) -c test/swr_rest_was.c -o build/swr_rest_was_all.o
+	objcopy -G was_power -G was_init -G was_key -G was_feed -G was_now build/swr_rest_was_all.o $@
+build/test_swr_rest: test/test_swr_rest.c build/swr_rest_was.o $(MTR) meters/meters.h meters/vu_bench.h $(TXPR) txprotect/txprotect.h tuner/tuner.c tuner/tuner.h | build
+	$(CC) $(CFLAGS) -DPMR171_SWR_REST=1 -Ituner test/test_swr_rest.c build/swr_rest_was.o $(MTR) $(TXPR) tuner/tuner.c -o $@ -lm
+build/test_meters_rest: $(MTR) meters/meters.h meters/vu_bench.h test/test_meters.c | build
+	$(CC) $(CFLAGS) -DPMR171_SWR_REST=1 $(MTR) test/test_meters.c -o $@ -lm
+build/test_meters_glue_rest: build/test_meters_glue
+	$(CC) $(CFLAGS) $(VU_WAS) -DPMR171_SWR_REST=1 -Itest/mtrglue_stub -I$(dir $(MTRG_SRC)) -Ituner -DMTRG_SRC='"$(abspath build/mtrg_src.c)"' -DTXPRG_SRC='"$(abspath build/txprg_src.c)"' -Iwattset test/test_meters_glue.c $(MTR) $(TXPR) $(RXV) -o $@ -lm
