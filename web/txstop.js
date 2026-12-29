@@ -37,7 +37,7 @@
       this.held = new Set(); this.radioKeyed = false;   // TAIL ends that wait for the radio to unkey
       this.link = null;   // () => the page's session (link.js), for the starts not known to have ended
       this.early = new Set();   // stops sent for a start the radio had not answered: not on yet, still to be confirmed
-      this.timer = opts && 'timer' in opts ? opts.timer : typeof setTimeout === 'function' ? setTimeout : null;
+      this.timer = opts && 'timer' in opts ? opts.timer : typeof setTimeout === 'function' ? (fn, ms) => setTimeout(fn, ms) : null;   // called as the page's own: a browser refuses it as the hub's
     }
     // a sender hands over its stop once: fn() ends its send (sends the radio's stop, clears its queue)
     source(id, fn) { if (!(id in NAMES) || NO_STOP.has(id)) throw new Error('no such source: ' + id); this.stops.set(id, fn); return this; }
@@ -217,6 +217,8 @@
     doc.addEventListener('keydown', e => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key === 'Escape') { act.stop(); return; }
+      // a held Enter presses a key, or sends a form's line, once: else JS8's CQ or a CW preset goes out again and again
+      if (e.repeat && e.key === 'Enter' && e.target && (e.target.tagName === 'BUTTON' || e.target.tagName === 'INPUT')) { e.preventDefault(); e.stopPropagation(); return; }
       if (buttons.has(e.target) && (e.key === ' ' || e.key === 'Enter')) {
         e.preventDefault(); e.stopPropagation();
         if (!e.repeat) act.stopFirst();

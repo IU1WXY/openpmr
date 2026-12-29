@@ -367,3 +367,20 @@ test('a transport that throws in the one stop skips none of the stops after it',
     assert.deepEqual([r.failed, r.cannot], [[], []], bad);
   }
 });
+
+test('a held Enter presses any key once, and sends a form once; a text box keeps its own', () => {
+  const T = require('../txstop.js'); let down = null;
+  T.keys({ addEventListener: (n, f) => { if (n === 'keydown') down = f; } }, {}, { stop() {}, stopFirst() {} });
+  const press = (tagName, repeat, key) => { let used = 0; down({ key: key || 'Enter', repeat, target: { tagName }, preventDefault() { used++; }, stopPropagation() {} }); return used; };
+  assert.deepEqual([press('BUTTON', false), press('BUTTON', true), press('INPUT', false), press('INPUT', true)], [0, 1, 0, 1]);
+  assert.deepEqual([press('TEXTAREA', true), press('BUTTON', true, 'ArrowUp')], [0, 0]);
+});
+
+test('the stop sets its 3 s look the way a browser allows: setTimeout is the page\'s, never the hub\'s', () => {
+  const T = require('../txstop.js'), real = globalThis.setTimeout, set = [];
+  globalThis.setTimeout = function (fn, ms) { 'use strict'; if (this !== undefined && this !== globalThis) throw new TypeError('Illegal invocation'); set.push(ms); };
+  try {
+    const hub = new T.Hub(); hub.source('ft8', () => true); hub.report('ft8', true);
+    assert.deepEqual(hub.stop().sent, ['ft8']); assert.deepEqual(set, [T.CONFIRM_MS]);
+  } finally { globalThis.setTimeout = real; }
+});
