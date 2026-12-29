@@ -236,9 +236,13 @@ Set Settings › Radio › Hold TUNE to "Outside tuner" and switch the radio's o
 
 With some outside tuners a band they haven't matched yet takes two key-ups, since the radio's SWR trip can end the first one while the tuner is still looking. Key again. <!-- TX -->
 
+## Changing frequency while transmitting
+
+Each change of frequency while you transmit takes the radio off the air for about 0.2 seconds, as on the stock firmware. <!-- TX -->
+
 ## The SWR sweep's power
 
-The sweep starts at the lowest step and goes up only as far as it needs to read an SWR, never past your own power or the CW step. The start says what it may use, and the top line shows the step. Above the lowest step the SWR trip is at 10:1, and an SWR over 10 ends the sweep. It doesn't start with split on ("TX off: turn split off to sweep") or while a tune runs. The bottom line says why it ended. <!-- TX -->
+Open VSWR and press MENU: the radio sweeps the band you are on and draws the curve point by point, 25 points in about 7 seconds. MENU again stops it. You don't have to set anything first: it uses its own power, about 5 W at most, whatever power you have set, and yours comes back after. It starts at the lowest step and goes up at the first point only until it can read an SWR. Watt protection and a hot PA still hold it lower. The start says what it may use, and the top line shows the step. If the SWR is the same from one end of the band to the other, the screen says "SWR doesn't change: curve not trusted" and draws no curve. A 100 ohm resistor or a very lossy cable can do that too. Above the lowest step the SWR trip is at 10:1, and an SWR over 10 ends the sweep. It doesn't start with split on ("TX off: turn split off to sweep") or while a tune runs. The bottom line says why it ended. <!-- TX -->
 
 ## When transmit is off
 
