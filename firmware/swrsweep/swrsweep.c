@@ -19,6 +19,7 @@ void sws_cfg_default(sws_cfg_t *c, uint32_t lo_hz, uint32_t hi_hz)
     c->live = 0;
     c->rise_max = 0;
     c->rest_w = 0.0f;
+    c->pass_ms = SWS_PASS_MS;
 }
 
 static uint32_t point_hz(const sws_cfg_t *c, uint16_t i)
@@ -137,7 +138,7 @@ float sws_least_w(float rest_w)
 
 uint16_t sws_swr_x100(float fwd_w, float rev_w, float least_w)
 {
-    if (!(fwd_w >= least_w)) return SWS_UNREAD;   /* NaN too */
+    if (!(fwd_w >= least_w)) return fwd_w < least_w && rev_w >= least_w ? SWS_SWR_INF : SWS_UNREAD;   /* NaN: unread */
     if (!(rev_w > 0.0f)) rev_w = 0.0f;
     const float rho = sqrtf(rev_w / fwd_w);
     if (rho >= 1.0f) return SWS_SWR_INF;
@@ -289,6 +290,7 @@ void sws_tick(sws_t *s, const sws_in_t *in, sws_out_t *o)
     {
         const uint32_t short_s = txpr_tot_short_s(in->tot_s);   /* tx-timer-long: never over 60 s */
         if (s->keyed_ms >= (short_s ? short_s : SWS_KEY_CAP_S) * 1000u) { stop(s, SWS_STOP_TOT, o); return; }
+        if (!s->cfg.live && s->keyed_ms >= s->cfg.pass_ms) { stop(s, SWS_STOP_LONG, o); return; }
         if (!in->keyed) { stop(s, SWS_STOP_UNKEYED, o); return; }
         if (!in->power_is_lowest) { stop(s, SWS_STOP_POWER, o); return; }
     }
@@ -346,8 +348,8 @@ void sws_tick(sws_t *s, const sws_in_t *in, sws_out_t *o)
         }
         /* sweep-power: too little forward power for an SWR: this point again a step up, settled and averaged afresh. A
          * reading that failed (NaN) isn't a low one. sweep-fix: at the first point only, then the power stays */
-        const float fwd = s->fwd_sum / s->n_read;
-        if (s->idx == 0u && s->sweeps == 0u && fwd < SWS_MIN_CALC_W && s->rise < s->cfg.rise_max && !in->no_rise)
+        const float fwd = s->fwd_sum / s->n_read, rev = s->rev_sum / s->n_read;
+        if (s->idx == 0u && s->sweeps == 0u && fwd < SWS_MIN_CALC_W && !(rev >= SWS_MIN_CALC_W) && s->rise < s->cfg.rise_max && !in->no_rise)
         {
             o->rise = ++s->rise;
             o->changed = 1;
@@ -358,7 +360,7 @@ void sws_tick(sws_t *s, const sws_in_t *in, sws_out_t *o)
             return;
         }
         if (s->phase_ms < s->cfg.dwell_ms) return;
-        s->swr[s->idx] = sws_swr_x100(fwd, s->rev_sum / s->n_read, sws_least_w(s->cfg.rest_w));
+        s->swr[s->idx] = sws_swr_x100(fwd, rev, sws_least_w(s->cfg.rest_w));
         if (s->idx == 0u || !(fwd >= s->fwd_min)) s->fwd_min = fwd;
         o->changed = 1;
         if (++s->idx >= s->cfg.points)
@@ -408,8 +410,32 @@ const char *sws_stop_text(sws_stop_t r)
         "", "Sweep done", "Stopped", "Stopped by PTT", "Protection",
         "TX refused", "TOT", "Power changed", "TX dropped",
         "Retune failed", "No meter reading", "SWR over 10", "Split turned on",
+        "Took too long",
     };
     return (unsigned)r < SWS_STOP_COUNT ? t[r] : "?";
+}
+
+void sws_verdict(const sws_t *s, unsigned limit_x100, char *t, size_t n)
+{
+    if (n) t[0] = 0;
+    if (s->stop != SWS_STOP_DONE || s->best_swr == SWS_UNREAD || sws_flat(s)) return;
+    if (s->best_swr >= SWS_OVER10) { snprintf(t, n, "Tune first: SWR over 10 everywhere"); return; }
+    if (s->best_swr > limit_x100)
+    {
+        const unsigned v = (s->best_swr + 9u) / 10u;                /* rounded up: never as good as the limit */
+        const uint32_t khz = (sws_freq(s, s->best_idx) + 500u) / 1000u;
+        snprintf(t, n, "Tune first: lowest %u.%u at %lu.%03lu", v / 10u, v % 10u, (unsigned long)(khz / 1000u), (unsigned long)(khz % 1000u));
+        return;
+    }
+    unsigned a = s->best_idx, b = a;
+    while (a > 0u && s->swr[a - 1u] != SWS_UNREAD && s->swr[a - 1u] <= limit_x100) a--;
+    while (b + 1u < s->cfg.points && s->swr[b + 1u] != SWS_UNREAD && s->swr[b + 1u] <= limit_x100) b++;
+    const uint32_t lo = (sws_freq(s, (uint16_t)a) + 999u) / 1000u, hi = sws_freq(s, (uint16_t)b) / 1000u;   /* inward */
+    if (hi <= lo)
+        snprintf(t, n, "Good to transmit: near %lu.%03lu", (unsigned long)(lo / 1000u), (unsigned long)(lo % 1000u));
+    else
+        snprintf(t, n, "Good to transmit: %lu.%03lu to %lu.%03lu", (unsigned long)(lo / 1000u), (unsigned long)(lo % 1000u),
+                 (unsigned long)(hi / 1000u), (unsigned long)(hi % 1000u));
 }
 
 void sws_swr_end(const sws_t *s, char *t, size_t n)

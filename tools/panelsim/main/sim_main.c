@@ -697,7 +697,7 @@ static void sim_sweep(int live, uint32_t lo, uint32_t hi)   /* a dip 18/35 of th
         keyed = o.key;
     }
 }
-/* sweep-power-2: MENU in the VSWR app: what a sweep says at its start; then ended by the SWR trip two steps up at point 40, or
+/* sweep-power-2: MENU in the VSWR app: what a sweep says at its start; then a live one ended by the SWR trip two steps up at point 12, or
  * with too little power at every point, as its glue leaves it for the app's tick */
 static float sim_sweep_w;   /* over 0: a reading each step, 50 mW under step 3 and this from it on (steps) */
 static void sim_sweep_meter(void)
@@ -745,6 +745,7 @@ static void sim_sweep_ends(const char* s)
     sws_cfg_t c;
     sws_cfg_default(&c, 14000000u, 14350000u);
     c.rise_max = 2;
+    c.live = 1;     /* sweep-fix-2: only a live sweep has the trip */
     const sws_port_t p = { sim_sw_check, sim_sw_select, NULL, sim_sw_split };
     if (sws_start(w, &c, &p) != SWS_OK)
         return;
@@ -754,7 +755,7 @@ static void sim_sweep_ends(const char* s)
     {
         const float f = w->rise < 2u ? 0.1f : 0.5f;
         const sws_in_t in = { .dt_ms = 5, .keyed = keyed, .power_is_lowest = 1, .tot_s = 61, .reading = keyed, .fwd_w = f, .rev_w = f * 0.01f * (float)(w->idx + 4u),
-                              .tuned_hz = hz, .tripped = w->idx >= 40u ? TXPR_VSWR_HIGH : TXPR_OK };
+                              .tuned_hz = hz, .tripped = w->idx >= 12u ? TXPR_VSWR_HIGH : TXPR_OK };
         sws_out_t o;
         sws_tick(w, &in, &o);
         if (o.freq_hz)

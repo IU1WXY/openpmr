@@ -2145,7 +2145,7 @@ static const sws_t *swr_run(void)   /* the sweep, once one has run */
 static void swr_x100(char *t, size_t n, uint16_t v)
 {
     if (v == SWS_UNREAD) snprintf(t, n, "--");
-    else if (v == SWS_SWR_INF) snprintf(t, n, "inf");
+    else if (v >= SWS_OVER10) snprintf(t, n, ">10");   /* sweep-fix-2: SWS_SWR_INF too */
     else snprintf(t, n, "%u.%02u", v / 100u, v % 100u);
 }
 static void swr_hz(char *t, size_t n, uint32_t hz)   /* "432.175.000": mv_fmt_freq cut 3-digit MHz to "432.175.00" */
@@ -2242,9 +2242,9 @@ static const char *swr_end_text(void)
     if (w->stop == SWS_STOP_SWR)
         sws_swr_end(w, t, sizeof t);
     else if (sws_none_read(w) && st != 0u)
-        snprintf(t, sizeof t, "No SWR read at step %u, %s", st, band_name());
+        snprintf(t, sizeof t, "Too little power to read SWR, step %u", st);
     else if (sws_none_read(w))
-        snprintf(t, sizeof t, "No SWR read at lowest power, %s", band_name());
+        snprintf(t, sizeof t, "Too little power to read an SWR");
     else
         return Pmr171SwrSweep_EndText();
     return t;

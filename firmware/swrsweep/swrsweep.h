@@ -16,9 +16,11 @@
  * before the key-up and checked every keyed tick.  At the first point, with forward power
  * under SWS_MIN_CALC_W, it is read again a step higher, up to rise_max steps
  * (the glue: the sweep's own, about 5 W as a tune, whatever power is set); the step
- * stays for the rest of the sweep (sweep-power; Aram, #407; sweep-fix).  The SWR trip is off only
- * while keyed at the lowest step (out.swr_scan, rise 0); over it the trip acts by the tune's rule and ends
- * the sweep (sweep-power-2), as every other protection does at any step.
+ * stays for the rest of the sweep (sweep-power; Aram, #407; sweep-fix).  sweep-fix-2 (the owner, 29 Dec 2026): a high SWR
+ * doesn't end a sweep of one pass, so a bad antenna shows its whole band: the SWR trip is off while it is keyed
+ * (out.swr_scan), held by two limits of its own, its power step (power_is_lowest, rise_max) and pass_ms keyed.  A live
+ * sweep has no such end, so over the lowest step the trip acts there by the tune's rule (sweep-power-2).  Every other
+ * protection ends either.
  */
 #ifndef PMR171_SWRSWEEP_H
 #define PMR171_SWRSWEEP_H
@@ -56,6 +58,8 @@
 #define SWS_FLAT_WIDTH  50u    /*           the range at least 1/50 of its frequency */
 #define SWS_FLAT_TEXT   "SWR doesn't change: curve not trusted"
 #define SWS_HOLD_MAX_MS       500u   /* in.hold longer than this before the first key-up: stopped unkeyed */
+#define SWS_PASS_MS           6000u  /* sweep-fix-2: a sweep of one pass keyed this long ends: about twice the time it takes (test_time) */
+#define SWS_OVER10            1000u  /* x100: from here an SWR is shown and said as over 10 */
 #define SWS_KEY_CAP_S         TXPR_TOT_MAX  /* TOT off: the sweep still unkeys after this long keyed */
 #define SWS_UNREAD            0u     /* swr[] value: forward power under SWS_MIN_CALC_W, or no reading */
 #define SWS_SWR_INF           0xFFFFu/* swr[] value: reflected at or above forward */
@@ -89,6 +93,7 @@ typedef enum {
                            * whole pass, at the highest step it may use, had no point with enough power for an SWR */
     SWS_STOP_SWR,         /* over the lowest step: the SWR trip, by the tune's rule (sws_swr_end) */
     SWS_STOP_SPLIT,       /* sweep-split: split turned on: a key-up would send on the TX VFO */
+    SWS_STOP_LONG,        /* sweep-fix-2: one pass keyed for pass_ms */
     SWS_STOP_COUNT
 } sws_stop_t;
 
@@ -98,6 +103,7 @@ typedef struct {
     uint16_t settle_ms, dwell_ms;
     _Bool    live;           /* repeat until stopped */
     uint8_t  rise_max;       /* power steps above the lowest the sweep may go to get a reading; 0: the lowest only */
+    uint32_t pass_ms;        /* one pass: keyed at most this long; at most SWS_KEY_CAP_S */
     float    rest_w;         /* reflected as read in receive, 0 not known: what an SWR's least forward goes by (sws_least_w) */
 } sws_cfg_t;
 
@@ -190,7 +196,11 @@ void        sws_tick(sws_t *s, const sws_in_t *in, sws_out_t *out);
 _Bool       sws_running(const sws_t *s);
 _Bool       sws_none_read(const sws_t *s);   /* a sweep ran to its last point and no point gave an SWR: too little forward power; not SWS_STOP_NO_READ's, which says so itself */
 uint32_t    sws_freq(const sws_t *s, uint16_t i);
-uint16_t    sws_swr_x100(float fwd_w, float rev_w, float least_w);   /* UHSDR's formula, x100; under least_w unread */
+/* UHSDR's formula, x100; forward under least_w unread, unless reflected isn't: then all of it comes back, SWS_SWR_INF */
+uint16_t    sws_swr_x100(float fwd_w, float rev_w, float least_w);
+/* sweep-fix-2: what a finished sweep says of the antenna, 37 characters at most: where the SWR is at or under limit_x100
+ * around the lowest point, or that it needs a tune.  "" when it has nothing to say (not finished, nothing read, flat) */
+void        sws_verdict(const sws_t *s, unsigned limit_x100, char *t, size_t n);
 float       sws_least_w(float rest_w);
 /* sweep-fix: a whole sweep of a band at least 2 % wide, every point read well over the rest, no point under SWS_FLAT_SWR, and
  * the SWR the same from end to end within the noise: a carrier that didn't move looks so (29 Dec 2026).  A good load never

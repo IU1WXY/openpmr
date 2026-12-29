@@ -4,8 +4,9 @@
  * key-up) at the lowest power step.  While a point's forward power is too low
  * for an SWR the engine asks for a step more, keyed (sweep-power): up to the sweep's own
  * step, about 5 W, whatever power is set (sweep-fix); each point is asked of the TX policy before it
- * is tuned; txprotect's scan flag is set only while the sweep is keyed. Over the lowest step the SWR trip
- * acts as in a tune, over 10:1 for 25 results in a row, and ends the sweep (Pmr171SwrSweep_Raised).
+ * is tuned; txprotect's scan flag is set only while the sweep is keyed: no SWR trip in a sweep of one pass, held by its own
+ * step and SWS_PASS_MS keyed (sweep-fix-2). A live one over the lowest step has the trip as in a tune, over 10:1 for 25
+ * results in a row, and it ends the sweep (Pmr171SwrSweep_Raised).
  * As the stock's key helper (0x08057234, the tune's too): each key-up in CW, the
  * user's mode kept and put back once the sweep has ended and the radio is out of
  * TX (sws_cw_step), so the HF strobe is held low as at any CW key-up; PTT is
@@ -151,9 +152,9 @@ const char *Pmr171SwrSweep_Start(uint32_t lo, uint32_t hi, _Bool live)
     static char said[48];   /* 37 characters fit the line */
     const unsigned w = Pmr171Tuner_SweepWatts(c.lo_hz, top);
     if (w)
-        snprintf(said, sizeof said, "Up to %u W, SWR trip 10: MENU stops", w);
+        snprintf(said, sizeof said, live ? "Up to %u W, SWR trip 10: MENU stops" : "Up to %u W: MENU stops", w);
     else
-        snprintf(said, sizeof said, "To step %u, SWR trip 10: MENU stops", (unsigned)top);
+        snprintf(said, sizeof said, live ? "To step %u, SWR trip 10: MENU stops" : "To step %u: MENU stops", (unsigned)top);
     return said;
 }
 
@@ -243,9 +244,10 @@ void Pmr171SwrSweep_Tick(uint32_t ms)
 
 int Pmr171SwrSweep_Running(void) { return active; }
 
-int Pmr171SwrSweep_Scan(void) { return scan; }
+/* sweep-fix-2: only while its own carrier is up, so the SWR trip is back the moment that ends, however it ends */
+int Pmr171SwrSweep_Scan(void) { return scan && ts.tune; }
 
-int Pmr171SwrSweep_Raised(void) { return scan && step_now > 1u; }
+int Pmr171SwrSweep_Raised(void) { return Pmr171SwrSweep_Scan() && step_now > 1u && sw.cfg.live; }
 
 int Pmr171SwrSweep_CwHeld(void) { return cw; }
 
@@ -283,7 +285,10 @@ const char *Pmr171SwrSweep_EndText(void)
         return NULL;
     switch (sw.stop) {
     case SWS_STOP_NONE:    return NULL;
-    case SWS_STOP_DONE:    return sws_flat(&sw) ? SWS_FLAT_TEXT : sws_stop_text(sw.stop);
+    case SWS_STOP_DONE:
+        if (sws_flat(&sw)) return SWS_FLAT_TEXT;
+        sws_verdict(&sw, (ts.vswr_protection_threshold < TXPR_SWR_MIN ? TXPR_SWR_MIN : ts.vswr_protection_threshold) * 100u, t, sizeof t);   /* sweep-fix-2: the user's SWR limit */
+        return t[0] ? t : sws_stop_text(sw.stop);
     case SWS_STOP_KEY:     return "Sweep stopped";
     case SWS_STOP_POLICY:  return txr_text(spur_off ? TXR_SPUR : txr_from_txp(sw.refused));
     case SWS_STOP_PROTECT: return txr_text(txr_from_txpr(sw.tripped));
