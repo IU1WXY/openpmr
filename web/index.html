@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="script-src 'self'; worker-src 'self' blob:; connect-src https://celestrak.org https://api.pota.app https://spots.wwff.co https://api.github.com https://release-assets.githubusercontent.com https://objects.githubusercontent.com; font-src 'none'; frame-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="script-src 'self'; worker-src 'self' blob:; connect-src https://celestrak.org https://api.pota.app https://spots.wwff.co https://api.github.com https://release-assets.githubusercontent.com https://objects.githubusercontent.com; font-src 'self'; frame-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'">
 <script src="framed.js"></script>
 <script src="look.js"></script>
 <title>OpenPMR</title>
@@ -880,15 +880,114 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
   #pic .picd-gal { grid-row: 3; grid-column: 1; }
   #pic .picd-send { grid-row: 3; grid-column: 2; }
 }
+@font-face { font-family: "Barlow"; font-weight: 500; font-display: swap; src: url("fonts/Barlow-Medium.ttf"); }
+@font-face { font-family: "Barlow"; font-weight: 600; font-display: swap; src: url("fonts/Barlow-SemiBold.ttf"); }
+@font-face { font-family: "Barlow Semi Condensed"; font-weight: 500; font-display: swap; src: url("fonts/BarlowSemiCondensed-Medium.ttf"); }
+@font-face { font-family: "Barlow Semi Condensed"; font-weight: 600; font-display: swap; src: url("fonts/BarlowSemiCondensed-SemiBold.ttf"); }
+@font-face { font-family: "Barlow Semi Condensed"; font-weight: 700; font-display: swap; src: url("fonts/BarlowSemiCondensed-Bold.ttf"); }
+@font-face { font-family: "Barlow Condensed"; font-weight: 600; font-display: swap; src: url("fonts/BarlowCondensed-SemiBold.ttf"); }
+/* look-frame: the frame on every page. The strip on top (the app, its radio, supply and clock), the band (frequency,
+   mode, filter, power, signal, and the transmit key at its right end, in one place on every page), the page's room, and
+   the bar below. #app's grid wins over the older grids above it. On a phone: strip, band, page, transmit key, bar. */
+:root { --semi: "Barlow Semi Condensed", var(--sans); --tall: "Barlow Condensed", var(--semi); }
+body { font-weight: 500; }
+button, select, input, .button-like, .notice, kbd, .cw-rx, textarea { border-radius: 0 !important; }
+.frame { --paper: var(--sheet); --panel: var(--field); --muted: var(--ink2); --line: var(--rule); --accent: var(--fill); --accent-ink: var(--on-fill); background: var(--frame); color: var(--ink); }
+.scope { background: var(--field) !important; }
+.dash-top { grid-area: dash; display: flex; align-items: stretch; min-width: 0; font-family: var(--semi); }
+.dash-top > span { display: flex; align-items: center; gap: var(--s3); padding: 0 var(--s3); min-width: 0; margin: 0; }
+.dash-name { font: 600 1.125rem/1.1 var(--semi); white-space: nowrap; flex: 1 1 auto; }
+.dash-name small { font: 500 0.875rem var(--semi); color: var(--ink2); overflow: hidden; text-overflow: ellipsis; }
+.dash-state { margin-left: auto; } .dash-state > * { font: 600 1.25rem var(--semi); white-space: nowrap; }
+#dash-bat:not(:empty) { padding-right: var(--s3); border-right: 1px solid var(--rule); }
+#dash #dash-utc { font: 500 0.9375rem var(--semi); color: var(--ink2); }
+main#app .view table, main#app output, .scale { font-variant-numeric: tabular-nums; }
+.ptt-row #ptt { border: 2px solid var(--key-edge); background: var(--key); color: var(--on-key); font: 600 1.375rem var(--semi); }
+.ptt-row #ptt:disabled { opacity: 1; background: var(--tray); color: var(--off); border-color: var(--rule); }
+.ptt-row #ptt.on { background: var(--alarm); border-color: var(--alarm); color: #FFFFFF; }
+#strip.tx { box-shadow: inset 0 -6px 0 var(--alarm) !important; }
+.sm-track { background: var(--tray) !important; } .sm-fill { background: var(--ink) !important; }
+.tape { position: relative; height: 3rem; background: var(--sheet); border: solid var(--edge); border-width: 1px 0; font-family: "Barlow Semi Condensed", system-ui, sans-serif; }
+.tape canvas { display: block; width: 100%; height: 100%; cursor: ew-resize; touch-action: none; }
+.tape button { position: absolute; top: 0; bottom: 0; min-height: 0; width: 5rem; padding: 0; border: 0; background: var(--field); font: 600 0.9375rem var(--semi); white-space: nowrap; }
+.tape .t-down { left: 0; border-right: 1px solid var(--rule); } .tape .t-up { right: 0; border-left: 1px solid var(--rule); }
+.tape .t-back { background: var(--fill); color: var(--on-fill); } .tape .t-back[data-side=left] { left: 5rem; } .tape .t-back[data-side=right] { right: 5rem; }
+:root[data-held] #app .dash-top { display: none; }
+#app :is(#ft8-f, #ft8-rmode, #ft8-meter, #js8-f, #js8-rmode, #js8-meter, #txt-f, #txt-rmode, #txt-meter, #cwd-f, #cwd-rmode, #cwd-meter, #pic-f, #pic-rmode, #pic-meter) { display: none; }   /* the band says it on every page */
+.bar, .bar a { background: var(--sheet); font-family: var(--semi); font-weight: 600; }
+.bar a[aria-current] { background: var(--fill); color: var(--on-fill); }
+@media (min-width: 40.0625rem) {
+  main#app.shell { height: 100vh; height: 100dvh; grid-template: "dash dash dash" 3.25rem "strip strip ptt" auto "side col col" minmax(0, 1fr) "foot foot foot" 3.5rem / var(--side-w) minmax(0, 1fr) 13rem; }
+  #app #dash { display: contents; }
+  #app .side { grid-row: auto; }
+  .dash-foot { grid-area: foot; position: relative; z-index: 7; display: flex; align-items: stretch; min-width: 0; border-top: 1px solid var(--rule); }
+  #app .dash-tabs { display: flex; flex: 1 1 auto; gap: 0; }
+  #app .dash-foot :is(a, #dash-menu, #dash-look) { flex: 1 1 auto; min-width: 52px; min-height: 0; padding: 0 var(--s2); border: 0; border-right: 1px solid var(--rule); border-radius: 0; background: none; box-shadow: none; color: var(--ink); font: 600 1.125rem var(--semi); }
+  #app .dash-foot #dash-look, #app .dash-foot #dash-menu { flex: 0 1 6rem; }
+  #app .dash-foot :is(a[aria-current], #dash-menu[aria-expanded="true"]) { background: var(--fill); color: var(--on-fill); }
+  .dash-foot .menu-pop { top: auto !important; bottom: calc(100% + var(--s2)); right: var(--s2); left: auto !important; background: var(--field); font-family: var(--sans); }
+  #app #strip, body[data-view] #app #strip { display: flex; flex-wrap: nowrap; align-items: stretch; gap: 0; margin: 0; padding: 0; min-height: 6.25rem; background: var(--sheet); border: 0; border-radius: 0; border-bottom: 1px solid var(--edge); box-shadow: none; }
+  #app #strip > * { align-self: center; }
+  #app #strip .dial { padding: 0 var(--s4); } #app #dial { font: 600 clamp(2.5rem, 5.2vw, 4.25rem)/1 var(--tall); }
+  #app .scr-status { order: 5; flex: 0 0 auto; gap: 0; padding: 0; border: 0; } #app :is(#st-mode, #st-vfo, #st-filter, #st-pa, #st-bat) { display: none; }
+  #app #strip .tune { order: 2; gap: var(--s2); padding-right: var(--s3); }
+  #app #strip .sheet-btns { order: 3; align-self: stretch; gap: 0; }
+  #app #strip .sheet-btns button { display: flex; flex-direction: column; justify-content: center; align-items: flex-start; height: auto; min-width: 5.5rem; padding: 0 var(--s3); border: 0; border-left: 1px solid var(--rule); background: none; font: 600 1.375rem var(--semi); }
+  #sb-mode::before { content: "Mode"; } #sb-filter::before { content: "Filter"; } #sb-power::before { content: "Power"; }
+  #app #strip .sheet-btns button::before { font: 500 0.875rem var(--semi); color: var(--ink2); }
+  #app #smeter { order: 4; flex: 1 1 10rem; min-width: 8rem; padding: 0 var(--s4); border: 0; border-left: 1px solid var(--rule); background: none; }
+  .sm-track { height: 1.375rem !important; border-radius: 0 !important; -webkit-mask: repeating-linear-gradient(90deg, #000 0 calc(100% / 30 - 2px), transparent 0 calc(100% / 30)); mask: repeating-linear-gradient(90deg, #000 0 calc(100% / 30 - 2px), transparent 0 calc(100% / 30)); }
+  body[data-view="operate/receive"] #app #strip .tune { display: none; }   /* the tape's ends are the same keys */
+  #app .sm-scale { font-size: 0.75rem; }
+  /* what the strip on top already says takes no room from the page; the notes on control are one line */
+  body[data-side="off"] #app #status { display: none; }
+  body.held #app #ctl { margin: 0; padding: 2px var(--s3); font-size: 0.875rem; } body.held #app #ctl .notice p { flex: 0 1 auto; }
+  #app #secure { margin: 0; padding: 2px 0; font-size: 0.875rem; } #app .subtabs { margin-top: 0; } #app .subtabs a { min-height: 44px; }
+  #app .view { padding-top: var(--s2); }
+  #app .scr-sub { order: 6; flex: 0 0 auto; flex-direction: column; align-items: flex-start; gap: 0; padding: 0 var(--s3); font-size: 0.875rem; }
+  #app .ptt-row { grid-area: ptt; position: relative; display: block; min-width: 0; margin: 0; border-bottom: 1px solid var(--edge); }
+  #app .ptt-row #ptt { width: 100%; height: 100%; min-width: 0; padding: 0 var(--s2) 1rem; }
+  #app .ptt-row #ptt-why { position: absolute; left: 2px; right: 2px; bottom: 4px; padding: 0 var(--s2); max-height: 2.6em; overflow: hidden; text-align: center; font: 500 0.8125rem/1.3 var(--semi); color: var(--on-key); pointer-events: none; }
+  #app .ptt-row #ptt:disabled + #ptt-why { color: var(--off); } #app .ptt-row #ptt.on + #ptt-why { color: #FFFFFF; }
+  body:is([data-view="operate/receive"], [data-view="operate/panel"]) main#app.shell { grid-template: "dash dash dash dash" 3.25rem "strip strip strip ptt" auto "side keysl scope keysr" minmax(0, 3fr) "side keysl col keysr" minmax(8rem, 2fr) "foot foot foot foot" 3.5rem / var(--side-w) 13rem minmax(0, 1fr) 13rem; }
+  body:is([data-view="operate/receive"], [data-view="operate/panel"]) #app .scope-col { display: flex; margin: 0; padding: 0; border: 0; border-radius: 0; }
+  #app .scope-col .scope { grid-template-rows: minmax(0, 2fr) 3rem minmax(0, 3fr); }
+  body:is([data-view="operate/receive"], [data-view="operate/panel"]) #app #face-l, body:is([data-view="operate/receive"], [data-view="operate/panel"]) #app #face-r { flex-direction: column; justify-content: flex-start; align-items: stretch; gap: 0; padding: 0; overflow-y: auto; border: solid var(--rule); border-width: 0 1px; }
+  body:is([data-view="operate/receive"], [data-view="operate/panel"]) #app #face .pn-group { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: minmax(3.25rem, 3.75rem); gap: 1px; }
+  #app #face button { border: 0; border-radius: 0; background: var(--field); color: var(--ink); font-family: var(--semi); font-weight: 600; } #app #face button.pn-ptt.on { background: var(--alarm); color: #FFFFFF; }
+  body[data-view="operate/receive"] #app #face .pn-knob { width: 100%; }   /* the tape turns the dial here; the knob's own press stays, as a key */
+  body[data-view="operate/receive"] #app #face .pn-ring { width: 100%; aspect-ratio: auto; padding: 0; border: 0; border-radius: 0; background: none; }
+  body[data-view="operate/receive"] #app #face .pn-ring > button { min-height: 3.25rem; border-radius: 0; font-size: 1rem; } body[data-view="operate/receive"] #app #face .pn-ring > button::after { display: none; }
+}
+@media (min-width: 40.0625rem) and (max-width: 64rem) {
+  #app #strip, body[data-view] #app #strip { flex-wrap: wrap; row-gap: var(--s2); padding: var(--s2) 0; }
+  #app #strip .sheet-btns { min-height: 3.25rem; } #app .dash-foot :is(a, #dash-menu, #dash-look) { font-size: 1rem; padding: 0 var(--s1); }
+}
+@media (min-width: 40.0625rem) and (orientation: portrait) {
+  body:is([data-view="operate/receive"], [data-view="operate/panel"]) main#app.shell { grid-template: "dash dash dash dash" 3.25rem "strip strip strip ptt" auto "side scope scope scope" minmax(0, 3fr) "side keysl col keysr" minmax(0, 2fr) "foot foot foot foot" 3.5rem / var(--side-w) 13rem minmax(0, 1fr) 13rem; }
+  body:is([data-view="operate/receive"], [data-view="operate/panel"]) #app #face { display: contents; }
+}
+@media (max-width: 40rem) {
+  main#app.shell, body[data-view] main#app.shell { grid-template: "dash" 3rem "side" auto "strip" auto "scope" auto "col" minmax(0, 1fr) "ptt" auto / minmax(0, 1fr); }
+  .dash-foot { display: none; } body[data-side="off"]:not([data-view="radio/connection"]) #app .side { display: none; }
+  #app .dash-top > :is(.dash-name, .dash-state) { display: flex; } #app #dash { display: contents; } .dash-name small { display: none; }
+  #app #strip .sheet { top: 100%; bottom: auto; border-width: 0 0 1px; border-radius: 0; box-shadow: 0 6px 12px rgb(0 0 0 / 0.25); }
+  #app #strip #freq { color: var(--ink); font-family: var(--tall); font-size: min(2.25rem, 9vw); min-width: 0; }
+}
 </style>
 </head>
 <body>
-<main class="shell">
+<main id="app" class="shell">
 <header id="dash" class="dash" aria-label="Dashboards and transmit">
-  <span class="dash-name">OpenPMR</span>
+  <div class="dash-top frame">
+    <span class="dash-name">OpenPMR <small id="dash-link" aria-hidden="true"></small></span>
+    <span class="dash-state"><span id="dash-bat"></span><b id="dash-local"></b><b id="dash-utc"></b></span>
+  </div>
+  <div class="dash-foot frame">
   <nav id="dash-tabs" class="dash-tabs" aria-label="Dashboards"></nav>
   <button type="button" id="dash-menu" aria-controls="menu" aria-expanded="false" aria-haspopup="dialog" title="Menu (F9)">Menu</button>
-  <span class="dash-state"><span id="dash-link" aria-hidden="true"></span><b id="dash-utc"></b></span>
+  <button type="button" id="dash-look" aria-label="Dark or Light" title="Dark or Light"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></svg></button>
+  </div>
   <div class="ptt-row">
     <button id="ptt" disabled aria-pressed="false">Hold to transmit</button>
     <p id="ptt-why" role="status" aria-live="polite"></p>
@@ -977,6 +1076,7 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
 <section class="scope-col" aria-label="Spectrum and waterfall">
   <div class="scope">
     <canvas id="spectrum" aria-label="Spectrum; tap or drag sideways to tune, two fingers, the wheel or the + and - keys zoom, 0 shows it as it was"></canvas>
+    <div id="tape" class="tape"><canvas role="spinbutton" tabindex="0" aria-label="Tuning tape: drag it sideways, or use the wheel or the arrow keys; Home returns to the dial"></canvas><button type="button" class="t-down" aria-label="Tune down one step" disabled></button><button type="button" class="t-up" aria-label="Tune up one step" disabled></button><button type="button" class="t-back" title="Back to the dial" hidden></button></div>
     <div class="wf-wrap"><canvas id="waterfall" aria-label="Waterfall"></canvas><div id="wf-marks" class="wf-marks" aria-label="Spots on the waterfall"></div></div>
   </div>
   <div class="scale"><span id="lo"></span><span id="span"></span><span id="hi"></span></div>
@@ -1989,6 +2089,7 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
 <script src="contest.js"></script>
 <script src="strip.js"></script>
 <script src="screen.js"></script>
+<script src="tape.js"></script>
 <script src="iq.js"></script>
 <script src="fall.js"></script>
 <script src="zoom.js"></script>

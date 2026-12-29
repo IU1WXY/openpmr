@@ -53,6 +53,8 @@
     { name: 'Radio', addr: HOME }, { name: 'FT8', addr: 'digital/ft8' }, { name: 'JS8', addr: 'digital/js8' },
     { name: 'Text', addr: 'digital/keyboard' }, { name: 'CW', addr: 'operate/cw' }, { name: 'Pictures', addr: 'digital/pictures' },
   ];
+  // look-frame: the bar below adds the two pages opened most; the rest are the menu's.
+  const BAR = DASH_TABS.concat([{ name: 'Channels', addr: 'channels/channels' }, { name: 'Settings', addr: 'settings/radio' }]);
   // dash-menu: a page (any view but the dashboards, the front panel and the decoders) takes the area under the bar
   // wider than 40rem, as Settings takes the radio's whole screen (docs/app-dashboard.md § 3): body[data-page="on"].
   const SCREEN_VIEWS = DASH_TABS.map(t => t.addr).concat(['operate/panel', 'digital/decoders']);
@@ -113,7 +115,7 @@
       }
       if (dash) {
         dash.textContent = '';
-        for (const t of DASH_TABS) { const i = link(t.addr, t.name); if (t.addr === current) i.setAttribute('aria-current', 'page'); dash.appendChild(i); }
+        for (const t of BAR) { const i = link(t.addr, t.name); if (t.addr === current) i.setAttribute('aria-current', 'page'); dash.appendChild(i); }
       }
     }
     // A view whose every section is hidden (a capability the radio doesn't report) says so in one line.
@@ -150,13 +152,17 @@
     // Menu is menu.js's. dash-frame: the bar's clock in UTC; the link line copies #status (read once there).
     const side = () => { doc.body.dataset.side = connected() ? 'off' : 'on'; };
     side();
-    const utc = $('dash-utc');
-    if (utc && win.setInterval) { const tick = () => { utc.textContent = new Date().toISOString().slice(11, 19) + ' UTC'; }; tick(); win.setInterval(tick, 1000); }
+    const utc = $('dash-utc'), local = $('dash-local'), bat = $('m-bat'), volts = $('dash-bat');
+    if (utc && win.setInterval) { const tick = () => { const d = new Date(); utc.textContent = d.toISOString().slice(11, 19) + ' UTC'; if (local) local.textContent = d.toTimeString().slice(0, 5); }; tick(); win.setInterval(tick, 1000); }
     const status = $('status'), line = $('dash-link');
     if (status && line && win.MutationObserver) {
       const copy = () => { line.textContent = status.textContent; line.title = status.textContent; };
       copy();
       new win.MutationObserver(copy).observe(status, { childList: true, characterData: true, subtree: true });
+    }
+    if (bat && volts && win.MutationObserver) {
+      const copy = () => { volts.textContent = /\d/.test(bat.textContent) ? bat.textContent : ''; };
+      copy(); new win.MutationObserver(copy).observe(bat, { childList: true, characterData: true, subtree: true });
     }
     // Once a radio answers, Connection has done its job: go to Receive (a reload keeps whatever view was open).
     const d = $('disconnect');
@@ -171,7 +177,7 @@
     return { show, route, current: () => current };
   }
 
-  const api = { GROUPS, PHONE_TABS, SCOPE_ON_PHONE, DASH_TABS, SCREEN_VIEWS, isPage, HOME, FIRST, VIEWS, parse, start, view, tabOf, viewsOfTab, sectionOwner, init };
+  const api = { GROUPS, PHONE_TABS, SCOPE_ON_PHONE, DASH_TABS, BAR, SCREEN_VIEWS, isPage, HOME, FIRST, VIEWS, parse, start, view, tabOf, viewsOfTab, sectionOwner, init };
   root.PmrNav = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof document !== 'undefined' && typeof window !== 'undefined' && document.getElementById('nav-list'))

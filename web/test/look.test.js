@@ -77,6 +77,6 @@ test('Dark or Light and Colour are kept, and a page that holds this one is follo
   p.w.setTheme('light'); p.w.setColour('orange'); assert.deepEqual(p.el.dataset, { look: 'day', colour: 'orange' }); assert.equal(p.w.now(), LOOKS['day-orange']);
   assert.deepEqual(page(p.kept).el.dataset, { look: 'day', colour: 'orange' }, 'the next start');
   assert.deepEqual(page({ theme: 'purple', colour: 'x' }).el.dataset, { look: 'night', colour: 'blue' }, 'a value from elsewhere is left out');
-  p.set('night'); assert.equal(p.w.held(), true); p.w.setTheme('light'); assert.deepEqual(p.el.dataset, { look: 'night', colour: 'orange' }, 'held: the holder says which, the colour is the person\'s');
-  const q = page({ theme: 'light' }, 'night'); assert.deepEqual(q.el.dataset, { look: 'night', colour: 'blue' }); q.set('day'); assert.equal(q.w.now(), LOOKS.day);
+  p.set('night'); assert.equal(p.w.held(), true); p.w.setTheme('light'); assert.deepEqual(p.el.dataset, { look: 'night', colour: 'orange', held: 'on' }, 'held: the holder says which, the colour is the person\'s');
+  const q = page({ theme: 'light' }, 'night'); assert.deepEqual(q.el.dataset, { look: 'night', colour: 'blue', held: 'on' }); q.set('day'); assert.equal(q.w.now(), LOOKS.day);
 });

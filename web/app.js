@@ -120,13 +120,14 @@
   }
 
   // --- theme --------------------------------------------------------------------------------------------
-  const look = window.PmrLook && window.PmrLook.page;
-  if (look) {
+  const wears = window.PmrLook && window.PmrLook.page;
+  if (wears) {
     const pick = $('look-theme'), colour = $('look-colour'), held = $('look-held');
     for (const [id, name] of window.PmrLook.COLOURS) { const o = document.createElement('option'); o.value = id; o.textContent = name; colour.appendChild(o); }
-    pick.onchange = () => look.setTheme(pick.value); colour.onchange = () => look.setColour(colour.value);
-    ui.theme.onclick = () => look.next();
-    look.told(() => { ui.theme.textContent = 'Theme: ' + look.theme(); pick.value = look.theme(); colour.value = look.colour(); pick.disabled = look.held(); held.hidden = !look.held(); ui.theme.disabled = look.held(); });
+    pick.onchange = () => wears.setTheme(pick.value); colour.onchange = () => wears.setColour(colour.value);
+    ui.theme.onclick = () => wears.next();
+    $('dash-look').onclick = () => wears.flip();
+    wears.told(() => { ui.theme.textContent = 'Theme: ' + wears.theme(); pick.value = wears.theme(); colour.value = wears.colour(); pick.disabled = wears.held(); held.hidden = !wears.held(); ui.theme.disabled = $('dash-look').disabled = wears.held(); });
   }
 
   // --- connecting ---------------------------------------------------------------------------------------
@@ -618,6 +619,7 @@
   const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
   // Waterfall colours: from near black through the dial-lamp amber to a pale filament white, by day too.
   const LAMP = [[0, '#120f0c'], [0.35, '#46220a'], [0.65, '#d6801e'], [0.85, '#f8c468'], [1, '#fff6e2']];
+  let tape = null;
   const lookNow = () => window.PmrLook.now().fall;
   let fall = null, offMiddle = 0, sameFor = 0, tunedAt = -1e9, middle = 0, heardAt = 0;
   // What the picture shows: span Hz (0: as wide as it starts) and how far its middle is off the dial. With the radio's I/Q (iq.js)
@@ -630,7 +632,7 @@
     return { span, centre: window.PmrZoom ? window.PmrZoom.inside(dial + seen.off, span, mid + (h && performance.now() - tunedAt < 400 && state ? state.rx_hz - heardAt : 0), half) : dial };
   }
   // Spots stand over the picture: they move with it while it glides to a new frequency.
-  const marksFollow = () => { if (middle) $('wf-marks').style.transform = 'translateX(' + (fall.x(middle) - ui.waterfall.clientWidth / 2).toFixed(1) + 'px)'; };
+  const marksFollow = () => { if (tape) tape.draw(); if (middle) $('wf-marks').style.transform = 'translateX(' + (fall.x(middle) - ui.waterfall.clientWidth / 2).toFixed(1) + 'px)'; };
   // Tuned here or on the radio: the picture moves at once, the frames for it come a moment later.
   function retuned(was) {
     if (!fall || !was || state.rx_hz === was.rx_hz) return;
@@ -678,6 +680,16 @@
   }
   const hands = window.PmrZoom ? new window.PmrZoom.Hand({ span: () => (fall ? fall.wide : WIDE), hz: x => fall.hz(x), width: () => ui.waterfall.clientWidth, zoom: zoomTo, drag: dragBy, tap: tapAt }) : null;
   if (hands) { hands.listen(ui.spectrum); hands.listen(ui.waterfall); }
+  // The tuning tape (tape.js): the same drag, tap and step as the waterfall and the dial, so the same rules
+  if (window.PmrTape) {
+    tape = new window.PmrTape.Tape($('tape'), { view: () => (fall && spectrum && state && ui.waterfall.clientWidth ? { x: hz => fall.x(hz), hz: x => fall.hz(x), wide: fall.wide,
+      dial: state.rx_hz + (Math.abs(offMiddle) < spectrum.span_hz / 2 ? 0 : offMiddle) } : null),
+    drag: dragBy, tap: tapAt, tune, may: () => !!(state && control()), step: () => ui.step.selectedOptions[0].textContent,
+    home() { if (!fall || !spectrum || !state) return; seen.off = 0; const l = lookAt(spectrum); fall.view(l.centre, l.span); middle = l.centre; } });
+    tape.draw(); ui.step.addEventListener('change', () => tape.draw());
+    new MutationObserver(() => tape.draw()).observe(document.documentElement, { attributes: true, attributeFilter: ['data-look', 'data-colour', 'style'] });
+    if (document.fonts) document.fonts.ready.then(() => tape.draw());
+  }
   function zoomKey(k) {   // + and -, about the pointer or the dial; 0 as it started
     if (!fall || !spectrum || !state || !ui.waterfall.clientWidth) return false;
     if (k === '0') { seen.span = seen.off = 0; const l = lookAt(spectrum); fall.view(l.centre, l.span); middle = l.centre; return true; }

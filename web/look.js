@@ -88,6 +88,7 @@
     function put() {
       if (held) { if (el.dataset.look === 'light') el.dataset.look = 'day'; else if (el.dataset.look !== 'day' && el.dataset.look !== 'night') el.dataset.look = 'night'; }
       else { mine = isDark() ? 'night' : 'day'; if (el.dataset.look !== mine) el.dataset.look = mine; }
+      if (held) el.dataset.held = 'on';
       if (el.dataset.colour !== colour) el.dataset.colour = colour;
       for (const f of told) f();
     }
