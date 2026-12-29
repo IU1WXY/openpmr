@@ -71,3 +71,12 @@ Files: rm = `uhsdr/mchf-eclipse/drivers/ui/radio_management.c`, sw = `firmware/t
 
 ## Next
 - Start at the keyer's state machine, then CAT's transmit paths, then the sound.
+
+
+## A2 running record (29 Dec 2026, being worked on)
+- Keyer: same machine; one difference: the stock reads the paddles on every pass of the gap (`0x08037794`), ours only at its end (`cw_gen.c`, CW_PAUSE; upstream's own newer way).
+- The stock holds the CW tail while typed text is left (`0x080375ca`); ours holds it by `CW_TEXT_HOLD`.
+- TX timer: one count a second (gate of 100 ticks at `0x08059d30`), ends at setting + 1 counts, not counted while a menu is open (`ts+0x5d`, `ts+0x146`), HF only at range 0.
+- TX sound: ALC, compressor table, pre-emphasis, sub-tone, burst, source gains, mic gain and boost, 10 ms codec wait (HAL delay, ms): same as ours but for our own additions.
+- DACs: HF and V/UHF formulas the same (`txswitch.c:335`); V/UHF drive factor: ours is one unit's readings, the stock's is ids 486/487 x `ts+0x5d6` x S/20.
+- Next: filter tables, drive again after a reading, VOX, CAT, DMR, V3.7.6/7.
