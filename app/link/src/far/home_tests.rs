@@ -14,6 +14,7 @@ struct Two {
     d: Dir,
     own: Own,
     pin: String,
+    inlet: Inlet,
     _net: mainline::Testnet,
 }
 
@@ -31,7 +32,7 @@ fn two(inlet: Inlet, away: bool) -> Two {
     b.put(Pair { key: home.pin(), ..p }).unwrap();
     b.keep_known(known).unwrap();
     let pin = home.pin();
-    Two { home: Some(Home::start(for_a_test(), &h.0, home, inlet).unwrap()), h, d, own, pin, _net: n }
+    Two { home: Some(Home::start(for_a_test(), &h.0, home, inlet.clone()).unwrap()), inlet, h, d, own, pin, _net: n }
 }
 impl Two {
     fn call(&self) -> Result<device::Line, No> { device::call(&for_a_test(), &self.d.0, &self.pin, &self.own, Duration::ZERO) }
@@ -118,4 +119,84 @@ fn the_link_runs_inside_and_pairs_nobody() {
     let two = Own::make().unwrap();
     assert!(Remote::over(line(&two), Some(&s.pin()), &own).and_then(|mut r| r.hello()).is_err());
     assert_eq!(s.code().0.unwrap().0, code, "none of it used up a try");
+}
+
+/// A lookup node of the test's own, asked first of all: it learns the home's port, as every node does.
+fn node(t: &mut Two, answers: impl Fn(&[u8]) -> Option<Vec<u8>> + Send + 'static) -> Arc<Mutex<Vec<(SocketAddrV4, Instant)>>> {
+    let s = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    let SocketAddr::V4(at) = s.local_addr().unwrap() else { unreachable!() };
+    let asked: Arc<Mutex<Vec<(SocketAddrV4, Instant)>>> = Arc::default();
+    let l = asked.clone();
+    std::thread::spawn(move || {
+        let mut b = [0; 2000];
+        while let Ok((n, SocketAddr::V4(from))) = s.recv_from(&mut b) {
+            lock(&l).push((from, Instant::now()));
+            if let Some(a) = answers(&b[..n]) {
+                let _ = s.send_to(&a, from);
+            }
+        }
+    });
+    t.home.take().unwrap().stop(None);
+    let mut b = Book::load(&t.h.0, DEVICES).unwrap();
+    let meet: Vec<SocketAddrV4> = std::iter::once(at).chain(b.known().iter().copied().take(3)).collect();
+    b.set(&t.own.pin(), |p| p.meet = meet).unwrap();
+    t.home = Some(Home::start(for_a_test(), &t.h.0, Own::load(Some(&t.h.0)).unwrap(), t.inlet.clone()).unwrap());
+    asked
+}
+
+#[test]
+fn a_node_that_rings_for_nothing_is_asked_no_more() {
+    let mut t = two(echo(), true);
+    // "there is a newer note", with a signature that nobody here checks, to every question
+    let asked = node(&mut t, |q| {
+        let no = q.windows(5).position(|w| w == b"1:t4:")? + 5;
+        let mut a = b"d1:rd2:id20:aaaaaaaaaaaaaaaaaaaa3:seqi9000000000000e3:sig64:".to_vec();
+        a.extend([1; 64]);
+        a.extend(b"e1:t4:");
+        a.extend(q.get(no..no + 4)?);
+        a.extend(b"1:y1:re");
+        Some(a)
+    });
+    // each of four is asked every 13 s: the second alarm by then, and nothing in the two rounds after it
+    std::thread::sleep(Duration::from_secs(16));
+    let n = lock(&asked).len();
+    assert!((2..=4).contains(&n), "{n} questions");
+    std::thread::sleep(Duration::from_secs(28));
+    assert_eq!(lock(&asked).len(), n, "out after two false alarms");
+}
+
+#[test]
+fn a_call_gets_through_a_flood() {
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
+    let mut t = two(echo(), true);
+    let asked = node(&mut t, |_| None);
+    while lock(&asked).is_empty() {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let port = lock(&asked)[0].0;
+    let (stop, sent) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicU64::new(0)));
+    let (s2, n2) = (stop.clone(), sent.clone());
+    let flood = std::thread::spawn(move || {
+        let s = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let mut dice = super::super::far_tests_dice(5);
+        while !s2.load(Relaxed) {
+            for i in 0..200u32 {
+                let mut b = dice.bytes(40 + i as usize * 6);
+                b[0] = [0xc3, 0x45, b'd', b[0]][i as usize % 4];
+                n2.fetch_add(u64::from(s.send_to(&b, port).is_ok()), Relaxed);
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    });
+    let mut l = t.call().expect("a line in the flood");
+    let at_line = sent.load(Relaxed);
+    let t0 = Instant::now();
+    assert!((0..100).all(|_| says(&mut l, b"through")));
+    let took = t0.elapsed();
+    stop.store(true, Relaxed);
+    flood.join().unwrap();
+    println!("{at_line} packets of the flood before the line, {} in all, 100 echoes in {took:?}", sent.load(Relaxed));
+    assert!(at_line > 5_000 && took < Duration::from_secs(10), "{at_line}, {took:?}");
+    let SocketAddr::V4(h) = l.home else { unreachable!() };
+    assert_eq!(h, port, "the flooded port itself has the line");
 }

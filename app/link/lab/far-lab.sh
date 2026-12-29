@@ -29,7 +29,7 @@ n() { local ns=$1; shift; ip netns exec "$ns" "$@"; }
 be() { local ns=$1 who=$2; shift 2; n "$ns" env FAR_LAB="$who" "$@" "$prog" --exact far::lab::run --ignored --nocapture; }
 for x in board hr mr pc tab; do
   ip netns add $x; ip -n $x link set lo up
-  n $x sh -c 'echo 1 > /proc/sys/net/ipv4/ip_forward; for f in /proc/sys/net/ipv4/conf/*/rp_filter; do echo 0 > $f; done'
+  n $x sh -c 'echo 1 > /proc/sys/net/ipv4/ip_forward; for f in /proc/sys/net/ipv4/conf/*/rp_filter; do echo 0 > $f; done; for f in /proc/sys/net/ipv4/conf/*/send_redirects; do echo 0 > $f; done'
 done
 for b in mid hlan alan; do ip link add $b type bridge; ip link set $b up; done
 wire() {
@@ -41,6 +41,8 @@ wire hr lan0 hlan 192.168.1.1/24; wire pc eth0 hlan 192.168.1.20/24
 wire mr lan0 alan 10.7.0.1/24; wire tab eth0 alan 10.7.0.9/24
 ip -n board route add local 20.0.0.0/8 dev lo
 for r in hr mr; do
+  # not neighbours: every packet between the two passes the provider's router, as on the real internet
+  ip -n $r route del 36.51.100.0/24 dev wan0; ip -n $r route add 36.51.100.53 dev wan0
   ip -n $r route add default via 36.51.100.53
   tc -n $r qdisc add dev wan0 root netem delay 20ms 3ms loss 0.5% limit 5000
   n $r iptables -P FORWARD DROP; n $r iptables -A FORWARD -i lan0 -j ACCEPT
@@ -80,6 +82,7 @@ be pc home > "$log/home" 2>&1 < /dev/null &
 if [ "${row##*.}" != "$row" ] && [ $((${row##*.} % 2)) = 0 ]; then sleep 12; else sleep 2; fi # called at once, and later
 [ "$kind" != stray ] || be pc stray > /dev/null 2>&1
 be tab device FAR_WAIT=$wait FAR_CALLS=$calls > "$log/device" 2>&1 || true
+for r in hr mr; do n $r grep 36.51.100 /proc/net/nf_conntrack > "$log/ports-$r" 2> /dev/null || true; done
 got=$(grep -c 'LINE after .* 25 of 25 back' "$log/device" || true); s="$(strays pc) $(strays tab)"
 want="0 0"; [ "$kind" != stray ] || want="1 0"
 [ "$got" = "$calls" ] && [ "$s" = "$want" ] && r=ok || r=FAIL

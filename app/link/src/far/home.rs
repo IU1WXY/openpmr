@@ -1,7 +1,7 @@
 //! The home end. For each device that may connect from away it keeps a note in the lookup network ("I am here"), and asks
 //! one lookup node every 3.3 s whether the device has left a call. Only a call that is sealed with the pair's secret and
 //! carries a higher number than any before makes it send anything to anyone but a lookup node.
-use super::book::{Book, DEVICES};
+use super::book::{Book, Handed, Pair, DEVICES, HAND};
 use super::lookup::Lookup;
 use super::port::{choose, expect, places, Got, Meet, Port};
 use super::record::{Keys, Note, Say, Side, Way};
@@ -25,6 +25,9 @@ pub const CALL: Duration = Duration::from_secs(40);
 /// Without a line by then the home takes another port and speaks first from it: a home router that lets strangers'
 /// packets into its own system gives the first port away when the device's packets come before the home's.
 const RENEW: Duration = Duration::from_secs(4);
+/// Until then, or until the device is heard there, the home's words from that second port are short ones (gate.rs): the
+/// device's router may be of the same kind, and must hear its own end first.
+const SHY: Duration = Duration::from_secs(20);
 /// The device's last address stays open this long after its line.
 const AFTER: Duration = Duration::from_secs(600);
 
@@ -55,6 +58,22 @@ impl Home {
         away.iter().for_each(|k| h.begin(k));
         Ok(h)
     }
+    /// A device has just been paired: a new secret for it alone, in place of any earlier one, whose line ends here. The
+    /// tick is off again: the person at home sets it for this pairing.
+    pub fn paired(&self, key: &str) -> io::Result<Handed> {
+        self.halt(key);
+        let p = Pair::new(key)?;
+        let mut b = lock(&self.sh.book);
+        b.put(p.clone())?;
+        Ok(Handed { secret: p.secret, nodes: b.known().iter().copied().take(HAND).collect() })
+    }
+    /// The ticks, by key.
+    pub fn ticks(&self) -> HashMap<String, bool> { lock(&self.sh.book).pairs().iter().map(|p| (p.key.clone(), p.away)).collect() }
+    /// Ends what runs for a pair, and returns when it has ended. No `block_on`: a press may come from inside a runtime.
+    fn halt(&self, key: &str) {
+        let t = lock(&self.pairs).remove(key);
+        over(t.into_iter().collect());
+    }
     fn begin(&self, key: &str) {
         let Some(rt) = &self.rt else { return };
         let (sh, k) = (self.sh.clone(), key.to_string());
@@ -68,27 +87,25 @@ impl Home {
         if !on {
             return self.end(key, Say::Off);
         }
-        lock(&self.sh.book).set(key, |p| p.away = true)?;
-        self.begin(key);
+        let mut b = lock(&self.sh.book);
+        let was = b.get(key).map_or(false, |p| p.away);
+        b.set(key, |p| p.away = true)?;
+        drop(b);
+        if !was || !lock(&self.pairs).contains_key(key) {
+            self.begin(key);
+        }
         Ok(())
     }
-    /// Ends the pair's line, its socket and its question before it returns; for a removed one the secret too. The last
-    /// word for the device goes out after that.
+    /// Ends the pair's line, its socket and its question before it returns, and the secret too, unless only the tick went
+    /// off. The last word for the device goes out after that.
     pub fn end(&self, key: &str, say: Say) -> io::Result<()> {
         // the running part first: it ends also when the disk then says no
-        if let (Some(rt), Some(t)) = (&self.rt, lock(&self.pairs).remove(key)) {
-            t.abort();
-            rt.block_on(async {
-                while !t.is_finished() {
-                    tokio::time::sleep(Duration::from_millis(1)).await;
-                }
-            });
-        }
+        self.halt(key);
         let word = {
             let mut b = lock(&self.sh.book);
             let p = b.get(key).cloned();
             let n = b.next(key, clock(), 0);
-            if say == Say::Removed { b.remove(key) } else { b.set(key, |p| p.away = false) }?;
+            if say == Say::Off { b.set(key, |p| p.away = false) } else { b.remove(key) }?;
             p.zip(n.ok())
         };
         if let (Some(rt), Some((p, n))) = (&self.rt, word) {
@@ -97,28 +114,38 @@ impl Home {
         }
         Ok(())
     }
-    /// Sharing goes off, or the app closes: every device's line ends, then each gets the last word, for 5 s at most.
+    /// Sharing goes off, or the app closes: every device's line, socket and question end before it returns. The ticks and
+    /// the secrets stay. Then each device gets the last word, for 5 s at most, while this has returned already.
     pub fn stop(&mut self, say: Option<Say>) {
         let Some(rt) = self.rt.take() else { return };
-        lock(&self.pairs).drain().for_each(|(_, t)| t.abort());
-        if let Some(say) = say {
+        over(lock(&self.pairs).drain().map(|(_, t)| t).collect());
+        let mut l: Vec<([u8; 32], i64)> = Vec::new();
+        if say.is_some() {
             let mut b = lock(&self.sh.book);
-            let l: Vec<_> = b.pairs().iter().filter(|p| p.away).cloned().collect();
-            let l: Vec<_> = l.into_iter().filter_map(|p| b.next(&p.key, clock(), 0).ok().map(|n| (p.secret, n))).collect();
-            drop(b);
-            let sh = &self.sh;
-            rt.block_on(async {
-                let all = l.iter().map(|(s, n)| Box::pin(last_word(sh, s, say, *n)));
-                let mut all: Vec<_> = all.collect();
-                let _ = tokio::time::timeout(Duration::from_secs(5), async {
-                    for w in &mut all {
-                        w.await;
-                    }
-                })
-                .await;
-            });
+            let away: Vec<Pair> = b.pairs().iter().filter(|p| p.away).cloned().collect();
+            l.extend(away.iter().filter_map(|p| Some((p.secret, b.next(&p.key, clock(), 0).ok()?))));
         }
-        rt.shutdown_background();
+        let Some(say) = say.filter(|_| !l.is_empty()) else { return rt.shutdown_background() };
+        let sh = self.sh.clone();
+        let _ = std::thread::Builder::new().name("far-last".into()).spawn(move || {
+            rt.block_on(async {
+                let mut all = JoinSet::new();
+                for (secret, n) in l {
+                    let sh = sh.clone();
+                    all.spawn(async move { last_word(&sh, &secret, say, n).await });
+                }
+                let _ = tokio::time::timeout(Duration::from_secs(5), async { while all.join_next().await.is_some() {} }).await;
+            });
+            rt.shutdown_background();
+        });
+    }
+}
+
+/// Ends these and waits until they have ended.
+fn over(l: Vec<AbortHandle>) {
+    l.iter().for_each(|t| t.abort());
+    while l.iter().any(|t| !t.is_finished()) {
+        std::thread::sleep(Duration::from_millis(1));
     }
 }
 
@@ -138,6 +165,8 @@ struct Call {
     ways: Vec<Way>,
     began: Instant,
     renewed: bool,
+    /// The port whose words are short ones.
+    shy: Option<u32>,
 }
 
 enum News {
@@ -236,6 +265,9 @@ async fn pair(sh: Arc<Shared>, key: String) {
             // the device at its last address, or in a call: it hears the same number back, no more than it sent
             Some(News::Port(Got::Word { no, from, number })) => {
                 say!("port {no}: word {number} from {from}");
+                if let Some(c) = call.as_mut().filter(|c| c.shy == Some(no)) {
+                    c.shy = None;
+                }
                 if let Some(p) = ports.iter().find(|p| p.no == no) {
                     p.door.send(from, &mine.word(number));
                 }
@@ -264,7 +296,7 @@ async fn pair(sh: Arc<Shared>, key: String) {
                         // the line that stands goes on until the new one is there
                         l.extend(line.iter().filter_map(|(_, c)| of(c.remote_address())));
                         ports.iter().for_each(|p| expect(p, &key, &theirs, l.clone(), Some(CALL + Duration::from_secs(5))));
-                        call = Some(Call { number: n, ways: x.ways, began: now, renewed: false });
+                        call = Some(Call { number: n, ways: x.ways, began: now, renewed: false, shy: None });
                     }
                     _ => meet.false_alarm(rung),
                 }
@@ -322,13 +354,17 @@ async fn pair(sh: Arc<Shared>, key: String) {
                             c.renewed = true;
                             if let Ok(p) = open(&mut made) {
                                 expect(&p, &key, &theirs, places(&c.ways), Some(CALL));
+                                c.shy = Some(p.no);
                                 ports.insert(0, p); // it speaks to the device below, before any note names it
                                 asked = None;
                             }
                         }
+                        if old >= SHY {
+                            c.shy = None;
+                        }
                         let w = mine.word(c.number);
                         for a in c.ways.iter().flat_map(|w| w.places()) {
-                            ports.iter().for_each(|p| p.door.send(a, &w));
+                            ports.iter().for_each(|p| if c.shy == Some(p.no) { p.door.send_short(a, &w) } else { p.door.send(a, &w) });
                         }
                     }
                 }

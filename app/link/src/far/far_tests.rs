@@ -212,3 +212,35 @@ fn one_node_can_not_lie_about_the_address() {
     let w = t.way(later).unwrap();
     assert!(!w.kept && w.ports.len() == PORTS);
 }
+
+#[test]
+fn a_node_with_two_false_alarms_is_out() {
+    let node = |i: u8| SocketAddrV4::new([30, 0, 0, i].into(), 6881);
+    let mut m = super::port::Meet::new((1..=5).map(node).collect());
+    m.false_alarm(node(2));
+    m.answered(node(2)); // what it says in between doesn't clear it
+    m.false_alarm(node(4)); // one each is a mistake
+    assert_eq!(m.nodes.len(), 5);
+    m.false_alarm(node(2));
+    assert_eq!(m.nodes, [node(1), node(3), node(4), node(5)]);
+    assert!((0..20).all(|_| m.next() != Some(node(2))), "never asked again");
+    assert!((0..20).all(|_| m.next().is_some()));
+}
+
+/// The one way in from the rest of the program, as everybody gets it: nothing is kept, and nothing is told.
+#[test]
+fn switched_off_the_book_stays_shut() {
+    let d = Dir::new();
+    std::fs::write(d.0.join(super::book::DEVICES), b"{").unwrap(); // reading it would be an error
+    std::fs::write(d.0.join(super::book::HOMES), b"{").unwrap();
+    let r = crate::remote::Remotes::default();
+    r.status(&d.0).unwrap();
+    r.remove(&d.0, "x").unwrap();
+    r.cut(&d.0).unwrap();
+    assert_eq!(r.away(&d.0, "x", true), Err("off".into()));
+    crate::road::keep_home(&d.0, crate::road::Home { name: "h".into(), address: "a".into(), pin: "p".into(), code: String::new() }).unwrap();
+    crate::road::forget_home(&d.0, "h").unwrap();
+    for n in [super::book::DEVICES, super::book::HOMES] {
+        assert_eq!(std::fs::read(d.0.join(n)).unwrap(), b"{");
+    }
+}

@@ -24,6 +24,9 @@ pub const PATIENCE: Duration = Duration::from_secs(4);
 const ANSWER: usize = 1500;
 /// What the call's code has not read yet, at most.
 const EVENTS: usize = 128;
+/// How many routers a short packet passes: the home's own, and a second one behind it. It ends at the next, in the
+/// provider's network, long before the other end's router.
+const SHORT: u32 = 3;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Event {
@@ -111,6 +114,8 @@ pub struct Door {
     inner: Arc<dyn AsyncUdpSocket>,
     /// The same socket, for what goes out past QUIC.
     raw: std::net::UdpSocket,
+    /// How many routers a packet may pass, as the system set it.
+    full: u32,
     table: Mutex<Table>,
     events: mpsc::Sender<Event>,
 }
@@ -124,9 +129,9 @@ impl Door {
         let at = if cfg!(test) && std::env::var_os("FAR_LAB").is_none() { Ipv4Addr::LOCALHOST } else { Ipv4Addr::UNSPECIFIED };
         let s = std::net::UdpSocket::bind((at, 0))?;
         s.set_nonblocking(true)?;
-        let raw = s.try_clone()?;
+        let (raw, full) = (s.try_clone()?, s.ttl()?);
         let (events, rx) = mpsc::channel(EVENTS);
-        Ok((Arc::new(Door { inner: TokioRuntime.wrap_udp_socket(s)?, raw, table: Mutex::default(), events }), rx))
+        Ok((Arc::new(Door { inner: TokioRuntime.wrap_udp_socket(s)?, raw, full, table: Mutex::default(), events }), rx))
     }
 
     /// Lets the pair's other end in from `places` for `life`, or for as long as its line stands (None). False when 16
@@ -171,6 +176,15 @@ impl Door {
         if lock(&self.table).may_send(to.into(), Instant::now()) {
             let _ = self.raw.send_to(b, to);
         }
+    }
+    /// The same, but the packet opens this end's router and never gets to the other one: a router that lets strangers in
+    /// gives its port away to a packet that comes before its own end has spoken. Each road has one worker thread, so no
+    /// packet of QUIC's goes out in between.
+    pub fn send_short(&self, to: SocketAddrV4, b: &[u8]) {
+        if self.raw.set_ttl(SHORT).is_ok() {
+            self.send(to, b);
+        }
+        let _ = self.raw.set_ttl(self.full);
     }
 
     /// Sorts what one read brought: a buffer may hold several packets of `stride` bytes from one address, the last one

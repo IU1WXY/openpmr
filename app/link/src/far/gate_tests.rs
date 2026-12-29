@@ -164,3 +164,40 @@ async fn a_buffer_of_many_packets_is_sorted() {
         assert!(m.len <= 20);
     }
 }
+
+/// The one worker thread carries the call and the line too: a flood may hold it for 32 reads at a time, no longer.
+#[tokio::test]
+async fn a_flood_lets_the_others_have_their_turn() {
+    let (d, _rx) = Door::open(&for_a_test()).unwrap();
+    let s = UdpSocket::bind("127.0.0.1:0").unwrap();
+    for _ in 0..200 {
+        s.send_to(&[0x45; 40], d.local_addr().unwrap()).unwrap();
+    }
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let mut turns = 0;
+    std::future::poll_fn(|cx| {
+        let before = d.dropped();
+        let (mut b, mut m) = (vec![0u8; 65536], [RecvMeta::default()]); // one packet a read
+        assert!(d.poll_recv(cx, &mut [IoSliceMut::new(&mut b)], &mut m).is_pending());
+        assert!(d.dropped() - before <= 32, "{} in one turn", d.dropped() - before);
+        turns += 1;
+        // it comes back by itself, or this would wait for ever
+        if d.dropped() < 200 { Poll::Pending } else { Poll::Ready(()) }
+    })
+    .await;
+    assert!((7..=9).contains(&turns), "{turns}");
+}
+
+#[tokio::test]
+async fn a_short_packet_goes_only_to_a_guest_and_the_next_one_goes_all_the_way() {
+    let (d, _rx) = Door::open(&for_a_test()).unwrap();
+    let s = UdpSocket::bind("127.0.0.1:0").unwrap();
+    s.set_read_timeout(Some(Duration::from_millis(200))).unwrap();
+    let full = s.ttl().unwrap();
+    d.send_short(here(&s), b"no guest");
+    assert!(s.recv_from(&mut [0; 9]).is_err());
+    d.expect("a", &keys(1), place(here(&s)), None);
+    d.send_short(here(&s), b"short");
+    assert!(s.recv_from(&mut [0; 9]).is_ok());
+    assert!(full > SHORT && d.raw.ttl().unwrap() == full, "QUIC's packets and the questions go out of the same socket");
+}

@@ -7,9 +7,10 @@ use super::{clock, gate::Place, lock, outside, pipe, quic, Allowed};
 use crate::remote::Own;
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpStream};
 use std::path::Path;
+use std::sync::mpsc::{sync_channel, SyncSender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::mpsc;
 use tokio::task::JoinSet;
 
 /// Why there is no line. The words for the person belong to the page.
@@ -29,7 +30,11 @@ pub enum No {
 pub struct Line {
     pub tcp: Option<TcpStream>,
     pub home: SocketAddr,
-    _rt: tokio::runtime::Runtime,
+    rt: Option<tokio::runtime::Runtime>,
+}
+impl Drop for Line {
+    // a runtime dropped as it is, inside another one, is a panic
+    fn drop(&mut self) { self.rt.take().into_iter().for_each(|r| r.shutdown_background()) }
 }
 
 const NODES: usize = 16;
@@ -37,11 +42,16 @@ const NODES: usize = 16;
 /// Calls the home with this pin. `wait`: how long the device keeps silent towards the home's address (none but in a test).
 pub fn call(ok: &Allowed, dir: &Path, pin: &str, own: &Own, wait: Duration) -> Result<Line, No> {
     let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(1).thread_name("far-line").enable_all().build().map_err(|_| No::Line)?;
-    let (tx, rx) = oneshot::channel();
+    let (tx, rx) = sync_channel(1);
     let (ok, book, pin, own) = (ok.clone(), Book::load(dir, HOMES).map_err(|_| No::Pair)?, pin.to_string(), own.clone());
     rt.spawn(async move { run(ok, book, pin, own, wait, tx).await });
-    let (tcp, home) = rt.block_on(rx).map_err(|_| No::Line)??;
-    Ok(Line { tcp: Some(tcp), home, _rt: rt })
+    match rx.recv().unwrap_or(Err(No::Line)) {
+        Ok((tcp, home)) => Ok(Line { tcp: Some(tcp), home, rt: Some(rt) }),
+        Err(no) => {
+            rt.shutdown_background();
+            Err(no)
+        }
+    }
 }
 
 enum News {
@@ -55,7 +65,7 @@ enum News {
     Greeted(SocketAddrV4, Option<(quinn::Connection, quinn::SendStream, quinn::RecvStream)>),
 }
 
-type Told = oneshot::Sender<Result<(TcpStream, SocketAddr), No>>;
+type Told = SyncSender<Result<(TcpStream, SocketAddr), No>>;
 
 async fn run(ok: Allowed, book: Book, pin: String, own: Own, wait: Duration, tell: Told) {
     let r = find(&ok, book, &pin, &own, wait).await;

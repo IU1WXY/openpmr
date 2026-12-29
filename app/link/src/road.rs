@@ -3,6 +3,7 @@
 //! (connector.rs) are clients of the hub on either, so they don't care which it is. The hub's PING every 2 s keeps a
 //! line alive, and its answer shows that the other end is there. What a device may do is decided at home, never here.
 use crate::hub::{guests, t, Hub, Level, HEADER, PING_EVERY, STREAM_AUDIO};
+use crate::far;
 use crate::near;
 use crate::remote::{hex, lan, sha256, write_private, Own, Remote, IDLE, PORT};
 use crate::sound::{Player, MARK};
@@ -177,8 +178,8 @@ pub const BROKE: &str = "The line to the other computer broke.";
 const STALLED: &str = "The computer at home stopped answering.";
 
 /// Pairs this device by the code on the home computer's screen, on the home network only: the computer's pin, and what this
-/// device may do.
-pub fn pair(address: &str, code: &str, me: &str, own: &Own) -> Result<(String, Level), Fault> {
+/// device may do. `dir`: where the secret for the line from away is kept, if the home hands one.
+pub fn pair(address: &str, code: &str, me: &str, own: &Own, dir: &Path) -> Result<(String, Level), Fault> {
     let digits: String = code.chars().filter(|c| !c.is_whitespace() && *c != '-').collect();
     if digits.len() != 8 || !digits.bytes().all(|b| b.is_ascii_digit()) {
         return Err(never("The code has 8 digits. The app on the computer at home shows it."));
@@ -192,6 +193,10 @@ pub fn pair(address: &str, code: &str, me: &str, own: &Own) -> Result<(String, L
     match r.pair(&digits, me) {
         Ok((pin, a)) => {
             r.close();
+            if let Some(ok) = far::allowed() {
+                // without it the pairing stands, and only the line from away isn't there
+                let _ = far::book::keep(&ok, dir, &pin, a.far);
+            }
             Ok((pin, a.level.unwrap_or(Level::Listen)))
         }
         // The home end closes without a reason after a wrong code, so that nobody can learn from it.
@@ -320,6 +325,11 @@ pub fn forget_home(dir: &Path, name: &str) -> Result<(), String> {
     save_homes(dir, &l)
 }
 fn save_homes(dir: &Path, l: &[Home]) -> Result<(), String> {
+    if far::allowed().is_some() {
+        // a home that is forgotten takes its secret with it
+        let r = far::book::Book::load(dir, far::book::HOMES).and_then(|mut b| b.only(|k| l.iter().any(|h| h.pin == k)));
+        r.map_err(|e| e.to_string())?;
+    }
     serde_json::to_vec_pretty(l).map_err(|e| e.to_string()).and_then(|b| write_private(&dir.join(HOMES), &b).map_err(|e| format!("{HOMES}: {e}")))
 }
 

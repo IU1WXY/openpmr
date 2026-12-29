@@ -113,3 +113,67 @@ async fn both_keys_are_pinned() {
     let (e, c) = go(&d, pin(&h));
     assert_eq!(greet(&e, &c, b.at).await.unwrap_err(), "no answer");
 }
+
+/// Someone on the way copies what the device sends and sends it again, from the device's own address, so the gate lets it
+/// in: every packet twice at once, then the whole line, greeting included, once more.
+#[tokio::test]
+async fn a_packet_sent_again_brings_nothing() {
+    use std::sync::Mutex;
+    let (h, d) = (Own::make().unwrap(), Own::make().unwrap());
+    let ((hall, _r1), (door, _r2)) = (Door::open(&for_a_test()).unwrap(), Door::open(&for_a_test()).unwrap());
+    let way = Arc::new(tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap());
+    let (at, dev, mid) = (hall.local_addr().unwrap(), door.local_addr().unwrap(), way.local_addr().unwrap());
+    let k = Arc::new(Keys::of(&[1; 32], Side::Home));
+    let place = vec![Place { ip: [127, 0, 0, 1].into(), port: Some(mid.port()) }];
+    hall.expect("d", &k, place.clone(), None);
+    door.expect("h", &k, place, None);
+    let kept: Arc<Mutex<Vec<Vec<u8>>>> = Arc::default();
+    let (w, l) = (way.clone(), kept.clone());
+    let copier = tokio::spawn(async move {
+        let mut b = [0; 2000];
+        while let Ok((n, from)) = w.recv_from(&mut b).await {
+            if from == dev {
+                l.lock().unwrap().push(b[..n].to_vec());
+                let _ = w.send_to(&b[..n], at).await;
+                let _ = w.send_to(&b[..n], at).await;
+            } else {
+                let _ = w.send_to(&b[..n], dev).await;
+            }
+        }
+    });
+    let home = at_home(&for_a_test(), &hall, &h, Arc::new(|_| true)).unwrap();
+    let (e, c) = away(&for_a_test(), &door, &d, crate::remote::unhex(&h.pin()).unwrap().try_into().unwrap()).unwrap();
+    let words: Vec<u8> = (0..20_000u32).map(|i| (i / 7) as u8).collect();
+    let (there, back) = tokio::join!(greet(&e, &c, mid), async { home.accept().await.unwrap().await.unwrap() });
+    let there = there.unwrap();
+    let (mut s, _r) = there.open_bi().await.unwrap();
+    let sent = words.clone();
+    let send = tokio::spawn(async move {
+        s.write_all(&sent).await.unwrap();
+        s.finish().unwrap();
+        let _ = s.stopped().await;
+    });
+    let (_s, mut r) = back.accept_bi().await.unwrap();
+    assert_eq!(r.read_to_end(1 << 20).await.unwrap(), words, "each byte once, and in order");
+    send.await.unwrap();
+    copier.abort();
+    let again = kept.lock().unwrap().clone();
+    assert!(again.len() > 15, "{} packets kept", again.len());
+    // the line still stands: old packets don't harm it and don't bring a second one
+    for p in &again {
+        way.send_to(p, at).await.unwrap();
+    }
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(back.close_reason().is_none());
+    // and when it is over, its greeting may knock, and never becomes a line
+    back.close(0u32.into(), b"");
+    drop((back, r, _s));
+    home.wait_idle().await;
+    for p in &again {
+        way.send_to(p, at).await.unwrap();
+    }
+    let knocked = tokio::time::timeout(Duration::from_secs(1), home.accept()).await;
+    if let Ok(Some(i)) = knocked {
+        assert!(tokio::time::timeout(SHAKE, i).await.map_or(true, |r| r.is_err()), "a line out of old packets");
+    }
+}

@@ -32,7 +32,18 @@ pub const FAR: bool = false;
 #[derive(Clone, Debug)]
 pub struct Allowed(());
 
-pub fn allowed() -> Option<Allowed> { FAR.then_some(Allowed(())) }
+pub fn allowed() -> Option<Allowed> {
+    #[cfg(test)]
+    if ON_HERE.get() {
+        return Some(for_a_test());
+    }
+    FAR.then_some(Allowed(()))
+}
+#[cfg(test)]
+thread_local! {
+    /// A test turns the road on for its own thread, to try what the rest of the program does with it.
+    pub(crate) static ON_HERE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
 
 /// The tests' own, in no program: `cfg(test)` is only ever set for the test build.
 #[cfg(test)]
@@ -64,7 +75,7 @@ pub fn outside(a: std::net::SocketAddrV4) -> bool {
 
 #[cfg(test)]
 #[path = "far_tests.rs"]
-mod tests;
+pub(crate) mod tests;
 #[cfg(test)]
 #[path = "lab.rs"]
 mod lab;

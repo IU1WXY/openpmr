@@ -44,6 +44,29 @@ impl Pair {
     }
 }
 
+/// What the home hands a device at its pairing, in the session the code has just proven. In the link's answer.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Handed {
+    pub secret: [u8; 32],
+    /// Lookup nodes the home knows.
+    #[serde(default)]
+    pub nodes: Vec<SocketAddrV4>,
+}
+/// Never the secret in a message or a log.
+impl std::fmt::Debug for Handed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str("Handed") }
+}
+/// How many nodes are handed over.
+pub const HAND: usize = 16;
+
+/// On the device, after a pairing: this home's secret in place of any earlier one. A home that handed none has no road.
+pub fn keep(_: &super::Allowed, dir: &Path, pin: &str, got: Option<Handed>) -> io::Result<()> {
+    let mut b = Book::load(dir, HOMES)?;
+    let Some(h) = got else { return b.only(|k| k != pin) };
+    b.put(Pair { secret: h.secret, ..Pair::new(pin)? })?;
+    b.keep_known(h.nodes.into_iter().take(HAND).filter(|a| super::outside(*a)))
+}
+
 #[derive(Default, Serialize, Deserialize)]
 struct Page {
     pairs: Vec<Pair>,
@@ -93,6 +116,13 @@ impl Book {
     }
     /// Forgets the pair, and its secret with it.
     pub fn remove(&mut self, key: &str) -> io::Result<()> { self.change(|p| p.pairs.retain(|x| x.key != key)) }
+    /// Forgets every pair but these. Writes only when one goes.
+    pub fn only(&mut self, stays: impl Fn(&str) -> bool) -> io::Result<()> {
+        if self.page.pairs.iter().all(|p| stays(&p.key)) {
+            return Ok(());
+        }
+        self.change(|p| p.pairs.retain(|x| stays(&x.key)))
+    }
     pub fn keep_known(&mut self, l: impl IntoIterator<Item = SocketAddrV4>) -> io::Result<()> {
         self.change(|p| {
             let mut n: Vec<SocketAddrV4> = l.into_iter().collect();

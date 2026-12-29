@@ -6,6 +6,8 @@
 //! holds it to `hub::remote_rule`: listening, tuning, and ending what is sent, never sending. Pairing is a code of 8 digits through SPAKE2,
 //! bound to the TLS session it runs in. A connection that closes, stalls or falls behind is dropped, and the hub takes
 //! back all it held.
+use crate::far::book::{Book as FarBook, DEVICES};
+use crate::far::record::Say;
 use crate::hub::{frame, t, Clock, Decoder, Delivery, Frame, Hub, Level, Sink, Slot, STREAM_AUDIO};
 use crate::sound::{Heard, Talker, BETTER, FORMAT, MARK, PACK, PAYLOAD};
 use ring::digest::{digest, SHA256};
@@ -318,6 +320,9 @@ pub struct Answer {
     pub why: String,
     #[serde(default)]
     pub code: String,
+    /// The end of a pairing: this device's secret for the line from away. Never there while `far::FAR` is false.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub far: Option<crate::far::book::Handed>,
 }
 
 /// A pairing code on show: at most `CODE_TRIES` devices get to try it, and the first right one uses it up.
@@ -394,14 +399,14 @@ struct Shared {
     word: Mutex<&'static str>,
     /// The device that last ended what the radio was sending, by name, and when (`Config::wall`).
     stopped: Mutex<Option<(String, u64)>>,
+    /// The line from away; none while `far::FAR` is false. Taken out when the server stops.
+    far: Mutex<Option<crate::far::home::Home>>,
 }
 
 /// The running server. Dropping it stops it and drops every device.
 pub struct Server {
     sh: Arc<Shared>,
     doors: Doors,
-    /// The line from away; none while `far::FAR` is false.
-    far: Option<crate::far::home::Home>,
     addr: SocketAddr,
     th: Option<JoinHandle<()>>,
 }
@@ -600,6 +605,7 @@ impl Server {
             stop: AtomicBool::new(false),
             word: Mutex::new("closing"),
             stopped: Mutex::new(None),
+            far: Mutex::new(None),
         });
         let door = |near: bool| {
             let p = provider();
@@ -643,9 +649,12 @@ impl Server {
                 }
             }
         })?;
-        let mut s = Server { sh, addr, th: Some(th), doors: doors2, far: None };
+        let s = Server { sh, addr, th: Some(th), doors: doors2 };
         if let (Some(ok), Some(d)) = (crate::far::allowed(), s.sh.cfg.dir.as_deref()) {
-            s.far = crate::far::home::Home::start(ok, d, own, Arc::new(s.from_away())).ok();
+            // only devices on the list and not cut off, also when a press could not write one of the two files
+            let listed = |k: &str| lock(&s.sh.store).find(k).map_or(false, |p| !p.cut);
+            let tidy = FarBook::load(d, DEVICES).and_then(|mut b| b.only(listed));
+            *lock(&s.sh.far) = tidy.and_then(|_| crate::far::home::Home::start(ok, d, own, Arc::new(s.from_away()))).ok();
         }
         Ok(s)
     }
@@ -709,7 +718,12 @@ impl Server {
 impl Drop for Server {
     fn drop(&mut self) {
         self.sh.stop.store(true, Ordering::Relaxed);
-        self.end(&|_| true, *lock(&self.sh.word));
+        let word = *lock(&self.sh.word);
+        self.end(&|_| true, word);
+        let far = lock(&self.sh.far).take();
+        if let Some(mut h) = far {
+            h.stop((word == "off").then_some(Say::Off));
+        }
         if let Some(th) = self.th.take() {
             let _ = th.join();
         }
@@ -976,7 +990,9 @@ fn pair(seat: &Seat, near: bool, ws: &mut WebSocket<Tls>, key: &[u8; 32], first:
         part(ws, "not saved");
         return None;
     }
-    Some(Answer { ok: true, level: Some(level), code, ..Answer::default() })
+    // Both devices are on this network and the code was right: here, and only here, the secret for the line from away.
+    let far = lock(&sh.far).as_ref().and_then(|h| h.paired(&hex(key)).ok());
+    Some(Answer { ok: true, level: Some(level), code, far, ..Answer::default() })
 }
 
 /// The device is here now: written at most every `SEEN_EVERY`.
@@ -1350,6 +1366,18 @@ fn address() -> Option<IpAddr> {
     crate::near::address(ip).map(IpAddr::V4).or(ip)
 }
 
+/// Ends the line from away of one device: its line, its socket, its question and its secret, before this returns. It has
+/// to be paired again, at home, to come back that way.
+fn far_out(s: Option<&Server>, dir: &Path, who: &str, say: Say) -> Result<(), String> {
+    if crate::far::allowed().is_none() {
+        return Ok(());
+    }
+    if let Some(h) = s.map(|s| lock(&s.sh.far)).as_ref().and_then(|h| h.as_ref()) {
+        return h.end(who, say).map_err(|e| e.to_string());
+    }
+    FarBook::load(dir, DEVICES).and_then(|mut b| b.only(|k| k != who)).map_err(|e| e.to_string())
+}
+
 // The app's side: one store for every start of the server, and the server while the switch is on.
 #[derive(Default)]
 pub struct Remotes {
@@ -1387,6 +1415,9 @@ pub struct Seen {
     pub here: bool,
     /// It has the radio's control now.
     pub tuning: bool,
+    /// The tick "May connect from away"; none for a device without a secret for it, and none while `far::FAR` is false.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub away: Option<bool>,
 }
 
 impl Remotes {
@@ -1457,6 +1488,7 @@ impl Remotes {
         if let (Some(s), Some(why)) = (server.as_ref(), end) {
             s.end(&|k| k == who, why);
         }
+        let far = if f.is_none() { far_out(server.as_ref(), dir, who, Say::Removed) } else { Ok(()) };
         let r = match f {
             Some(f) => g.set(who, f).map(|_| ()),
             None => {
@@ -1469,7 +1501,21 @@ impl Remotes {
                 l.hub.set_level(l.id, p.level);
             }
         }
-        r.map_err(|e| e.to_string())
+        r.map_err(|e| e.to_string()).and(far)
+    }
+    /// The tick "May connect from away", for one device; off until the person at the computer sets it.
+    pub fn away(&self, dir: &Path, who: &str, on: bool) -> Result<(), String> {
+        crate::far::allowed().ok_or("off")?;
+        let st = self.store(dir)?;
+        let server = lock(&self.server);
+        let g = lock(&st);
+        if on && g.find(who).map_or(true, |p| p.cut) {
+            return Err("cut".into());
+        }
+        if let Some(h) = server.as_ref().map(|s| lock(&s.sh.far)).as_ref().and_then(|h| h.as_ref()) {
+            return h.away(who, on).map_err(|e| e.to_string());
+        }
+        FarBook::load(dir, DEVICES).and_then(|mut b| b.set(who, |p| p.away = on)).map_err(|e| e.to_string())
     }
     pub fn remove(&self, dir: &Path, who: &str) -> Result<(), String> { self.change(dir, who, None, Some("removed")) }
     pub fn level(&self, dir: &Path, who: &str, level: Level) -> Result<(), String> { self.change(dir, who, Some(&|p| p.level = level), None) }
@@ -1484,10 +1530,12 @@ impl Remotes {
         let live: Vec<String> = lock(&s.sh.live).iter().map(|l| l.key_hash.clone()).collect();
         s.end(&|_| true, "cut");
         let now = (s.sh.cfg.wall)();
+        let mut far = Ok(());
         for p in g.book.devices.iter_mut().filter(|p| live.contains(&p.key_hash) || now.saturating_sub(p.seen_s) < CUT_BACK) {
             p.cut = true;
+            far = far.and(far_out(Some(s), dir, &p.key_hash, Say::Cut));
         }
-        g.save().map_err(|e| e.to_string())
+        g.save().map_err(|e| e.to_string()).and(far)
     }
     /// The person has read who stopped a sending.
     pub fn stop_seen(&self) {
@@ -1512,7 +1560,12 @@ impl Remotes {
         let (code, fate) = server.as_ref().map_or((None, ""), |s| s.code());
         let stopped = server.as_ref().map(|s| s.stopped()).unwrap_or_default();
         let g = lock(&st);
-        let devices = g.list().into_iter().map(|rec| Seen { here: here.contains(&rec.key_hash), tuning: holds.as_ref() == Some(&rec.key_hash), rec });
+        let ticks = match server.as_ref().map(|s| lock(&s.sh.far)).as_ref().and_then(|h| h.as_ref()) {
+            Some(h) => h.ticks(),
+            None if crate::far::allowed().is_some() => FarBook::load(dir, DEVICES).map(|b| b.pairs().iter().map(|p| (p.key.clone(), p.away)).collect()).unwrap_or_default(),
+            None => HashMap::new(),
+        };
+        let devices = g.list().into_iter().map(|rec| Seen { away: ticks.get(&rec.key_hash).copied(), here: here.contains(&rec.key_hash), tuning: holds.as_ref() == Some(&rec.key_hash), rec });
         Ok(Status {
             on: g.on(),
             address: server.as_ref().and_then(|_| address()).map(|a| a.to_string()).unwrap_or_default(),

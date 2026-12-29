@@ -42,7 +42,7 @@ fn an_address_may_have_a_port_and_stays_in_private_networks() {
 fn a_code_that_can_not_be_one_is_never_sent() {
     let own = Own::make().unwrap();
     for c in ["", "1234567", "123456789", "1234567a"] {
-        assert!(pair("192.0.2.1", c, "me", &own).unwrap_err().why.contains("8 digits"), "{c}");
+        assert!(pair("192.0.2.1", c, "me", &own, &std::env::temp_dir()).unwrap_err().why.contains("8 digits"), "{c}");
     }
 }
 
@@ -51,7 +51,7 @@ fn a_device_that_is_not_near_says_so_and_sends_nothing() {
     use std::io::Read;
     // 127.9.0.1 stands for a VPN's far end (near_tests.rs).
     let l = std::net::TcpListener::bind("127.9.0.1:0").unwrap();
-    let e = pair(&l.local_addr().unwrap().to_string(), "12345678", "me", &Own::make().unwrap()).unwrap_err();
+    let e = pair(&l.local_addr().unwrap().to_string(), "12345678", "me", &Own::make().unwrap(), &std::env::temp_dir()).unwrap_err();
     assert_eq!(e, never(near::APART));
     let mut got = Vec::new();
     l.accept().unwrap().0.read_to_end(&mut got).unwrap();

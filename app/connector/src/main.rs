@@ -180,7 +180,7 @@ fn open(s: &Settings) -> Result<road::Road, Fault> {
         _ if mark.is_empty() => return Err(never("This device isn't paired yet. Show a code in the app on the computer at home, and type it in this radio's settings.")),
         _ => {
             let me = format!("Dashboard on {}", road::my_name());
-            let (pin, _) = road::pair(&s.address, &s.code, &me, &own)?;
+            let (pin, _) = road::pair(&s.address, &s.code, &me, &own, dir)?;
             let h = road::Home { name: HOME.into(), address: s.address.trim().into(), pin, code: mark };
             road::keep_home(dir, h.clone()).map_err(never)?;
             h

@@ -205,7 +205,7 @@ pub fn home_pair(app: tauri::AppHandle, name: String, address: String, code: Str
         return home_list(app);
     }
     let own = Own::load(Some(&d)).map_err(|e| e.to_string())?;
-    let (pin, _) = road::pair(&address, &code, &road::my_name(), &own).map_err(|f| f.why)?;
+    let (pin, _) = road::pair(&address, &code, &road::my_name(), &own, &d).map_err(|f| f.why)?;
     road::keep_home(&d, road::Home { name, address: address.trim().into(), pin, code: String::new() })?;
     home_list(app)
 }
