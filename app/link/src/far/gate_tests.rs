@@ -4,7 +4,7 @@ use super::super::record::Side;
 use super::*;
 use std::net::UdpSocket;
 
-fn keys(s: u8) -> Arc<Keys> { Arc::new(Keys::of(&[s; 32], Side::Device)) }
+fn keys(s: u8) -> Arc<Keys> { Arc::new(Keys::of(&[s; 32], Side::Device, 0)) }
 fn here(s: &UdpSocket) -> SocketAddrV4 { if let SocketAddr::V4(a) = s.local_addr().unwrap() { a } else { unreachable!() } }
 fn place(a: SocketAddrV4) -> Vec<Place> { vec![Place { ip: *a.ip(), port: Some(a.port()) }] }
 
@@ -200,4 +200,15 @@ async fn a_short_packet_goes_only_to_a_guest_and_the_next_one_goes_all_the_way()
     d.send_short(here(&s), b"short");
     assert!(s.recv_from(&mut [0; 9]).is_ok());
     assert!(full > SHORT && d.raw.ttl().unwrap() == full, "QUIC's packets and the questions go out of the same socket");
+}
+
+/// Anybody can put the other end's address on a packet. Only a word, or what QUIC could open, says that it is there.
+#[tokio::test]
+async fn a_packet_with_quics_bit_is_not_the_other_end_heard() {
+    let (d, _rx) = Door::open(&for_a_test()).unwrap();
+    let f = UdpSocket::bind("127.0.0.1:0").unwrap();
+    d.expect("a", &keys(1), place(here(&f)), Some(Duration::from_secs(5)));
+    f.send_to(&[0x40; 30], d.local_addr().unwrap()).unwrap();
+    assert_eq!(reads(&d).await.len(), 1, "QUIC gets it");
+    assert_eq!(d.quiet("a"), None);
 }

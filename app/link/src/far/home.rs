@@ -6,7 +6,7 @@ use super::lookup::Lookup;
 use super::many::{self, Search, Turn};
 use super::port::{choose, expect, places, Got, Meet, Port};
 use super::record::{Keys, Note, Say, Side, Way};
-use super::{clock, gate, lock, pipe, quic, Allowed};
+use super::{day, gate, lock, pipe, quic, Allowed, Clock};
 use crate::remote::Own;
 use std::collections::HashMap;
 use std::io;
@@ -42,6 +42,13 @@ const PAST: usize = 16;
 const ROUND_AGAIN: Duration = Duration::from_secs(60);
 const ROUND_LATER: Duration = Duration::from_secs(600);
 
+/// So many notes of its own in an hour go out at once, and each further one so long after the last: lookup nodes that name
+/// two addresses in turn would have it write one after the other.
+const NOTES: usize = 6;
+const NOTES_THEN: Duration = Duration::from_secs(90);
+/// After midnight (UTC) the place of the day before is asked too, for so long: for a device that calls just then, or whose
+/// clock is slow.
+const OVER: Duration = Duration::from_secs(600);
 /// The app closes: the lines have so long to get their last word out.
 const LAST: Duration = Duration::from_millis(700);
 
@@ -68,7 +75,9 @@ struct Shared {
     own: Own,
     book: Mutex<Book>,
     inlet: Inlet,
-    look: tokio::sync::OnceCell<Lookup>,
+    clock: Clock,
+    /// The lookup library, a new one for each day: it has a name of its own in every question. Two for a while after midnight.
+    looks: tokio::sync::Mutex<Vec<(i64, Arc<Lookup>)>>,
     /// Many ports (many.rs): whether this home tries them, and its one turn.
     many: bool,
     turn: Arc<AtomicBool>,
@@ -100,7 +109,7 @@ impl Home {
         let book = Book::load(dir, DEVICES)?;
         let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(1).thread_name("far-home").enable_all().build()?;
         let away: Vec<String> = book.pairs().iter().filter(|p| p.away).map(|p| p.key.clone()).collect();
-        let sh = Arc::new(Shared { ok, own, book: Mutex::new(book), inlet, look: tokio::sync::OnceCell::new(), many: many::on(), turn: Arc::default(), round: Mutex::default(), lines: Arc::default() });
+        let sh = Arc::new(Shared { ok, own, book: Mutex::new(book), inlet, clock: Clock::new(), looks: tokio::sync::Mutex::default(), many: many::on(), turn: Arc::default(), round: Mutex::default(), lines: Arc::default() });
         let h = Home { sh, rt: Some(rt), pairs: Mutex::default() };
         away.iter().for_each(|k| h.begin(k));
         Ok(h)
@@ -170,6 +179,11 @@ impl Home {
         self.halt(key);
         lock(&self.sh.book).remove(key)
     }
+    /// The tick goes off for a device that has it; for another one there is nothing to do.
+    pub fn untick(&self, key: &str) -> io::Result<()> {
+        let on = lock(&self.sh.book).get(key).map_or(false, |p| p.away);
+        if on { self.end(key, Say::Off) } else { Ok(()) }
+    }
     /// What came of that tick for a device; None while the ordinary way out is good enough, or nobody has looked yet.
     pub fn round(&self, key: &str) -> Option<Round> { lock(&self.sh.round).get(key).copied() }
     /// Ends the pair's line, its socket and its question before it returns, and the secret too, unless only the tick went
@@ -180,7 +194,7 @@ impl Home {
         let word = {
             let mut b = lock(&self.sh.book);
             let p = b.get(key).cloned();
-            let n = b.next(key, clock(), 0);
+            let n = b.next(key, self.sh.clock.now(), 0);
             if say == Say::Off { b.set(key, |p| p.away = false) } else { b.remove(key) }?;
             p.zip(n.ok())
         };
@@ -204,7 +218,7 @@ impl Home {
         if say.is_some() {
             let mut b = lock(&self.sh.book);
             let away: Vec<Pair> = b.pairs().iter().filter(|p| p.away).cloned().collect();
-            l.extend(away.iter().filter_map(|p| Some((p.secret, b.next(&p.key, clock(), 0).ok()?))));
+            l.extend(away.iter().filter_map(|p| Some((p.secret, b.next(&p.key, self.sh.clock.now(), 0).ok()?))));
         }
         let Some(say) = say.filter(|_| !l.is_empty()) else { return rt.shutdown_background() };
         let sh = self.sh.clone();
@@ -240,8 +254,9 @@ fn over(l: Vec<AbortHandle>) {
 }
 
 async fn last_word(sh: &Shared, secret: &[u8; 32], say: Say, n: i64) {
-    let k = Keys::of(secret, Side::Home);
-    if let (Some(l), Ok(b)) = (sh.look.get(), k.seal(&Note { say, ways: vec![] }, n)) {
+    let Some((at, l)) = sh.looks.lock().await.iter().max_by_key(|l| l.0).cloned() else { return };
+    let k = Keys::of(secret, Side::Home, at);
+    if let Ok(b) = k.seal(&Note { say, ways: vec![] }, n) {
         let _ = l.leave(&k, &b, n).await;
     }
 }
@@ -262,32 +277,51 @@ struct Call {
 
 enum News {
     Port(Got),
-    /// The nodes nearest to the place of the device's calls.
-    Near(Vec<SocketAddrV4>),
-    /// What the library found when `rung` said that there is a newer note.
-    Note { rung: SocketAddrV4, found: Option<(i64, Vec<u8>)> },
-    /// The home's own note is in place, or isn't.
-    Left(bool),
+    /// The nodes nearest to the place of the device's calls on that day.
+    Near(i64, Vec<SocketAddrV4>),
+    /// What the library found at the place of these keys when `rung` said that there is a newer note.
+    Note { of: Arc<Keys>, rung: SocketAddrV4, found: Option<(i64, Vec<u8>)> },
+    /// The home's own note of that day is in place, or isn't.
+    Left(i64, bool),
     Line { no: u32, c: quinn::Connection, send: quinn::SendStream, recv: quinn::RecvStream },
     Over { id: usize },
 }
 
-async fn look<'a>(sh: &'a Shared) -> &'a Lookup {
+/// The library of that day.
+async fn look(sh: &Shared, at: i64) -> Arc<Lookup> {
     loop {
-        let known = lock(&sh.book).known().to_vec();
-        let known = if known.is_empty() { lock(&sh.book).pairs().iter().flat_map(|p| p.meet.clone()).collect() } else { known };
-        if let Ok(l) = sh.look.get_or_try_init(|| Lookup::start(&sh.ok, &known)).await {
-            return l;
+        {
+            let mut l = sh.looks.lock().await;
+            if let Some((_, x)) = l.iter().find(|(d, _)| *d == at) {
+                return x.clone();
+            }
+            let known = lock(&sh.book).known().to_vec();
+            let known = if known.is_empty() { lock(&sh.book).pairs().iter().flat_map(|p| p.meet.clone()).collect() } else { known };
+            if let Ok(n) = Lookup::start_fresh(&sh.ok, &known).await {
+                let n = Arc::new(n);
+                l.retain(|(d, _)| (d - at).abs() == 1);
+                l.push((at, n.clone()));
+                return n;
+            }
         }
         tokio::time::sleep(Duration::from_secs(30)).await;
     }
 }
 
+/// The place of the day before, for a while after midnight, and the nodes that hold it. They never hear of the new one.
+struct Before {
+    theirs: Arc<Keys>,
+    meet: Meet,
+    until: Instant,
+}
+
 /// Everything for one device, until it is aborted: what it owns closes with it.
 async fn pair(sh: Arc<Shared>, key: String) {
     let Some(p) = lock(&sh.book).get(&key).cloned() else { return };
-    let (mine, theirs) = (Arc::new(Keys::of(&p.secret, Side::Home)), Arc::new(Keys::of(&p.secret, Side::Device)));
-    let (public, place) = (theirs.public(), theirs.place());
+    let of_day = |d| (Arc::new(Keys::of(&p.secret, Side::Home, d)), Arc::new(Keys::of(&p.secret, Side::Device, d)));
+    let mut today = day(sh.clock.now());
+    let (mut mine, mut theirs) = of_day(today);
+    let mut before: Option<Before> = None;
     let (tx, mut rx) = mpsc::channel::<News>(64);
     let mut jobs: JoinSet<()> = JoinSet::new();
     let (ptx, mut prx) = mpsc::channel::<Got>(64);
@@ -316,7 +350,7 @@ async fn pair(sh: Arc<Shared>, key: String) {
         Ok(p) => vec![p],
         Err(_) => return,
     };
-    let mut meet = Meet::new(p.meet.clone());
+    let mut meet = Meet::new(if p.meet_day == today { p.meet.clone() } else { Vec::new() });
     let (mut near, mut answered) = (Vec::new(), HashMap::new());
     let (mut walking, mut choosing): (bool, Option<Instant>) = (false, None);
     let (mut walks, mut next_walk) = (0u32, Instant::now());
@@ -325,7 +359,8 @@ async fn pair(sh: Arc<Shared>, key: String) {
     // the third: ends when nothing of the line is left
     let mut line: Option<(usize, quinn::Connection, tokio::sync::oneshot::Receiver<()>)> = None;
     let mut search: Option<(u32, Search)> = None;
-    let mut rest: Option<(std::net::Ipv4Addr, Instant)> = None;
+    let mut rest: Vec<(std::net::Ipv4Addr, Instant)> = Vec::new();
+    let mut wrote: Vec<Instant> = Vec::new();
     let round = lock(&sh.book).round();
     let (mut past, mut next_past, mut lost): (Option<(Port, Instant)>, Instant, Option<Instant>) = (None, Instant::now(), None);
     let mut ask_past = Instant::now();
@@ -336,7 +371,7 @@ async fn pair(sh: Arc<Shared>, key: String) {
     let mut asked: Option<Instant> = None;
     let mut tick = tokio::time::interval(WORD_EVERY);
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-    meet.nodes.iter().for_each(|n| ports[0].ask(*n, &place, heard));
+    meet.nodes.iter().for_each(|n| ports[0].ask(*n, &theirs, heard));
     loop {
         let news = tokio::select! {
             n = rx.recv() => n,
@@ -353,7 +388,7 @@ async fn pair(sh: Arc<Shared>, key: String) {
                         (Some(d), Some(a), Some(c)) => d.send(a, &mine.word(c.number)),
                         _ => {
                             say!("search over after {:?}", s.began().elapsed());
-                            rest = Some((s.ip(), s.began()));
+                            rest.push((s.ip(), s.began()));
                             search = None;
                         }
                     }
@@ -364,8 +399,13 @@ async fn pair(sh: Arc<Shared>, key: String) {
         let now = Instant::now();
         match news {
             Some(News::Port(Got::Answer { no, from, a })) => {
-                meet.answered(from);
                 say!("port {no}: {from} answers {a:?}");
+                let old = before.as_mut().filter(|b| b.meet.nodes.contains(&from) && !meet.nodes.contains(&from));
+                let of = old.map_or(theirs.clone(), |b| {
+                    b.meet.answered(from);
+                    b.theirs.clone()
+                });
+                meet.answered(from);
                 if choosing.is_some() {
                     answered.insert(from, a.me.is_some());
                 }
@@ -376,8 +416,8 @@ async fn pair(sh: Arc<Shared>, key: String) {
                     fetching = true;
                     let (sh, tx, above) = (sh.clone(), tx.clone(), heard);
                     jobs.spawn(async move {
-                        let found = look(&sh).await.newer(&public, above).await;
-                        let _ = tx.send(News::Note { rung: from, found }).await;
+                        let found = look(&sh, of.day).await.newer(&of, above).await;
+                        let _ = tx.send(News::Note { of, rung: from, found }).await;
                     });
                 }
             }
@@ -391,22 +431,24 @@ async fn pair(sh: Arc<Shared>, key: String) {
                     p.door.send(from, &mine.word(number));
                 }
             }
-            Some(News::Near(l)) => {
+            Some(News::Near(at, _) | News::Left(at, _)) if at != today => {} // the day before's
+            Some(News::Near(_, mut l)) => {
                 say!("near {}", l.len());
                 walking = false;
                 answered.clear();
-                l.iter().for_each(|n| ports[0].ask(*n, &place, heard));
+                l.retain(|n| meet.honest(n));
+                l.iter().for_each(|n| ports[0].ask(*n, &theirs, heard));
                 (near, choosing) = (l, Some(now));
-                let sh = sh.clone();
+                let (sh, at) = (sh.clone(), today);
                 jobs.spawn(async move {
-                    let l = look(&sh).await.known().await;
+                    let l = look(&sh, at).await.known().await;
                     let _ = lock(&sh.book).keep_known(l);
                 });
             }
-            Some(News::Note { rung, found }) => {
+            Some(News::Note { of: keys, rung, found }) => {
                 say!("rung by {rung}, found {:?}", found.as_ref().map(|f| f.0));
                 fetching = false;
-                let good = found.and_then(|(n, v)| theirs.open(&v, n).filter(|x| x.say == Say::Call).map(|x| (n, x)));
+                let good = found.and_then(|(n, v)| keys.open(&v, n).filter(|x| x.say == Say::Call).map(|x| (n, x)));
                 match good {
                     Some((n, x)) if lock(&sh.book).counts(&key, n).unwrap_or(false) => {
                         say!("call {n} {:?}", x.ways);
@@ -427,13 +469,16 @@ async fn pair(sh: Arc<Shared>, key: String) {
                         let same = |c: &Call| c.ways.iter().map(|w| w.ip).eq(x.ways.iter().map(|w| w.ip));
                         let (began, renewed, shy) = call.take().filter(same).map_or((now, false, None), |c| (c.began, c.renewed, c.shy));
                         // the device is somewhere else now: nobody is left at the old address
-                        search = search.take().filter(|(_, s)| x.ways.iter().any(|w| w.ip == s.ip()));
+                        if let Some((_, s)) = search.take_if(|(_, s)| x.ways.iter().all(|w| w.ip != s.ip())) {
+                            rest.push((s.ip(), s.began()));
+                        }
                         call = Some(Call { number: n, ways: x.ways, began, until: now + CALL, renewed, shy });
                     }
-                    _ => meet.false_alarm(rung),
+                    _ if keys.day == today => meet.false_alarm(rung),
+                    _ => before.iter_mut().for_each(|b| b.meet.false_alarm(rung)),
                 }
             }
-            Some(News::Left(good)) => {
+            Some(News::Left(_, good)) => {
                 say!("own note {leaving:?} {good}");
                 if let Some(w) = leaving.take().filter(|_| good) {
                     note = Some((w, now));
@@ -441,7 +486,8 @@ async fn pair(sh: Arc<Shared>, key: String) {
             }
             Some(News::Line { no, c, send, recv }) => {
                 say!("line at port {no} from {}", c.remote_address());
-                (call, search, rest) = (None, None, None);
+                (call, search) = (None, None);
+                rest.clear();
                 let before = line.take().map(|(_, old, gone)| {
                     old.close(0u32.into(), b"");
                     gone
@@ -451,11 +497,11 @@ async fn pair(sh: Arc<Shared>, key: String) {
                 if let Some(p) = ports.first() {
                     expect(p, &key, &theirs, of(from).into_iter().collect(), None);
                 }
-                let _ = lock(&sh.book).set(&key, |p| (p.last, p.last_s) = (v4(from), clock()));
+                let _ = lock(&sh.book).set(&key, |p| (p.last, p.last_s) = (v4(from), sh.clock.now()));
                 let (left, gone) = tokio::sync::oneshot::channel::<()>();
                 line = Some((id, c.clone(), gone));
-                tell(&mut jobs, &c, &meet.nodes);
-                let (sh, tx, k, door) = (sh.clone(), tx.clone(), key.clone(), ports.first().map(|p| p.door.clone()));
+                tell(&mut jobs, &c, today, &meet.nodes);
+                let (sh, tx, k) = (sh.clone(), tx.clone(), key.clone());
                 jobs.spawn(async move {
                     // nothing of the old line is left before the new one carries anything
                     if let Some(gone) = before {
@@ -465,7 +511,7 @@ async fn pair(sh: Arc<Shared>, key: String) {
                         if crate::remote::hex(&shown) == k {
                             let _on = Counted::new(&sh.lines);
                             (sh.inlet)(link, shown);
-                            pipe::carry(&c, send, recv, tcp, || door.as_ref()?.quiet(&k)).await;
+                            pipe::carry(&c, send, recv, tcp, || pipe::frames(&c)).await;
                         }
                     }
                     c.close(0u32.into(), b"");
@@ -485,20 +531,38 @@ async fn pair(sh: Arc<Shared>, key: String) {
                             expect(p, &key, &theirs, of(c.remote_address()).into_iter().collect(), Some(AFTER));
                         }
                     }
-                    let _ = lock(&sh.book).set(&key, |p| p.last_s = clock());
+                    let _ = lock(&sh.book).set(&key, |p| p.last_s = sh.clock.now());
                 }
             }
             None => {
+                let d = day(sh.clock.now());
+                if d != today {
+                    say!("a new day: {d}");
+                    let (m, t) = of_day(d);
+                    before = Some(Before { theirs: std::mem::replace(&mut theirs, t), meet: std::mem::take(&mut meet), until: now + OVER });
+                    (mine, today) = (m, d);
+                    (near, choosing, walking, walks, next_walk) = (Vec::new(), None, false, 0, now);
+                    (note, leaving) = (None, None);
+                }
+                if before.as_ref().map_or(false, |b| now >= b.until) {
+                    // its library ends with it; when somebody has the lock, at the next turn
+                    if let Ok(mut l) = sh.looks.try_lock() {
+                        l.retain(|(d, _)| *d == today);
+                        before = None;
+                    }
+                }
                 if let Some(c) = &mut call {
                     let old = now.duration_since(c.began);
                     if now >= c.until {
-                        (call, search) = (None, None);
+                        rest.extend(search.take().map(|(_, s)| (s.ip(), s.began())));
+                        call = None;
                         ports.truncate(1);
                     } else {
                         // another port here is no help to a device whose own port changes, and would mislead its many
                         let tries = sh.many && c.ways.iter().all(|w| !w.kept);
                         let steady = ports[0].way().map_or(false, |w| w.kept);
-                        let rested = |w: &&Way| rest.map_or(true, |(ip, t)| ip != w.ip || now.duration_since(t) >= many::REST);
+                        rest.retain(|(_, t)| now.duration_since(*t) < many::REST);
+                        let rested = |w: &&Way| rest.iter().all(|(ip, _)| *ip != w.ip);
                         if let Some(w) = c.ways.first().filter(|_| tries && steady && search.is_none()).filter(rested) {
                             search = Turn::take(&sh.turn).and_then(|t| Search::new(w, t, now).ok()).map(|s| (ports[0].no, s));
                             say!("search begins: {}", search.is_some());
@@ -516,7 +580,10 @@ async fn pair(sh: Arc<Shared>, key: String) {
                             c.shy = None;
                         }
                         let w = mine.word(c.number);
-                        for a in c.ways.iter().flat_map(|w| w.places()) {
+                        // eight ports in all, each once, however often the note names them
+                        let mut to: Vec<SocketAddrV4> = Vec::new();
+                        c.ways.iter().flat_map(|w| w.places()).for_each(|a| if to.len() < super::record::PORTS && !to.contains(&a) { to.push(a) });
+                        for a in to {
                             ports.iter().for_each(|p| if c.shy == Some(p.no) { p.door.send_short(a, &w) } else { p.door.send(a, &w) });
                         }
                     }
@@ -537,7 +604,7 @@ async fn pair(sh: Arc<Shared>, key: String) {
                             ask_past = now + Duration::from_secs(2);
                             // before the meeting nodes are chosen, those near the place
                             let l = if meet.nodes.is_empty() { &near } else { &meet.nodes };
-                            l.iter().take(PAST).for_each(|n| p.ask(*n, &place, heard));
+                            l.iter().take(PAST).for_each(|n| p.ask(*n, &theirs, heard));
                         }
                         match p.way() {
                             Some(w) if w.kept => {
@@ -574,12 +641,15 @@ async fn pair(sh: Arc<Shared>, key: String) {
                 }
                 // a new socket asks all of them at once, then one after the other
                 if way.is_none() && asked.is_none() {
-                    meet.nodes.iter().for_each(|n| ports[0].ask(*n, &place, heard));
+                    meet.nodes.iter().for_each(|n| ports[0].ask(*n, &theirs, heard));
                 }
                 if asked.map_or(true, |t| now.duration_since(t) >= ASK_EVERY) {
                     asked = Some(now);
                     if let Some(n) = meet.next() {
-                        ports[0].ask(n, &place, heard);
+                        ports[0].ask(n, &theirs, heard);
+                    }
+                    if let Some((n, b)) = before.as_mut().and_then(|b| Some((b.meet.next()?, b))) {
+                        ports[0].ask(n, &b.theirs, heard);
                     }
                 }
                 if meet.worn() && !walking && choosing.is_none() && now >= next_walk {
@@ -587,9 +657,9 @@ async fn pair(sh: Arc<Shared>, key: String) {
                     walks = (walks + 1).min(10);
                     next_walk = now + Duration::from_secs(u64::from(walks) * 30);
                     walking = true;
-                    let (sh, tx) = (sh.clone(), tx.clone());
+                    let (sh, tx, at, place) = (sh.clone(), tx.clone(), today, theirs.place());
                     jobs.spawn(async move {
-                        let _ = tx.send(News::Near(look(&sh).await.near(place).await)).await;
+                        let _ = tx.send(News::Near(at, look(&sh, at).await.near(place).await)).await;
                     });
                 }
                 if choosing.map_or(false, |t| now.duration_since(t) >= super::gate::PATIENCE) {
@@ -597,28 +667,31 @@ async fn pair(sh: Arc<Shared>, key: String) {
                     let l = choose(&near, &answered);
                     if l.len() >= 3 {
                         walks = 0;
-                        meet = Meet::new(l);
-                        let _ = lock(&sh.book).set(&key, |p| p.meet = meet.nodes.clone());
-                        line.iter().for_each(|(_, c, _)| tell(&mut jobs, c, &meet.nodes));
+                        meet.renew(l);
+                        let _ = lock(&sh.book).set(&key, |p| (p.meet, p.meet_day) = (meet.nodes.clone(), today));
+                        line.iter().for_each(|(_, c, _)| tell(&mut jobs, c, today, &meet.nodes));
                     }
                 }
                 let stale = |w: &Way| note.as_ref().map_or(true, |(o, t)| t.elapsed() >= NOTE_EVERY || o.ip != w.ip || o.kept != w.kept || (w.kept && o.ports != w.ports));
-                if let Some(w) = way.filter(|w| leaving.is_none() && stale(w)) {
+                wrote.retain(|t| t.elapsed() < Duration::from_secs(3600));
+                let paced = wrote.len() < NOTES || wrote.last().map_or(true, |t| t.elapsed() >= NOTES_THEN);
+                if let Some(w) = way.filter(|w| paced && leaving.is_none() && stale(w)) {
+                    wrote.push(now);
                     leaving = Some(w.clone());
                     let (sh, tx, keys, k) = (sh.clone(), tx.clone(), mine.clone(), key.clone());
                     jobs.spawn(async move {
-                        let l = look(&sh).await;
-                        let n = lock(&sh.book).next(&k, clock(), 0);
+                        let l = look(&sh, keys.day).await;
+                        let n = lock(&sh.book).next(&k, sh.clock.now(), 0);
                         let sealed = n.and_then(|n| Ok((n, keys.seal(&Note { say: Say::Here, ways: vec![w] }, n)?)));
                         let good = if let Ok((n, b)) = sealed { l.leave(&keys, &b, n).await.is_ok() } else { false };
                         if !good {
                             // a number in the network above ours, after a backup: the next one goes above it
-                            if let Some((n, _)) = l.newer(&keys.public(), clock()).await {
-                                let _ = lock(&sh.book).next(&k, clock(), n);
+                            if let Some((n, _)) = l.newer(&keys, sh.clock.now()).await {
+                                let _ = lock(&sh.book).next(&k, sh.clock.now(), n);
                             }
                             tokio::time::sleep(Duration::from_secs(5)).await;
                         }
-                        let _ = tx.send(News::Left(good)).await;
+                        let _ = tx.send(News::Left(keys.day, good)).await;
                     });
                 }
             }
@@ -630,9 +703,10 @@ async fn pair(sh: Arc<Shared>, key: String) {
 fn v4(a: SocketAddr) -> Option<SocketAddrV4> { if let SocketAddr::V4(a) = a { Some(a) } else { None } }
 fn of(a: SocketAddr) -> Option<super::gate::Place> { v4(a).map(|a| super::gate::Place { ip: *a.ip(), port: Some(a.port()) }) }
 
-/// Tells the device where the two meet next.
-fn tell(jobs: &mut JoinSet<()>, c: &quinn::Connection, nodes: &[SocketAddrV4]) {
-    let (c, b) = (c.clone(), nodes.iter().flat_map(|n| [&n.ip().octets()[..], &n.port().to_be_bytes()].concat()).collect::<Vec<u8>>());
+/// Tells the device where the two meet next, and on which day.
+fn tell(jobs: &mut JoinSet<()>, c: &quinn::Connection, today: i64, nodes: &[SocketAddrV4]) {
+    let c = c.clone();
+    let b: Vec<u8> = today.to_be_bytes().into_iter().chain(nodes.iter().flat_map(|n| [&n.ip().octets()[..], &n.port().to_be_bytes()].concat())).collect();
     jobs.spawn(async move {
         if let Ok(mut s) = c.open_uni().await {
             let _ = s.write_all(&b).await;
@@ -642,23 +716,27 @@ fn tell(jobs: &mut JoinSet<()>, c: &quinn::Connection, nodes: &[SocketAddrV4]) {
     });
 }
 
-/// Takes the device's handshakes, one at a time, each only so long.
+/// Takes the device's handshakes, each only so long, and side by side: somebody else at the device's address may begin some
+/// and say nothing more.
 async fn accept(no: u32, end: quinn::Endpoint, door: Arc<super::gate::Door>, key: String, tx: mpsc::Sender<News>) {
+    let mut all: JoinSet<()> = JoinSet::new();
     while let Some(i) = end.accept().await {
-        if !door.who(i.remote_address()).contains(&key) {
+        while all.try_join_next().is_some() {}
+        if all.len() > gate::GUESTS || !door.who(i.remote_address()).contains(&key) {
             i.ignore();
             continue;
         }
-        let shake = async {
-            let c = i.await.ok()?;
-            let (send, recv) = c.accept_bi().await.ok()?;
-            Some(News::Line { no, c, send, recv })
-        };
-        if let Ok(Some(n)) = tokio::time::timeout(quic::SHAKE, shake).await {
-            if tx.send(n).await.is_err() {
-                return;
+        let tx = tx.clone();
+        all.spawn(async move {
+            let shake = async {
+                let c = i.await.ok()?;
+                let (send, recv) = c.accept_bi().await.ok()?;
+                Some(News::Line { no, c, send, recv })
+            };
+            if let Ok(Some(n)) = tokio::time::timeout(quic::SHAKE, shake).await {
+                let _ = tx.send(n).await;
             }
-        }
+        });
     }
 }
 

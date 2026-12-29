@@ -222,7 +222,7 @@ test('from away: the way round a VPN is offered only when the app names one, and
   await tick();
   const box = p.els['remote-away'], t = find(box, 'Go round the VPN').kids[0];
   assert.equal(t.checked, false);
-  for (const re of [/two things go round the VPN/, /the connection with your own devices from away, and the questions that find the way for it/, /see your own internet address, not the VPN's/,
+  for (const re of [/two things go round the VPN/, /the connection with your own devices from away, and the questions that find the way for it/, /see your own internet address beside the VPN's/,
     /Everything else stays in the VPN/, /blocks all other ways out is left alone/]) assert.match(texts(box), re);
   t.checked = true;
   await t.on.change();

@@ -74,6 +74,7 @@ enum Verdict {
 
 impl Table {
     /// One look at the table a packet.
+    /// `heard` is set by a word alone: anybody can make up a packet with QUIC's bit and the other end's address.
     fn judge(&mut self, from: SocketAddr, b: &[u8], now: Instant) -> Verdict {
         let SocketAddr::V4(v4) = from else { return Verdict::Drop };
         if b.first() == Some(&b'd') {
@@ -90,7 +91,6 @@ impl Table {
         }
         // QUIC sets this bit in every packet (neither end greases it, quic.rs)
         if b.first().map_or(false, |x| x & 0x40 != 0) {
-            here.for_each(|g| g.heard = Some(now));
             return Verdict::Quic;
         }
         if b.len() == WORD {
@@ -163,7 +163,7 @@ impl Door {
         let now = Instant::now();
         lock(&self.table).guests.iter().filter(|g| g.in_time(now) && g.places.iter().any(|p| p.has(from))).map(|g| g.key.clone()).collect()
     }
-    /// How long ago the pair's other end was last heard.
+    /// How long ago the pair's other end last said a word.
     pub fn quiet(&self, key: &str) -> Option<Duration> { lock(&self.table).guests.iter().find(|g| g.key == key)?.heard.map(|t| t.elapsed()) }
     pub fn dropped(&self) -> u64 { lock(&self.table).dropped }
 
