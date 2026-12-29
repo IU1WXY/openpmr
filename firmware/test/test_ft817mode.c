@@ -67,6 +67,8 @@ static int wills;   /* scan-remote-stop: a split the program sets ends a scan; a
 static void Pmr171ChanUi_RemoteWill(uint8_t what, uint8_t v) { (void)v; wills += what == PMR171_RK_SPLIT; }
 static void UiAction_ToggleVfoAB(void) { vfo_calls++; }
 static void Pmr171ModeKey_ProgSide(void) { }   /* sb-pick: test_modeset_glue runs the real ones */
+static bool is_vfo_b(void) { return false; }
+static void Pmr171Cat_CwTold(int link, int b, uint8_t code) { (void)link; (void)b; (void)code; }   /* cat-b9: test_modeset_glue, test_cwside */
 static void Pmr171ModeKey_Prog(int on) { (void)on; }
 static void UiDriver_SetSplitMode(bool on) { (void)on; split_calls++; }
 

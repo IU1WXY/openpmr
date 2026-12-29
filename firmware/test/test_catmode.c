@@ -99,6 +99,9 @@ int main(void)
         CHECK(cat_rsel_from_cat(cat_rows[i].wire, &want) && (cat_rsel_set(&now, &want, 1)
               || cat_rows[i].wire == CAT_M_USB) && cat_rsel_to_cat(&now) == cat_rows[i].cat_back);
     }
+    for (unsigned told = 0; told < 256; told++)              /* cat-b9: only a CW told as 3 reads as 3 */
+        for (unsigned c = 0; c < 256; c++)
+            CHECK(cat_cw_answer((uint8_t)told, (uint8_t)c) == (c == 2 && told == 3 ? 3 : c));
     printf("catmode: %d pairs, %d checks, %d failed\n", pairs, checks, fails);
     return fails != 0;
 }

@@ -114,7 +114,8 @@ static bool look(struct usbq *q, uint32_t head, uint32_t rx_ms)
             q->stop.in = 0;                 /* the frame it was in ends here */
         else if (start && HAS(q->late, i))
             q->stop.at = q->look_ms;        /* usb-rx-flow: the port's own wait isn't the frame's */
-        if (usbq_stop_feed(&q->stop, q->buf[i], start, q->look_ms)) {
+        const uint32_t nx = (i + 1u) % USBQ_RING;
+        if (usbq_stop_feed(&q->stop, q->buf[i], start, nx == head || HAS(q->start, nx), q->look_ms)) {
             found = true;
             q->stop_left = (i + USBQ_RING - q->tail) % USBQ_RING + 1u;
         }
@@ -225,12 +226,21 @@ uint32_t usbq_pass(struct usbq *q, const struct usbq_io *io, const volatile uint
 }
 
 /* where usbq_stop is in a frame: outside; behind a C3; at our length's two bytes; in what it counts; in KISS's */
-enum { F_NONE, F_SYNC, F_LEN0, F_LEN1, F_BODY, F_KISS };
+enum { F_NONE, F_SYNC, F_LEN0, F_LEN1, F_BODY, F_KISS, F_MORE };
 /* b belongs to a frame of ours or KISS's, by the marks and lengths the two decoders go by */
-static bool framed(struct usbq_stop *s, uint8_t b, uint32_t ms)
+static bool framed(struct usbq_stop *s, uint8_t b, bool start, uint32_t ms)
 {
-    if (s->in != F_NONE && (int32_t)(ms - s->at) >= (int32_t)USBQ_FRAME_MS)
+    if (s->in == F_MORE && start && s->run < USBQ_PKT) {    /* a write ended there: what follows is the CAT's, or the */
+        s->in = F_NONE;                                     /* rest of a frame cut there: see cut below */
+        s->cut = s->left != 0;
+        if (s->left != 0)
+            s->n5 = (uint8_t)(s->left % 5u);
+    }
+    s->run = start ? 1u : s->run < USBQ_PKT ? s->run + 1u : s->run;
+    if ((int32_t)(ms - s->at) >= (int32_t)USBQ_FRAME_MS) {
         s->in = F_NONE;
+        s->cut = false;
+    }
     s->at = ms;
     switch (s->in) {
     case F_LEN0:
@@ -249,30 +259,53 @@ static bool framed(struct usbq_stop *s, uint8_t b, uint32_t ms)
     case F_KISS:
         if (b != KISS_FEND)
             s->left = 1;
-        else if (s->left != 0)                  /* else FENDs back to back */
-            s->in = F_NONE;
+        else if (s->left != 0) {                /* else FENDs back to back */
+            s->in = F_MORE;
+            s->left = 0;
+            s->odd = false;
+        }
         return true;
+    case F_MORE:                                /* behind a shared FEND: still looked at, but the next FEND ends it */
+        if (b == KISS_FEND) {
+            if (s->left == 0)
+                s->in = F_KISS;
+            s->left = 0;
+            s->odd = false;
+            return true;
+        }
+        if (s->left == 0 && b == OPROTO_SYNC0)
+            break;
+        if (++s->left % 5u == 0 && (b == 0x88 || b == 0x08))
+            s->odd = b == 0x88;
+        return false;
     default:
         break;
     }
     if (s->in == F_SYNC && b == OPROTO_SYNC1)
         s->in = F_LEN0;
-    else
+    else if (b == KISS_FEND && s->in == F_NONE && s->cut && !start) {
+        s->in = F_MORE;                         /* it may close the frame cut there: a stop behind it must be heard */
+        s->odd = false;
+    } else
         s->in = b == OPROTO_SYNC0 ? F_SYNC : b == KISS_FEND && s->in == F_NONE ? F_KISS : F_NONE;
     s->left = 0;
     return s->in != F_NONE;
 }
 
-bool usbq_stop_feed(struct usbq_stop *s, uint8_t b, bool start, uint32_t ms)
+/* whole commands behind a shared FEND, a PTT off among them */
+static bool odd_off(const struct usbq_stop *s) { return s->in == F_MORE && !s->stock && s->odd && s->left % 5u == 0; }
+
+bool usbq_stop_feed(struct usbq_stop *s, uint8_t b, bool start, bool last, uint32_t ms)
 {
-    const bool ours = framed(s, b, ms);
+    const bool odd = b == KISS_FEND && odd_off(s) && s->left <= OPROTO_PACKET_MIN;
+    const bool ours = framed(s, b, start, ms);
     s->start |= start;
     if (cat_off_feed(&s->stock_n, b)) {
         s->n5 = 0;
         return true;
     }
     if (ours)
-        return false;
+        return odd;
     bool off = b == 0x88 && s->zeros == 4;
     s->zeros = b != 0 ? 0 : s->zeros < 4 ? s->zeros + 1u : 4u;
     if (s->start && (s->stock || b == 0xA5)) {
@@ -283,7 +316,12 @@ bool usbq_stop_feed(struct usbq_stop *s, uint8_t b, bool start, uint32_t ms)
         s->n5 = 0;
     s->start = false;
     s->ms = ms;
-    if (!s->stock && ++s->n5 == 5) {
+    if (s->in == F_MORE) {
+        if (last && s->run < USBQ_PKT && odd_off(s)) {
+            s->odd = false;
+            off = true;
+        }
+    } else if (!s->stock && ++s->n5 == 5) {
         s->n5 = 0;
         off |= b == 0x88;
     }
@@ -301,7 +339,8 @@ void usbq_settle(struct usbq *q, const struct usbq_io *io, bool busy)
     if (q->tail == q->head) {
         q->open = false;                    /* and the drain with it: the interrupt routes again */
         q->to_cat = false;
-        q->stop.in = 0;
+        if (q->stop.in != F_MORE)           /* a full packet that ended on a shared FEND: the next frame may go on from it */
+            q->stop.in = F_NONE;
         lost = HAS(q->gap, q->head);        /* review-264b N3: bytes lost after the last packet: */
         q->gap[q->head >> 3] &= (uint8_t)~BIT(q->head);   /* told now, never carried by a later one */
         if (HAS(q->closed, q->head)) {      /* review-264d M1: a close after the last packet */
