@@ -57,7 +57,9 @@
 #define SWS_FLAT_PCT    6u     /*           the five parts' means this near each other */
 #define SWS_FLAT_WIDTH  50u    /*           the range at least 1/50 of its frequency */
 #define SWS_FLAT_TEXT   "SWR doesn't change: curve not trusted"
-#define SWS_HOLD_MAX_MS       500u   /* in.hold longer than this before the first key-up: stopped unkeyed */
+/* in.hold longer than this before the first key-up: stopped unkeyed. sweep-fix-3: was 500; 20 tuner relays at two passes of
+ * 17 ms each (29 Dec 2026) and their settle take 0.7 s */
+#define SWS_HOLD_MAX_MS       2000u
 #define SWS_PASS_MS           6000u  /* sweep-fix-2: a sweep of one pass keyed this long ends: about twice the time it takes (test_time) */
 #define SWS_OVER10            1000u  /* x100: from here an SWR is shown as over 10 */
 #define SWS_KEY_CAP_S         TXPR_TOT_MAX  /* TOT off: the sweep still unkeys after this long keyed */

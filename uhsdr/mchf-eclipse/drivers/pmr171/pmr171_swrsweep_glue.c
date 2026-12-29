@@ -12,6 +12,8 @@
  * TX (sws_cw_step), so the HF strobe is held low as at any CW key-up; PTT is
  * refused while CW is set (Pmr171SwrSweep_CwHeld), and a PTT press that stopped
  * the sweep keys nothing after it.
+ * sweep-fix-3: the built-in tuner's relays go to the bypass before the key-up (.hold) and back once the sweep has ended and
+ * the radio is out of TX, both by the tuner's tick, which moves none in TX (pmr171_tuner_glue.c, sweep_relays).
  */
 #include <stdio.h>
 #include "uhsdr_board.h"
@@ -182,7 +184,8 @@ void Pmr171SwrSweep_Tick(uint32_t ms)
         .ptt = ts.ptt_req || Pmr171PttStop_Taken() || CatDriver_CatPttActive() || Board_PttDahLinePressed(),
         .tx_other = ts.txrx_mode == TRX_MODE_TX && !ts.tune,   /* VOX, a beacon, CAT, a dit: ends the sweep */
         .keyed = keyed,
-        .hold = Pmr171ChanUi_KeyUpWait() != 0,   /* review-260f 5: a channel apply waits: the key-up would be refused */
+        /* review-260f 5: a channel apply waits: the key-up would be refused. sweep-fix-3: or the built-in tuner isn't out of line yet */
+        .hold = Pmr171ChanUi_KeyUpWait() != 0 || Pmr171Tuner_SweepWait() != 0,
         /* unkeyed: the level the tune key-up will set */
         .power_is_lowest = (keyed ? ts.power_level : ts.tune_power_level) == level,
         .no_rise = level == 0u || (held != 0 && level <= held),

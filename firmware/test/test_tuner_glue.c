@@ -230,10 +230,19 @@ int Pmr171CwText_Busy(void) { return 0; }
 _Bool Pmr171Olivia_Keyed(void) { return 0; }
 _Bool Pmr171Hell_Keyed(void) { return 0; }
 int Pmr171Keyer_Holding(void) { return 0; }
+/* sweep-fix-3: where the pulses put the relays (bit: relay), pulses while in TX, and writes to fail */
+static uint32_t coils;
+static unsigned pulses_keyed, pulse_fail;
 expander_status_t expander_relay_pulse(expander_t *ex, const exp_relay_wiring_t *w, unsigned g, uint8_t code,
                                        void (*wait_ms)(unsigned ms))
 {
-    (void)ex; (void)w; (void)g; (void)code; (void)wait_ms;
+    (void)ex; (void)w; (void)wait_ms;
+    pulses_keyed += ts.txrx_mode == TRX_MODE_TX;
+    if (pulse_fail) { pulse_fail--; return EXP_IO; }
+    for (unsigned n = 0; n < rly.map->n; n++)
+        for (unsigned on = 0; on < 2u; on++)
+            if (tun_rly_group(rly.map, n) == g && tun_rly_code(rly.map, n, on) == code)
+                coils = (coils & ~(1u << n)) | on << n;
     return EXP_OK;
 }
 /* relay-rest and relay-gate-2 (#255): the rest write, the rows' restart and the probe's reads, on a bus that answers */

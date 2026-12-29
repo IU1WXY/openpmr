@@ -60,6 +60,8 @@ uint8_t     Pmr171Tuner_SweepStep(uint32_t lo, uint32_t hi);
 /* the whole watts that step gives in CW on hz's band, by the owner's meter or the watts table; 0 not known */
 uint8_t     Pmr171Tuner_SweepWatts(uint32_t hz, uint8_t step);
 int         Pmr171Tuner_Asked(void);   /* a tune asked for (TUNE, CAT) or due after this over (auto tune), not begun */
+/* sweep-fix-3: 1 while the tuner's relays are not at the bypass and settled: an SWR sweep's key-up waits (the tick moves them) */
+int         Pmr171Tuner_SweepWait(void);
 void        Pmr171Tuner_PowerOff(void);
 #ifndef PMR171_RX_ONLY
 #include "tuner.h"
