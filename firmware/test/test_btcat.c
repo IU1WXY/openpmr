@@ -52,8 +52,8 @@ static uint32_t now = 100000, bt_in;
 static struct cat_ctx ctx;
 static int gone, kiss_closed, closed, mic_on;
 static int silent_n, silent_port;           /* cat-unkey-3: the glue's own unkey is test_usbq's */
-static void Pmr171Cat_PortSilent(int port) { silent_n++; silent_port = port; if (keyed) o_ptt(false); }
-static void glue_ptt_cmd(bool tx) { o_ptt(tx); }
+__attribute__((unused)) static void Pmr171Cat_PortSilent(int port) { silent_n++; silent_port = port; if (keyed) o_ptt(false); }
+__attribute__((unused)) static void glue_ptt_cmd(bool tx) { o_ptt(tx); }
 static void Pmr171Cat_BtGone(void) { gone++; if (keyed) o_ptt(false); }
 static void Pmr171Aprs_KissClosed(int port) { kiss_closed += port == 1; }
 void Pmr171Oproto_BtClosed(void);

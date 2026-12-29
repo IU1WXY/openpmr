@@ -290,13 +290,13 @@ void Pmr171Cat_UsbReceive(const uint8_t *buf, uint32_t len)
 }
 
 #ifdef PMR171_BOARD
-/* cat-unkey-3: a frame of ours or KISS's begins here: C3 5A (or a C3 the packet ends on), or a FEND. Not the FT-817's
- * EEPROM read and write (BB, BC), whose address may start C0, as a packet's last bytes; no other command starts so */
+/* cat-unkey-3: a frame of ours or KISS's may begin here: C3 5A (or a C3 the packet ends on), or a FEND. The gate then has
+ * the last word: an FT-817 EEPROM read or write at an address starting C0 is still the CAT's (kiss_port_wants) */
 static bool link_first(const uint8_t *p, uint32_t n)
 {
     if (n == 0)
         return false;
-    return p[0] == 0xC3 ? n == 1 || p[1] == 0x5A : p[0] == 0xC0 && !(n == 5 && (p[4] == 0xBB || p[4] == 0xBC));
+    return p[0] == 0xC3 ? n == 1 || p[1] == 0x5A : p[0] == 0xC0;
 }
 /* cat-unkey-3: where in a CAT packet such a frame begins, n for nowhere: only where a command would, behind whole stock
  * frames or FT-817 commands. The USB interrupt, or the main loop's drain. */
