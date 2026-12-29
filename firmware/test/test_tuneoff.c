@@ -755,6 +755,18 @@ static void sweep_tuner(void)
         UNTIL(!Pmr171SwrSweep_Running(), 3000u);
         as_before(k ? "its match cleared in the sweep" : "turned off in the sweep", false);
     }
+    /* and with a second sweep started in the very pass the first one ended */
+    for (int k = 0; k < 2; k++) {
+        match_in(); (void)Pmr171SwrSweep_Start(7000000u, 7200000u, false);
+        for (int i = 0; i < 6; i++) pass();
+        if (k) CHECK(Pmr171Tuner_ClearMemory(-1), "cleared"); else (void)Pmr171Tuner_Key(0);
+        (void)Pmr171SwrSweep_Start(7000000u, 7200000u, false);
+        UNTIL(!Pmr171SwrSweep_Running(), 5u);
+        (void)Pmr171SwrSweep_Start(7000000u, 7200000u, false);
+        CHECK(Pmr171SwrSweep_Running(), "the second one runs");
+        UNTIL(!Pmr171SwrSweep_Running(), 3000u);
+        as_before(k ? "its match cleared, two sweeps" : "turned off, two sweeps", false);
+    }
     /* auto tune: a transmission through the bypass of a sweep it ended starts no tune; the next one, the match in, does */
     match_in();
     pmr171_tuner_auto = PMR171_TUNER_AUTO_DEFAULT;
