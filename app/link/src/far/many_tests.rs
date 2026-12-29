@@ -79,3 +79,18 @@ async fn only_a_word_of_the_homes_hits_and_the_others_close() {
     let open = l.iter().filter(|a| std::net::UdpSocket::bind(**a).is_err()).count();
     assert_eq!(open, 1, "only the one that was handed over");
 }
+
+#[test]
+fn another_call_takes_the_search_over_and_gets_no_word_more() {
+    let now = Instant::now();
+    let mut s = Search::new(&way(&[40000]), turn(), now).unwrap();
+    let before = (0..3000).filter_map(|_| s.next(now)).count();
+    s.take_over(&way(&[50000, 50010, 50020]));
+    assert_eq!(s.began(), now, "its time isn't longer either");
+    let l: Vec<_> = std::iter::from_fn(|| s.next(now)).collect();
+    assert_eq!(before + l.len(), TRIES);
+    assert!(l.iter().take(400).filter(|a| (49000..51100).contains(&a.port())).count() >= 200, "near the new ones first");
+    let mut s = Search::new(&way(&[40000]), turn(), now).unwrap();
+    s.take_over(&way(&[50000]));
+    assert!(s.next(now + SEARCH).is_none());
+}

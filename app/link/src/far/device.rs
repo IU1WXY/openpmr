@@ -53,6 +53,11 @@ const NOWHERE: SocketAddrV4 = SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, 0);
 const LONG: Duration = Duration::from_secs(60);
 /// No word from the home this long after the call was left: it goes out again, after a new search for its place.
 const AGAIN: Duration = Duration::from_secs(12);
+/// Lookup nodes that were asked and all kept silent for so long, and then one answers: the network has just come back.
+const SILENT: Duration = Duration::from_secs(4);
+/// So many nodes start the lookup library while the meeting nodes are known. It asks all it was started with again in every
+/// walk until it knows as many others, and each costs about 1 kB.
+const FIRST: usize = 16;
 
 /// Calls the home with this pin. `wait`: how long the device keeps silent towards the home's address (none but in a test).
 pub fn call(ok: &Allowed, dir: &Path, pin: &str, own: &Own, wait: Duration) -> Result<Line, No> { call_until(ok, dir, pin, own, wait, &AtomicBool::new(false)) }
@@ -193,17 +198,28 @@ async fn find(ok: &Allowed, mut book: Book, pin: &str, own: &Own, (wait, many): 
     let mut homes: Vec<Place> = p.last.iter().map(|a| Place { ip: *a.ip(), port: Some(a.port()) }).collect();
     let mut knock: Vec<SocketAddrV4> = p.last.into_iter().collect();
     expect(&port, pin, &theirs, homes.clone(), None);
-    {
-        let (ok, tx) = (ok.clone(), tx.clone());
-        let first: Vec<SocketAddrV4> = p.meet.iter().chain(book.known()).copied().collect();
-        jobs.spawn(async move { drop(tx.send(News::Ready(Lookup::start(&ok, &first).await.ok().map(Arc::new))).await) });
-    }
+    let mut first: Vec<SocketAddrV4> = Vec::new();
+    p.meet.iter().chain(book.known()).for_each(|a| if !first.contains(a) { first.push(*a) });
+    // what the library does for this call, and its news: both end when it is started anew
+    let mut walks: JoinSet<()> = JoinSet::new();
+    let (mut ltx, mut lrx) = mpsc::channel::<News>(64);
+    let start = |walks: &mut JoinSet<()>, ltx: &mpsc::Sender<News>, most: usize| {
+        let (ok, tx, l) = (ok.clone(), ltx.clone(), first[..first.len().min(most)].to_vec());
+        walks.spawn(async move { drop(tx.send(News::Ready(Lookup::start(&ok, &l).await.ok().map(Arc::new))).await) });
+    };
+    let known = p.meet.len() >= 3;
+    start(&mut walks, &ltx, if known { FIRST } else { usize::MAX });
     let (mut meet, mut watch) = (Meet::new(p.meet.clone()), Meet::default());
     meet.nodes.iter().for_each(|n| port.ask(*n, &home_place, p.heard));
     let (mut look, mut answers): (Option<Arc<Lookup>>, usize) = (None, 0);
     let (mut walking, mut walked, mut leaving, mut left): (bool, bool, bool, Option<Way>) = (false, false, false, None);
     let (mut fetching, mut rung, mut fetched): (bool, bool, Option<Instant>) = (false, true, None);
     let mut heard = p.heard;
+    // whether this call has read the home's note: an earlier one may have, and ended before it had a line
+    let mut read = false;
+    let mut watching = false;
+    // since when nodes have been asked and none has answered; whether the library was started with all nodes, and anew
+    let (mut mute, mut wide, mut back): (Option<Instant>, bool, bool) = (known.then(Instant::now), !known, false);
     let mut number = 0;
     let mut greeted: Vec<(u32, SocketAddrV4)> = Vec::new();
     let greet = |jobs: &mut JoinSet<()>, no: u32, e: &quinn::Endpoint, c: quinn::ClientConfig, from: SocketAddrV4| {
@@ -220,16 +236,37 @@ async fn find(ok: &Allowed, mut book: Book, pin: &str, own: &Own, (wait, many): 
     // when the call was last left, while no word has come
     let mut unheard: Option<Instant> = None;
     let mut spoken = false;
-    let began = Instant::now();
+    let mut began = Instant::now();
     let mut asked = began;
     let mut tick = tokio::time::interval(super::home::WORD_EVERY);
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
         let news = tokio::select! {
             n = rx.recv() => n,
+            n = lrx.recv() => n,
             _ = tick.tick() => None,
         };
-        let old = began.elapsed();
+        let mut old = began.elapsed();
+        let silent = mute.map_or(false, |t| t.elapsed() >= SILENT);
+        let answer = matches!(news, Some(News::Port(Got::Answer { .. })));
+        // The network was away and is back. What the library was asked meanwhile it asked nobody, and it would wait for that
+        // to run out: it starts anew, once, and the call with it. Before that, with not one answer yet, the nodes known best
+        // may be gone for good: then it starts with all there are.
+        if silent && !spoken && (if answer { !back } else { !wide && answers == 0 }) {
+            say!("{}", if answer { "the network is back" } else { "nobody answers: all nodes" });
+            (walks, look) = (JoinSet::new(), None);
+            (ltx, lrx) = mpsc::channel(64);
+            start(&mut walks, &ltx, if answer && known { FIRST } else { usize::MAX });
+            (walking, walked, leaving, left) = (false, false, false, None);
+            (fetching, rung, fetched, watching, unheard) = (false, true, None, false, None);
+            wide = true;
+            if answer {
+                (back, began, old) = (true, Instant::now(), Duration::ZERO);
+            }
+        }
+        if answer {
+            mute = None;
+        }
         match news {
             Some(News::Port(Got::Answer { from, a, .. })) => {
                 say!("{from} answers {a:?}");
@@ -279,15 +316,21 @@ async fn find(ok: &Allowed, mut book: Book, pin: &str, own: &Own, (wait, many): 
                     return Err(No::Lookup);
                 }
                 look = l;
-                if let Some(l) = look.clone() {
-                    let tx = tx.clone();
-                    jobs.spawn(async move { drop(tx.send(News::Watch(l.near(home_place).await)).await) });
+            }
+            // a walk that found nobody says nothing about the nodes known before it
+            Some(News::Watch(l)) => {
+                if !l.is_empty() {
+                    watch = Meet::new(l.into_iter().take(super::port::MEET).collect());
                 }
             }
-            Some(News::Watch(l)) => watch = Meet::new(l.into_iter().take(super::port::MEET).collect()),
+            Some(News::Near(l)) if l.is_empty() => {
+                say!("near 0");
+                walked = true;
+            }
             Some(News::Near(l)) => {
                 say!("near {}", l.len());
                 walked = true;
+                mute.get_or_insert_with(Instant::now);
                 l.iter().take(NODES).for_each(|n| port.ask(*n, &home_place, heard));
                 meet = Meet::new(l);
             }
@@ -295,8 +338,10 @@ async fn find(ok: &Allowed, mut book: Book, pin: &str, own: &Own, (wait, many): 
                 say!("note {:?}", found.as_ref().map(|f| f.0));
                 (fetching, fetched) = (false, Some(Instant::now()));
                 if let Some((n, note)) = found.and_then(|(n, v)| Some((n, theirs.open(&v, n)?))).filter(|(_, x)| x.say != Say::Call) {
-                    if book.counts(pin, n).map_err(|_| No::Pair)? {
-                        heard = n;
+                    // the same one again is the home's word still: only its place is taken from it
+                    let same = !read && n == heard && note.say == Say::Here;
+                    if same || book.counts(pin, n).map_err(|_| No::Pair)? {
+                        (heard, read) = (n, true);
                         if note.say != Say::Here {
                             return Err(No::Said(note.say));
                         }
@@ -307,7 +352,10 @@ async fn find(ok: &Allowed, mut book: Book, pin: &str, own: &Own, (wait, many): 
                         knock = knock.split_off(knock.len().saturating_sub(super::record::PORTS));
                         // a home whose port changes too can't be reached by the many
                         let steady = note.ways.iter().find(|w| w.kept).and_then(|w| w.places().next());
-                        aim.send_replace(steady.unwrap_or(NOWHERE));
+                        // a line since that note may have shown a newer port
+                        if !same || n > p.last_s || aim.borrow().ip().is_unspecified() {
+                            aim.send_replace(steady.unwrap_or(NOWHERE));
+                        }
                         if steady.is_none() {
                             socks = None;
                         }
@@ -343,6 +391,7 @@ async fn find(ok: &Allowed, mut book: Book, pin: &str, own: &Own, (wait, many): 
                     asked = Instant::now();
                     if let Some(n) = watch.next().or_else(|| meet.next()) {
                         port.ask(n, &home_place, heard);
+                        mute.get_or_insert_with(Instant::now);
                     }
                 }
             }
@@ -350,14 +399,22 @@ async fn find(ok: &Allowed, mut book: Book, pin: &str, own: &Own, (wait, many): 
         let Some(l) = &look else { continue };
         if !walking && (p.meet.len() < 3 || (answers < 3 && old >= Duration::from_secs(3))) {
             walking = true;
-            let (l, tx) = (l.clone(), tx.clone());
-            jobs.spawn(async move { drop(tx.send(News::Near(l.near(call_place).await)).await) });
+            let (l, tx) = (l.clone(), ltx.clone());
+            walks.spawn(async move { drop(tx.send(News::Near(l.near(call_place).await)).await) });
+        }
+        // The nodes that ring when the home has a new note: a walk more, so only for a call that lasts. Where the home
+        // searches it keeps its port, and most of its searches end sooner.
+        let searched = many && left.as_ref().map_or(true, |w| !w.kept);
+        if !watching && !spoken && old >= if searched { AGAIN } else { SILENT } {
+            watching = true;
+            let (l, tx) = (l.clone(), ltx.clone());
+            walks.spawn(async move { drop(tx.send(News::Watch(l.near(home_place).await)).await) });
         }
         // the home's note: at once, then whenever a node says there is a newer one, and every 10 s in any case
         if !fetching && fetched.map_or(true, |t| t.elapsed() >= Duration::from_secs(if rung { 1 } else { 10 })) {
             (fetching, rung) = (true, false);
-            let (l, tx) = (l.clone(), tx.clone());
-            jobs.spawn(async move { drop(tx.send(News::Note(l.newer(&public, heard).await)).await) });
+            let (l, tx) = (l.clone(), ltx.clone());
+            walks.spawn(async move { drop(tx.send(News::Note(if read { l.newer(&public, heard).await } else { l.latest(&public, heard).await })).await) });
         }
         let anew = !spoken && unheard.map_or(false, |t| t.elapsed() >= AGAIN);
         if let Some(w) = port.way().filter(|w| !leaving && (walked || !walking) && (anew || left.as_ref().map_or(true, |o| o.ip != w.ip || (w.kept && o != w)))) {
@@ -365,8 +422,8 @@ async fn find(ok: &Allowed, mut book: Book, pin: &str, own: &Own, (wait, many): 
             number = book.next(pin, clock(), 0).map_err(|_| No::Pair)?;
             let b = mine.seal(&Note { say: Say::Call, ways: vec![w.clone()] }, number).map_err(|_| No::Line)?;
             (leaving, left) = (true, Some(w));
-            let (l, tx, k, n) = (l.clone(), tx.clone(), mine.clone(), number);
-            jobs.spawn(async move {
+            let (l, tx, k, n) = (l.clone(), ltx.clone(), mine.clone(), number);
+            walks.spawn(async move {
                 if anew {
                     let _ = tx.send(News::Near(l.near(call_place).await)).await;
                 }

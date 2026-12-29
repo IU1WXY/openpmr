@@ -60,6 +60,15 @@ impl Search {
         Ok(Search { ip: way.ip, ports: order(&way.ports, seed).into_iter(), began: now, _turn: turn })
     }
     pub fn ip(&self) -> Ipv4Addr { self.ip }
+    /// Another call from the same address, so other sockets: what is left of this search looks for those. It ends when it
+    /// would have, and says no word more.
+    pub fn take_over(&mut self, way: &Way) {
+        if let Ok(r) = super::random() {
+            let mut l = order(&way.ports, u64::from_ne_bytes(r));
+            l.truncate(self.ports.len());
+            self.ports = l.into_iter();
+        }
+    }
     pub fn began(&self) -> Instant { self.began }
     /// The next address to say a word to; None when the search is over.
     pub fn next(&mut self, now: Instant) -> Option<SocketAddrV4> {
@@ -112,11 +121,30 @@ pub fn open(ok: &Allowed, to: watch::Receiver<SocketAddrV4>, word: [u8; WORD], t
     let mut all = JoinSet::new();
     for i in 0..OPEN {
         let Ok(s) = super::gate::socket(ok, None).and_then(tokio::net::UdpSocket::from_std) else { break };
-        let (to, theirs, tell) = (to.clone(), theirs.clone(), tell.clone());
+        let (ok, to, theirs, tell) = (ok.clone(), to.clone(), theirs.clone(), tell.clone());
         all.spawn(async move {
             // not all in one burst
             tokio::time::sleep(Duration::from_millis(2 * i as u64)).await;
-            if let Some(from) = listen(&s, to, &word, &theirs).await {
+            // Not heard until the word's second turn: the home's router may be one that gives a port away to packets that come
+            // before its own end has spoken. Every other socket gives way to a new one, whose words end before that router.
+            let heard = if i % 2 == 0 { Ok(listen(&s, to.clone(), &word, &theirs).await) } else { tokio::time::timeout(AGAIN, listen(&s, to.clone(), &word, &theirs)).await };
+            let (s, heard) = match heard {
+                Ok(h) => (s, h),
+                Err(_) => {
+                    drop(s);
+                    let Ok(s) = super::gate::socket(&ok, None).and_then(tokio::net::UdpSocket::from_std) else { return };
+                    let full = s.ttl().unwrap_or(64);
+                    if s.set_ttl(super::gate::SHORT).is_err() {
+                        return;
+                    }
+                    let h = listen(&s, to, &word, &theirs).await;
+                    if s.set_ttl(full).is_err() {
+                        return;
+                    }
+                    (s, h)
+                }
+            };
+            if let Some(from) = heard {
                 if let Ok(s) = s.into_std() {
                     let _ = tell.send(Hit(s, from)).await;
                 }

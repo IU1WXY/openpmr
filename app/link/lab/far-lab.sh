@@ -28,6 +28,7 @@
 #   con-steady, con-hotspot, con-hotspot-moves   as above
 #   con-steady-stop, con-hotspot-stop       ended 0.7, 4 and 9 s into the search: not one packet may follow
 #   con-steady-closed, con-hotspot-closed   the app at home closed for 60 s in the middle of a line
+# With WALKS=1 each row's `walks` says what the device's lookup cost, walk by walk (walks.py).
 #   off               the program as everybody gets it, with a device ticked: not one packet may go out
 #   stray             shows that the recorder works
 set -euo pipefail
@@ -137,6 +138,7 @@ if [ -n "$con" ]; then
   echo "$r $row: strays $s; device sent $(sent tab), got $(got tab) (packets, bytes); $(tail -1 "$log/device")"
   exit
 fi
+if [ -n "${WALKS:-}" ]; then n tab python3 -I "$(dirname "$me")/walks.py" "$log/walks" > /dev/null 2>&1 < /dev/null & fi
 wait=0 calls=1
 case $kind in steady-open-late) wait=9;; again*|hotspot-again) calls=3;; esac
 if [ "$kind" = off ]; then
