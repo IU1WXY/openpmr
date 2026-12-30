@@ -2791,12 +2791,12 @@ int main(int argc, char** argv)
     }
     if (ui && (!strcmp(ui, "aprs") || !strcmp(ui, "aprsmsgs") || !strcmp(ui, "aprsgrid")))   /* the APRS list and messages: the head lines and the rows */
     {
-        area("aprshead", 0, 17, 320, 14, 100);
-        area("aprswho", 0, 33, 320, 13, 100);      /* station-grid: who and where */
-        area("aprsrows", 0, 48, 320, 176, 300);
+        area("aprshead", 0, 16, 320, 16, 100);
+        area("aprswho", 0, 32, 320, 16, 100);      /* station-grid: who and where */
+        area("aprsrows", 0, 49, 320, 175, 300);
     }
     if (ui && !strcmp(ui, "aprsnone"))
-        area("aprswho", 0, 33, 320, 13, 100);
+        area("aprswho", 0, 32, 320, 16, 100);
     if (ui && !strcmp(ui, "aprsdetail"))   /* a station's detail: its labels and values */
     {
         area("aprslabels", 0, 17, 80, 200, 300);

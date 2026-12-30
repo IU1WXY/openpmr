@@ -1779,10 +1779,10 @@ static void hop_body(void)
 }
 /* ---- APRS: the station list, a station's detail, the messages (receive only) ---- */
 #define AP_TOP  17    /* the detail's first row */
-#define AP_H1   14    /* the beacon and messages line, then who and where (station-grid): centred on 25 and 39 */
-#define AP_H2   28
+#define AP_H1   13    /* the beacon and messages line, then who and where (station-grid): text 16-31 and 32-47 */
+#define AP_H2   29
 #define AP_LH   22
-#define AP_Y0   48    /* UA_APRS_SHOWN rows of two lines: 48-222 */
+#define AP_Y0   49    /* UA_APRS_SHOWN rows of two lines: 49-223 */
 #define AP_RH   35
 #define AP_DH   25    /* the detail's rows: 17-216 */
 static aa_screen_t ap;
