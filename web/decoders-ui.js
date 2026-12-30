@@ -98,7 +98,7 @@
   function enable() { $('dec-mode').disabled = !(session && session.connected && value && control()); }
   function showValue(s) {
     value = s;
-    const by = !!(session && session.decoderByMode), opt = n => $('dec-mode').options[n];
+    const by = !!(session && session.decoderByMode), opt = n => ($('dec-mode').options || [])[n];
     if (opt(3)) { opt(0).disabled = by; opt(2).textContent = by ? 'DSC' : 'DSC HF'; opt(3).hidden = opt(3).disabled = by; }   // the mode picks it: no off, one DSC
     $('dec-mode').value = String(s.value); enable(); hellAsk();
   }
