@@ -45,3 +45,23 @@ That page isn't on this branch (it is on master and `vu-17`), so these are to be
 7. If none decode, send a recording of the second radio's sound.
 
 **Deviation and tones** (needs a spectrum analyzer and a 40 dB attenuator): row B of `vu-chip-sound.md`, section 6, with `pmr171_pktlast` read after each packet.
+
+## 6. Tests
+- **Host,** on 42eb7cf6d, 57 programs, each by itself: all passed. New: `test_bktone_glue` (4789 checks: the timer's interrupt bit by bit, on time, late, missed, a write lost, cut; the levels during and after) and `test_bktone_off`.
+- **Setting off changes nothing:** 10944 key-up and unkey lists over 19 frequencies, every mode, width, sound and path are the same, register for register, as in a build with the chip's tones left out. `test_aprs_glue` sends by beacon, KISS and link with the chip not keyed: none reaches the tones.
+- **Every way to ask:** `test_vu_ways9` keys a packet exactly where narrow FM from the microphone keys, and nowhere else.
+- **Broken copies:** 22, all caught. One was written wrong at first (it broke both builds it compares); written right, it's caught.
+- **Web:** 39 passed. **`test_usbctl.py`:** the 239 on refusals passed.
+- **ARM syntax,** against bca0bd853, on 42eb7cf6d: development image, 175 files, 0 errors. The plain image: 175 files, 0 errors.
+- **Tests whose held answer changed:** `test_vu_ways` (a packet keys now; in wide FM it's told 81), `test_txc_glue` (81 for that), `test_vu_open` and `test_txrefuse` (80's words with the setting on), `test_uiapps`.
+- **Not run:** a firmware build (queued: `fw vu-aprs`), panelsim (the warning page has a fifth line, 16 px apart, which nobody has seen drawn), the full suite.
+
+## 7. For the transmit reviewer, in this order
+1. `bkt_levels` and `TIM7_IRQHandler` in `pmr171_bktone_glue.c`: the audio and SysTick a level down while keyed. The stall guard runs in SysTick.
+2. `Pmr171Bk_SendIrq` in `pmr171_bk4819_glue.c`: SPI2 by its registers; tested only on stand-in registers.
+3. `wide` in `vu_no`, and `txc_key`'s 0x70 = 0.
+
+## Next
+1. Read the queued build, and draw the `vt` and `about` scenes in panelsim.
+2. At the join into `vu-17`: section 5's rows into `tests-needed.md`.
+3. The bench: `pmr171_pktlast` after the first packet. If its latest bit is near 417,000 ns, the lateness needs work before anyone is asked to try.
