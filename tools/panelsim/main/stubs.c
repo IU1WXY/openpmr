@@ -353,9 +353,13 @@ int Pmr171Power_Poll(void) { return 0; }  /* no power key in the simulator */
 extern uint32_t sim_ms;   /* scene.c: the ui scenes advance it */
 int sim_audio_stopped;   /* sim_main.c: the txnoaudio scene */
 /* the PTT release timer's clock (radio_management.c). No interrupt runs here, so a wait on one moves by its reads of the
- * clock: each sends one muted block, as the audio interrupt does, or with that stopped takes a ms, as SysTick does */
+ * clock: each sends one muted block, as the audio interrupt does, or with that stopped takes a ms, as SysTick does.
+ * Any other wait (the key-up's, for the T/R parts) moves on too: 20,000 reads at one ms make that ms go by */
 uint32_t HAL_GetTick(void)
 {
+    static uint32_t at, reads;
+    if (at != sim_ms) { at = sim_ms; reads = 0; }
+    else if (++reads >= 20000u) { reads = 0; sim_ms++; }
     if (ts.audio_dac_muting_buffer_count > 0)
     {
         if (sim_audio_stopped) sim_ms++;
