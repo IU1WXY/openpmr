@@ -1015,11 +1015,12 @@ fn a_task_that_breaks_begins_again_and_says_so() {
         h.sh.fault.store(fault, Ordering::SeqCst);
         let t0 = Instant::now();
         while h.round(&t.own.pin()) != Some(Round::Broke) {
-            assert!(t0.elapsed() < Duration::from_secs(20), "fault {fault} is noticed");
+            // a line whose goodbye was lost on the way still counts as carrying until its idle time of 50 s is over
+            assert!(t0.elapsed() < Duration::from_secs(70), "fault {fault} is noticed");
             std::thread::sleep(Duration::from_millis(5));
         }
         while h.round(&t.own.pin()) == Some(Round::Broke) {
-            assert!(t0.elapsed() < Duration::from_secs(40), "after fault {fault} it begins again");
+            assert!(t0.elapsed() < Duration::from_secs(90), "after fault {fault} it begins again");
             std::thread::sleep(Duration::from_millis(5));
         }
         let mut l = (0..3).find_map(|_| t.call().ok()).unwrap_or_else(|| panic!("a line after fault {fault}"));

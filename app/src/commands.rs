@@ -262,7 +262,10 @@ impl Reach {
 }
 /// The person doesn't want to wait any longer.
 #[tauri::command]
-pub fn home_stop(now: tauri::State<'_, Reach>) { now.end() }
+pub async fn home_stop(now: tauri::State<'_, Reach>) -> Result<(), String> {
+    now.end();
+    Ok(())
+}
 
 /// `by_hand`: a person pressed Connect. Opens the line to the home `name`, with a hub at this end and the page as its client, as `hub_open` does on a cable.
 /// An error says whether trying again by itself makes sense.
