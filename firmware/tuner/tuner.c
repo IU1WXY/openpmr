@@ -63,7 +63,7 @@ static const tun_layout_t layouts[] = {
          * and 10 m (step 10 reads under 0.25 W, step 13 gives 6.6 W or more), 80 m (step 13 not read on our meter) and 60 m */
         { 1, { 10, 0, 0, 13, 10, 0, 10, 0, 0, 0, 0, 0 }, { 24, 0, 0, 42, 34, 0, 27, 0, 0, 0, 0, 0 } } },
       &rly_pmr171, 1u,
-      /* tuner-fit: worked out from 303 readings of one radio's sets on 80, 40 and 20 m (30 Dec 2026): 0xC with its capacitors on
+      /* tuner-fit: worked out from 321 readings of one radio's sets on 80, 40 and 20 m (30 Dec 2026): 0xC with its capacitors on
        * the radio's side and 0x0 on the antenna's explains them twice as well as either way with both alike or the two turned
        * round (docs/reports/tuner-fit.md). 0x8 has none. The strays and the coils' Q from the same readings, rounded */
       { { TFIT_C_UNKNOWN, TFIT_C_RADIO, TFIT_C_ANTENNA }, 30, 40, 60 } },
@@ -1084,7 +1084,7 @@ static _Bool fit_more(tun_t *t)
 
 static void fin_dwell(tun_t *t, const tun_in_t *in)
 {
-    if (t->fit_now && in->reading && in->fwd_w > 0.0f && (in->final || (!in->power_moving && in->swr_x100 > TUN_FIN_SWR)))
+    if (t->stage == ST_FIT && in->reading && in->fwd_w > 0.0f && (in->final || (!in->power_moving && in->swr_x100 > TUN_FIN_SWR)))
         tfit_add(&t->fit, t->side == TUN_SIDE_BYP ? TFIT_BYPASS : t->side, t->side == TUN_SIDE_BYP ? 0u : t->l_sort[t->li],
                  t->side == TUN_SIDE_BYP ? 0u : t->c_sort[t->ci], in->swr_x100, in->rev_w <= 0.0f, in->fwd_w, 1);
     if (in->reading && in->final) {
@@ -1298,7 +1298,7 @@ void tun_tick(tun_t *t, const tun_in_t *in, tun_out_t *out)
                 t->trying = 0; end_abort(t, TUN_RES_LOW_POWER); break;
             }
             t->fit_low = in->staged && in->low_only;
-            if (t->fit_now && t->n_read) {      /* tuner-fit: every reading counts, the tried match's too */
+            if (t->stage == ST_FIT && t->n_read) {      /* tuner-fit: every reading counts, the tried match's too */
                 const _Bool byp = t->sk_byp || t->trying == TUN_TRY_BYP;
                 const uint8_t sd = byp ? TFIT_BYPASS : t->trying ? t->try_m.side : t->side;
                 const uint8_t lm = byp ? 0u : t->trying ? t->try_m.l_mask : t->l_sort[t->li], cm = byp ? 0u : t->trying ? t->try_m.c_mask : t->c_sort[t->ci];

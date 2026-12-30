@@ -68,8 +68,11 @@ static float count(double w)
 }
 
 static txp_result_t yes(void *c, uint32_t hz) { (void)c; (void)hz; return TXP_OK; }
-typedef struct { double end, byp, secs, keyed, most, most_new; unsigned sets; _Bool ok, trip, hot; } run_t;
+typedef struct { double end, byp, secs, keyed, most, most_new; unsigned sets; _Bool ok, trip, hot; unsigned foreseen, late, left; _Bool gave_up; } run_t;
 static _Bool talk;
+static double plain;            /* not 0: a radio without the power stages, this many watts forward */
+static tfit_bank_t bank(void);
+enum { IN_FIT = 5 };            /* tuner.c's ST_FIT */
 
 static run_t tune(double hz, double complex g, const tun_cfg_t *cfg, _Bool keep)
 {
@@ -78,7 +81,9 @@ static run_t tune(double hz, double complex g, const tun_cfg_t *cfg, _Bool keep)
     tsg_out_t so = { 0 };
     tun_out_t o = { 0 };
     static uint32_t seen[1024];
-    unsigned n_seen = 0, avg = 0, busy = 0, wait = 0, over = 0, ms;
+    uint32_t nothing[64];           /* sets that showed nothing at 1 W, and whether the finishing power read them */
+    _Bool done[64];
+    unsigned n_none = 0, n_seen = 0, avg = 0, busy = 0, wait = 0, over = 0, ms;
     _Bool keyed = 0;
     const double *w20 = tun_band((uint32_t)hz) <= 2 ? owner160 : owner20;
     for (unsigned s = 5; s <= TSG_TOP; s++) watt[s] = 0.72 * w20[s - 5];
@@ -93,10 +98,10 @@ static run_t tune(double hz, double complex g, const tun_cfg_t *cfg, _Bool keep)
     for (ms = 0; ms < 60000 && T.state == TUN_TUNING; ms += 10) {
         if (o.relays_changed) busy = 3;
         const double complex gm = refl(hz, g, o.relays) + R.meter;
-        const double a = cabs(gm) < 0.9999 ? cabs(gm) : 0.9999, w = watt[so.step ? so.step : 1];
+        const double a = cabs(gm) < 0.9999 ? cabs(gm) : 0.9999, w = plain > 0 ? plain : watt[so.step ? so.step : 1];
         const _Bool res = keyed && ++avg >= 5;
         if (res) avg = 0;
-        tun_in_t in = { .dt_ms = busy ? 0 : 10, .busy_ms = busy ? 10 : 0, .keyed = keyed, .power_is_lowest = 1, .step_known = 1, .reading = res, .tot_s = 61, .staged = 1 };
+        tun_in_t in = { .dt_ms = busy ? 0 : 10, .busy_ms = busy ? 10 : 0, .keyed = keyed, .power_is_lowest = 1, .step_known = 1, .reading = res, .tot_s = 61, .staged = !(plain > 0) };
         if (keyed) {
             unsigned i = 0;
             r.keyed += 0.01;
@@ -118,10 +123,15 @@ static run_t tune(double hz, double complex g, const tun_cfg_t *cfg, _Bool keep)
         in.low_only = G.low;
         in.power_moving = !tsg_steady(&G) || so.step != was;
         in.final = G.stage == TSG_MATCH && G.top;
+        if (plain > 0) in.power_moving = in.final = 0;
         in.fwd_w = si.r.fwd_w; in.rev_w = si.r.rev_w; in.swr_x100 = si.r.swr_x100;
         const unsigned reads = T.reads;
         const uint32_t set = o.relays;
+        const _Bool sure = T.stage == IN_FIT && T.fit_sure && !T.fin && !G.low, none = res && in.rev_w <= 0.0f && in.fwd_w > 0.0f;
         tun_tick(&T, &in, &o);
+        if (T.reads != reads && none && !in.final && n_none < N(nothing)) { nothing[n_none] = set; done[n_none++] = 0; }
+        if (in.final) for (unsigned i = 0; i < n_none; i++) if (nothing[i] == set) done[i] = 1;
+        if (T.reads != reads && sure && none) { r.foreseen++; r.late += !T.fin && T.state == TUN_TUNING; }
         if (talk && T.reads != reads) {
             uint8_t sd, lm, cm;
             const _Bool net = tun_decode(L, set, &sd, &lm, &cm);
@@ -140,6 +150,14 @@ static run_t tune(double hz, double complex g, const tun_cfg_t *cfg, _Bool keep)
     r.secs = ms / 1000.0; r.sets = T.reads; r.byp = swr(cabs(g));
     r.end = swr(cabs(refl(hz, g, T.relays)));
     r.ok = T.state != TUN_TUNING;
+    const _Bool none_found = T.result == TUN_RES_NO_MATCH && T.stage == IN_FIT && T.reads < T.cfg.step_limit;
+    r.gave_up = none_found && T.d_rho > 0.0f && !tfit_fits(&T.fit);
+    uint8_t sd, lm, cm;
+    if (r.ok && T.stage == IN_FIT && T.reads < T.cfg.step_limit && T.d_rho > 0.0f && T.d_rho < 2.0f && T.fit_fins < TUN_FIT_FINS && tun_decode(L, T.relays, &sd, &lm, &cm)) {
+        const tfit_bank_t b = bank();       /* it stays on a set that isn't good with another left that shows nothing at 1 W and is foreseen to be better */
+        const float g_end = tfit_foresee(&T.fit, &b, sd, lm, cm);
+        for (unsigned i = 0; i < n_none; i++) if (!done[i] && tun_decode(L, nothing[i], &sd, &lm, &cm)) r.left += tfit_foresee(&T.fit, &b, sd, lm, cm) < g_end - 0.01f;
+    }
     if (talk) printf("  ends %d in %.2f s, %u sets: true SWR %.2f, said %u, bypass %.2f, cost %.1f of %u, load %.2f %.2f (true %.2f %.2f), stage %u\n", T.result, r.secs, r.sets, r.end, T.best_swr, r.byp,
                      (double)T.fit.load[0].cost, T.fit.n, (double)T.fit.load[0].u, (double)T.fit.load[0].v, creal(g), cimag(g), T.stage);
     return r;
@@ -163,7 +181,7 @@ static double complex load_of(size_t q, size_t b, size_t s, int a)
 }
 
 /* [search]: ends at 1.5 or under, at 2 or under, sets, seconds, ended by the SWR trip, the most watts, into a set not read before */
-typedef struct { unsigned n, can15, can2, u15[3], u2[3], sets[3], trip[3], wrong_coil, hot, worse, fell; double secs[3], slow[3], most, most_new; } sum_t;
+typedef struct { unsigned n, can15, can2, u15[3], u2[3], sets[3], trip[3], wrong_coil, hot, worse, fell; double secs[3], slow[3], most, most_new; unsigned foreseen, late, left, gave_up, low, honed; } sum_t;
 static sum_t sums(size_t q, size_t b, unsigned searches, int step)
 {
     sum_t t = { 0 };
@@ -182,6 +200,8 @@ static sum_t sums(size_t q, size_t b, unsigned searches, int step)
             if (r.secs > t.slow[k]) t.slow[k] = r.secs;
             CHECK(r.ok, "%s m load %zu %d: ends", bands[b].name, s, a);
             if (k != TUN_SEARCH_FIT) continue;
+            t.foreseen += r.foreseen; t.late += r.late; t.left += r.left; t.gave_up += r.gave_up;
+            if (G.low && T.stage == IN_FIT && T.result == TUN_RES_MATCHED && T.best_rho <= 0.0f && !T.best_fin) { t.low++; t.honed += T.fit_hone > 0; }
             t.wrong_coil += (T.l_out & ~R.open) != 0;
             t.hot += r.hot; t.worse += r.end > r.byp * 1.1; t.fell += T.reads > TUN_FIT_SETS + 6u;
             if (r.most > t.most) t.most = r.most;
@@ -207,18 +227,22 @@ static void table(void)
 /* the whole search, on every band, a third of the table's loads */
 static void test_all(void)
 {
-    static const unsigned least[] = { 97, 93, 90, 95 };        /* per cent of the loads some set brings to 2 or under */
+    static const unsigned least[] = { 99, 97, 97, 97 };        /* per cent of the loads some set brings to 2 or under */
     for (size_t q = 0; q < N(radios); q++) {
-        unsigned n = 0, can = 0, got = 0, sets = 0, wrong = 0, trip = 0, worse = 0;
+        unsigned n = 0, can = 0, got = 0, sets = 0, wrong = 0, trip = 0, worse = 0, foreseen = 0, late = 0, left = 0, gave = 0, low = 0, honed = 0;
         double secs = 0;
         for (size_t b = 0; b < N(bands); b++) {
             const sum_t t = sums(q, b, 1u << TUN_SEARCH_FIT, 3);
             n += t.n; can += t.can2; got += t.u2[2]; sets += t.sets[2]; secs += t.secs[2]; wrong += t.wrong_coil; trip += t.trip[2]; worse += t.worse;
+            foreseen += t.foreseen; late += t.late; left += t.left; gave += t.gave_up; low += t.low; honed += t.honed;
             CHECK(!t.hot, "%s: relays moved with the carrier on", bands[b].name);
             CHECK(t.most <= 5.0 && t.most_new <= 2.21, "%s m: %.1f W, %.1f W into a set not read before", bands[b].name, t.most, t.most_new);
         }
         printf("%s: %u of the %u loads that can be matched end at 2.0 or under, %.1f sets and %.1f s each; %u ended by the SWR trip, %u worse than without the tuner, %u with a good coil left out\n",
                radios[q].name, got, can, (double)sets / n, secs / n, trip, worse, wrong);
+        printf("   foreseen and nothing shown %u, not finished at once %u; gave up with candidates left %u, with no load that fits %u; low band %u, sharpened first %u\n", foreseen, late, left, gave, low, honed);
+        CHECK(late == 0 && foreseen > 0, "%s: %u sets foreseen that show nothing not finished at once", radios[q].name, late);
+        CHECK(honed == low && low > 0, "%s: low band, %u of %u sharpened first", radios[q].name, honed, low);
         CHECK(got * 100u >= can * least[q], "%s: %u of %u", radios[q].name, got, can);
         CHECK(sets < 9u * n && secs < 3.2 * n, "%s: %.1f sets, %.1f s", radios[q].name, (double)sets / n, secs / n);
         CHECK(worse == 0 && trip * 50u <= n && wrong * 50u <= n, "%s: %u worse, %u trips, %u coils", radios[q].name, worse, trip, wrong);
@@ -242,7 +266,7 @@ static void test_sum(void)
     static const uint8_t set[][3] = { { 1, 0x08, 0 }, { 1, 0x20, 0x20 }, { 2, 0x10, 0x10 }, { 2, 0x04, 0x40 }, { 1, 0, 0x30 }, { 2, 0x18, 0x22 } };
     tun_init(&T, L, NULL, NULL);
     const tfit_bank_t b = bank();
-    unsigned sures = 0;
+    unsigned sures = 0, hones = 0;
     exact();
     CHECK(L->net.c_at[0] == TFIT_C_UNKNOWN && L->net.c_at[1] == TFIT_C_RADIO && L->net.c_at[2] == TFIT_C_ANTENNA, "the PMR-171's sides");
     for (size_t f = 1; f < 6; f++) for (int a = 0; a < 16; a++) {
@@ -266,6 +290,11 @@ static void test_sum(void)
         CHECK(worst < 0.08f, "%s m load %d: a set foreseen %.3f off", bands[f].name, a, (double)worst);
         tfit_set_t s;
         _Bool sure;
+        if (tfit_hone(&F, &b, &s)) {                    /* the set that tells the load best: one the meter shows at 1 W, one coil and one capacitor at most */
+            const double v = cabs(refl(bands[f].hz, g, tun_pattern(L, s.side, s.lm, s.cm)));
+            hones++;
+            CHECK(v > 0.37 && v < 0.88 && !(s.lm & (s.lm - 1u)) && !(s.cm & (s.cm - 1u)), "%s m load %d: a set to hone on that reads %.2f", bands[f].name, a, v);
+        }
         CHECK(tfit_next(&F, &b, &s, &sure), "%s m load %d: a set", bands[f].name, a);
         for (size_t i = 0; i < N(set); i++) CHECK(s.side != set[i][0] || s.lm != set[i][1] || s.cm != set[i][2], "a set read before");
         if (!sure) { CHECK(F.n_load > 1, "%s m load %d: not sure, with one load", bands[f].name, a); continue; }     /* another load with parts a little off fits too */
@@ -273,6 +302,7 @@ static void test_sum(void)
         const double end = swr(cabs(refl(bands[f].hz, g, tun_pattern(L, s.side, s.lm, s.cm)))), best = brute(bands[f].hz, g);
         CHECK(end < best + 0.25, "%s m load %d: the set gives %.2f, the best there is %.2f", bands[f].name, a, end, best);
     }
+    CHECK(hones >= 72, "a set to hone on for %u of 80 loads", hones);
     CHECK(sures >= 72, "sure of the set for %u of 80 loads", sures);
 }
 
@@ -346,6 +376,36 @@ static void test_round(void)
     g = load_of(0, 3, 4, 7);
     r = tune(7.28e6, g, &c, 1);
     CHECK(!T.kept && r.end <= 2 && r.sets <= 12, "rejected, then searched: %.2f, %u sets", r.end, r.sets);
+    uint8_t sd, lm, cm;
+    unsigned at = 0;
+    CHECK(tun_decode(L, kept, &sd, &lm, &cm), "the stored match is a set");
+    while (at < T.fit.n && (T.fit.r[at].side != sd || T.fit.r[at].lm != lm || T.fit.r[at].cm != cm)) at++;
+    CHECK(at < T.fit.n, "the stored match's reading counts for the sum");
+    /* a radio without the power stages, under 1 W forward: a low SWR read there isn't trusted (known issue 5) */
+    unsigned under = 0;
+    for (int a = 0; a < ANG; a++) {
+        plain = a % 2 ? 0.3 : 0.6;
+        g = load_of(0, 5, 2, a);
+        (void)tune(14.2e6, g, &c, 0);
+        for (unsigned i = 0; i < T.fit.n; i++) {
+            under += T.fit.r[i].kind == TFIT_UNDER;
+            CHECK(T.fit.r[i].kind != TFIT_SWR || T.fit.r[i].g > 0.41f, "%.1f W: a reflection of %.2f taken as it is", plain, (double)T.fit.r[i].g);
+        }
+    }
+    plain = 0;
+    printf("low power: %u readings under the floor\n", under);
+    CHECK(under > 0, "low power: no reading under the floor");
+    /* parts far off what the sum allows for: it doesn't give up while no load explains the readings */
+    unsigned gave = 0, went = 0;
+    for (unsigned i = 0; i < 120; i++) {
+        seed = 77u + 31u * i;
+        radio(0.45, i & 1 ? 0.3 : -0.3, i & 2 ? 0.3 : -0.3, 0);
+        g = (0.2 + 0.6 * rnd()) * cexp(I * 6.283185307 * rnd());
+        r = tune(bands[1 + i % 9].hz, g, &c, 0);
+        gave += r.gave_up; went += T.stage != IN_FIT;
+    }
+    printf("parts far off: %u of 120 went over to the long search, %u gave up with no load that fits\n", went, gave);
+    CHECK(!gave && went, "parts far off: %u gave up", gave);
     /* a layout that doesn't say where the capacitors are: the long search */
     tun_layout_t was = *L, e = *L;
     memset(&e.net, 0, sizeof e.net);
@@ -364,7 +424,7 @@ static void test_round(void)
         CHECK(r.ok && r.secs <= 23, "sides the wrong way round: %.1f s", r.secs);
     }
     printf("sides the wrong way round: %u of %u at 3.0 or under, %u worse than without the tuner, %.1f s each\n", ok, n, worse, secs / n);
-    CHECK(!worse && ok * 2u >= n, "sides the wrong way round: %u of %u, %u worse", ok, n, worse);
+    CHECK(!worse && ok * 10u >= n * 9u, "sides the wrong way round: %u of %u, %u worse", ok, n, worse);
     L = tun_layout(TUN_PMR171, 2);
     /* the user's limits hold: readings and time */
     c.step_limit = TUN_STEPS_MIN; c.time_limit_ms = TUN_TIME_MIN_MS;

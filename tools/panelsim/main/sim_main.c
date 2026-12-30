@@ -1022,6 +1022,7 @@ static void tsg_scene(const char *s)
     pmr171_low_power = 1u;
     pmr171_tuner_on = 0;
     pmr171_tune_hold = !T[i].own;
+    if (!strcmp(s, "tsgownno")) pmr171_tuner_search = TUN_SEARCH_STOCK;     /* its words end the stock search; every set reads the same here, so quick goes on as long does, to the time limit */
     (void)RadioManagement_SetPowerStep(20u);
     Pmr171MainView_Refresh();       /* as a power set on the radio */
     steps(100);
