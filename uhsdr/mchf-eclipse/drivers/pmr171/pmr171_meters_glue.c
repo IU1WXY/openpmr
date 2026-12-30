@@ -159,6 +159,29 @@ static const meters_vu_t *vu_row(uint32_t hz)
     return Pmr171TxCarrier_VuIf(hz) ? meters_vu_if(pmr171_rfpath_model, v.a, hz) : meters_vu_band(pmr171_rfpath_model, v.a, hz);
 }
 
+/* tune-wire: a tune's power from the raw counts (meters_raw_swr) */
+static float raw_rest_f = -1.0f, raw_rest_r = -1.0f;    /* the last result in receive; under 0: none yet */
+int Pmr171Meters_RawKnown(void)
+{
+    rfp_variant_t v;
+    return Pmr171RfPath_GetVariant(&v) && meters_raw_known(pmr171_rfpath_model, v.a);
+}
+int Pmr171Meters_RawRest(float *fwd, float *rev)
+{
+    *fwd = raw_rest_f;
+    *rev = raw_rest_r;
+    return raw_rest_f >= 0.0f && raw_rest_r >= 0.0f;
+}
+void Pmr171Meters_RawNow(float fwd_rest, float rev_rest, meters_raw_t *r);
+void Pmr171Meters_RawNow(float fwd_rest, float rev_rest, meters_raw_t *r)
+{
+    const meters_power_t *p = &Pmr171Meters_State()->pwr;
+    rfp_variant_t v;
+    *r = (meters_raw_t){ .kind = METERS_RAW_NOT_READ };
+    if (Pmr171RfPath_GetVariant(&v))
+        meters_raw_swr(pmr171_rfpath_model, v.a, p->fwd_count, p->rev_count, fwd_rest, rev_rest, r);
+}
+
 int Pmr171Meters_VuKnown(uint32_t hz)
 {
     return meters_vu_known(vu_row(hz));
@@ -265,8 +288,11 @@ int Pmr171Meters_UpdatePowerAndVSWR(void)
             .carrier_off = ts.dmod_mode == DEMOD_CW && !Pmr171TxCarrier_CwSignal(),   /* cw-meter: break-in time */
         };
         meters_txlast_reading(&pmr171_txlast, &m->pwr, &d);
-    } else
+    } else {
         meters_txlast_idle(&pmr171_txlast, &m->pwr);   /* txlast-raw: the detectors' rest counts */
+        raw_rest_f = m->pwr.fwd_count;                  /* tune-wire */
+        raw_rest_r = m->pwr.rev_count;
+    }
     /* the meter shows the trimmed SWR (the stock's rule, which only lowers it; its
      * gate flag ts+0x143 is not traced); the trip keeps the untrimmed one, the larger */
     /* with a tuner, the band trim applies only matched, in TX (tun_trim_applies) */

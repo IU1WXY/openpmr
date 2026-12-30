@@ -175,7 +175,7 @@ A program using the FT-817 commands, with USB control, can change settings, but 
 
 ### 9 Radio
 
-Fan on at (30-70 °C, default 45) and Fan follows temp (on). Antenna tuner (off by default; a short TUNE press turns it on or off), Auto tune at SWR (off, or 1.5 to 8.0; 2.0 by default), Tuner accepts SWR (1.5 to 8.0), Hold TUNE (Radio's tuner, the default, or Outside tuner), Tuner search (stock stops at the first match; long goes on towards 1.2), Tuner time limit (2 to 40 s), Tuner readings, Tuner state (read only) and Clear tuner memory. Low voltage cutoff (off by default: on, the radio turns itself off when the supply falls below Low voltage at, 3.0 to 15.6 V). Until it is on, nothing here protects the battery. [Chapter 5](05-transmitting.md#the-radios-own-tuner) says how the tuner behaves. <!-- TX -->
+Fan on at (30-70 °C, default 45) and Fan follows temp (on). Antenna tuner (off by default; a short TUNE press turns it on or off), Auto tune at SWR (off, or 1.5 to 8.0; 2.0 by default), Tuner accepts SWR (1.5 to 8.0), Hold TUNE (Radio's tuner, the default, or Outside tuner), Outside tuner W (1, 2.5 or 5 W; 2.5 by default), Tuner search (stock stops at the first match; long goes on towards 1.2), Tuner time limit (2 to 40 s), Tuner readings, Tuner state (read only) and Clear tuner memory. Low voltage cutoff (off by default: on, the radio turns itself off when the supply falls below Low voltage at, 3.0 to 15.6 V). Until it is on, nothing here protects the battery. [Chapter 5](05-transmitting.md#the-radios-own-tuner) says how the tuner behaves. <!-- TX -->
 
 ### 10 Crypt and hopping
 

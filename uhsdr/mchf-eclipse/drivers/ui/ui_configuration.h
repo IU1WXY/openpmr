@@ -766,6 +766,7 @@ uint16_t    UiConfiguration_ReadInUse(uint16_t id, uint16_t* value);   // later-
 #define PMR171_JS8_INFO_IDS                         15
 #define EEPROM_PMR171_SPUR_TX                       1012    // PMR-171 spur-guard: 1 allows TX on 10 m and 6 m, 0 (the default) not
 #define EEPROM_PMR171_TUNE_HOLD                     1013    // PMR-171 tune-outside: "Hold TUNE", 0 the radio's own tuner (the default), 1 a carrier for an outside one
+#define EEPROM_PMR171_OUT_NEEDS                     502     // PMR-171 tune-wire: "Outside tuner needs", 0 1 W, 1 2.5 W (default), 2 5 W
 #define EEPROM_PMR171_PWR_BY                        1015    // PMR-171 watts-screen: "Power set by", 0 watts (the default), 1 steps
 #define EEPROM_PMR171_PWR_PCT                       1014    // PMR-171 watts-power: "100 % means 20 W", 1: a program's 0-100 % is 0.2 W each; 0 (the default): the stock's step
 #define EEPROM_PMR171_WC_LAST                       1016    // PMR-171 world-read: 1016-1018 the channel in use: a built-in one by frequency low, high, mode and a check of its row, one of the user's own by its index and check (firmware/worldchan), 0 none

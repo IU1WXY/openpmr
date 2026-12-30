@@ -30,8 +30,9 @@ const char *Pmr171Tuner_Key(int is_long);
 #define PMR171_TUNE_KEY_LINK 3
 extern uint8_t pmr171_tune_hold;       /* EEPROM_PMR171_TUNE_HOLD: 0 the radio's tuner, 1 an outside one, its own tuner off */
 const char *Pmr171Tuner_KeyFrom(int src);   /* a link's long press of TUNE: the tune is port src's (Pmr171Tuner_Stop) */
-int         Pmr171Tuner_OutCarrier(void);   /* 1 while the outside tuner's carrier is keyed or being keyed */
-void        Pmr171Tuner_OutTick1ms(void);   /* SysTick: that carrier off at 3 s */
+extern uint8_t pmr171_out_needs;       /* EEPROM_PMR171_OUT_NEEDS, "Outside tuner needs": 0 1 W, 1 2.5 W (default), 2 5 W */
+int         Pmr171Tuner_OutCarrier(void);   /* 1 while the outside tuner's carrier is keyed or being keyed, 2 with its power by stages (tune-wire) */
+void        Pmr171Tuner_OutTick1ms(void);   /* SysTick: that carrier off at 3 s, 10 s by stages */
 const char *Pmr171Tuner_CatKey(int is_long);   /* the same from CAT: a text only when the tune was refused by Watt protection or the outside tuner's wait, else NULL */
 #define PMR171_TUNE_RADIO (-1)   /* ctl-tune: a tune's source: the radio itself (its key, CAT, auto tune); 0 and up, a link's port */
 #define PMR171_TUNE_ANY   (-2)
@@ -50,6 +51,7 @@ int         Pmr171Tuner_KeyWaiting(void);
 int         Pmr171Tuner_Busy(void);   /* 1 while a tune runs or waits for its relays */
 /* 1 while the tune's carrier mode (CW) is set, from its key-up's tick to the user's mode back: PTT is
  * refused (RadioManagement_HandlePttOnOff) and FT8's restore waits. */
+int         Pmr171Tuner_EndWords(const char *t);   /* t is what the last tune said as it ended: on screen longer than a note */
 int         Pmr171Tuner_CwHeld(void);
 /* Before the power-off save: a running tune ends and the user's mode, held while the carrier is in
  * CW, goes back, so the save and the next start-up have it. */

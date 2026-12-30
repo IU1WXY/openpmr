@@ -1784,9 +1784,28 @@ check-tuner:
 build/test_tuner: $(ATU) tuner/tuner.h $(TXP) $(TXSW) test/test_tuner.c ../tools/watts/readings.txt test/data/meter-fit-78.txt ../docs/reports/power-steps-16dec.md eepromcal/eepromcal.h | build
 	$(CC) $(CFLAGS) -Ituner $(filter %.c,$^) -o $@ -lm
 
+# tune-stages: a tune's power stage by stage, with the raw-count reading it takes
+TSG      = tuner/tunestage.c
+test: run-tunestage
+check: check-tunestage
+.PHONY: run-tunestage check-tunestage
+run-tunestage: build/test_tunestage
+	./build/test_tunestage
+check-tunestage:
+	$(CC) $(CFLAGS) -Ituner -fsyntax-only $(TSG)
+# tune-wire: the tuner's search on those stages, against made-up antennas and outside tuners
+test: run-tunewire
+.PHONY: run-tunewire
+run-tunewire: build/test_tunewire
+	./build/test_tunewire
+build/test_tunewire: $(TSG) tuner/tunestage.h $(ATU) tuner/tuner.h $(MTR) meters/meters.h test/test_tunewire.c | build
+	$(CC) $(CFLAGS) -Ituner $(filter %.c,$^) $(TUNEWIRE_X) -o $@ -lm
+build/test_tunestage: $(TSG) tuner/tunestage.h tuner/tuner.h $(MTR) meters/meters.h test/test_tunestage.c | build
+	$(CC) $(CFLAGS) -Ituner $(filter %.c,$^) -o $@ -lm
+
 build/test_tuner_glue: test/test_tuner_glue.c $(wildcard test/tunerglue_stub/*.h) $(TUNG_SRC) $(ATU) tuner/tuner.h $(TXP) $(BRD) txrefuse/txrefuse.c | build
 	cp $(TUNG_SRC) build/tung_src.c
-	$(CC) $(CFLAGS) -DPMR171_TUNER_RELAYS -DPMR171_CAT -Ituner -Itest/tunerglue_stub -I$(dir $(TUNG_SRC)) -DGLUE_SRC='"$(abspath build/tung_src.c)"' test/test_tuner_glue.c $(ATU) $(TXP) $(BRD) txrefuse/txrefuse.c -o $@ -lm
+	$(CC) $(CFLAGS) -DPMR171_TUNER_RELAYS -DPMR171_CAT -Ituner -Itest/tunerglue_stub -I$(dir $(TUNG_SRC)) -DGLUE_SRC='"$(abspath build/tung_src.c)"' test/test_tuner_glue.c $(ATU) $(TSG) $(MTR) $(TXP) $(BRD) txrefuse/txrefuse.c -o $@ -lm
 
 # tune-cat-stop: a program's PTT off over a tune, the sweep or TUNE: the three glue files whole, the program's paths cut out
 SWSG_SRC ?= $(dir $(TUNG_SRC))pmr171_swrsweep_glue.c
@@ -1811,7 +1830,7 @@ build/test_tuneoff: test/test_tuneoff.c test/test_tuner_glue.c test/sweeplink.h 
 	awk '/^static void (vox_stop|run)\([^;]*$$/{p=1; sub(/ run\(/, " run_app(")} p{print} p&&/^}/{p=0}' $(TOFF_D)pmr171_oproto_glue.c >> build/toff_cat.c
 	@test "$$(cat build/toff_rm.c build/toff_drv.c build/toff_cat.c | grep -cE '^(static )?(void|bool|uhsdr_bool) (RadioManagement_HandlePttOnOff|RadioManagement_Request_TxOffCmd|CatDriver_CatEnableTX|glue_set_ptt|usb_dropped|vox_stop|run_app|CatDriver_DropPtt|Ft817Cat_DropPtt|CatDriver_PTTKeyChangedState)\(')" = 10 || { echo "tuneoff: a function's text not found"; exit 1; }
 	$(CC) $(CFLAGS) -Wno-unused-function -Wno-unused-variable -DPMR171_TUNER_RELAYS -Ituner -Itest/tunerglue_stub -I$(TOFF_D) -idirafter test/pttstop_stub -DGLUE_SRC='"$(abspath build/toff_tuner.c)"' -DTO_RM='"$(abspath build/toff_rm.c)"' -DTO_RMH='"$(abspath build/toff_rm.h)"' -DTO_DRV='"$(abspath build/toff_drv.c)"' -DTO_CAT='"$(abspath build/toff_cat.c)"' -DTO_LINK='"$(abspath build/toff_link.c)"' -c test/test_tuneoff.c -o build/toff_test.o
-	$(CC) $(CFLAGS) -DPMR171_CAT -Ituner -Itest/tunerglue_stub -I$(TOFF_D) -idirafter test/pttstop_stub build/toff_test.o build/toff_sweep.c build/toff_stop.c $(UIK) $(ATU) $(SWS) $(TXP) $(BRD) $(PTTP) $(OPR) txrefuse/txrefuse.c -o $@ -lm
+	$(CC) $(CFLAGS) -DPMR171_CAT -Ituner -Itest/tunerglue_stub -I$(TOFF_D) -idirafter test/pttstop_stub build/toff_test.o build/toff_sweep.c build/toff_stop.c $(UIK) $(ATU) $(TSG) $(MTR) $(SWS) $(TXP) $(BRD) $(PTTP) $(OPR) txrefuse/txrefuse.c -o $@ -lm
 
 # fix-133-3: the tuner glue's start_tune and the txprotect glue's inputs, cut from the fork's text: skipped when it isn't there
 TUNG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_tuner_glue.c
@@ -1848,6 +1867,7 @@ build/test_pwrwords: test/test_pwrwords.c $(UKG_SRC) $(PWORDS_D)pmr171_chanui_gl
 	awk '/^    char pw\[24\];/{p=1} p{print} /^    strip_add\(&it, pwt, pwc\);/{exit}' $(PWORDS_D)pmr171_mainview_glue.c > build/pwrwords_strip.c
 	awk '/^void Pmr171MainView_TunerIcon\(/{p=1} p{print} p&&/^}/{exit}' $(PWORDS_D)pmr171_mainview_glue.c > build/pwrwords_icon.c
 	@test "$$(grep -c '^    pwr_win = Pmr171EepromCal_WindowOn() != 0;' $(PWORDS_D)pmr171_mainview_glue.c)" = 1 || { echo "pwrwords: error: the strip doesn't keep the guard's row it was drawn on"; exit 1; }
+	@test "$$(grep -c '^    pwr_step = RadioManagement_PowerStep();' $(PWORDS_D)pmr171_mainview_glue.c)" = 1 || { echo "pwrwords: error: the strip doesn't keep the step it was drawn at"; exit 1; }
 	@test "$$(grep -c '}$$' build/pwrwords_fn.c | awk '{print ($$1>=8)}') $$(grep -c "^    strip_add" build/pwrwords_strip.c)" = "1 3" || { echo "pwrwords: the glues' parts not found"; exit 1; }
 	@test "$$(grep -c "^ *strip_add(&it," $(PWORDS_D)pmr171_mainview_glue.c)" = "$$(sed -n "s/^#define STRIP_MAX  *\([0-9]*\)u.*/\1/p" $(PWORDS_D)pmr171_mainview_glue.c)" || { echo "pwrwords: the top line's items and STRIP_MAX differ"; exit 1; }
 	$(CC) $(CFLAGS) -Iwattset -Iwattstab -DWORDS_FN='"$(abspath build/pwrwords_fn.c)"' -DSTRIP_FN='"$(abspath build/pwrwords_strip.c)"' -DICON_FN='"$(abspath build/pwrwords_icon.c)"' test/test_pwrwords.c $(MV) $(UIK) $(WSET) $(RXV) $(WTAB) $(PWRT) $(EXP) $(EEC) -o $@ -lm

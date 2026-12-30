@@ -538,6 +538,7 @@ static int32_t row_get(void *ctx, unsigned row)
     case ST_R_TUNER_STEPS: return pmr171_tuner_steps;
     case ST_R_TUNER_SEARCH: return pmr171_tuner_search;
     case ST_R_TUNE_HOLD: return pmr171_tune_hold;
+    case ST_R_OUT_NEEDS: return pmr171_out_needs;
     case ST_R_PWR_PCT: return pmr171_pwr_pct;
     case ST_R_PWR_BY: return pmr171_pwr_by;
     /* menu-out-fix-5: the last ROW_NEXT fields; a bit field's row reads its own bits */
@@ -1078,6 +1079,7 @@ static int row_set(void *ctx, unsigned row, int32_t v)
     case ST_R_TUNER_STEPS: pmr171_tuner_steps = (uint8_t)v; break;
     case ST_R_TUNER_SEARCH: pmr171_tuner_search = (uint8_t)v; break;
     case ST_R_TUNE_HOLD: pmr171_tune_hold = v != 0; break;
+    case ST_R_OUT_NEEDS: pmr171_out_needs = (uint8_t)v; break;
     case ST_R_PWR_PCT: pmr171_pwr_pct = v != 0; break;   /* watts-power */
     case ST_R_PWR_BY: pmr171_pwr_by = v != 0; break;     /* watts-screen: the screens and the knob, no drive */
     /* menu-out-fix-5: each bit field or half of a pair changes only its own bits */
