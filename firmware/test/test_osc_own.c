@@ -23,6 +23,7 @@ typedef struct { uint8_t reg; size_t len; uint8_t val[16]; } wr_t;
 static wr_t wlog[64];
 static int nlog, ready_rc, fails;
 
+static int lose_at, lose_n;   /* from the lose_at-th write on, lose_n go unanswered */
 int Pmr171Si5351_Write(uint8_t reg, const uint8_t *val, size_t len)
 {
     if (nlog < 64) {
@@ -31,6 +32,7 @@ int Pmr171Si5351_Write(uint8_t reg, const uint8_t *val, size_t len)
         memcpy(wlog[nlog].val, val, len > 16 ? 16 : len);
     }
     nlog++;
+    if (lose_at == nlog) { lose_at = lose_n > 1 ? nlog + 1 : 0; lose_n--; return -1; }
     return 0;
 }
 
@@ -168,6 +170,20 @@ int main(void)
                 && memcmp(wn[j].val + (wlog[i].reg - wn[j].reg), wlog[i].val, wlog[i].len) == 0) found = 1;
         check(found, "before a tune: the start's own values", wlog[i].reg);
     }
+    /* a write unanswered is made again, 3 tries in all, and the rest follow */
+    for (int at = 1; at <= 4; at++)
+        for (int n = 1; n <= 4; n++) {
+            const int tries = n > 2 ? 3 : n + 1;
+            nlog = 0;
+            lose_at = at; lose_n = n > 3 ? 3 : n;
+            Pmr171Osc_RxAgain();
+            check(nlog == 3 + tries, "before a tune: an unanswered write again", nlog);
+            for (int k = 0, i = 0; k < nlog && nlog <= 64; k++) {
+                check(wlog[k].reg == again[i].reg, "before a tune: the order with one lost", wlog[k].reg);
+                if (i != at - 1 || k == at - 1 + tries - 1) i++;
+            }
+            lose_at = lose_n = 0;
+        }
     check(wlog[0].val[0] == 0xFC && bytes == 26u, "before a tune: register 3 and the byte count", (double)bytes);
 
     printf("osc-own: %s (%d failures)\n", fails ? "FAIL" : "ok", fails);

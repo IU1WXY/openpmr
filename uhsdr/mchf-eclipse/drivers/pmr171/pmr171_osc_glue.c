@@ -103,7 +103,8 @@ void Pmr171Osc_RxAgain(void)
     }
     for (uint8_t i = 0; i < plan.n; i++)
     {
-        (void)Pmr171Si5351_Write(plan.w[i].reg, plan.w[i].val, plan.w[i].len);
+        /* no answer: again, 3 tries in all. The BK4819's 26 MHz comes from here, so the next key-up's carrier rests on it */
+        for (unsigned t = 0; t < 3u && Pmr171Si5351_Write(plan.w[i].reg, plan.w[i].val, plan.w[i].len) != 0; t++) { }
         if (i == 0)
         {
             Pmr171Pll_DelayUs(SI5351_AGAIN_WAIT_US);
