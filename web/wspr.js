@@ -21,7 +21,7 @@
     ['Needs USB or LSB', 'The radio is not in WSPR mode. Pick a band above.'],
     ['Outside the WSPR windows', 'The dial is not on a WSPR frequency. Pick a band above.'],
     ['Clock not set: GPS or the app sets it', 'The radio’s clock is not set. Press Set clock, or turn on GPS.'],
-    ['No call sign or grid: see Modes, Station', 'The radio has no call sign and grid. Save them below first.'],
+    ['No call sign or grid: see Station', 'The radio has no call sign and grid. Save them below first.'],
     ['TX lock is on', 'TX lock is on, so the radio sends nothing. Turn it off in Radio settings to use the beacon.']]);
 
   // The words of test.15 and before, which also needed the setting.

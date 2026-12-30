@@ -87,8 +87,11 @@ void aa_beacon_text(unsigned minutes, int sent, uint32_t ago_s, char *out, size_
  * set), grid the station's whole one, from "Position from" (0 GPS only). Returns what is missing */
 enum { AA_WAIT_NONE = 0, AA_WAIT_STATION, AA_WAIT_FIX };
 int aa_who_text(const char *call, int fix, int32_t lat, int32_t lon, const char *grid, unsigned from, char *out, size_t n);
-/* the beacon's line while it is on and something is missing: where to set it */
-void aa_wait_text(unsigned minutes, int wait, char *out, size_t n);
+/* the beacon's line while it is on and something is missing: where to set it, ahead of aa_who_text's line. AA_WHO_W and
+ * AA_WAIT_W: the characters the page has room for */
+#define AA_WHO_W  34u
+#define AA_WAIT_W 22u
+const char *aa_wait_text(int wait);
 
 /* what the screen reads (the glue fills it): the store, aged; our position; the beacon; receive on or off */
 typedef struct aa_screen {

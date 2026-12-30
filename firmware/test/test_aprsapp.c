@@ -56,15 +56,20 @@ static void test_geo_text(void)
         CHECK(aa_who_text("N0CALL-9", AA_FIX_GPS, 44020833, -71958333, "FN44bb", 1, w, sizeof w) == AA_WAIT_NONE && !strcmp(w, "N0CALL-9, FN44aa (GPS)"), "%s", w);
         CHECK(aa_who_text("N0CALL-9", AA_FIX_GRID, 0, 0, "FN44aa", 1, w, sizeof w) == AA_WAIT_NONE && !strcmp(w, "N0CALL-9, FN44aa (grid)"), "%s", w);
         CHECK(aa_who_text("N0CALL", AA_FIX_GRID, 0, 0, "FN44aa09", 1, w, sizeof w) == AA_WAIT_NONE && !strcmp(w, "N0CALL, FN44aa09 (grid)"), "%s", w);
-        CHECK(aa_who_text("N0CALL-9", AA_FIX_GRID, 0, 0, "FN44", 1, w, sizeof w) == AA_WAIT_STATION && !strcmp(w, "N0CALL-9: 6-character grid or GPS needed"), "%s", w);
-        CHECK(aa_who_text("N0CALL-15", AA_FIX_NONE, 0, 0, "", 1, w, sizeof w) == AA_WAIT_STATION && !strcmp(w, "N0CALL-15: 6-character grid or GPS needed"), "%s", w);
+        CHECK(aa_who_text("N0CALL-9", AA_FIX_GRID, 0, 0, "FN44", 1, w, sizeof w) == AA_WAIT_STATION && !strcmp(w, "6-character grid or GPS needed"), "%s", w);
+        CHECK(aa_who_text("N0CALL-15", AA_FIX_NONE, 0, 0, "", 1, w, sizeof w) == AA_WAIT_STATION && !strcmp(w, "6-character grid or GPS needed"), "%s", w);
         CHECK(aa_who_text("N0CALL-9", AA_FIX_GRID, 0, 0, "FN44aa", 0, w, sizeof w) == AA_WAIT_FIX && !strcmp(w, "N0CALL-9: no GPS fix"), "%s", w);
-        CHECK(aa_who_text("-9", AA_FIX_GPS, 0, 0, "", 1, w, sizeof w) == AA_WAIT_STATION && !strcmp(w, "No call sign: Settings, Modes, Station"), "%s", w);
+        CHECK(aa_who_text("-9", AA_FIX_GPS, 0, 0, "", 1, w, sizeof w) == AA_WAIT_STATION && !strcmp(w, "No call: Settings, Modes, Station"), "%s", w);
         CHECK(aa_who_text("", AA_FIX_GRID, 0, 0, "FN44aa", 1, w, sizeof w) == AA_WAIT_STATION, "%s", w);
-        CHECK(aa_who_text("N0CALL/P-9", AA_FIX_GPS, 0, 0, "", 1, w, sizeof w) == AA_WAIT_STATION && !strcmp(w, "N0CALL/P: APRS takes 6 letters and digits"), "%s", w);
+        CHECK(aa_who_text("N0CALL/P-9", AA_FIX_GPS, 0, 0, "", 1, w, sizeof w) == AA_WAIT_STATION && !strcmp(w, "APRS call: 6 letters and digits"), "%s", w);
         CHECK(aa_who_text("N0CALLX-9", AA_FIX_GPS, 0, 0, "", 1, w, sizeof w) == AA_WAIT_STATION, "%s", w);
-        aa_wait_text(10, AA_WAIT_STATION, w, sizeof w); CHECK(!strcmp(w, "Beacon waits: Settings, Modes, Station"), "%s", w);
-        aa_wait_text(10, AA_WAIT_FIX, w, sizeof w); CHECK(!strcmp(w, "Beacon 10 min, waits for GPS"), "%s", w);
+        CHECK(!strcmp(aa_wait_text(AA_WAIT_STATION), "Set Station in Modes:") && !strcmp(aa_wait_text(AA_WAIT_FIX), "Beacon waits for GPS"), "where to set it");
+        CHECK(strlen(aa_wait_text(AA_WAIT_STATION)) <= AA_WAIT_W && strlen(aa_wait_text(AA_WAIT_FIX)) <= AA_WAIT_W, "beside the count");
+        static const char *const cs[] = { "", "-15", "N0CALL-15", "N0CALL/P-15", "N0CALL/QRPP-15" }, *const gs[] = { "", "FN44", "FN44aa", "FN44aa09" };
+        for (unsigned a = 0; a < 5; a++) for (unsigned b = 0; b < 4; b++) for (int fx = 0; fx < 3; fx++) for (unsigned fr = 0; fr < 2; fr++) {
+            aa_who_text(cs[a], fx, 44020833, -71958333, gs[b], fr, w, sizeof w);
+            CHECK(strlen(w) >= 10 && strlen(w) <= AA_WHO_W, "the page has room for %u: '%s'", (unsigned)AA_WHO_W, w);
+        }
         aa_station_t s1; memset(&s1, 0, sizeof s1);
         strcpy(s1.call, "N1CALL"); s1.has_pos = 1; s1.lat = 45020833; s1.lon = -71958333; s1.table = '/'; s1.code = '>';
         aa_row_t r1; aa_pair_t p1[AA_DETAIL_ROWS];

@@ -268,7 +268,7 @@ static const char *not_now(struct wspr_bmsg *m)
     if (Pmr171Ft8_ClocksPart()) return "GPS and the app's time are 1 s apart";
     if (!Pmr171Ft8_ClockGood()) return "Clock not set: GPS or the app sets it";
     Pmr171Js8_Me(call, grid);
-    if (!call[0] || !grid[0]) return "No call sign or grid: see Modes, Station";
+    if (!call[0] || !grid[0]) return "No call sign or grid: see Station";
     if (!window(&lo, &hi) || (user_tone && (user_tone < lo || user_tone > hi))) return "Outside the WSPR windows";
     const uint32_t hz = tx_hz();
     const uint16_t dw = Pmr171EepromCal_SendGives(hz, row_dw[row]);

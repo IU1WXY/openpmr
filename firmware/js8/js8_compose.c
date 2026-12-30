@@ -172,7 +172,7 @@ uint8_t js8c_text(const struct js8c *c, const struct js8c_in *in, char *out, siz
     char b[JS8C_OUT], f[JS8_CALL_LEN + 4];
     *why = NULL;
     out[0] = 0;
-    if (!in->call[0]) { *why = "No callsign: Settings, Modes, Station"; return 0; }
+    if (!in->call[0]) { *why = "No callsign: see Modes, Station"; return 0; }
     if (no_text(c)) {
         if (state == JS8C_READY) { *why = "CQ and HB carry no text"; return 0; }
         const bool cq = c->to[0] == 'C';
@@ -208,7 +208,7 @@ uint8_t js8c_text(const struct js8c *c, const struct js8c_in *in, char *out, siz
         }
         case 2: snprintf(b, sizeof b, "INFO %s", in->model); break;
         case 3:
-            if (!in->grid[0]) { *why = "No grid: Settings, Modes, Station, or GPS"; return 0; }
+            if (!in->grid[0]) { *why = "No grid: see Modes, Station, or GPS"; return 0; }
             snprintf(b, sizeof b, "GRID %s", in->grid);
             break;
         default: snprintf(b, sizeof b, "%s", ANSWER[c->ready]); break;

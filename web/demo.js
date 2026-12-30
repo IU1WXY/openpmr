@@ -502,7 +502,7 @@
       const W = globalThis.OprotoWspr || require('./wspr.js'), row = i => (this.menu.find(x => x.item === i) || {}).value;
       if (row(O.MODE_ROW) !== W.ROW) return 'Needs USB or LSB';
       if (!this.ft8.clock) return 'Clock not set: GPS or the app sets it';
-      if (!this.station.call) return 'No call sign or grid: see Modes, Station';
+      if (!this.station.call) return 'No call sign or grid: see Station';
       if (!W.DIALS.some(d => Math.abs(this.state.tx_hz - d[1]) <= 200)) return 'Outside the WSPR windows';
       return row(0x4000 + 169) ? 'TX lock is on' : '';
     }
