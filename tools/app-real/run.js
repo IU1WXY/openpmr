@@ -463,6 +463,7 @@ function finish(code) {
 (async () => {
   if (PRETEND) { const { Pretend } = require('./pretend.js'); made = new Pretend(path.join(ROOT, 'firmware/build/chan_store'), { lock: has('unlocked') ? 0 : 1 }); await made.seed(); }
   await openBrowser();
+  if (PRETEND && has('hand')) setTimeout(() => { made.demo.state.rx_hz += 1000; made.demo.push(T.STATE, made.demo.state); }, 25000);   // someone turns the pretend radio's knob: the run must end there
   if (!(await step('start', 'connect and get control', openSession)) || !(await step('start', 'TX lock reads on', readLock))) { finish(3); return; }
   try {
     if (BACK) {
