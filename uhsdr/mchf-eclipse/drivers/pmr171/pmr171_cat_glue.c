@@ -7,6 +7,8 @@
 #include "uhsdr_board.h"
 #include "codec.h"   /* Codec_VolumeLineOut: HVOL (dead-settings) */
 #include "pmr171_pttstop_glue.h"
+#include "pmr171_wsprtx_glue.h"
+#include "pmr171_usb_glue.h"
 #include "pmr171_chanui_glue.h"
 #include "wattset.h"
 #include "pmr171_eepromcal_glue.h"   /* watts-power: the percent as watts */
@@ -892,8 +894,6 @@ static int32_t cw_key_mode(void)
     return ts.cw_paddle_reverse ? CWP_KEY_AUTO_R : CWP_KEY_AUTO_L;
 }
 
-static uint8_t pmr171_cw33 = 1;   /* 0x33's value, 1-2: RAM only, field untraced */
-
 /* A CW panel control's value (firmware/rxpanel/cwpanel, already in its range) on
  * UHSDR's field, applied as UHSDR applied it. */
 static void glue_cw_ctl(cwp_ctl_t c, int32_t f)
@@ -919,7 +919,7 @@ static void glue_cw_ctl(cwp_ctl_t c, int32_t f)
         }
         break;
     case CWP_DELAY:    ts.cw_rx_delay = (uint8_t)f; break;
-    case CWP_C33:      pmr171_cw33 = (uint8_t)f; break;
+    case CWP_C33:      pmr171_usb_sdr = f == 2 ? PMR171_USB_SDR_IQ : PMR171_USB_SDR_AUDIO; break;   /* Settings' USB row */
     case CWP_PRACTICE: pmr171_cw_practice = (uint8_t)f; break;
     case CWP_SPEED:
         ts.cw_keyer_speed = (uint8_t)f;
@@ -1049,7 +1049,6 @@ static bool glue_spectrum_read(uint8_t out[CAT_SPEC_POINTS])
 
 extern uint8_t pmr171_meter_top, pmr171_meter_btm;   /* ui_driver.c (cat-fill) */
 void UiAction_CopyVfoABQuiet(void);                   /* ui_driver.c: UHSDR's A=B, no 3 s note (cat-fill-2) */
-void UiDriver_PowerOffRequest(void);                  /* ui_driver.c: off as the power key's hold (cat-fill-2) */
 
 /* cat25-regionx: CAT 0x25, the stock's Spectrum Type (0 both, 1 scope, 2 waterfall): the layout, as Settings' row sets it */
 static void glue_spec_type(uint8_t t) { Pmr171UiApps_RowSet(ST_R_LAYOUT, mv_disp_by_spec(pmr171_mv_disp, t)); }
@@ -1097,13 +1096,15 @@ static int glue_vfo_ab_busy(uint8_t d0)
     return Pmr171ChanUi_AbBusy();
 }
 
-/* cat-fill-2: 0x0C d0 0, after the echo: the next main-loop pass saves the store and powers off as the
- * power key's 3 s hold does (UiDriver_PowerDownCleanup(true), Board_HandlePowerDown); RX only, as the key;
- * asked after the PTT was let go, it waits for RX */
-static void glue_power_off(void)
+/* 0x0C, the stock's sleep (0x0806d374): the screen dark and the speaker amp off, the radio running on and taking CAT and
+ * the app; 1 wakes, and so does any key (pmr171_cat_asleep). Refused while anything sends or waits to. */
+static void glue_sleep(int on)
 {
-    if (ts.txrx_mode == TRX_MODE_RX || RadioManagement_LettingGo())
-        UiDriver_PowerOffRequest();
+    if (!on)
+        pmr171_cat_asleep = 0;
+    else if ((ts.txrx_mode == TRX_MODE_RX || RadioManagement_LettingGo()) && !ts.ptt_req && !Pmr171PttStop_Sending()
+             && !Pmr171WsprTx_Sending())
+        pmr171_cat_asleep = 1;
 }
 
 /* 0x52: the RTC set as the GPS's clock sets it, then the time base takes it again */
@@ -1326,20 +1327,21 @@ static uint8_t glue_fill_params(uint8_t out[30])
     out[CAT_P_SPEED]    = cwp_to_cat(w, CWP_SPEED, ts.cw_keyer_speed);
     out[CAT_P_DECODE]   = cwp_to_cat(w, CWP_DECODE, ts.cw_decoder_enable);
     out[CAT_P_THRESH]   = cwp_to_cat(w, CWP_THRESH, (int32_t)(cw_decoder_config.thresh / 1000u));
-    out[CAT_P_33]       = cwp_to_cat(w, CWP_C33, pmr171_cw33);
+    out[CAT_P_33]       = cwp_to_cat(w, CWP_C33, pmr171_usb_sdr + 1);
     return CAT_P_COUNT;
 }
 
 /* Stock band index (0 160 m, 1-12 80 m ... 2 m, 13 70 cm; cat_band_from_wire) to
- * UHSDR's band ids, which run 80 m ... 70 cm from 0 with 160 m at 16. */
+ * UHSDR's band ids, which run 80 m ... 70 cm from 0 with 160 m at 16; 14 is 4 m, 15 2200 m, 16 630 m. */
 static void glue_set_band(uint8_t b)
 {
-    if (b > 13 || Pmr171PttStop_OnAir())
+    static const uint8_t late[] = { BAND_MODE_4, BAND_MODE_2200, BAND_MODE_630 };
+    if (b > 16 || Pmr171PttStop_OnAir())
         return;
     (void)Pmr171ChanUi_RemoteSet(PMR171_REMOTE_BAND);
     const uint32_t was = df.tune_new;
     Pmr171ModeKey_Prog(1);    /* sb-pick: a side the program set stays */
-    UiDriver_SelectBandMemory(get_active_vfo(), b == 0 ? BAND_MODE_160 : (uint8_t)(b - 1));
+    UiDriver_SelectBandMemory(get_active_vfo(), b == 0 ? BAND_MODE_160 : b >= 14 ? late[b - 14] : (uint8_t)(b - 1));
     Pmr171ModeKey_Prog(0);
     Pmr171ChanUi_FreqMoved(was, df.tune_new);   /* review-251b R2: the CAT band select */
     Pmr171ChanUi_RemoteApply();
@@ -1393,7 +1395,7 @@ static const struct cat_radio_ops glue_ops = {
     .spec_type     = glue_spec_type,         /* 0x25 */
     .chan_mode     = Pmr171ChanUi_CatMode,   /* 0x42 */
     .hop_set       = Pmr171Hop_Cat,          /* 0x49 */
-    .power_off   = glue_power_off,
+    .sleep       = glue_sleep,
 #ifdef PMR171_BOARD
     .bt_allowed  = Pmr171Bt_Allowed,         /* bt-cat-ask: the mic's prompt */
     .tune_busy   = Pmr171Tuner_Busy,

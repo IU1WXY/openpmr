@@ -187,6 +187,8 @@ bool Si5351a_IsPresent(void) { bool r; memset(&r, 0, sizeof r); return r; }
 bool Pmr171Osc_IsPresent(void) { return false; }   /* osc-own: pmr171_osc_glue.c, not built here */
 void Pmr171Osc_Init(void) { }
 void Pmr171Osc_RxAgain(void) { }
+volatile uint8_t pmr171_cat_asleep;
+void Pmr171Expander_SpeakerSleep(int asleep) { (void)asleep; }
 bool SoftTcxo_HandleLoTemperatureDrift(void) { bool r; memset(&r, 0, sizeof r); return r; }
 int UiDriverEncoderRead(const uint32_t encId) { int r; memset(&r, 0, sizeof r); return r; }
 const char* UiMenu_GetSystemInfo(uint32_t* m_clr_ptr, int info_item) { return (const char*)sim_zero; }

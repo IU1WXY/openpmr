@@ -591,10 +591,21 @@ static void UiDriver_DisplayMessageStop()
 /**
  * @brief restarts lcd blanking timer, called in all functions which detect user interaction with the device
  */
+#ifdef PMR171_BOARD
+#include "pmr171_pttstop_glue.h"   // pmr171_cat_asleep
+#include "pmr171_expander_glue.h"
+#endif
 static volatile uint32_t ui_input_ms;   // page-roll: the last key or knob turn, for the settings page's turn-over
 void UiDriver_LcdBlankingStartTimer()
 {
 	ui_input_ms = HAL_GetTick();
+#ifdef PMR171_BOARD
+	if (pmr171_cat_asleep)
+	{
+		pmr171_cat_asleep = 0;       // CAT 0x0C's sleep: a key, a knob or a question wakes it
+		ts.lcd_blanking_flag = false;
+	}
+#endif
 	if(ts.lcd_backlight_blanking & LCD_BLANKING_ENABLE)     // is LCD blanking enabled?
 	{
 		uint32_t ltemp = (ulong)(ts.lcd_backlight_blanking & LCD_BLANKING_TIMEMASK);      // get setting of LCD blanking timing
@@ -621,6 +632,22 @@ static void UiDriver_LightForNote(void)
 
 static void   UiDriver_LcdBlankingProcessTimer()
 {
+#ifdef PMR171_BOARD
+	static uint8_t was_asleep;
+	const uint8_t asleep = pmr171_cat_asleep;   // CAT 0x0C's sleep, as the stock's: dark, the speaker off, the radio running on
+	Pmr171Expander_SpeakerSleep(asleep);
+	if (asleep)
+	{
+		was_asleep = 1;
+		ts.lcd_blanking_flag = true;
+		return;
+	}
+	if (was_asleep)
+	{
+		was_asleep = 0;
+		UiDriver_LcdBlankingStartTimer();       // woken over CAT or by the PTT: AUTO-SLEEP's time runs from here
+	}
+#endif
 	// Process LCD auto-blanking
 	if(ts.lcd_backlight_blanking & LCD_BLANKING_ENABLE)      // is LCD auto-blanking enabled?
 	{

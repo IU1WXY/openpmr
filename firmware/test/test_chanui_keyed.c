@@ -1883,6 +1883,9 @@ static void r_mode(uint8_t m) { (void)Pmr171ChanUi_RemoteSet(PMR171_REMOTE_MODE)
 /* the stock CAT's own handlers (glue_set_freq, _mode, _band and sandbox_note, cut out by the Makefile) over the real glue */
 #define FLAGS1_CAT_IN_SANDBOX 0x800u
 #define BAND_MODE_160 0
+#define BAND_MODE_4 10   /* stock-gaps: 0x1D 14 to 16 */
+#define BAND_MODE_2200 14
+#define BAND_MODE_630 15
 struct cat_rsel { uint8_t mode; };
 static BandInfo band2 = { .band_mode = 2 };                        /* 2 m */
 static int mode_refused = -1;                                       /* a mode the radio has off */

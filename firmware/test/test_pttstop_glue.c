@@ -340,6 +340,36 @@ static void long_passes(void)
         CHECK(again(s), "panel, %s, after the erase: pressed again, it keys", name[s]);
     }
 }
+/* stock-gaps: CAT 0x0C's sleep: the PTT wakes and keys nothing, the next press keys; a send's own request keys nothing, a
+ * program's does and leaves it asleep; a paddle wakes */
+static void asleep(void)
+{
+    begin(-1, false, false);
+    fresh(-1, false, false);
+    pmr171_cat_asleep = 1;
+    pass(100);
+    CHECK(pmr171_cat_asleep, "asleep until a key");
+    ts.ptt_req = true;
+    pass(50);
+    CHECK(keyups == 0 && ts.txrx_mode == TRX_MODE_RX && pmr171_cat_asleep, "asleep: a send of its own keys nothing");
+    cat = 1;
+    ts.ptt_req = true;
+    pass(50);
+    CHECK(keyups == 1 && ts.txrx_mode == TRX_MODE_TX && pmr171_cat_asleep, "asleep: a program's PTT keys");
+    cat = 0;
+    pass(400);
+    keyups = asks = 0;
+    line(true);
+    pass(500);
+    CHECK(asks == 0 && keyups == 0 && !pmr171_cat_asleep, "asleep: the PTT wakes and keys nothing (asks %d, key-ups %d)", asks, keyups);
+    line(false);
+    pass(400);
+    line(true);
+    CHECK(asks == 1, "awake: the next press keys (asks %d)", asks);
+    line(false);
+    pass(400);
+}
+
 static void talk(void)                  /* nothing sent: the key-up keeps its delay, and a press of unknown age keys nothing */
 {
     for (uint32_t at = 0; at < 10; at++) {
@@ -399,6 +429,8 @@ int main(void)
     CHECK(cat_stops == 1, "a program's PTT off ends CAT's CW text (%d)", cat_stops);
     CHECK(wspr_stops == 1, "a program's PTT off, with nothing on the air, stops a waiting beacon (%d)", wspr_stops);
     CHECK(steady_tones() == 0, "steady tones: a send named wrongly, or an armed picture missed (%d)", steady_tones());
+    asleep();
+    fresh(-1, false, false);
     line(true);
     CHECK(held() && asks == 1 && presses == 1, "nothing sent: the PTT keys (asks %d, presses %d); model row found", asks, presses);
     for (int s = 0; s < 9; s++) {

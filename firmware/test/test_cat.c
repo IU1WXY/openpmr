@@ -294,14 +294,20 @@ static void t_remap(void)
 static void t_band(void)
 {
     for (int m = 0; m < CAT_MODEL_COUNT; m++) {
-        CHECK(cat_band_from_wire(m, 0) == CAT_BAND_NONE);
-        CHECK(cat_band_from_wire(m, 1) == 0);
-        CHECK(cat_band_from_wire(m, 11) == 10);
-        CHECK(cat_band_from_wire(m, 12) == 12);
-        CHECK(cat_band_from_wire(m, 13) == 13);
-        CHECK(cat_band_from_wire(m, 14) == CAT_BAND_NONE);
+        for (uint8_t r = 0; r <= 4; r++) {
+            CHECK(cat_band_from_wire(m, 0, r) == CAT_BAND_NONE);
+            CHECK(cat_band_from_wire(m, 1, r) == 0);
+            CHECK(cat_band_from_wire(m, 11, r) == 10);
+            CHECK(cat_band_from_wire(m, 12, r) == 12);
+            CHECK(cat_band_from_wire(m, 13, r) == 13);
+            /* stock-gaps: 4 m in region 2 alone, 2200 m and 630 m in regions 1 to 3 */
+            CHECK(cat_band_from_wire(m, 14, r) == (r == 2 ? 14 : CAT_BAND_NONE));
+            CHECK(cat_band_from_wire(m, 15, r) == (r >= 1 && r <= 3 ? 15 : CAT_BAND_NONE));
+            CHECK(cat_band_from_wire(m, 16, r) == (r >= 1 && r <= 3 ? 16 : CAT_BAND_NONE));
+            CHECK(cat_band_from_wire(m, 17, r) == CAT_BAND_NONE);
+        }
     }
-    CHECK(cat_band_from_wire(CAT_MODEL_COUNT, 1) == CAT_BAND_NONE);
+    CHECK(cat_band_from_wire(CAT_MODEL_COUNT, 1, 1) == CAT_BAND_NONE && cat_band_from_wire(CAT_MODEL_PMR171, 1, 5) == CAT_BAND_NONE);
     k_reset();
     CHECK(send1(CAT_IF_USB, CAT_BAND, D(1)) == 1 && is_echo() && k.band_calls == 1 && k.band == 0);
     CHECK(send1(CAT_IF_USB, CAT_BAND, D(14)) == 1 && is_echo() && k.band_calls == 1);
@@ -689,6 +695,12 @@ static void t_cw_cat(void)
     /* 0x2F-0x37: the wire byte to the level hook (cwpanel clamps), echoed */
     for (uint8_t cmd = 0x2F; cmd <= 0x37; cmd++) {
         k.lvl_calls = 0;
+        if (cmd == 0x33) {      /* stock-gaps: 0 USB audio, 1 I/Q; the stock's other sources: the echo alone */
+            CHECK(send1(CAT_IF_USB, cmd, D(1)) == 1 && is_echo() && k.lvl_calls == 1 && k.lvl_cmd == cmd && k.lvl == 1);
+            CHECK(send1(CAT_IF_USB, cmd, D(0)) == 1 && is_echo() && k.lvl_calls == 2 && k.lvl == 0);
+            CHECK(send1(CAT_IF_USB, cmd, D(2)) == 1 && is_echo() && send1(CAT_IF_USB, cmd, D(255)) == 1 && k.lvl_calls == 2);
+            continue;
+        }
         CHECK(send1(CAT_IF_USB, cmd, D(200)) == 1 && is_echo() && k.lvl_calls == 1
               && k.lvl_cmd == cmd && k.lvl == 200);
         CHECK(send1(CAT_IF_USB, cmd, D(0)) == 1 && is_echo() && k.lvl == 0);
@@ -927,7 +939,8 @@ static uint8_t cf_clock[6];
 static bool cf_tx;
 static int cf_off, cf_copy_echoed, cf_off_echoed;
 static void cf_vfo_copy(void) { cf_copy++; cf_copy_echoed = is_echo(); }   /* cat-fill-2: echo first */
-static void cf_power_off(void) { cf_off++; cf_off_echoed = is_echo(); }
+static int cf_asleep = -1;
+static void cf_sleep(int on) { cf_off++; cf_asleep = on; cf_off_echoed = is_echo(); }
 static void cf_select(bool b) { cf_sel = b; }
 static int cf_busy;
 static int cf_ab_busy(uint8_t d0) { (void)d0; return cf_busy; }   /* recall-keyed-17 */
@@ -1008,15 +1021,16 @@ static void t_cat_fill(void)
     static struct cat_radio_ops fo;
     memset(&fo, 0, sizeof fo);
     fo.vfo_copy = cf_vfo_copy; fo.select_vfo = cf_select; fo.vfo_ab_busy = cf_ab_busy; fo.set_clock = cf_set_clock;
-    fo.in_tx = cf_in_tx; fo.set_level = cf_level; fo.power_off = cf_power_off;
+    fo.in_tx = cf_in_tx; fo.set_level = cf_level; fo.sleep = cf_sleep;
     fo.chan_mode = cf_chan_mode;
     fo.spec_type = cf_spec_type;
     fo.hop_set = cf_hop_set;
     cat_ctx_init(&kc, &fo, my_send);
     CHECK(send1(CAT_IF_USB, CAT_VFO_AB, D(2)) == 1 && is_echo() && cf_copy == 1 && cf_sel == -1);
     CHECK(cf_copy_echoed);                  /* cat-fill-2: the echo is out before the copy */
-    CHECK(send1(CAT_IF_USB, CAT_POWER, D(1)) == 1 && is_echo() && cf_off == 0);
-    CHECK(send1(CAT_IF_USB, CAT_POWER, D(0)) == 1 && is_echo() && cf_off == 1 && cf_off_echoed);
+    CHECK(send1(CAT_IF_USB, CAT_POWER, D(0)) == 1 && is_echo() && cf_off == 1 && cf_asleep == 1 && cf_off_echoed);
+    CHECK(send1(CAT_IF_USB, CAT_POWER, D(0)) == 1 && cf_asleep == 1);   /* stock-gaps: off twice is off, not a turn-over */
+    CHECK(send1(CAT_IF_USB, CAT_POWER, D(1)) == 1 && is_echo() && cf_off == 3 && cf_asleep == 0);
     CHECK(send1(CAT_IF_USB, CAT_SPEC_RATE, D(31)) == 1 && cf_lcmd == CAT_SPEC_RATE && cf_lv == 31);
     CHECK(send1(CAT_IF_USB, CAT_SPEC_RATE, D(32)) == 1 && cf_lv == 30);   /* r6-speed: the stock's clamp, */
     CHECK(send1(CAT_IF_USB, CAT_SPEC_RATE, D(40)) == 1 && cf_lv == 30);   /* not off                      */

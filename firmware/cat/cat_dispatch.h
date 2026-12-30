@@ -54,7 +54,7 @@ struct cat_radio_ops {
     /* 0x44: channel idx's 26-byte summary (chan_summary_wire); 0 on success */
     int  (*chan_summary)(uint16_t idx, uint8_t out26[26]);
     /* power */
-    void (*power_off)(void);
+    void (*sleep)(int on);       /* 0x0C: d0 0 sleeps, anything else wakes; after the echo */
     /* true while transmitting; NULL: the dispatcher's own CAT key state     */
     bool (*in_tx)(void);
     /* the 32-bit value 0x66 reports. The stock appears to send the STM32 unique
@@ -219,7 +219,7 @@ enum cat_model { CAT_MODEL_PMR171 = 0, CAT_MODEL_TBR119, CAT_MODEL_Q900,
 
 /* 0x1D data byte -> stock band index for a board model, CAT_BAND_NONE when the
  * model has no such band. */
-uint8_t cat_band_from_wire(enum cat_model m, uint8_t n);
+uint8_t cat_band_from_wire(enum cat_model m, uint8_t n, uint8_t region);   /* region: 0x54's */
 
 /* bt-cat-ask: what each handler (0x00-0x67, after the stock's remap) does, so a frame from Bluetooth that
  * changes, stores, keys, tunes or switches off waits for the owner's allow. A handler with no kind (0) counts

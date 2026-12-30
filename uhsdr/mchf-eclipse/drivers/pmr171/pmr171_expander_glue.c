@@ -282,6 +282,13 @@ void Pmr171Expander_SpeakerAmp(void)
         on = 1;
 }
 
+void Pmr171Expander_SpeakerSleep(int asleep)
+{
+    static uint8_t off;
+    if ((asleep != 0) != off && Pmr171TxSwitch_SpkMayOn() && expander_set_bit(&pmr171_expanders, 0, 3, !asleep) == EXP_OK)
+        off = asleep != 0;
+}
+
 void Pmr171Expander_FrontOn(void)
 {
     for (unsigned t = 0; t < 3u && pmr171_expanders.front_off; t++) expander_front_on(&pmr171_expanders);
