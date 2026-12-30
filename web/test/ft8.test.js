@@ -119,6 +119,27 @@ test('FT8 against the demo radio: mode, clock and decodes', async () => {
   await s.close();
 });
 
+test('station-grid: a grid of 6 or 8, by the row; the row by id, its new name and its old one; an older radio says so', async () => {
+  for (const [g, w] of [['fn44AA', 'FN44aa'], ['FN44', 'FN44'], ['FN44aa09', 'FN44aa09'], ['FN44a', ''], ['FN44yy', ''], ['SN44', ''], ['FN44aa0', ''], ['', '']]) assert.equal(F.ownGrid(g), w, g);
+  assert.deepEqual(F.stationFromSetting({ item: 5, text: 'N0CALL FN44aa' }, 5), { call: 'N0CALL', grid: 'FN44aa' });
+  const radio = (menu, old) => { const sent = []; return { sent, has: () => true, request: async (t, f) => {
+    if (t === O.T.MENU_READ) return { items: menu };
+    sent.push([t, f.item || 0, f.text || f.station]);
+    if (t === O.T.SET_TEXT) { if (old) throw Object.assign(new Error('bad value'), { code: O.Err.BAD_VALUE }); return { item: f.item, text: f.text }; }
+    return { station: f.station }; } }; };
+  for (const menu of [[{ item: 0x4000 + 525, kind: 6, label: 'anything' }], [{ item: 9, kind: 6, label: 'Station call, grid' }], [{ item: 9, kind: 6, label: 'FT8 station' }]]) {
+    const r = radio(menu);
+    assert.deepEqual(await F.setStation(r, 'n0call', 'fn44AA'), { call: 'N0CALL', grid: 'FN44aa' });
+    assert.deepEqual(r.sent, [[O.T.SET_TEXT, menu[0].item, 'N0CALL FN44aa']]);
+    r.sent.length = 0;
+    assert.deepEqual(await F.setStation(r, 'N0CALL', 'FN44'), { call: 'N0CALL', grid: 'FN44' });
+    assert.deepEqual(r.sent, [[O.T.FT8_STATION, 0, 'N0CALL FN44']]);
+  }
+  await assert.rejects(F.setStation(radio([{ item: 9, kind: 6, label: 'FT8 station' }], true), 'N0CALL', 'FN44aa'), /4 characters/);
+  await assert.rejects(F.setStation(radio([]), 'N0CALL', 'FN44aa'), /4 characters/);
+  await assert.rejects(F.setStation(radio([]), 'N0CALL', 'FN44a'), /FN44aa/);
+});
+
 test('the station at connect: found by label, the page field only when the read fails', async () => {
   const menu = [{ item: 0x8001, kind: 0, label: 'FT8 STATION' }, { item: 270, kind: 3, label: 'FT8 TX WDOG' },
                 { item: 271, kind: 4, label: 'FT8 STATION' }, { item: 272, kind: 1, label: 'DECODER' }];

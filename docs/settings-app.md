@@ -104,7 +104,7 @@ Written 6 Dec 2026 (settings-design-1). Design only; nothing here is built. The 
 | | Time zone (the clock shown only; GPS, FT8, FT4, WSPR, JS8 and logs keep UTC) | PMR171_TZ (669) | -12:00 to +14:00 in 15 min | UTC |
 | | Time (shown only when set by hand) | "RTC Hour", "RTC Min", "RTC Seconds" | 0-23, 0-59 | - |
 | | GPS; grid shown | PMR171_GPS (R?); PMR171_GPS_GRID | off, on | store |
-| | APRS beacon, SSID, path, symbol; KISS TNC | PMR171_APRS_INT, _SSID, _PATH, _SYM; PMR171_KISS_TNC | UHSDR's; off, on | store |
+| | APRS beacon, position from, SSID, path, symbol; KISS TNC | PMR171_APRS_INT, _FROM, _SSID, _PATH, _SYM; PMR171_KISS_TNC | UHSDR's; off, on | store |
 | | Tone burst length, in group 5 (the stock's L-Time) | PMR171_BURST_TIME (508) | 50-300 in 10 ms units, shown as 500-3000 ms | 100 (1 s) |
 | | Squelch outside FM, in group 5 | PMR171_RXSQL (534) | off, 1-20 | off |
 | | GPS to computer: the module's sentences to the port that last sent CAT (the stock's GPS_TRANS) | PMR171_GPS_OUT (504) | off, on | off |

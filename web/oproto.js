@@ -1112,7 +1112,7 @@
     olivia_pair: [0x4000 + 667, 'Olivia pair'], olivia_centre: [0x4000 + 668, 'Olivia centre'], tx_timer: [0x4000 + 437, 'TX timer', 'TOT-TIMER'],
     tuner_on: [0x4000 + 566, 'Antenna tuner', 'TUNER'], tuner_accept: [0x4000 + 568, 'Tuner accepts SWR', 'VSWR-TUNER'],
     wefax_lpm: [0x4000 + 660, 'WeFax lines/min', 'WEFAX LPM'], wefax_ioc: [0x4000 + 661, 'WeFax IOC'],
-    ft8_station: [0x4000 + 525, 'FT8 station'], mode: [MODE_ROW, 'Mode'],
+    ft8_station: [0x4000 + 525, 'Station call, grid', 'FT8 station'], mode: [MODE_ROW, 'Mode'],
   };
   // UHSDR's menu entry DECODER, on a radio from before the Mode row picked the decoder; the table has no such row
   const OLD_DECODER = 'DECODER';
