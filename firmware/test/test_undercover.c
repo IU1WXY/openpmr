@@ -58,7 +58,7 @@ static int on, uncovers, scanning, owns;
 #define W 320
 #define TRX_MODE_TX 1
 enum { UA_V_NONE, UA_V_LINKED, UA_V_SET };
-static bool fu_up, fu_from_set, fu_serial, fu_note, fu_stock, rs_up, up, bottom_on;
+static bool fu_up, fu_from_set, fu_serial, fu_note, fu_stock, rs_up, vt_up, up, bottom_on;
 static uint8_t ma_q, cui_dirty;
 static uint32_t fu_ms, bottom_ms;
 static unsigned fu_secs;

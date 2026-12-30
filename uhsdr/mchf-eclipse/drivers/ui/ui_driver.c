@@ -3067,6 +3067,7 @@ void UiDriver_ChangeTuningStep(uchar is_up)
 
 #ifdef PMR171_BOARD
 #include "pmr171_txprotect_glue.h"
+#include "pmr171_vutry_glue.h"
 #include "pmr171_txrefuse_glue.h"
 #include "pmr171_swrsweep_glue.h"
 #include "pmr171_fwupdate_glue.h"   /* page-roll: Pmr171Update_Moment */
@@ -8877,6 +8878,7 @@ void UiDriver_TaskHandler_MainTasks()
 	            }
 	        }
 	        UiDriver_HoldNote(Pmr171PttStop_Note());    // the PTT pressed stopped a send and keys nothing: said while it's held
+	        Pmr171VuTry_Poll(); // vu-try: the V/UHF transmit setting in force, changed in receive only
 	        const char *txt = Pmr171TxProtect_Tick(ms); // SWR, PA temperature, battery, TX timer, watchdogs
 	        if (txt != NULL)
 	        {

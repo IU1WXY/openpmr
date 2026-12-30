@@ -982,6 +982,27 @@ build/test_uikeys_rxonly: $(UIK) $(KEY) $(TXP) $(BRD) rxpanel/rxpanel.c rxpanel/
 build/test_uiapps: $(UIA) $(UIK) $(KEY) rxpanel/rxpanel.c rxpanel/cwpanel.c test/test_uiapps.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 
+# vu-try: setting 638 goes on by a second press on the radio's own key and by nothing else: the glue's own text, cut out
+VTY_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_uiapps_glue.c
+VTY_T = $(if $(wildcard $(VTY_SRC)),build/test_vutry)
+.PHONY: run-vutry
+test: run-vutry
+run-vutry: $(VTY_T)
+	$(if $(VTY_T),timeout 300 ./build/test_vutry,@echo "vutry: skipped, no $(VTY_SRC)")
+build/test_vutry: test/test_vutry.c $(UIA) $(UIK) $(KEY) rxpanel/rxpanel.c rxpanel/cwpanel.c menuwalk/menuwalk.c $(VTY_SRC) | build
+	awk '/^static bool vt_yes;/{p=1} /^    if \(row == ST_R_CRYPT_SLOT/{p=0} p{print}' $(VTY_SRC) > build/vutry_sets.c
+	(echo '    switch (row)'; echo '    {'; grep '^    case ST_R_VU_TRY:  *Pmr171VuTry_Set' $(VTY_SRC); echo '    default: other++; break;'; echo '    }'; echo '    return 0;'; echo '}') >> build/vutry_sets.c
+	awk '/^static int text_set\(/{p=1} p{print} p&&/^}/{exit}' $(VTY_SRC) >> build/vutry_sets.c
+	awk '/^static bool vt_want;/{p=1} p{print} /^static const ua_io_t io = /{exit}' $(VTY_SRC) >> build/vutry_sets.c
+	awk '/^int Pmr171UiApps_RowSetLink\(/{p=1} p&&/^static int pt_save\(/{exit} p{print}' $(VTY_SRC) >> build/vutry_sets.c
+	awk '/^#define VT_GUARD_MS/{p=1} p{print} /^bool Pmr171UiApps_OwnKeysOnly/{exit}' $(VTY_SRC) > build/vutry_ask.c
+	awk '/^    if \(vt_up\)   \/\* vu-try \*\//{p=1} p{print} p&&/^    }/{exit}' $(VTY_SRC) > build/vutry_key1.c
+	awk '/^        if \(vt_want\)/{p=1} p{print} p&&/^        }/{exit}' $(VTY_SRC) > build/vutry_key2.c
+	awk '/^    if \(vt_up\)   \/\* vu-try: the same \*\//{p=1} p{print} p&&/^    }/{exit}' $(VTY_SRC) > build/vutry_poll.c
+	@test "$$(cat build/vutry_sets.c | grep -c 'Pmr171VuTry_Set') $$(grep -c 'vt_key(' build/vutry_key1.c) $$(grep -c 'vt_ask()' build/vutry_key2.c) $$(grep -c 'vt_answer' build/vutry_poll.c)" = "1 1 1 1" || { echo "vutry: the setting's text not found in $(VTY_SRC)"; exit 1; }
+	@test "$$(grep -rlw --include=*.c -e 'vu_try_on *=' ../uhsdr/mchf-eclipse/drivers ../uhsdr/mchf-eclipse/src | wc -l) $$(grep -rhoE --include=*.c 'Pmr171VuTry_Set\(|pmr171_vu_try *= ' ../uhsdr/mchf-eclipse/drivers ../uhsdr/mchf-eclipse/src | sort | uniq -c | tr -d ' \n')" = "1 1pmr171_vu_try=2Pmr171VuTry_Set(" || { echo "vutry: the setting or its word is written at a new place"; exit 1; }
+	$(CC) $(CFLAGS) -Wno-unused-function -Imenuwalk -DSETS='"$(abspath build/vutry_sets.c)"' -DASK='"$(abspath build/vutry_ask.c)"' -DKEY1='"$(abspath build/vutry_key1.c)"' -DKEY2='"$(abspath build/vutry_key2.c)"' -DPOLL='"$(abspath build/vutry_poll.c)"' $(sort $(filter-out $(VTY_SRC),$(filter %.c,$^))) -o $@
+
 # the Settings table; with the fork (uhsdr/, gitignored) also its fonts and the store's descriptor
 ST_FONT ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_font_tables.c
 ST_FORK = $(if $(wildcard $(ST_FONT)),-DST_FORK -I$(dir $(ST_FONT)) $(ST_FONT) $(dir $(ST_FONT))pmr171_font_big.c)
@@ -2630,10 +2651,10 @@ VUO_OWN = build/test_vu_open_own
 VUW_T = $(if $(wildcard $(TXCG_SRC)),$(VUO_N:%=build/test_vu_ways%) build/test_vu_ways_own)
 test: run-vuopen
 .PHONY: run-vuopen test_vu_waits
-run-vuopen: $(VUO_T) $(VUO_OWN) $(VUW_T) build/test_txcarrier_hold $(if $(TXRX_T),build/test_txrxswitch_open) test_vu_waits
+run-vuopen: $(VUO_T) $(VUO_OWN) $(VUW_T) build/test_txcarrier_hold $(if $(TXRX_T),build/test_txrxswitch_open build/test_txrxswitch_try) test_vu_waits
 	@for t in $(VUO_T) $(VUO_OWN) $(VUW_T); do timeout 300 ./$$t || exit 1; done
 	./build/test_txcarrier_hold
-	$(if $(TXRX_T),timeout 300 ./build/test_txrxswitch_open)
+	$(if $(TXRX_T),timeout 300 ./build/test_txrxswitch_open && timeout 300 ./build/test_txrxswitch_try)
 $(VUO_T): build/test_vu_open%: $(VUO_SRC) $(MTR) $(BK) $(SIP) test/vu_made.inc meters/vu_bench.h meters/vu_open.h | build
 	$(CC) $(CFLAGS) $(if $(filter 0,$*),,$(VU_MADE)) -DPMR171_VU_OPEN=$* -Itxcarrier $(sort $(filter %.c,$^)) -o $@ -lm
 $(VUO_OWN): $(VUO_SRC) $(MTR) $(BK) $(SIP) meters/vu_bench.h meters/vu_open.h | build
@@ -2654,6 +2675,10 @@ build/test_txcarrier_hold: build/test_txcarrier
 	$(CC) $(CFLAGS) -DVU70_HOLD=1u -Itxcarrier -Imeters txcarrier/txcarrier.c $(BK) $(SIP) $(EXP) $(EEC) $(MTR) test/test_txcarrier.c -o $@ -lm
 build/test_txrxswitch_open: build/test_txrxswitch
 	$(CC) $(CFLAGS) -DVU70_ON $(VU_MADE) $(VU_IN) -DPMR171_VU_OPEN=7 -DSWITCH='"$(abspath build/txrxswitch_rm.c)"' -DGLUEH='"$(abspath build/txrxswitch_glue.h)"' -DGLUE='"$(abspath build/txrxswitch_glue.c)"' -Itxcarrier test/test_txrxswitch.c txcarrier/txcarrier.c $(BK) $(SIP) $(TXSW) $(EEC) softi2c/softi2c.c $(TXP) txrefuse/txrefuse.c -o $@ -lm
+# vu-try: the shipped numbers with the user's switch on, and the setting's own glue over the real switch
+build/test_txrxswitch_try: build/test_txrxswitch $(dir $(TXRX_G))pmr171_vutry_glue.c meters/vu_bench.h meters/vu_open.h
+	sed '/^#include/d' $(dir $(TXRX_G))pmr171_vutry_glue.c > build/vutry_glue.c
+	$(CC) $(CFLAGS) -Wno-unused-function -Wno-unused-const-variable -DPMR171_VU_TRY_AT_START=1 -DVUTRY='"$(abspath build/vutry_glue.c)"' -DSWITCH='"$(abspath build/txrxswitch_rm.c)"' -DGLUEH='"$(abspath build/txrxswitch_glue.h)"' -DGLUE='"$(abspath build/txrxswitch_glue.c)"' -Itxcarrier -Imeters test/test_txrxswitch.c txcarrier/txcarrier.c $(BK) $(SIP) $(TXSW) $(EEC) softi2c/softi2c.c $(TXP) txrefuse/txrefuse.c -o $@ -lm
 test_vu_waits: | build
 	@sh test/vu_waits.sh "$(CC) $(CFLAGS) -Itxcarrier" "$(VUO_SRC) $(MTR) $(BK) $(SIP)"
 build/test_txswitch_70: $(TXSW) test/test_txswitch.c | build

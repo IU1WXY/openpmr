@@ -257,6 +257,11 @@ int Pmr171TxSwitch_Keyed(void)
 }
 
 /* vu-drive: 1 when the switch keyed a V/UHF path at hz whose drive rule may run: never while PMR171_VU_CONFIRM is 0 */
+int Pmr171TxSwitch_VuOut(void)
+{
+    return latch.keyed && txsw_band(row(), latch.key_hz) == TXSW_VU;
+}
+
 int Pmr171TxSwitch_VuKeyed(uint32_t hz)
 {
     return latch.keyed && latch.key_hz == hz && txsw_refused(row(), hz) == TXSW_MAY_KEY

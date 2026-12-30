@@ -1533,9 +1533,9 @@ void Pmr171UiKeys_Poll(void)
             pmr171_knobdiag.acted++;   /* enc-step: a screen has it from here */
         if (from_link && Pmr171Update_Up())
             continue;   /* a link's key queued before the update's question came up: dropped */
-        if (from_link && Pmr171UiApps_ResetStoreUp())
-            continue;   /* store-v2-fix-5 2: Reset store's question takes only the radio's own keys */
-        if ((kbd_now || slot != 0u) && ((Pmr171Update_Up() && !Pmr171Update_NoticeUp()) || Pmr171UiApps_ResetStoreUp()) && !(k == UK_LR && !l && a < 0))
+        if (from_link && Pmr171UiApps_OwnKeysOnly())
+            continue;   /* store-v2-fix-5 2: Reset store's question takes only the radio's own keys; vu-try: V/UHF transmit's too */
+        if ((kbd_now || slot != 0u) && ((Pmr171Update_Up() && !Pmr171Update_NoticeUp()) || Pmr171UiApps_OwnKeysOnly()) && !(k == UK_LR && !l && a < 0))
             continue;   /* nor a USB keyboard's, but for its LEFT, a no: the yes is the radio's own key's */
         if ((kbd_now || slot != 0u) && Pmr171UiApps_ModelAskUp())
             continue;   /* nor the board question's: ENTER is MENU, which answers it, and the answer is kept */

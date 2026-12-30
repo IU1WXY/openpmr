@@ -360,6 +360,7 @@ ifneq (,$(findstring -DPMR171_BOARD,$(CONFIGFLAGS)))
 	drivers/pmr171/pmr171_pttpin_glue.c \
 	drivers/pmr171/pmr171_pttstop_glue.c \
 	drivers/pmr171/pmr171_txswitch_glue.c \
+	drivers/pmr171/pmr171_vutry_glue.c \
 	drivers/pmr171/pmr171_txcarrier_glue.c \
 	drivers/pmr171/pmr171_fault.c \
 	drivers/pmr171/pmr171_imgsum_glue.c \

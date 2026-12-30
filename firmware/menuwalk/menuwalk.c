@@ -218,7 +218,8 @@ bool mw_all_find(unsigned model, uint16_t id, struct mw_entry *e)
 int mw_row_value(unsigned row, bool tx_busy, int32_t *v)
 {
     const uint8_t k = mw_row_kind(row);
-    const int r = k == MW_K_TEXT ? MW_ERR_BAD : mw_can_change(k, mw_row_flags(row), tx_busy);
+    const bool off = row == ST_R_VU_TRY && *v <= 0;     /* vu-try: V/UHF transmit off is never refused: it ends a key-up there */
+    const int r = k == MW_K_TEXT ? MW_ERR_BAD : mw_can_change(k, mw_row_flags(row), tx_busy && !off);
     if (r == 0)
         *v = st_clamp(row, *v);                 /* the radio's own range, as its page keeps it */
     return r;

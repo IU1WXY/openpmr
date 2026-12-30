@@ -100,6 +100,7 @@ static struct {
     uint8_t tune_power_level, power_temp, cw_keyer_mode;
     const BandInfo *band;
     struct { uint8_t value, value_old, active_value; } rx_gain[2];
+    bool tune;   /* vu-try */
 } ts = { .band = &band_any, .dmod_mode = DEMOD_USB };
 static struct { uint32_t tune_new; } df;
 static struct { struct { uint32_t dial_value; } band[2]; } vfo[2];
@@ -461,8 +462,76 @@ static const int vu_on = 1;
 static const int vu_on = 0;
 #endif
 
+#ifdef VUTRY
+/* vu-try, on the numbers in the file: the drive's channel 1 lowered on 2 m alone, as row 48 read it; and the setting's own glue over the
+ * real latch and the real switch: turned off with a carrier out on either band it ends the key-up, and the rules stay in force to its end */
+#include "vu_open.h"
+#include "vu_bench.h"
+static int on_at_unkey;     /* vu_try_on as the unkey's last step found it */
+static bool may_switch = true;
+static bool RadioManagement_SwitchTxRx_Possible(void) { return may_switch; }
+static bool RadioManagement_Tune(bool on) { CHECK(0, "no TUNE here"); return on; }
+#define RadioManagement_SwitchTxRx(m, t) (run((m), (t), NULL), on_at_unkey = vu_try_on)
+#include VUTRY
+#undef RadioManagement_SwitchTxRx
+static int vutry(void)
+{
+    static const struct { uint32_t hz; int vu; } at[] = { { 14200000u, 0 }, { 144010000u, 1 }, { 146520000u, 1 }, { 147990000u, 1 }, { 435000000u, 2 }, { 446000000u, 2 } };
+    df.tune_new = 7100000u;
+    run(TRX_MODE_TX, false, NULL);
+    run(TRX_MODE_RX, false, NULL);
+    ts.dmod_mode = DEMOD_FM;
+    vu_narrow = 1;
+    CHECK(vu_try_on == 1u && pmr171_vu_try == 0u, "the test starts with the word on, the store off");
+    pmr171_vu_try = 1u;
+    for (unsigned i = 0; i < sizeof at / sizeof at[0]; i++) for (int how = 0; how < 3; how++) {     /* off by the setting; the same with the switch busy first; unkeyed as usual */
+        const uint32_t f = at[i].hz;
+        txsw_op_t got[TXSW_MAX_OPS], raw[TXSW_MAX_OPS];
+        vu_try_on = 1u; pmr171_vu_try = 1u; on_at_unkey = -1;
+        df.tune_new = f;
+        run(TRX_MODE_TX, false, NULL);
+        CHECK(ts.txrx_mode == TRX_MODE_TX && Pmr171TxSwitch_VuOut() == (at[i].vu != 0), "%u Hz: keyed %d, on 2 m or 70 cm %d", (unsigned)f, ts.txrx_mode == TRX_MODE_TX, Pmr171TxSwitch_VuOut());
+        const unsigned n = Pmr171TxSwitch_DriveOps(got);
+        const unsigned m = txsw_drive_bias(row(), f, Pmr171EepromCal_TxBandIndex(f, NULL), &pmr171_txcal, 2u, bias_pick(), raw);
+        CHECK(n != 0u && n == m, "%u Hz: %u drive steps of %u", (unsigned)f, n, m);
+        for (unsigned k = 0; k < n; k++) {
+            const unsigned want = raw[k].kind == TXSW_OP_DAC && raw[k].a == 1u && at[i].vu == 1 ? raw[k].v >> VU2M_CHIP_BIAS : raw[k].v;
+            CHECK(got[k].kind == raw[k].kind && got[k].v == want, "%u Hz, step %u: not the drive that was read", (unsigned)f, k);
+        }
+        Pmr171VuTry_Poll();
+        CHECK(vu_try_on == 1u && ts.txrx_mode == TRX_MODE_TX, "%u Hz: left on, nothing ends", (unsigned)f);
+        if (how == 2) { run(TRX_MODE_RX, false, NULL); continue; }
+        may_switch = how == 0;
+        ts.ptt_req = true;
+        Pmr171VuTry_Set(0);
+        if (how == 1) {
+            CHECK(vu_try_on == 1u && ts.txrx_mode == TRX_MODE_TX, "%u Hz: the switch can't go yet: the rules stay", (unsigned)f);
+            may_switch = true;
+            Pmr171VuTry_Poll();
+        }
+        if (at[i].vu) CHECK(ts.txrx_mode == TRX_MODE_RX && !ts.ptt_req && tx_dead() && on_at_unkey == 1 && vu_try_on == 0u, "%u Hz, off while keyed: ended %d, dead %d, the word at the unkey %d, after %d", (unsigned)f, ts.txrx_mode == TRX_MODE_RX, tx_dead(), on_at_unkey, vu_try_on);
+        else {
+            CHECK(ts.txrx_mode == TRX_MODE_TX && ts.ptt_req && vu_try_on == 1u, "%u Hz: HF goes on, the word waits for receive", (unsigned)f);
+            run(TRX_MODE_RX, false, NULL);
+            Pmr171VuTry_Poll();
+            CHECK(vu_try_on == 0u, "%u Hz: and is off in receive", (unsigned)f);
+        }
+        ts.ptt_req = false;
+        CHECK(Pmr171TxSwitch_VuRefused(146520000u) && Pmr171TxSwitch_VuRefused(446000000u), "off: both bands refused");
+    }
+    for (unsigned v = 0; v < 256u; v++) { pmr171_vu_try = (uint8_t)v; Pmr171VuTry_Poll(); CHECK(vu_try_on == (v == 1u), "a stored %u puts it on", v); }
+    printf("txrxswitch, V/UHF transmit's setting: %d checks, %d failed\n", checks, fails);
+    return fails != 0;
+}
+#endif
+
 int main(void)
 {
+#ifdef VUTRY
+    for (unsigned i = 0; i < TXSW_CAL_SLOTS; i++) pmr171_txcal.trim[i] = (uint8_t)(90u + i);
+    for (unsigned i = 0; i < TXSW_LEVEL_SLOTS; i++) pmr171_txcal.level[i] = (uint8_t)(40u + 3u * i);
+    return vutry();
+#endif
     for (unsigned i = 0; i < TXSW_CAL_SLOTS; i++) pmr171_txcal.trim[i] = (uint8_t)(90u + i);
     for (unsigned i = 0; i < TXSW_LEVEL_SLOTS; i++) pmr171_txcal.level[i] = (uint8_t)(40u + 3u * i);
     static const uint32_t hz[] = { 1900000u, 7100000u, 14200000u, 28500000u, 50100000u, 145000000u, 435000000u };

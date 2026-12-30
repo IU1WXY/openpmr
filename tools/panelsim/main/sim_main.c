@@ -267,6 +267,62 @@ static void area(const char* name, uint32_t x, uint32_t y, uint32_t w, uint32_t 
 enum { FEED = 25 };
 extern uint32_t sim_ms;
 extern uint8_t sim_link_bits[2];
+/* vu-try: Settings, Transmit, "V/UHF transmit", and its question.  vtrow: the row picked, off.  vtask: stepped up, the question whole, nothing
+ * set.  vtknob, vtlink, vtedge: the knob, a link's RIGHT and the radio's own one begun before the page leave it up and off.  vtyes: the radio's
+ * RIGHT begun 2 s after it, on.  vtno, vtout: MENU and 30 s, off.  vtrefused: the refusal's words (87) on the note line. */
+extern uint8_t pmr171_vu_try;
+extern uint32_t sim_right_began;
+static void vt_scene(const char *s)
+{
+    steps(100);
+    if (!strcmp(s, "vtrefused"))
+    {
+        if (UiLcdHy28_TextWidth(txr_text(TXR_VU_OFF), 0) > sd.Slayout->full.w) rs_fail(s, "the text is wider than the scope");
+        sim_txprotect_txt = txr_text(TXR_VU_OFF);
+        steps(30);
+        return;
+    }
+    Pmr171UiKeys_Event(false, KEY_MENU);
+    steps(50);
+    Pmr171UiApps_Key(UK_TURN, false, 7);
+    Pmr171UiApps_Key(UK_ENC, false, 0);
+    Pmr171UiApps_Key(UK_TURN, false, sim_group("Transmit"));
+    Pmr171UiApps_Key(UK_ENC, false, 0);
+    const char *l;
+    for (int i = 0; i < 60 && ((l = Pmr171UiApps_SetSelLabel()) == NULL || strcmp(l, "V/UHF transmit") != 0); i++) { Pmr171UiApps_Key(UK_TURN, false, 1); steps(5); }
+    if ((l = Pmr171UiApps_SetSelLabel()) == NULL || strcmp(l, "V/UHF transmit") != 0) rs_fail(s, "no such row");
+    steps(50);
+    const uint16_t lost = pmr171_text_lost;
+    if (!strcmp(s, "vtrow")) return;
+    Pmr171UiApps_Key(UK_ENC, false, 0);
+    if (Pmr171UiApps_OwnKeysOnly()) rs_fail(s, "the row's edit asks already");
+    Pmr171UiApps_Key(UK_TURN, false, 1);
+    const uint32_t up = sim_ms;
+    steps(50);
+    if (!Pmr171UiApps_OwnKeysOnly() || pmr171_vu_try) rs_fail(s, "stepped up: no question, or on already");
+    if (pmr171_text_lost != lost) rs_fail(s, "the question's text does not fit");
+    if (!strcmp(s, "vtask")) return;
+    int on = 0, stays = 0;
+    if (!strcmp(s, "vtknob")) { for (int i = 0; i < 20; i++) { Pmr171UiApps_Key(UK_TURN, false, i & 1 ? 2 : -1); steps(20); } stays = 1; }
+    else if (!strcmp(s, "vtlink"))
+    {
+        sim_right_began = sim_ms + 2000u;
+        steps(2100);
+        Pmr171UiKeys_FromLink(true);
+        Pmr171UiKeys_Event(false, KEY_RIGHT);
+        Pmr171UiKeys_FromLink(false);
+        stays = 1;
+    }
+    else if (!strcmp(s, "vtedge")) { steps(2000); sim_right_began = up + 500u; Pmr171UiApps_Key(UK_LR, false, 1); stays = 1; }
+    else if (!strcmp(s, "vtyes")) { steps(2000); sim_right_began = sim_ms; Pmr171UiApps_Key(UK_LR, false, 1); on = 1; }
+    else if (!strcmp(s, "vtno")) Pmr171UiApps_Key(UK_MENU, false, 0);
+    else { sim_ms += 31000u; }
+    steps(100);
+    if (Pmr171UiApps_OwnKeysOnly() != (stays != 0)) rs_fail(s, stays ? "the question went" : "the question is still up");
+    if (pmr171_vu_try != on) rs_fail(s, on ? "not on" : "on");
+    if (!Pmr171UiApps_Up() || pmr171_text_lost != lost) rs_fail(s, "the page after it: not back, or its text does not fit");
+}
+
 extern uint8_t pmr171_ft8_mode;
 extern uint32_t sim_utc_ms;
 extern int sim_wspr_tx;     /* scene.c: the beacon of wsprpan, wsprno, wsprtx and wsproff, 1 to 4 */
@@ -274,7 +330,8 @@ extern int sim_wspr_slot;   /* scene.c: 0 the one slot of wspr; 1, 2 the two of 
 #define SETWALK_PARTS 10u   /* fix-338-2: setwalk1 to setwalk10, the settings walk's rows in parts of at most 18.0 of the record's 24 MB (MiB), measured (check.py reads this line) */
 static const char* const UI_SCENES[] = { "setout", "wlpage", "wlpageeu", "wlpageend", "wlmarine", "wlunsure", "wldata", "wllong", "wlchan", "wllongch", "wlmenu", "wlcopy", "wlthere", "wlfull", "wllistcopy", "wlscan", "setsysold", "setsysoldd", "vswrup", "vswrstep", "vswrtrip", "vswrnone", "txnoaudio", "alspur", "alpanel0", "alpanel1", "alpanel2", "alpanel3", "allinked0", "allinked1", "allinked2", "allinked3", "alfu0", "alfu1", "alfu2", "alfu3", "allist0", "allist1", "allist2", "alset0", "alset1", "alset2", "alset3", "alft80", "alft81", "alft82", "alft83", "alheld", "alheldgone", "alself", "almain1", "almain2", "almain3", "alfulist", "alfulistref", "chanlist", "chandial", "chanclose", "chandialsave", "pickft8", "pickwspr60", "ft8side", "ft8side144", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setcoil", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrbad", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "js8off", "js8to", "js8cq", "js8edit", "js8ready", "js8refuse", "js8wait", "js8air", "js8stop", "js8free", "js8hz", "js8wrong", "wspr", "wsprfull", "wsprpan", "wsprno", "wsprtx", "wsproff", "modes", "modesdigi", "modeshide", "digipage", "digimain", "declist", "decrtty", "decpsk", "decam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "hfsschan", "setchlev", "sethopch", "radio", "radiopre", "acall", "acallrun", "acallhell", "music", "gpsrun", "hfssrun", "aprsrun", "musicrun", "keyer", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "sulinkstock", "sulinkstockref", "sulinkstockerase", "sulinkstockfile", "sulinkstockgo", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "setsys", "setsysimp", "rxmark", "txmark", "txread", "txreadsplit", "txback", "rxback", "aboutpick", "aboutscroll", "gpscompass", "papanel", "papanelend", "menudir", "bandtip", "bandfirst", "bandlist", "keepdial", "chanclear", "chanhint", "chansave", "chanscan", "chanout", "palow", "pafloor", "pafloortx", "pafloorend", "wattpa", "wattlow", "wattmax", "wattmain", "wattnear", "wattnearp", "wattstep", "cwstored", "txoffnote", "mutenote", "bothnote",
                                            "rsopen", "rsrow", "rsask", "rsask2", "rsask3", "rsask4", "rsask5", "rsno", "rsyes", "rsout", "rsnote", "rstxoff",
-                                           "rsleft", "rslong", "rsenc", "rslink", "rsrestore" };
+                                           "rsleft", "rslong", "rsenc", "rslink", "rsrestore",
+                                           "vtrow", "vtask", "vtknob", "vtlink", "vtyes", "vtno", "vtout", "vtedge", "vtrefused" };
 extern uint16_t pmr171_text_lost;   /* pmr171_font.c */
 /* The SWR sweep's scenes: the engine ticked here with made-up readings, never through the glue's
  * Start and Tick, which key the tune carrier; these scenes only fill the state the view draws. */
@@ -2039,6 +2096,7 @@ static void ui_scene(const char* s)
         if (w > 320u) { fprintf(stderr, "bothnote: the notice ends at %u, past 320\n", w); host_exit(2); }
     }
     else if (!strncmp(s, "rs", 2)) { rs_scene(s); }
+    else if (!strncmp(s, "vt", 2)) { vt_scene(s); }
     else if (!strncmp(s, "modes", 5))
     {
         const int hide = !strcmp(s, "modeshide");   /* mode-list-hide: CW and Digital on Mode off */

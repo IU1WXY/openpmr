@@ -66,16 +66,16 @@ uint32_t Pmr171UsbKbd_Cut(void);
 #undef PMR171_RX_ONLY
 
 /* ---- the questions ---- */
-enum { Q_NONE, Q_UPDATE, Q_RESET, Q_LINK, Q_MIC, Q_N, Q_NOTICE = Q_N, Q_BOARD };   /* the notice: the update's 5 s one, which any key cancels */
-static const char *const qn[Q_N] = { "no question", "the update", "Reset store", "an app asking for control", "the Bluetooth mic" };
+enum { Q_NONE, Q_UPDATE, Q_RESET, Q_VU, Q_LINK, Q_MIC, Q_N, Q_NOTICE = Q_N, Q_BOARD };   /* the notice: the update's 5 s one, which any key cancels */
+static const char *const qn[Q_N] = { "no question", "the update", "Reset store", "V/UHF transmit", "an app asking for control", "the Bluetooth mic" };
 static int q_up, yes, no;
 static uint32_t q_ms;
-static bool fu_up, rs_up;
+static bool fu_up, rs_up, vt_up;
 static int Pmr171Update_Up(void) { return q_up == Q_UPDATE || q_up == Q_NOTICE; }
 static int Pmr171Update_NoticeUp(void) { return q_up == Q_NOTICE; }
-static bool Pmr171UiApps_ResetStoreUp(void) { return q_up == Q_RESET; }
+static bool Pmr171UiApps_OwnKeysOnly(void) { return q_up == Q_RESET || q_up == Q_VU; }
 static bool Pmr171UiApps_ModelAskUp(void) { return q_up == Q_BOARD; }
-static void answer(bool y) { if (y) yes++; else no++; q_up = Q_NONE; fu_up = rs_up = false; }
+static void answer(bool y) { if (y) yes++; else no++; q_up = Q_NONE; fu_up = rs_up = vt_up = false; }
 static int Pmr171Update_Key(unsigned k, int l, int a)
 {
     if (!Pmr171Update_Up()) return 0;
@@ -105,12 +105,12 @@ static bool tx_watch(uint32_t dt, bool key) { (void)dt; (void)key; return false;
 static bool Pmr171WsprTx_PanelKey(unsigned k, bool l, bool up) { (void)k; (void)l; (void)up; return false; }
 static bool Pmr171Js8_PanelKey(unsigned k, bool l, bool up) { (void)k; (void)l; (void)up; return false; }
 static bool Pmr171UiModes_Up(void) { return false; }
-static bool apps_up(void) { return q_up == Q_RESET; }
+static bool apps_up(void) { return Pmr171UiApps_OwnKeysOnly(); }
 #define Pmr171UiApps_Up apps_up
 static void screens(unsigned k, bool l, int a, uint8_t row, uint8_t slot)
 {
     (void)row;
-    if (q_up == Q_RESET) { answer(k == UK_LR && !l && a > 0); return; }    /* pmr171_uiapps_glue.c: a short RIGHT yes, any other key no */
+    if (Pmr171UiApps_OwnKeysOnly()) { answer(k == UK_LR && !l && a > 0); return; }    /* pmr171_uiapps_glue.c: a short RIGHT yes, any other key no */
     if (q_up == Q_BOARD) { answer(k == UK_MENU || k == UK_ENC); return; }  /* the board question: MENU gives the answer picked; "no" is any other key, which moves the pick */
     got_n++; got_kbd += kbd_now || slot != 0u; got_long += l; got_link += Pmr171UiKeys_KeyLink(); got_k = k; got_a = a;
 }
@@ -165,9 +165,9 @@ static void zero(void) { yes = no = got_n = got_kbd = got_long = got_link = type
 static void start(void)
 {
     q_up = Q_NONE; front = 0; kb_in = false; dbl_codes = 0; memset(&kb, 0, sizeof kb); pass(200);
-    kb_in = true; pass(600); zero(); fu_up = rs_up = false;
+    kb_in = true; pass(600); zero(); fu_up = rs_up = vt_up = false;
 }
-static void ask(int q) { q_up = q; q_ms = now_ms; fu_up = q == Q_UPDATE || q == Q_NOTICE; rs_up = q == Q_RESET; zero(); }
+static void ask(int q) { q_up = q; q_ms = now_ms; fu_up = q == Q_UPDATE || q == Q_NOTICE; rs_up = q == Q_RESET; vt_up = q == Q_VU; zero(); }
 static void kbd(uint8_t u, uint8_t alt, int ms) { kb.keys[0] = u; kb.lalt = alt; pass(ms); kb.keys[0] = kb.lalt = 0; pass(400); }
 static void panel(unsigned code, int ms) { front = 1ul << code; pass(ms); front = 0; pass(400); }
 
@@ -197,7 +197,7 @@ static void questions(void)
         CHECK(own_no == 1 && !yes, "%s: the radio's own LEFT says no", qn[q]);
     }
     /* a key pressed before the question came up is not its answer either */
-    for (int q = Q_UPDATE; q <= Q_RESET; q++) {
+    for (int q = Q_UPDATE; q <= Q_VU; q++) {
         start(); kb.keys[0] = U_RIGHT; pass(100); ask(q); pass(50); kb.keys[0] = 0; pass(400);
         CHECK(!yes && !no && q_up == q, "%s: a keyboard's RIGHT down since before it: yes %d, no %d", qn[q], yes, no);
     }
@@ -335,15 +335,15 @@ static void plugged(void)
 /* letters go to no entry that a question covers */
 static void covered(void)
 {
-    for (int q = 0; q < 4; q++) {
-        start(); text_is_open = true; fu_up = q == 1; ma_q = q == 2; rs_up = q == 3; zero();
+    for (int q = 0; q < 5; q++) {
+        start(); text_is_open = true; fu_up = q == 1; ma_q = q == 2; rs_up = q == 3; vt_up = q == 4; zero();
         kbd(4, 0, 50); kbd(U_BACK, 0, 50);
-        CHECK(Pmr171UiApps_Question() == (q != 0) && typed == (q ? 0 : 2), "a letter and BACKSPACE %s: %d taken", q == 0 ? "in an open entry" : q == 1 ? "under the update's question" : q == 2 ? "under the model's" : "under Reset store's", typed);
-        fu_up = rs_up = false; ma_q = 0; text_is_open = false;
+        CHECK(Pmr171UiApps_Question() == (q != 0) && typed == (q ? 0 : 2), "a letter and BACKSPACE %s: %d taken", q == 0 ? "in an open entry" : q == 1 ? "under the update's question" : q == 2 ? "under the model's" : q == 3 ? "under Reset store's" : "under V/UHF transmit's", typed);
+        fu_up = rs_up = vt_up = false; ma_q = 0; text_is_open = false;
     }
     for (int e = 0; e < 2; e++) {
         ua_init(&ap.s);
-        up = true; fu_up = rs_up = false; ma_q = 0; kscr.page = 0;
+        up = true; fu_up = rs_up = vt_up = false; ma_q = 0; kscr.page = 0;
         if (e) { ap.s.view = UA_V_KEYS; kscr.page = KS_ENTRY; } else { ap.s.view = UA_V_ACALL; ap.s.acl_edit = 1; }
         const bool open = Pmr171UiApps_TextOpen();
         fu_up = true; const bool upd = Pmr171UiApps_TextOpen() || !Pmr171UiApps_Up(); fu_up = false;

@@ -281,6 +281,17 @@ const char *const *ua_rs_text(unsigned offer, int over)
 const char ua_rs_yes[] = "Yes, reset";
 const char ua_rs_refused[] = "Not reset: in TX, or the erase failed";
 const char ua_rs_going[] = "Store reset, restarting";
+/* vu-try: asked before setting 638 goes on (the owner, 30 Dec 2026: "a switch that says experimental or something when you try to turn it on") */
+const char ua_vt_title[] = "EXPERIMENTAL";
+const char *const ua_vt_lines[UA_VT_LINES] = {
+    "FM on 2 m and 70 cm, about 3-5 W.",
+    "SWR protection isn't proven here,",
+    "and the stock has none. Antenna",
+    "under SWR 1.5, or a dummy load.",
+};
+const char ua_vt_yes[] = "Yes, turn it on";
+const char ua_vt_refused[] = "Not turned on: not while in TX";
+const char ua_vt_here[] = "Turn it on at the radio: Settings";
 
 int ua_set_entry(const ua_state_t *s)
 {

@@ -330,6 +330,12 @@ volatile unsigned short pmr171_txsw_unkey_fails;
 unsigned char pmr171_watt_w = 21;
 unsigned char pmr171_pa_temp_limit = 70;   /* pa-temp-limit */
 unsigned char pmr171_pa_throttle = 50;     /* full-power */
+unsigned char pmr171_vu_try;               /* vu-try: off, as the radio's default */
+void Pmr171VuTry_Set(int on) { pmr171_vu_try = on != 0; }
+void Pmr171VuTry_Poll(void) {}
+uint32_t sim_right_began;                  /* vu-try: the radio's own RIGHT, for V/UHF transmit's question; weak: the usbkbd run has the real ones */
+__attribute__((weak)) int Pmr171Keys_FromPanel(uint8_t code) { (void)code; return sim_right_began != 0u; }
+__attribute__((weak)) int Pmr171Keys_Began(uint8_t code, uint32_t *ms) { (void)code; *ms = sim_right_began; return sim_right_began != 0u; }
 signed char sim_held_c;                    /* full-power: the PA's degrees while heat holds the power, 0 not held (sim_main.c, PMR171_SIM_HELD) */
 void Pmr171TxProtect_WattEarly(int early) { (void)early; }   /* vu-join */
 void Pmr171TxProtect_SwrResult(float swr, float fwd_w, float fwd_x1_w, float shown_w) { (void)swr; (void)fwd_w; (void)fwd_x1_w; (void)shown_w; }

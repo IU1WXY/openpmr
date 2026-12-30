@@ -63,6 +63,7 @@ void Pmr171UiApps_UpdateAskStock(int goes);   /* going back to the stock firmwar
 void Pmr171UiApps_UpdateStockGo(void);     /* its Yes: the erase runs, don't remove the battery */
 void Pmr171UiApps_Restore(void);
 bool Pmr171UiApps_ModelAskUp(void);     /* the board question up (owner-asks): a USB keyboard's keys are dropped */
-bool Pmr171UiApps_ResetStoreUp(void);   /* Reset store's question up: the key loop drops a link's keys */     /* the question gone: the screen under it again */
+bool Pmr171UiApps_ResetStoreUp(void);   /* Reset store's question up */
+bool Pmr171UiApps_OwnKeysOnly(void);    /* that, or V/UHF transmit's: the key loop drops a link's keys */     /* the question gone: the screen under it again */
 
 #endif

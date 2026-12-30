@@ -519,7 +519,7 @@
     }
   }
   // fix-66-4 (Q10): ERROR 3's detail on SET_VALUE and SET_STEP, the reason a power row was refused (protocol.md §5)
-  const SET_WHY = { 1: 'the power in watts is over the watt protection', 2: 'the watt protection is under the power in watts' };
+  const SET_WHY = { 1: 'the power in watts is over the watt protection', 2: 'the watt protection is under the power in watts', 3: 'it turns on only at the radio: Settings, Transmit' };
   // the rows that make the radio transmit by itself or on a program's word (settings-table.js), by the one stop's names:
   // CW beacon, APRS beacon, VOX, KISS TNC, PTT by USB RTS
   const STARTERS = new Map([[0x101F, 'beacon'], [0x4220, 'beacon'], [0x41FA, 'vox'], [0x4224, 'kiss'], [0x4199, 'rts']]);
