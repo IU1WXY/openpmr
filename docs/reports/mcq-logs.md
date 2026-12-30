@@ -24,7 +24,7 @@ Brief: `~/.local/state/openpmr/briefs/mcq-logs.md`. Branch `mcq-logs`, from mast
   cases fail (no line in the record, no log file). No real merge check run: the coordinator queues one.
 
 ## Not done
-- Not in the brief's list, still sent to /dev/null: `app cargo tests` and `mockup render`. Same change would fit them.
+- Not in the brief's list, still sent to /dev/null: `mockup render`. (`app cargo tests` keeps `build/mc-app-cargo.log` since 30 Dec 2026, and runs alone, after the lanes.)
 - `hostcheck` copies its lines with " rc=" as is; not changed here.
 
 ## Next
