@@ -2622,10 +2622,17 @@ build/test_txrxswitch_on: build/test_txrxswitch
 # (vu_open.h), a build with that one alone left as nobody has read it, which must stop and say its name
 VU_MADE = -include test/vu_made.inc -DPMR171_VU_TRY_AT_START=1
 VUO_SRC = test/test_vu_open.c txcarrier/txcarrier.c txswitch/txswitch.c txrefuse/txrefuse.c txprotect/txprotect.c $(TXP)
-VUO_N = 0 1 2 3 4 5 6 7 8 9 15
+VUO_N = 0 1 2 3 4 5 6 7 8 9 10 11 15
 VUO_T = $(VUO_N:%=build/test_vu_open%)
 # and the switch as it stands in the file, on the file's own numbers alone
 VUO_OWN = build/test_vu_open_own
+# vu-modes: sideband and CW on 2 m, a radio and an antenna made up around the drive rule, the meter, the reads a dot gives and the protection
+test: run-vumodes
+.PHONY: run-vumodes
+run-vumodes: build/test_vu_modes
+	timeout 300 ./build/test_vu_modes
+build/test_vu_modes: test/test_vu_modes.c txcarrier/txcarrier.c txprotect/txprotect.c $(MTR) $(BK) $(SIP) meters/vu_bench.h meters/vu_open.h | build
+	$(CC) $(CFLAGS) -DPMR171_VU_TRY_AT_START=1 -Itxcarrier -Imeters $(sort $(filter %.c,$^)) -o $@ -lm
 # every way in (the keys, CAT and the FT-817, the links, TUNE, VOX, split and a shift, XIT, a keyed move) at each sum of the steps: test_spur's cut-outs
 VUW_T = $(if $(wildcard $(TXCG_SRC)),$(VUO_N:%=build/test_vu_ways%) build/test_vu_ways_own)
 test: run-vuopen

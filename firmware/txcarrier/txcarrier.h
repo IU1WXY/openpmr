@@ -165,8 +165,9 @@ typedef struct {
  * IF path's, not ready, refuses every sound (57) */
 const txc_vu_t *txc_vu_row(uint8_t model, uint8_t variant, uint32_t hz, int narrow);
 const txc_vu_t *txc_vu_band(uint8_t model, uint8_t variant, uint32_t hz);   /* narrow FM's */
-/* vu-try: narrow FM from the microphone would key at hz with the user's switch (vu_try_on) on, and it is off: the refusal names the switch */
-int     txc_vu_try_off(uint8_t model, uint8_t variant, uint32_t hz);
+/* vu-try: narrow FM from the microphone would key at hz with the user's switch (vu_try_on) on, and it is off: the refusal names the switch.
+ * vu-modes: narrow 0: so would the IF path; whether the mode is one of its own there is the caller's to ask (txsw_vu_try_mode) */
+int     txc_vu_try_off(uint8_t model, uint8_t variant, uint32_t hz, int narrow);
 /* the 0x36 word of a level on row b: a one-level row's own, whatever the level; -1 as txc_fm_pa36 */
 int32_t txc_vu_pa36(const txc_vu_t *b, int level, uint16_t pct, uint8_t model_b, int region_itu);
 int     txc_vu_narrow(const txc_in_t *in);              /* 1: narrow FM with the microphone's sound */

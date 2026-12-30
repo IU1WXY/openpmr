@@ -304,7 +304,12 @@ int Pmr171TxCarrier_SpurRefused(uint32_t hz)
 int Pmr171TxCarrier_VuTryOff(uint32_t hz)
 {
     rfp_variant_t v;
-    return Pmr171TxCarrier_VuNarrow(hz) && Pmr171RfPath_GetVariant(&v) && txc_vu_try_off(Pmr171TxSwitch_Model(), v.a, hz);
+    txc_in_t in;
+    txc_path_in(&in, hz);
+    const int narrow = txc_vu_narrow(&in);
+    /* vu-modes: and by the IF path: sideband from the microphone and CW, the modes 2 m's step opens */
+    return (narrow || (in.mode == TXC_SSB && !in.dsp_sound) || in.mode == TXC_CW)
+           && Pmr171RfPath_GetVariant(&v) && txc_vu_try_off(Pmr171TxSwitch_Model(), v.a, hz, narrow);
 }
 
 /* vu-2m-numbers: a band keyed by the BK4819's own FM alone (70 cm), asked for something else: the reason that names what, 0 none */
@@ -755,7 +760,7 @@ void Pmr171TxCarrier_Reading(float fwd_w, float fit_w)
     {   /* vu-2m-drive: 2 m by the IF path: fwd_w is its row's own watts, fit_w the 6 W stop's, the I/Q factor the drive */
         const float was = txc_vuf.f;
         const uint32_t now = HAL_GetTick();
-        const int early = now - txc_vuf_ms < txc_vuf_settle_ms(txc_key_hz);
+        const int early = now - txc_vuf_ms < txc_vuf_settle_ms(txc_key_hz) || Pmr171TxCarrier_CwYoung();     /* vu-modes: a dot is never settled */
         if (!txc_vuf.held && !early && !txc_vuf.capped && txc_vuf.wait == 0u)
         {
             txc_vul_add(vul(txc_vuf.b), txc_vuf.b, txc_key_hz, was, fwd_w);
@@ -1138,6 +1143,7 @@ void Pmr171TxCarrier_Abort(void (*rx_tune)(void))
  * pitch; CLK2 follows (txc_si_offset) and the carrier lands on the dial. The audio block keeps the tone at the pitch. */
 int32_t AudioDriver_GetTranslateFreq(void);                                      /* audio_driver.h */
 void FreqShift(float *i_buffer, float *q_buffer, size_t blockSize, int32_t shift);   /* freq_shift.h */
+static volatile uint32_t txc_cw_on_ms;   /* vu-modes: when the carrier last came on */
 static volatile int txc_cw_signal;   /* cw-meter: the CW generator's last block had the carrier on */
 
 static volatile int txc_cw_gap;      /* tx-guards: a block had it off since the last ask */
@@ -1150,6 +1156,12 @@ int Pmr171TxCarrier_CwGap(void)
     return gap || !txc_cw_signal;
 }
 
+int Pmr171TxCarrier_CwYoung(void)
+{
+    /* 60: a result's five reads can be this much older than it */
+    return ts.dmod_mode == DEMOD_CW && !ts.tune && HAL_GetTick() - txc_cw_on_ms < txc_vuf_settle_ms(txc_key_hz) + 60u;
+}
+
 int Pmr171TxCarrier_CwSignal(void)
 {
     return txc_cw_signal;
@@ -1157,6 +1169,10 @@ int Pmr171TxCarrier_CwSignal(void)
 
 void Pmr171TxCarrier_CwTx(float *i, float *q, uint16_t n, int signal_active, uint8_t dmod_mode, uint8_t digital_mode)
 {
+    if (signal_active && !txc_cw_signal)
+    {
+        txc_cw_on_ms = HAL_GetTick();
+    }
     txc_cw_signal = signal_active != 0;
     if (!signal_active)
         txc_cw_gap = 1;

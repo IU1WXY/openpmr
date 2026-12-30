@@ -74,6 +74,7 @@ typedef struct { uint16_t dw, low, aim; uint8_t raised; } pmr171_vu_gives_t;
 pmr171_vu_gives_t Pmr171TxCarrier_VuGives(uint32_t hz, int narrow, uint16_t dw);
 float    Pmr171TxCarrier_VuW(uint32_t hz, uint8_t step, int *raised);   /* vu-join: the watts a power step gives there, 0 where it isn't keyed */
 float    Pmr171TxCarrier_FmLowW(void);           /* tx-guards */
+int      Pmr171TxCarrier_CwYoung(void);          /* vu-modes: in CW, the carrier has been on for less than its band's settle time and one result: forward may read high */
 int      Pmr171TxCarrier_CwSignal(void);         /* cw-meter: CW's last audio block had the carrier on (break-in time: 0) */
 int      Pmr171TxCarrier_InvertSb(void);         /* keyed on a plain exciter: UHSDR's SSB sideband inverted */
 int      Pmr171TxCarrier_MoveRefused(uint32_t hz); /* keyed: step 8 can't be set at hz, or a move failed */

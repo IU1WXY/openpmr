@@ -15,7 +15,7 @@ builds() { build "$@" || { head -5 "$dir/err"; no "step $*: doesn't build"; }; }
 numbers='8:VU2M_CHIP_REV_LINE:0.0f 8:VU2M_CHIP_LEAST_W:0.0f 8:VU2M_CHIP_W:0.0f 1:VU70_CHIP_REV_LINE:0.0f 1:VU70_CHIP_LEAST_W:3.0f 1:VU70_HZ_CHIP:432000000u 1:VU70_HOLD:0u 1:VU70_EDGE_W:0.0f 1:VU70_EDGE_HZ:0u 2:VU2M_REV_LINE:0.0f 2:VU2M_LEAST_W:2.0f 2:VU2M_TONES_READ:0u
 4:VU70_REV_LINE:0.0f 4:VU70_LEAST_W:3.0f 4:VU70_LOW_READ:0u 4:VU70_MID_READ:0u 4:VU70_SUPPLY_READ:0u 4:VU70_SETTLE:250u 4:VU70_TONES_READ:0u'
 strays='8:VU2M_FM_146_DBM:VU2M_FM_STOCK_DBM 1:VU70_FM_EDGE_DBM:VU70_FM_STOCK_DBM 1:VU70_FM_LOW_DBM:VU70_FM_STOCK_DBM 1:VU70_FM_446_DBM:VU70_FM_STOCK_DBM 1:VU70_FM_449_DBM:VU70_FM_STOCK_DBM 2:VU2M_SB_WEAK_DBM:VU2M_SB_STOCK_DBM 2:VU2M_SB_1W_DBM:VU2M_SB_STOCK_DBM
-2:VU2M_SB_3W_DBM:VU2M_SB_STOCK_DBM 2:VU2M_SB_5W_DBM:VU2M_SB_STOCK_DBM 2:VU2M_SB_LO_1W_DBM:VU2M_SB_STOCK_DBM 2:VU2M_SB_LO_3W_DBM:VU2M_SB_STOCK_DBM
+2:VU2M_SB_3W_DBM:VU2M_SB_STOCK_DBM 2:VU2M_SB_5W_DBM:VU2M_SB_STOCK_DBM 2:VU2M_SB_LO_1W_DBM:VU2M_SB_STOCK_DBM 2:VU2M_SB_LO_3W_DBM:VU2M_SB_STOCK_DBM 2:VU2M_SB_TONES_DBM:VU2M_SB_STOCK_DBM
 2:VU2M_SB_HI_1W_DBM:VU2M_SB_STOCK_DBM 2:VU2M_SB_HI_3W_DBM:VU2M_SB_STOCK_DBM 4:VU70_SB_430_DBM:VU70_SB_STOCK_DBM 4:VU70_SB_446_DBM:VU70_SB_STOCK_DBM
 4:VU70_SB_449_DBM:VU70_SB_STOCK_DBM 4:VU70_SB_430_4W_DBM:VU70_SB_STOCK_DBM 4:VU70_SB_446_4W_DBM:VU70_SB_STOCK_DBM'
 
@@ -25,7 +25,7 @@ for e in $numbers; do
     bit=${e%%:*} was=${e##*:} name=${e#*:} name=${name%:*} n=$((n + 1))
     # as the step's row has it: X(bit, name, was, "row", 1 once confirmed as it stands)
     row=$(sed -n "s/^ *X(\(VU_[A-Z0-9_]*\), $name, \([^,]*\), \".*\", \([01]\|VU_TRUST\)).*/\1 \2 \3/p" meters/vu_open.h)
-    case "$bit $row" in "1 VU_70_FM $was "[01] | "2 VU_2M_SB $was "[01] | "4 VU_70_SB $was "[01] | "8 VU_2M_FM $was "[01] | "1 VU_70_FM $was VU_TRUST" | "8 VU_2M_FM $was VU_TRUST") ;; *) no "$name isn't in vu_open.h's list at step $bit with $was: \"$row\"";; esac
+    case "$bit $row" in "1 VU_70_FM $was "[01] | "2 VU_2M_SB $was "[01] | "4 VU_70_SB $was "[01] | "8 VU_2M_FM $was "[01] | "1 VU_70_FM $was VU_TRUST" | "2 VU_2M_SB $was VU_TRUST" | "8 VU_2M_FM $was VU_TRUST") ;; *) no "$name isn't in vu_open.h's list at step $bit with $was: \"$row\"";; esac
     grep -q "\`$name\`" ../docs/reports/vu-open.md || no "$name isn't in docs/reports/vu-open.md"
     # the edge confirmed as it stands: with its watts read there
     if [ "$name ${row##* }" = "VU70_HZ_CHIP 1" ]; then builds "$bit" "-D$name=$was" "-DVU70_EDGE_HZ=$was"; continue; fi
@@ -52,7 +52,7 @@ for name in $(sed -n 's/^#ifndef \(VU[A-Z0-9_]*\)$/\1/p' meters/vu_bench.h); do
     case "$numbers" in *":$name:"*) ;; *) no "$name of vu_bench.h is on no list";; esac
 done
 
-[ "$trust" = "VU2M_CHIP_REV_LINE VU70_CHIP_REV_LINE " ] || no "on trust: $trust"      # what stands so, by name: a row read takes its own out
+[ "$trust" = "VU2M_CHIP_REV_LINE VU70_CHIP_REV_LINE VU2M_REV_LINE " ] || no "on trust: $trust"      # what stands so, by name: a row read takes its own out
 
 wrong=0
 out() { wrong=$((wrong + 1)); stops "$@"; }
@@ -92,7 +92,7 @@ out 2 "VU2M_SB_LO_1W_DBM is over 20 dB under" -DVU2M_SB_LO_1W_DBM='(-34.0f)'
 out 2 "VU2M_SB_LO_1W_DBM is over 20 dB under" -DVU2M_SB_LO_1W_DBM='(-36.0f)'
 out 2 "VU2M_SB_1W_DBM is over 20 dB under" -DVU2M_SB_STOCK_DBM=48.0f
 # the watts of the list: each set to 0.01, and the one row at the most a key-up aims at left out
-for e in 's/^\( *X(VU_[A-Z0-9_]*, [A-Z0-9_]*_DBM, \)[0-9.]*f/\10.01f/' 's/5\.03f/3.4f/' 's/4\.1[16]f/3.4f/'; do
+for e in 's/^\( *X(VU_[A-Z0-9_]*, [A-Z0-9_]*_DBM, \)[0-9.]*f/\10.01f/' 's/5\.03f/3.4f/;s/3\.66f/3.4f/' 's/4\.1[16]f/3.4f/'; do
     mkdir -p "$dir/w" && cp meters/*.h "$dir/w/" && sed "$e" meters/vu_open.h > "$dir/w/vu_open.h"
     if cmp -s meters/vu_open.h "$dir/w/vu_open.h"; then no "the list's watts: $e changes nothing"; fi
     if ${cc%% *} -I"$dir/w" ${cc#* } -DPMR171_VU_OPEN=0 -c txcarrier/txcarrier.c -o "$dir/o" 2>"$dir/err"; then no "the list's watts: $e builds"; fi
@@ -107,14 +107,30 @@ for e in $strays; do
     row=$(sed -n "s/^ *X(\(VU_[A-Z0-9_]*\), $name, [A-Z0-9_.]*f*, \([A-Z0-9_]*\), \".*/\1 \2/p" meters/vu_open.h)
     case "$bit $row" in "1 VU_70_FM $stock" | "2 VU_2M_SB $stock" | "4 VU_70_SB $stock" | "8 VU_2M_FM $stock") ;; *) no "$name isn't in vu_open.h's list at step $bit beside $stock: \"$row\"";; esac
     grep -q "\`$name\`" ../docs/reports/vu-open.md || no "$name isn't in docs/reports/vu-open.md"
+    # vu-modes: on trust, by name: only while nothing is typed in, and only while the list says so
+    over=0.0f
+    case $name in
+        VU2M_SB_WEAK_DBM)
+            builds "$bit" "-D$name=VU_NOT_READ"
+            stops "$bit" "$name is read now, and VU_STRAYS still has it on trust" "-D$name=3.0f"
+            stops "$bit" "$name is over $stock" "-D$name=($stock+0.1f)"
+            rm -rf "${dir:?}/t" && mkdir "$dir/t" && cp meters/*.h "$dir/t/" && sed "s/\(X([A-Z0-9_]*, $name, .*\)VU_TRUST)/\10)/" meters/vu_open.h > "$dir/t/vu_open.h"
+            if ${cc%% *} -I"$dir/t" ${cc#* } -include test/vu_made.inc -DPMR171_VU_OPEN="$bit" -c txcarrier/txcarrier.c -o "$dir/o" 2>"$dir/err"; then no "$name: not read, and no word that it is on trust: builds"; fi
+            grep -q "$name beside $stock is not read" "$dir/err" || { head -5 "$dir/err"; no "$name on trust: stopped by something else"; }
+            unread="${unread:-}$name "
+            continue;;
+        VU2M_SB_LO_1W_DBM | VU2M_SB_TONES_DBM) over=1.8f more="${more:-}$name ";;     # the owner's yes, these two figures alone
+    esac
+    builds "$bit" "-D$name=($stock+$over)"
     stops "$bit" "$name beside $stock is not read" "-D$name=VU_NOT_READ"
-    stops "$bit" "$name is over $stock" "-D$name=($stock+0.1f)"
+    stops "$bit" "$name is over $stock" "-D$name=($stock+$over+0.1f)"
     stops "$bit" "$name is over 20 dB under $stock" "-D$name=($stock-20.1f)"
     builds "$bit" "-D$name=($stock-19.9f)"
     stops "$bit" "$name beside $stock is not read" "-D$stock=VU_NOT_READ"
     builds $((15 - bit)) "-D$name=VU_NOT_READ"
 done
 [ "$(grep -c '^ *X(VU_[A-Z0-9_]*, [A-Z0-9_]*_DBM, ' meters/vu_open.h)" = "$s" ] || no "vu_open.h lists another stray signal: put it here too"
+[ "$(grep -c "_DBM, .*, VU_TRUST) " meters/vu_open.h) $(grep -c "_DBM, .*, VU2M_SB_OVER_DB, 0) " meters/vu_open.h)" = "1 2" ] || no "vu_open.h trusts or allows another stray signal"
 echo "vu waits: $n numbers and $s stray signals each stop their step alone, and so do $wrong wrong numbers"
 
 # bit 1 as the file stands: refused, for row 13's two alone (and the stray signal at 449.990, read at 2.92 W, as long as the least stands at 3).  With them

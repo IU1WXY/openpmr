@@ -58,9 +58,6 @@
 #ifndef VU2M_TONES_READ
 #define VU2M_TONES_READ 1u
 #endif
-#ifndef VU2M_SB_WEAK_DBM
-#define VU2M_SB_WEAK_DBM 3.0f
-#endif
 #ifndef VU2M_SB_LO_1W_DBM
 #define VU2M_SB_LO_1W_DBM 4.0f
 #endif

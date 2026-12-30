@@ -121,7 +121,11 @@ static int vu_mode_code(int spur)
 
 int Pmr171TxSwitch_VuModeRefused(uint32_t hz, uint8_t dmod)
 {
-    return txsw_vu_mode_refused(row(), hz, (uint8_t)Pmr171TxPolicy_Mode(dmod)) != 0u ? vu_mode_code(Pmr171TxCarrier_SpurRefused(hz)) : 0;
+    /* vu-modes: a mode this image opens there, and the user's switch off: 87 */
+    const uint8_t m = (uint8_t)Pmr171TxPolicy_Mode(dmod);
+    if (txsw_vu_mode_refused(row(), hz, m) != 0u && txsw_vu_try_mode(row(), hz, m) != 0u && Pmr171TxCarrier_VuTryOff(hz))
+        return (int)TXP_REFUSED_VU_OFF;
+    return txsw_vu_mode_refused(row(), hz, m) != 0u ? vu_mode_code(Pmr171TxCarrier_SpurRefused(hz)) : 0;
 }
 
 int Pmr171TxSwitch_VuModeSpanRefused(uint32_t lo, uint32_t hi, uint8_t dmod)

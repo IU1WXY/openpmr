@@ -140,7 +140,7 @@ unsigned txsw_vu_unknown(const txsw_row_t *r, uint32_t hz)
  * them, and the owner's bar goes by band and mode.  FM is in the table, and shut by txcarrier.c wherever it would go by the IF path */
 #define VU_MODES(bit) ((PMR171_VU_OPEN & (bit)) ? M(TXP_MODE_LSB) | M(TXP_MODE_USB) : 0u)
 #ifndef TXSW_VU_2M_OPEN
-#define TXSW_VU_2M_OPEN VU_MODES(VU_2M_SB)
+#define TXSW_VU_2M_OPEN (VU_MODES(VU_2M_SB) | ((PMR171_VU_OPEN & VU_2M_SB) ? M(TXP_MODE_CW) : 0u))   /* vu-modes: CW is one tone, as the stray signals were read */
 #endif
 #ifndef TXSW_VU_70_OPEN
 #define TXSW_VU_70_OPEN VU_MODES(VU_70_SB)
@@ -161,6 +161,16 @@ static unsigned vu_mode_open(const txsw_row_t *r, uint32_t lo, uint32_t hi, uint
         if (vu_modes[i].model == r->model && (vu_modes[i].variant == TXSW_ANY_VARIANT || vu_modes[i].variant == r->variant)
                 && lo >= vu_modes[i].lo_hz && hi <= vu_modes[i].hi_hz && (vu_modes[i].modes & M(mode))
                 && (mode == TXP_MODE_FM || vu_try_on == 1u))        /* vu-try: the user's switch off: FM's row alone, as before any step */
+            return 1u;
+    return 0u;
+}
+
+/* vu-modes: 1: a mode other than FM that this image opens at hz once the user's switch is on (87) */
+unsigned txsw_vu_try_mode(const txsw_row_t *r, uint32_t hz, uint8_t mode)
+{
+    for (unsigned i = 0; r != NULL && mode != TXP_MODE_FM && mode < TXP_MODE_COUNT && i < sizeof vu_modes / sizeof vu_modes[0]; i++)
+        if (vu_modes[i].model == r->model && (vu_modes[i].variant == TXSW_ANY_VARIANT || vu_modes[i].variant == r->variant)
+                && hz >= vu_modes[i].lo_hz && hz <= vu_modes[i].hi_hz && (vu_modes[i].modes & M(mode)))
             return 1u;
     return 0u;
 }

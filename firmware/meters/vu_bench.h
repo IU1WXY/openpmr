@@ -29,9 +29,9 @@
 /* the watts at one factor at 144.010 and at 147.990, over those at 146.520 */
 #define VU2M_LO_G     0.78f
 #define VU2M_HI_G     1.17f
-/* the least watts a key-up may settle at: worked out, waiting on reflected's counts a watt */
+/* the least watts a steady carrier may settle at: worked out from reflected's counts a watt on trust, 63 over them and a tenth (vu-modes; was 2.0) */
 #ifndef VU2M_LEAST_W
-#define VU2M_LEAST_W 2.0f
+#define VU2M_LEAST_W 1.36f
 #endif
 /* the meter: the forward detector's count, resting at 60, and the analyzer's watts (0.3 to 4.9 W: row 24, 27 Dec 2026; the rest:
  * row 2, 25 Dec 2026).  Straight lines between them */
@@ -39,7 +39,7 @@
 /* and the straight line, counts a watt, fitted from 10.4 to 11.5 W alone.  Under that it reads high, so the 6 W stop keeps it */
 #define VU2M_FWD_LINE 51.0f
 #ifndef VU2M_REV_LINE
-#define VU2M_REV_LINE 0.0f     /* reflected's counts a watt: not read, so 2 m stays refused (59) */
+#define VU2M_REV_LINE 51.0f     /* reflected's counts a watt: NOT READ (row 14), taken as forward's line (vu-modes, VU_TRUST) */
 #endif
 /* vu-try: 2 m's narrow FM from the microphone by the BK4819 itself, at one level and never another: row 48 (29 Dec 2026, 12.0 V, 146.520) gave
  * 3.281 W there, next to nothing one level under it and 8.56 W, past the 6 W stop, one over.  So there is no power control: the word and the
@@ -114,7 +114,7 @@
 #define VU70_SUPPLY_READ 0u
 #endif
 #ifndef VU2M_TONES_READ
-#define VU2M_TONES_READ 0u
+#define VU2M_TONES_READ 1u     /* row G, 29 Dec 2026, 144.200: 0.469 and 2.196 W at the peaks, third order 26.7 and 32.1 dB under a tone */
 #endif
 #ifndef VU70_TONES_READ
 #define VU70_TONES_READ 0u
@@ -184,16 +184,19 @@
 #define VU2M_SB_5W_DBM (-2.5f)
 #endif
 #ifndef VU2M_SB_LO_1W_DBM
-#define VU2M_SB_LO_1W_DBM VU_NOT_READ
+#define VU2M_SB_LO_1W_DBM 6.6f     /* 144.010, 1.33 W: 1.8 dB over the stock's at 146.520 (VU2M_SB_OVER_DB) */
 #endif
 #ifndef VU2M_SB_LO_3W_DBM
-#define VU2M_SB_LO_3W_DBM VU_NOT_READ
+#define VU2M_SB_LO_3W_DBM 3.4f     /* 144.010, 3.66 W */
 #endif
 #ifndef VU2M_SB_HI_1W_DBM
-#define VU2M_SB_HI_1W_DBM VU_NOT_READ
+#define VU2M_SB_HI_1W_DBM 3.3f     /* 147.990 */
 #endif
 #ifndef VU2M_SB_HI_3W_DBM
-#define VU2M_SB_HI_3W_DBM VU_NOT_READ
+#define VU2M_SB_HI_3W_DBM 1.1f     /* 147.990, the stronger of the two */
+#endif
+#ifndef VU2M_SB_TONES_DBM
+#define VU2M_SB_TONES_DBM 6.3f     /* two tones at 144.200, step 25, wide max hold: 193.8 MHz; +4.9 at step 1.  g/g_144200k_s25_wide_ramp.csv */
 #endif
 #ifndef VU70_SB_STOCK_DBM
 #define VU70_SB_STOCK_DBM VU_NOT_READ     /* 446.000 USB: +6.8 to +18.1 with its carrier full, in four sweeps: row C */

@@ -205,6 +205,8 @@ const char *txp_reason(txp_result_t r)
         [TXP_REFUSED_NO_CALIB]        = "No calibration",
         [TXP_REFUSED_STORE]           = "TX off: store",
     };
+    if (r == TXP_REFUSED_VU_OFF)
+        return "V/UHF transmit is off";
     if (r == TXP_REFUSED_VU_MODE)
         return PMR171_VU_OPEN & (VU_2M_SB | VU_70_SB) ? "V/UHF: mode shut" : "V/UHF: FM only";
     if (r == TXP_REFUSED_SPUR)
