@@ -475,9 +475,9 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     { ST_KEY_NONE + 61, 8, ST_ACTION, ST_F_TX, A, 1, 0, 0, 1, "Clear tuner memory", "", "", o_open, NULL,   /* tuner-memory */
       "Clears every saved tuner match, after a second press. Not during TX or a tune." },
     { ST_KEY_NONE + 8, 8, ST_ONOFF, 0, A, 1, 0, 1, 1, "Low voltage cutoff", "", "", o_offon, NULL,
-      "Off by default. On: after a minute of receive with the supply under the next row's voltage, the radio saves and turns itself off." },
+      "Off by default. On: a minute of receive under the next row's voltage turns the radio off." },
     { 387, 8, ST_NUM, 0, A, 100, 30, 156, 1, "Low voltage at", " mV", "", NULL, NULL,
-      "The supply voltage the cutoff acts under. One set above the supply now counts once the supply has been there." },
+      "The cutoff acts under this. Set above the supply now, it waits until the supply has been there." },
     { 619, 9, ST_ONOFF, 0, A, 1, 0, 1, 1, "Crypt", "", "", o_offon, NULL,
       "Seals data on the packet paths with the key slot's key. Keys are made in the Keys app." },   /* settings-g7-10: group 10 */
     { 620, 9, ST_NUM, 0, A, 1, 1, 4, 1, "Key slot", "", "", NULL, NULL,

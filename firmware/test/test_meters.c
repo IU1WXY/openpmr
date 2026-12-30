@@ -1330,7 +1330,8 @@ static void test_lowv(void)
         if (left == 0) break;
         CHECK(rx ? left > 0 && left <= 60 : left == -1, "at %u ms: %d", (unsigned)at, left);
     }
-    CHECK(left == 0 && at >= 105000u && at <= 106000u, "repeated sends: off after 60 s of receive in all, at %u ms", (unsigned)at);
+    CHECK(left == 0 && at >= 105000u && at <= 120100u,   /* a look every 10 ms, the first of each over not counted */
+          "repeated sends: off after 60 s of receive in all, at %u ms", (unsigned)at);
     /* held, not begun again: a key-up, a supply not known. Begun again: the supply back at the level, the row off */
     static const struct { uint32_t v; uint8_t cfg; bool may, again; } brk[] = { { 999, 0x80 | 70, false, false }, { 0, 0x80 | 70, true, false },
         { 1000, 0x80 | 70, true, true }, { 1000, 0x80 | 70, false, true } };

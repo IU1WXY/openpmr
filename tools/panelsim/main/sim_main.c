@@ -2113,7 +2113,7 @@ static void ui_scene(const char* s)
                 steps(20);
             }
             if (!strcmp(s, "tiletext")) tile_text(s);   /* tile 12 (TEXT) */
-            if (!strcmp(s, "aboutend")) Pmr171UiApps_Key(UK_TURN, false, 9);   /* the knob down past the end: the last row picked, the last rows shown */
+            if (!strcmp(s, "aboutend")) Pmr171UiApps_Key(UK_TURN, false, 20);   /* the knob down past the end: the last row picked, the last rows shown */
             if (!strcmp(s, "aboutpick") || !strcmp(s, "aboutscroll"))   /* about-scroll: the "Source code" row picked, a value the row cuts off */
             {
                 Pmr171UiApps_Key(UK_TURN, false, 9);
