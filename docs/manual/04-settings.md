@@ -162,9 +162,9 @@ Range (the band, two channels, the channel list), from and to (1-1000), what to 
 
 GPS, FT8, FT4, WSPR, JS8 and logs always keep UTC.
 
-GPS to computer is the stock's GPS_TRANS: with a GPS module in the radio, each sentence it sends (GGA, RMC and VTG, about once a second) goes on to the port that last sent the radio CAT commands: USB, RS-232 or Bluetooth, and USB before any has. A mapping or clock program can read it there. Leave it off for a logging or CAT program on that port, which may take the sentences for a wrong answer. Nothing is sent while the OpenPMR app has the port, or with KISS TNC on (RS-232 still gets them). Not tried on a radio yet.
 The radio finds out by itself which GPS part it has, and there is nothing to set. It listens for the plain GPS receiver first. If nothing comes for 5 seconds, it looks for the other part the stock knows, a cellular module with a GPS receiver in it, and tries a few times before it stops looking. From that module OpenPMR takes position and time only. It needs no SIM card, and the radio never tells it to call, send a message or open a data connection, so the stock's APRS over the cell network is not in OpenPMR. The module has not been tried on a radio yet.
 
+GPS to computer is the stock's GPS_TRANS: with a GPS module in the radio, each sentence it sends (GGA, RMC and VTG, about once a second) goes on to the port that last sent the radio CAT commands: USB, RS-232 or Bluetooth, and USB before any has. A mapping or clock program can read it there. Leave it off for a logging or CAT program on that port, which may take the sentences for a wrong answer. Nothing is sent while the OpenPMR app has the port, or with KISS TNC on (RS-232 still gets them). Not tried on a radio yet.
 
 ### 8 Links
 
@@ -221,6 +221,7 @@ A program can work this receiver by the stock's CAT commands: 0x02 with 0 (or 0x
 | BACKLIGHT; AUTO-SLEEP | Display › Brightness; Screen sleep |
 | KEY-VOLUME | Sound › Key beep |
 | OUT-BAND-EN | Nothing to switch on: the dial leaves the bands unless Receive › Band pull is on |
+| Factory Reset (on some versions; it resets nothing) | Receive › Channel levels |
 | TX-EN | Transmit › TX lock, which works the other way round (on stops transmit). <!-- TX --> |
 | VSWR-THRESHOLD | Transmit › SWR trip, 2 to 10, never off. <!-- TX --> |
 | VSWR-TUNER | Radio › Auto tune at SWR (when a tune starts) and Tuner accepts SWR (what counts as matched). <!-- TX --> |
@@ -230,7 +231,6 @@ A program can work this receiver by the stock's CAT commands: 0x02 with 0 (or 0x
 | HOUR, MINUTE, SECOND | Position and time › Time, with Clock set by hand |
 | DBM_EN | Display › Signal in dBm |
 | EX_SQL (squelch in every mode) | None. Squelch is for FM |
-| Factory Reset (on some versions; it resets nothing) | Receive › Channel levels |
 | GPS_TRANS (passes GPS data to the computer) | Position and time › GPS to computer |
 | FW-VERSION; ABOUT | The ABOUT tile |
 | ABOUT › CALLSIGN | Modes › FT8 station |
