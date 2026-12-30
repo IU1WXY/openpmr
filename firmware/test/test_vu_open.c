@@ -178,6 +178,7 @@ static float rev_true;
 /* vu-try: how high forward reads for its first settle time, held so to its end (the worst for a good radio), 1 not at all: row 30, 2 m, x1.98.
  * Whether 70 cm does by the BK4819's own FM isn't known: it is tried there too, where the meter's row gives no settle time */
 static float peak = 1.0f;
+static unsigned spike_ms;   /* one reading of 14 W at this time; 0: none */
 
 /* one steady key-up of at most ms: a tick each 10 ms, a meter result each 50.  unit: the watts of this radio over the bench's */
 static run_t key_up(uint32_t hz, unsigned s, uint8_t step, float unit, float swr, uint8_t threshold, uint8_t limit_w, uint8_t tot_s, unsigned ms)
@@ -216,7 +217,7 @@ static run_t key_up(uint32_t hz, unsigned s, uint8_t step, float unit, float swr
             const float cf = count_of(m, first ? w * peak : w), cr = 60.0f + w * rho * rho * (rev_true > 0.0f ? rev_true * (hz < 300000000u ? VU2M_FWD_LINE : VU70_FWD_LINE) : m->rev_counts_w);
             meters_power_t pw = { 0 };
             meters_power_vu(m, 10.0f, cf, cr, &pw);
-            const float stop = meters_vu_stop_w(m, cf);
+            const float stop = r.ms == spike_ms ? 14.0f : meters_vu_stop_w(m, cf);
             in.swr = r.swr = pw.swr, in.fwd_w = stop, in.shown_w = meters_vu_fwd_w(m, cf), in.swr_fwd_w = in.shown_w;
             since += 50u;
             if (chip) (void)txc_vu_next(&lv, ask, in.shown_w);
@@ -307,6 +308,13 @@ static void t_radios(void)
 static void t_peak(void)
 {
     static const uint32_t hz[] = { 144010000u, 146520000u, 147990000u, 435000000u, 440000000u, 446000000u, 449990000u };
+    for (unsigned i = 0; i < sizeof hz / sizeof hz[0]; i++) {   /* one odd reading ends nothing: it takes two in a row */
+        if (!may(hz[i], S_FM)) continue;
+        spike_ms = 1000u;
+        const run_t o = key_up(hz[i], S_FM, 1u, 3.3f / chip_w(hz[i], 0u), 1.1f, 3u, 20u, 60u, 8000u);
+        CHECK(o.why == 0u, "%u Hz: one reading of 14 W: ended by %u after %u ms", (unsigned)hz[i], o.why, o.ms);
+        spike_ms = 0u;
+    }
     for (unsigned i = 0; i < sizeof hz / sizeof hz[0]; i++)
         for (unsigned pk = 0; pk < 3u && may(hz[i], S_FM); pk++) {
             static const float x[3] = { 1.0f, 1.4f, 1.98f }, ok[] = { 3.3f, 4.0f, 4.8f }, hot[] = { 9.5f, 13.0f, 19.0f };

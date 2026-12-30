@@ -16,7 +16,6 @@
 #if defined(PMR171_CAT) && defined(PMR171_BOARD)
 #include "pmr171_chanui_glue.h"
 #include "pmr171_txprotect_glue.h"   /* the watt limit (power-limit) */
-#include "pmr171_vutry_glue.h"      /* vu-try: pmr171_vu_try */
 #include "pmr171_meters_glue.h"   /* tx-meter: pmr171_meter_scale */
 #include "pmr171_uikeys_glue.h"
 #include "uikeys.h"   /* enc-step: uk_step_kept */
@@ -35,6 +34,7 @@ extern uint8_t pmr171_mv_disp;   /* pmr171_mainview_glue.c: the main view's layo
 #include "config_storage.h"
 #ifdef PMR171_BOARD
 #include "uhsdr_flash.h"                // store-v2-fix 5: Pmr171Flash_SaveBegin, SaveEnd
+#include "pmr171_vutry_glue.h"          // vu-try: pmr171_vu_try
 #endif
 
 #include "ui_driver.h"

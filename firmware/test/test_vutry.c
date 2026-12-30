@@ -108,8 +108,13 @@ static void screen(void)
     CHECK(pmr171_vu_try == 1u && !vt_up && !vt_yes && drawn == 1, "a RIGHT begun 1.5 s after: on (%u)", pmr171_vu_try);
     /* the knob: any number of clicks, both ways, at any time */
     ask();
-    for (int i = 0; i < 400; i++) { now += 50; (void)key(UK_TURN, false, i % 7 - 3); (void)key(UK_TURN, true, 1); }
-    CHECK(vt_up && pmr171_vu_try == 0u, "the knob neither answers nor closes it");
+    for (int i = 0; i < 400; i++) {   /* looked at after each: closed, the next click would ask again */
+        now += 50;
+        (void)key(UK_TURN, false, i % 7 - 3);
+        const bool a = vt_up;
+        (void)key(UK_TURN, true, 1);
+        CHECK(a && vt_up && pmr171_vu_try == 0u, "the knob neither answers nor closes it, turn %d", i);
+    }
     /* what is not that press: too early, held, not the panel's, not on record: it stays, unanswered */
     for (int k = 0; k < 6; k++) {
         ask();
