@@ -325,7 +325,9 @@ int Pmr171TxCarrier_VuChip(void) { return txc_keyed && txc_key_vu == TXC_VU_CHIP
 static uint8_t vu_no(const txc_in_t *in, uint32_t hz)
 {
     const txc_refuse_t r = txc_refused(in);
-    const uint8_t no = (uint8_t)(r == TXC_NK_VU_MIC ? TXR_VU_MIC : r == TXC_NK_VU_NARROW ? TXR_VU_NARROW : r == TXC_NK_VU ? TXR_VU_MODE : TXR_NONE);
+    /* vu-aprs: a packet goes out there in narrow FM: in wide FM it is the width that stands in its way (81), not its sound */
+    const int wide = r == TXC_NK_VU_MIC && in->mode == TXC_FM && in->fm_5k && Pmr171Aprs_Sound() && txc_tones_here(hz);
+    const uint8_t no = (uint8_t)(wide || r == TXC_NK_VU_NARROW ? TXR_VU_NARROW : r == TXC_NK_VU_MIC ? TXR_VU_MIC : r == TXC_NK_VU ? TXR_VU_MODE : TXR_NONE);
     uint8_t limit_w;
     float need_w;
     if (no == TXR_NONE && vu_under(hz, &limit_w, &need_w) == 1)

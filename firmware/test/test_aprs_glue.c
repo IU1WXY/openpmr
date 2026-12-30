@@ -11,7 +11,7 @@
 #include <unistd.h>
 #include GLUE_SRC
 
-#if PMR171_VU_CHIP_TONES
+#if PMR171_VU_CHIP_TONES && !defined(PMR171_RX_ONLY)
 /* vu-chip-sound: the tones' glue stood in for: a packet takes its bits' time from the start */
 static int chip_on, bt_run, bt_starts, bt_stops, bt_bad, bt_early;
 static size_t bt_n;
@@ -188,7 +188,7 @@ static void kiss_idle(void)
     for (int t = 0; t < 5000 && (Pmr171Aprs_Holding() || kq_n); t += 10) pass(10);
 }
 #endif
-#if PMR171_VU_CHIP_TONES
+#if PMR171_VU_CHIP_TONES && !defined(PMR171_RX_ONLY)
 static void fresh(void);
 static void test_chip(void)
 {
@@ -223,6 +223,20 @@ static void test_chip(void)
         CHECK(pushes == p0 + (c == 0) && mic_left == m0 && heard_n == h0, "chip %u: sent %d, the codec silent", c, pushes - p0);
         in_ctl = 1, bt_bad = 0, freq = was, other = 0;
         ts.tx_stop_req = false, ts.dmod_mode = DEMOD_FM, ts.txrx_mode = TRX_MODE_RX, ts.ptt_req = false;
+        pass(100);
+    }
+    /* vu-aprs: the other two ways in: a KISS frame and a beacon */
+    for (unsigned c = 0; c < 2u; c++) {
+        const int s0 = bt_starts, p0 = pushes, h0 = (int)heard_n;
+        pmr171_kiss_tnc = 1, kiss_rest = false, kiss_held = 0;
+        if (c == 0u) CHECK(Pmr171Aprs_SendKiss(0, f, n) == 0, "chip, KISS: taken");
+        else pmr171_aprs_int = 1;
+        CHECK(until_keyed(70000), "chip, way %u: keyed", c);
+        pass(100);
+        CHECK(bt_run && bt_starts == s0 + 1, "chip, way %u: by the chip's tones", c);
+        pass(3000);
+        CHECK(last_stop == APRS_S_DONE && !bt_run && pushes == p0 + 1 && (int)heard_n == h0, "chip, way %u: whole, the codec silent, stop %u", c, last_stop);
+        pmr171_aprs_int = 0;
         pass(100);
     }
     chip_on = 0;
@@ -910,6 +924,7 @@ int main(void)
 #ifndef PMR171_RX_ONLY
     test_key_ups();
 #if PMR171_VU_CHIP_TONES
+    CHECK(bt_starts == 0 && bt_stops == 0, "not keyed by the chip (setting 638 off, or HF): beacon, KISS and link all by the codec, %d", bt_starts);
     test_chip();
 #endif
     /* fix-366-3: a beacon or a KISS frame due as a flash erase holds the main loop waits for its end and goes out;

@@ -731,7 +731,7 @@ static void t_vu2m(void)
 static int bkt_stops, bkt_late;
 void Pmr171BkTone_Stop(void) { bkt_stops++; bkt_late += nev != 0u; }
 /* vu-chip-sound: a packet on 2 m and 70 cm keys as the microphone does, by the chip's own tones; nothing else does */
-static void t_tones(void)
+__attribute__((unused)) static void t_tones(void)
 {
     static const uint32_t at[2] = { 146520000u, 446000000u };
     plan_v = EEPROMCAL_PLAN_ITU2;
@@ -762,7 +762,23 @@ static void t_tones(void)
                 aprs_sound = k != 2u, keyer_sound = k == 2u;
                 ts.flags2 = k == 0u ? FLAGS2_FM_MODE_DEVIATION_5KHZ : 0u, ts.dmod_mode = k == 1u ? DEMOD_USB : DEMOD_FM, vu_try_on = k != 3u;
                 nev = 0;
-                if (k == 0u) CHECK(Pmr171TxCarrier_VuNo(hz) == TXR_VU_MIC, "%u Hz, wide: told as before, %u", (unsigned)hz, Pmr171TxCarrier_VuNo(hz));
+                if (k == 0u) {     /* vu-aprs: a packet in wide FM is told the width; the computer's sound, the voice keyer's, still theirs */
+                    CHECK(Pmr171TxCarrier_VuNo(hz) == TXR_VU_NARROW, "%u Hz, wide: %u", (unsigned)hz, Pmr171TxCarrier_VuNo(hz));
+                    vu_try_on = 0u;
+                    const unsigned pkt = Pmr171TxCarrier_VuNo(hz);
+                    aprs_sound = 0, keyer_sound = 1;
+                    CHECK(pkt == Pmr171TxCarrier_VuNo(hz), "%u Hz, wide, the switch off: %u, as any other sound", (unsigned)hz, pkt);
+                    vu_try_on = 1u;
+                    CHECK(Pmr171TxCarrier_VuNo(hz) == TXR_VU_MIC, "%u Hz, wide, a clip: %u", (unsigned)hz, Pmr171TxCarrier_VuNo(hz));
+                    aprs_sound = 1, keyer_sound = 0;
+                }
+                if (k == 2u) CHECK(Pmr171TxCarrier_VuNo(hz) == TXR_VU_MIC, "%u Hz, a clip in narrow FM: %u", (unsigned)hz, Pmr171TxCarrier_VuNo(hz));
+                if (k == 3u) {
+                    const unsigned pkt = Pmr171TxCarrier_VuNo(hz);
+                    aprs_sound = 0, keyer_sound = 1;
+                    CHECK(pkt == Pmr171TxCarrier_VuNo(hz), "%u Hz, the switch off: a packet %u, as any other sound", (unsigned)hz, pkt);
+                    aprs_sound = 1, keyer_sound = 0;
+                }
                 CHECK(Pmr171TxCarrier_Key(hz) == 1 && nev == 0u && !Pmr171TxCarrier_Tones(), "%u Hz, case %u: keyed", (unsigned)hz, k);
                 vu_try_on = 1u, keyer_sound = aprs_sound = 0;
             }
@@ -1226,7 +1242,7 @@ static void t_vuwatts(void)
 
 int main(void)
 {
-#if PMR171_VU_CHIP_TONES
+#ifdef TXG_TONES
     t_tones();
     printf("txc glue, tones: %s\n", fails ? "FAILED" : "ok");
     if (fails == 0) return 0;

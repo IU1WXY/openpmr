@@ -69,6 +69,32 @@ static void Pmr171Bk_Count(void)
     pmr171_diag.bk_seq = skipped | runs << 16;
 }
 
+#if PMR171_VU_CHIP_TONES
+/* vu-aprs: a frame from the bit timer's interrupt, above SysTick: HAL_SPI_Transmit's waits go by HAL_GetTick, which stands still there, so
+ * this waits by a count. SPI2's FIFO takes the three bytes at once; they are out in 3 us, 4000 reads of a flag are many times that */
+static int Pmr171Bk_SendIrq(const uint8_t frame[3])
+{
+    SPI_TypeDef *const spi = SPI2;
+    const uint32_t clear = SPI_IFCR_EOTC | SPI_IFCR_TXTFC | SPI_IFCR_UDRC | SPI_IFCR_OVRC | SPI_IFCR_MODFC | SPI_IFCR_SUSPC;
+    uint32_t left = 4000u;
+    MODIFY_REG(spi->CR2, SPI_CR2_TSIZE, 3u);
+    spi->IFCR = clear;
+    spi->CR1 |= SPI_CR1_SPE;
+    spi->CR1 |= SPI_CR1_CSTART;
+    for (unsigned i = 0; i < 3u; i++)
+    {
+        *(volatile uint8_t *)&spi->TXDR = frame[i];
+    }
+    while ((spi->SR & SPI_SR_EOT) == 0u && left != 0u)
+    {
+        left--;
+    }
+    spi->IFCR = clear;
+    spi->CR1 &= ~SPI_CR1_SPE;
+    return left == 0u;
+}
+#endif
+
 void __attribute__((noinline)) Pmr171Bk_Send(void *ctx, const uint8_t frame[3])
 {
     (void)ctx;
@@ -77,6 +103,18 @@ void __attribute__((noinline)) Pmr171Bk_Send(void *ctx, const uint8_t frame[3])
         Pmr171Bk_Miss();
         return;
     }
+#if PMR171_VU_CHIP_TONES
+    if (Pmr171BkTone_InIrq())       /* the bus idle and at the chip's speed since the packet's start */
+    {
+        GPIO_ResetBits(PMR171_FULL_BK4819_SEL_PORT, PMR171_FULL_BK4819_SEL_PIN);
+        if (Pmr171Bk_SendIrq(frame) != 0)
+        {
+            Pmr171Bk_Miss();
+        }
+        GPIO_SetBits(PMR171_FULL_BK4819_SEL_PORT, PMR171_FULL_BK4819_SEL_PIN);
+        return;
+    }
+#endif
     UiLcdHy28_Pmr171_SpiIdle();
     UiLcdHy28_Pmr171_SpiForBk4819();
     GPIO_ResetBits(PMR171_FULL_BK4819_SEL_PORT, PMR171_FULL_BK4819_SEL_PIN);

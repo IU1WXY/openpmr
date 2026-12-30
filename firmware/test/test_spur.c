@@ -44,6 +44,7 @@ void HAL_Delay(uint32_t ms) { (void)ms; }
 void Pmr171Pll_DelayUs(uint32_t us) { (void)us; }
 uint32_t HAL_GetTick(void) { return 0u; }   /* vu-2m-drive */
 int Pmr171Si5351_Write(uint8_t reg, const uint8_t *val, size_t len) { (void)reg; (void)val; (void)len; return 0; }
+void Pmr171BkTone_Stop(void) {}
 int Pmr171Bk_WriteKeyed(uint8_t reg, uint16_t v, int keyed) { (void)reg; (void)v; (void)keyed; return 0; }
 uint8_t Pmr171TxSwitch_Model(void) { return 6; }   /* fix-318: the PMR-171 */
 #ifndef VU_WAYS   /* test_vu_ways.c has the real ones */

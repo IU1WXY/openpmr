@@ -3066,6 +3066,7 @@ static int Pmr171Scr_Begin(unsigned x0, unsigned x1, unsigned y0, unsigned y1)
 uint8_t UiLcdHy28_Pmr171_ScreenRead(uint16_t x, uint16_t y, uint16_t w, uint16_t h, uint8_t* out, uint16_t* draws)
 {
     static const dpk_scr_ops_t ops = { Pmr171Scr_Rd, Pmr171Scr_Wr, Pmr171Scr_Begin, Pmr171Scr_Release, Pmr171Scr_Ms };
+    if (pmr171_tones_hold) { return DPK_SCR_BUS; }     // vu-aprs: a packet's bits go out between the read's transfers
     if (PMR171_PANEL_KEPT()) { return DPK_SCR_BUS; }   // SPI2 is the probe's until its hold ends
     if (!UiLcdHy28_SpiDisplayUsed() || pmr171_band.on || hspi2.State != HAL_SPI_STATE_READY) { return DPK_SCR_BUS; }
     if (Pmr171UiApps_KeysUp() || dpk_scr_secret(&pmr171_scr_rows, y, h)) { return DPK_SCR_KEYS; }

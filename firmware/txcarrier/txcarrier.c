@@ -1041,7 +1041,7 @@ txc_refuse_t txc_key(const txc_in_t *in, txc_seq_t *s)
         }
         else
         {
-            if (PMR171_VU_CHIP_TONES)
+            if (txc_tones_here(in->dial_hz))    /* vu-aprs: with setting 638 off not a register differs */
             {
                 bk(s, 0x70, 0x0000);   /* a tone whose end wasn't heard would shut the microphone out */
             }

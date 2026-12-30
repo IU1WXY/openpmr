@@ -75,7 +75,7 @@ static int air(double late_us, int restart, double space_gain, double baud_ppm)
     return got == 1u && t.st == BKTONE_DONE;
 }
 
-#if PMR171_VU_CHIP_TONES
+#if PMR171_VU_CHIP_TONES && PMR171_VU_TRY_AT_START
 static unsigned regs(const txc_seq_t *s, uint32_t *out)   /* register << 16 | value, the BK4819's alone */
 {
     unsigned n = 0;
@@ -120,8 +120,39 @@ static void lists(uint32_t hz)
 }
 #endif
 
-int main(void)
+/* vu-aprs: with setting 638 off: every answer and every write of the key-up's and the unkey's lists, over the bands, the modes, the widths,
+ * the sounds and the paths, as one number.  The build with its switch at 0 must give the same (firmware/Makefile, run-bktone) */
+static uint32_t th = 2166136261u;
+static void mix(uint32_t v) { for (unsigned i = 0; i < 4u; i++) th = (th ^ (v >> (8u * i) & 0xFFu)) * 16777619u; }
+static int trace(void)
 {
+    static const uint32_t at[] = { 1900000u, 7100000u, 14200000u, 27555000u, 28500000u, 29600000u, 40000000u, 50200000u, 100000000u, 144010000u, 144390000u, 146520000u,
+        147990000u, 430010000u, 433000000u, 435000000u, 440000000u, 446000000u, 449990000u };
+    static txc_in_t in;
+    static txc_seq_t s;
+    unsigned n = 0, may = 0;
+    vu_try_on = 0u;
+    for (unsigned a = 0; a < sizeof at / sizeof at[0]; a++)
+        for (unsigned c = 0; c < 6u * 3u * 16u; c++) {
+            memset(&in, 0, sizeof in);
+            in.dial_hz = at[a], in.fm_hi_hz = 28000000u, in.mode = (uint8_t)(c % 6u), in.vu_path = (uint8_t)(c / 6u % 3u);
+            in.fm_5k = c / 18u & 1u, in.dsp_sound = c / 36u & 1u, in.tune = c / 72u & 1u, in.tone_dhz = c / 144u & 1u ? 885u : 0u;
+            in.pa36_fm_hi = 0xFF90, in.bw43_fm_hi = 0x3028, in.tx_if_hz = 49950000u, in.xtal_hz = 26000000u, in.iq_path = TXC_IQ_PLAIN;
+            mix((uint32_t)txc_tones_here(at[a]));
+            for (unsigned un = 0; un < 2u; un++) {
+                memset(&s, 0, sizeof s);
+                const uint32_t r = un ? (uint32_t)txc_unkey(&in, &s) : (uint32_t)txc_key(&in, &s);
+                mix(r), mix(s.n), n++, may += !un && r == (uint32_t)TXC_MAY;
+                for (unsigned i = 0; i < s.n; i++) mix(s.op[i].kind), mix(s.op[i].a), mix(s.op[i].v);
+            }
+        }
+    printf("setting 638 off: %u lists, %u key-ups, %08x\n", n, may, (unsigned)th);
+    return may < 100u;
+}
+
+int main(int argc, char **argv)
+{
+    if (argc > 1 && !strcmp(argv[1], "trace")) return trace();
     for (unsigned i = 0; i < sizeof frame; i++) frame[i] = (uint8_t)(i * 73u + 5u);
     CHECK(fabs(BK4819_TONE_MARK / 10.32444 - 1200.0) < 0.1 && fabs(BK4819_TONE_SPACE / 10.32444 - 2200.0) < 0.1, "the words");
     CHECK(bktone_ticks(20000000u) == 16667u && bktone_ticks(1000u) == 0u && bktone_ticks(200000000u) == 0u, "the timer's reload");
@@ -163,13 +194,13 @@ int main(void)
                 printf("\n");
             }
 
-#if PMR171_VU_CHIP_TONES
+#if PMR171_VU_CHIP_TONES && PMR171_VU_TRY_AT_START
     lists(146520000u);
     lists(446000000u);
     CHECK(!txc_tones_here(143999999u) && !txc_tones_here(148000001u) && !txc_tones_here(434999999u) && !txc_tones_here(450000001u)
           && !txc_tones_here(28500000u), "outside the two bands");
 #else
-    CHECK(txc_tones_here(146520000u) == 0 && txc_tones_here(446000000u) == 0, "open with the build's switch at 0");
+    CHECK(txc_tones_here(146520000u) == 0 && txc_tones_here(446000000u) == 0, "open with a switch off");
 #endif
     printf("bktone: %u checks, %u failed\n", checks, bad);
     return bad != 0;

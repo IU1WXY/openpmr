@@ -207,7 +207,7 @@
   TX_CHECKS_MORE[77] = 'the radio measured no power at its output while sending a carrier: a filter, a cable or its power meter may be faulty'; // tx-guards (firmware/txrefuse)
   TX_CHECKS_MORE[78] = 'the firmware in the radio is not complete: write it again'; // join-6 (firmware/txrefuse)
   TX_CHECKS_MORE[79] = 'the radio gives too little power on this frequency for a bad SWR to show, so it stopped'; // vu-join (firmware/txrefuse)
-  TX_CHECKS_MORE[80] = '70 cm sends the microphone\'s sound only: set the TX audio source to the microphone'; // vu-2m-numbers (firmware/txrefuse)
+  TX_CHECKS_MORE[80] = '2 m and 70 cm send the microphone\'s sound, and 1200 baud packets once V/UHF transmit is on, and no other sound: set the TX audio source to the microphone'; // vu-2m-numbers (firmware/txrefuse)
   TX_CHECKS_MORE[81] = '70 cm keys in narrow FM only: turn the 5 kHz deviation off'; // vu-2m-numbers (firmware/txrefuse)
   TX_CHECKS_MORE[83] = 'the Watt protection limit is under the least power this band sends: raise the limit, or use another band'; // vu-watts-3 (firmware/txrefuse)
   TX_CHECKS_MORE[85] = 'the radio reads its power meter at rest first, about a second after a band change: wait, then press again. If it stays, another transmitter may be near, or the meter is faulty'; // vu-70fm-rest (firmware/txrefuse)

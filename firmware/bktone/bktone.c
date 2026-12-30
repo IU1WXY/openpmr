@@ -41,6 +41,34 @@ int32_t bktone_bit(bktone_t *t)
     return v ? BK4819_TONE_MARK : BK4819_TONE_SPACE;
 }
 
+void bktone_clock(bktone_t *t, uint32_t now, uint32_t bit)
+{
+    t->due = now + bit;
+    t->bit = bit;
+    t->late_max = 0;
+    t->late_n = 0;
+}
+
+int bktone_late(bktone_t *t, uint32_t now)
+{
+    if (t->st != BKTONE_RUN)
+    {
+        return 0;
+    }
+    const int32_t d = (int32_t)(now - t->due);
+    const uint32_t late = d > 0 ? (uint32_t)d : 0u;
+    t->due += t->bit;
+    if (late > t->late_max)
+    {
+        t->late_max = late;
+    }
+    if (late > t->bit / 2u)
+    {
+        t->late_n++;
+    }
+    return t->late_n >= BKTONE_LATE_BITS;
+}
+
 void bktone_stop(bktone_t *t)
 {
     t->st = BKTONE_IDLE;

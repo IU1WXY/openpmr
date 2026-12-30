@@ -285,10 +285,11 @@ const char ua_rs_going[] = "Store reset, restarting";
 /* vu-try: asked before setting 638 goes on (the owner, 30 Dec 2026: "a switch that says experimental or something when you try to turn it on") */
 const char ua_vt_title[] = "EXPERIMENTAL";
 const char *const ua_vt_lines[UA_VT_LINES] = {
-    "FM on 2 m and 70 cm, about 3-5 W.",
+    "FM voice, 2 m and 70 cm, about 3-5 W.",
     "SWR protection isn't proven here,",
     "and the stock has none. Antenna",
     "under SWR 1.5, or a dummy load.",
+    "APRS packets: no radio has tried them.",
 };
 const char ua_vt_yes[] = "Yes, turn it on";
 const char ua_vt_refused[] = "Not turned on: not while in TX";
@@ -955,7 +956,7 @@ unsigned ua_about_rows(const ua_about_t *in, ua_about_row_t *o)
     about_put(&o[8], "First transmission", first);
     about_put(&o[9], "Source code", UA_ABOUT_URL);
     about_put(&o[10], "Licence", UA_ABOUT_LICENCE);
-    about_put(&o[11], "Last V/UHF transmission", in->vu_last ? "press to see it" : "none yet");
+    about_put(&o[11], "Last V/UHF transmission", in->vu_last == 2u ? "packet, press to see it" : in->vu_last ? "press to see it" : "none yet");
     return UA_ABOUT_ROWS;
 }
 
@@ -969,7 +970,7 @@ unsigned ua_vul_rows(const ua_vul_t *v, const char *release, ua_about_row_t *o)
     char t[UA_ABOUT_VALUE];
     snprintf(t, sizeof t, "%lu.%03lu MHz", (unsigned long)(v->hz / 1000000u), (unsigned long)(v->hz / 1000u % 1000u));
     about_put(&o[0], "Frequency", t);
-    snprintf(t, sizeof t, "%lu.%lu s", (unsigned long)(v->ms / 1000u), (unsigned long)(v->ms / 100u % 10u));
+    snprintf(t, sizeof t, "%lu.%lu s%s", (unsigned long)(v->ms / 1000u), (unsigned long)(v->ms / 100u % 10u), v->packet ? ", a packet" : "");
     about_put(&o[1], "Time on the air", t);
     if (v->w >= 0.0f) snprintf(t, sizeof t, "about %.1f W", v->w < 99.0f ? (double)v->w : 99.0);
     about_put(&o[2], "Power (a guide)", v->w >= 0.0f ? t : "not read");
