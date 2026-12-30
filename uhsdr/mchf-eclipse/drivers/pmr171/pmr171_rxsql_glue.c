@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * See pmr171_rxsql_glue.h. */
 #include "uhsdr_board.h"
+#include "audio_driver.h"
 #include "pmr171_rxsql_glue.h"
 #include "rxsql.h"
 
@@ -18,4 +19,17 @@ void Pmr171RxSql_Feed(const float *i, const float *q, uint32_t n, uint32_t fs)
 bool Pmr171RxSql_Cut(const float *l, const float *r, float *cut_l, float *cut_r, uint32_t n)
 {
     return rxsql_cut(&rxsql_st, l, r, cut_l, cut_r, n, 384u);   /* 8 ms at 48 kHz */
+}
+
+uint8_t *Pmr171RxSql_Now(void) { return ts.dmod_mode == DEMOD_FM ? &ts.fm_sql_threshold : &pmr171_rxsql; }
+
+bool Pmr171RxSql_Shut(void)
+{
+    if (ts.txrx_mode != TRX_MODE_RX)
+        return false;
+    if (ts.dmod_mode != DEMOD_FM)
+        return pmr171_rxsql != 0 && !rxsql_open(&rxsql_st);
+    /* as audio_driver.c mutes FM: with the squelch at 0 it is open, the tone squelch too */
+    return ts.fm_sql_threshold != 0
+        && (ads.fm_conf.squelched || (ads.fm_conf.subaudible_tone_det_freq != 0 && !ads.fm_conf.subaudible_tone_detected));
 }

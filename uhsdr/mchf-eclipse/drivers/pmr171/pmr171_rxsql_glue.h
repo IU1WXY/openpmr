@@ -9,4 +9,6 @@
 extern uint8_t pmr171_rxsql;   /* EEPROM_PMR171_RXSQL: 0 off (the default), 1-20 */
 void Pmr171RxSql_Feed(const float *i, const float *q, uint32_t n, uint32_t fs);   /* the filter's output, ahead of the AGC */
 bool Pmr171RxSql_Cut(const float *l, const float *r, float *cut_l, float *cut_r, uint32_t n);   /* false: nothing to take off */
+uint8_t *Pmr171RxSql_Now(void);   /* the squelch of the mode the radio is in: FM's (ts.fm_sql_threshold) or this one. The panels, CAT 0x15 and 0x2E */
+bool Pmr171RxSql_Shut(void);      /* receiving, and the mode's squelch, or FM's tone squelch, keeps the speaker quiet: the main view's "SQL" */
 #endif

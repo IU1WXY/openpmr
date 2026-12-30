@@ -6,7 +6,8 @@
 #include <string.h>
 #include "meters.h"
 #include "txprotect.h"
-#include "spipll.h"
+#include "eepromcal.h"
+#include "pmr171_usercal.h"
 
 static int checks, fails;
 #define CHECK(x, ...) do { checks++; if (!(x)) { fails++; printf("FAIL %d: ", __LINE__); printf(__VA_ARGS__); puts(""); } } while (0)
@@ -24,8 +25,57 @@ static double lo_hz(const spipll_words_t *w, unsigned ratio)   /* the LO the wor
     return 88e6 * (n + (num + f2 / 4096.0) / den) / ratio;
 }
 
+/* the start-up's move, cut from pmr171_eepromcal_glue.c by the Makefile */
+int32_t pmr171_user_volt, pmr171_user_dbm;
+static struct { uint32_t voltmeter_calibrate; int32_t dbm_constant; } ts;
+static uint8_t pmr171_eepromcal_img[1400];
+static bool loaded;
+static bool Pmr171EepromCal_Loaded(void) { return loaded; }
+#include MOVE_FN
+static void word(unsigned id, int v) { pmr171_eepromcal_img[2 * id] = (uint8_t)((unsigned)v >> 8); pmr171_eepromcal_img[2 * id + 1] = (uint8_t)v; }
+/* one start: what the store holds and what it leaves, twice, as the radio is switched on again after its save */
+static void start(int volt, int dbm, int uv, int ud, int volt_to, int dbm_to, int uv_to, int ud_to, int line)
+{
+    ts.voltmeter_calibrate = (uint32_t)volt; ts.dbm_constant = dbm; pmr171_user_volt = uv; pmr171_user_dbm = ud;
+    for (int k = 0; k < 2; k++) {
+        user_cal_move(sizeof pmr171_eepromcal_img);
+        CHECK((int)ts.voltmeter_calibrate == volt_to && ts.dbm_constant == dbm_to && pmr171_user_volt == uv_to && pmr171_user_dbm == ud_to, "line %d, start %d: %u %d, user %d %d",
+              line, k + 1, (unsigned)ts.voltmeter_calibrate, (int)ts.dbm_constant, (int)pmr171_user_volt, (int)pmr171_user_dbm);
+    }
+}
+#define START(...) start(__VA_ARGS__, __LINE__)
+static void t_move(void)
+{
+    memset(pmr171_eepromcal_img, 0xFF, sizeof pmr171_eepromcal_img);
+    word(178, 104); word(379, -7);
+    /* from test.16, which had the two rows: changed there, a correction now; never touched, none */
+    loaded = true;
+    START(110, -7, 0, 0, 104, -7, 6, 0);
+    START(104, -4, 0, 0, 104, -7, 0, 3);
+    START(99, -10, 0, 0, 104, -7, -5, -3);
+    START(104, -7, 0, 0, 104, -7, 0, 0);
+    START(200, 100, 0, 0, 104, -7, METERS_USER_CAL_MAX, PMR171_USER_DBM_MAX);   /* held to the range */
+    START(0, -100, 0, 0, 104, -7, -METERS_USER_CAL_MAX, -PMR171_USER_DBM_MAX);
+    START(104, -7, 12, -2, 104, -7, 12, -2);   /* set on the new rows: stays */
+    /* a radio that starts empty: the defaults, nothing imported yet, then the import's values */
+    loaded = false;
+    START(100, 0, 0, 0, 100, 0, 0, 0);
+    loaded = true;
+    START(104, -7, 0, 0, 104, -7, 0, 0);
+    /* no factory value to go back to: the EEPROM is blank, out of range or cut short */
+    word(178, 0xFFFF);
+    START(110, -4, 0, 0, 110, -4, 0, 0);
+    word(178, 104); word(379, 101);
+    START(110, -4, 0, 0, 110, -4, 0, 0);
+    word(379, -7);
+    ts.voltmeter_calibrate = 110; pmr171_user_volt = 0;
+    user_cal_move(700);
+    CHECK(ts.voltmeter_calibrate == 110u && pmr171_user_volt == 0, "a short read moved it");
+}
+
 int main(void)
 {
+    t_move();
     const meters_board_t *b = meters_board(METERS_PMR171, METERS_ANY_VARIANT);
     const txpr_board_t *p = txpr_board(TXPR_PMR171, TXPR_ANY_VARIANT);
     CHECK(b && p, "the board's rows");

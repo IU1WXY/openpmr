@@ -522,7 +522,7 @@ static void test_ee(void)
         }
     CHECK(st_table[ST_R_CAT_SANDBOX].group == st_table[ST_R_USB_CONTROL].group);
     /* ft817-supply: the calibrations (the voltmeter's, which the TX supply check reads, first) and the radio's model */
-    static const uint16_t cals[] = { 178, 387, 379, 382, 19, 20, 141, 142, 17, 18, 139, 140, 168, 358, 300, 301,
+    static const uint16_t cals[] = { 535, 536, 537, 538, 387, 382, 19, 20, 141, 142, 17, 18, 139, 140, 168, 358, 300, 301,
         414, 415, 416, 417, 418, 419, 420, 421, 422, 423, 424, 425 };
     static const uint16_t model[] = { 434, 671, 524 };   /* and the FT8 TX watchdog, a send limit */
     for (unsigned k = 0; k < sizeof cals / sizeof cals[0]; k++) {
@@ -539,6 +539,7 @@ static void test_ee(void)
     }
     CHECK(st_find(178) == ST_R_VOLT_CAL && st_find(387) == ST_R_LOWV_AT);
     CHECK(ee(75, 0, false) == MW_ERR_BAD && ee_calls == 0);     /* frequency calibration: hidden, no row on this model */
+    CHECK(ee(178, 90, false) == MW_ERR_BAD && ee_calls == 0 && ee(379, 1, false) == MW_ERR_BAD && ee_calls == 0);   /* our copy of the factory's values: hidden, 535 to 538 go on top */
     /* the note: the refused pages have one, a kept row, a slot with no row and one with no slot have none */
     CHECK(mw_ee_note(ST_M_PMR171, 169) && mw_ee_note(ST_M_PMR171, 817) && mw_ee_note(ST_M_PMR171, 544));
     CHECK(!mw_ee_note(ST_M_PMR171, 177) && !mw_ee_note(ST_M_PMR171, 97) && !mw_ee_note(ST_M_PMR171, ST_KEY_NONE + 54));

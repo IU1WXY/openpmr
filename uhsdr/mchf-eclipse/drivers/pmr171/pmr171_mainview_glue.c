@@ -18,6 +18,7 @@
 #include "pmr171_uikeys_glue.h"
 #include "pmr171_tuner_glue.h"   /* the strip's T */
 #include "pmr171_crypt_glue.h"   /* the lock and the last receive in the strip */
+#include "pmr171_rxsql_glue.h"   /* the squelch shut: "SQL" */
 #include "pmr171_hop_glue.h"     /* the hop mark */
 #include "pmr171_fault.h"        /* the TX hold after a rescue */
 #include "txrefuse.h"
@@ -154,7 +155,7 @@ static uint16_t text_top(uint16_t y0, uint16_t h, uint8_t base, uint8_t f)
     return (uint16_t)(top < (int)y0 ? y0 : top);
 }
 
-#define STRIP_MAX  13u       /* TX, VFO, RIT/XIT, mode, USB/BT CTL, lock, hop, hop note, width, AGC, NR/NB, PA, last receive: one for each strip_add (test_pwrwords' build counts them); at 11 the last two were never drawn */
+#define STRIP_MAX  14u       /* TX, VFO, RIT/XIT, mode, USB/BT CTL, lock, hop, hop note, width, AGC, NR/NB, PA, SQL, last receive: one for each strip_add (test_pwrwords' build counts them); at 11 the last two were never drawn */
 #define STRIP_NONE 0xFFFFu    /* an item not drawn: empty, or past strip_end */
 typedef struct { const char* s[STRIP_MAX]; uint16_t c[STRIP_MAX], x[STRIP_MAX], w[STRIP_MAX]; unsigned n; uint16_t at; } strip_items_t;
 static strip_items_t strip_last;   /* the items as last drawn: only their places and widths are read */
@@ -282,6 +283,7 @@ void Pmr171MainView_VoltsColour(char* out, size_t n, uint16_t* colour)
 /* usb-control: the ports whose client holds control, bit 0 USB, bit 1 Bluetooth, and bit 2 the TX hold after a rescue
  * (boot-rescue), as the strip last showed them */
 static uint8_t ctl_bits;
+static bool sql_shut;   /* the squelch as the strip was drawn */
 static bool pwr_read;   /* watts-about: the dial was inside a measured band when the strip was last drawn */
 static bool pwr_win;    /* ten-window: and on a row of the window guard */
 static uint8_t ctl_now(void)
@@ -361,6 +363,13 @@ void Pmr171MainView_Refresh(void)
     strip_add(&it, agc_off ? "" : agcw, C(dim));
     strip_add(&it, nrw, C(dim));
     strip_add(&it, pwt, pwc);
+    /* the squelch is shut: "SQL" over the AGC word, in its width, so nothing beside it moves as it opens and shuts; after the
+     * power where the AGC word gave its place up */
+    sql_shut = Pmr171RxSql_Shut();
+    const unsigned agc_i = it.n - 3u;
+    const bool sql_there = it.x[agc_i] != STRIP_NONE && Pmr171Font_Width("SQL", MV_F_TOPS) <= it.w[agc_i];
+    if (sql_shut && sql_there) { it.s[agc_i] = "SQL"; it.c[agc_i] = C(amb); }
+    strip_add(&it, sql_shut && !sql_there ? "SQL" : "", C(amb));
     pmr171_diag.rx_set = ts.dmod_mode | (uint32_t)ts.dsp.active << 8 | (uint32_t)agc_wdsp_conf.mode << 16
             | (uint32_t)ts.dsp.nb_setting << 24;
     pmr171_diag.rx_store = (pmr171_diag.rx_store & 0xFFFF0000u)
@@ -372,8 +381,9 @@ void Pmr171MainView_Refresh(void)
     for (unsigned i = 0; i < it.n; i++)
     {
         if (it.x[i] == STRIP_NONE) { continue; }
-        Pmr171Font_Print(it.x[i], y, it.s[i], it.c[i], sb, MV_F_TOPS);
+        const uint16_t pe = Pmr171Font_Print(it.x[i], y, it.s[i], it.c[i], sb, MV_F_TOPS);
         const uint16_t xe = it.x[i] + it.w[i];
+        if (pe < xe) { UiLcdHy28_DrawFullRect(pe, y, fh, xe - pe, sb); }   /* SQL in the AGC word's place */
         const uint16_t gap = xe + 7 > strip_end ? (uint16_t)(strip_end > xe ? strip_end - xe : 0) : 7;
         if (gap) { UiLcdHy28_DrawFullRect(xe, y, fh, gap, sb); }   /* the gap only, never under text */
     }
@@ -888,7 +898,7 @@ const char* Pmr171MainView_EncoderValue(uint8_t row, uint8_t column, const char*
 
 void Pmr171MainView_Clock(uint8_t h, uint8_t mi, uint8_t sec)
 {
-    if (!hidden && ctl_now() != ctl_bits) { Pmr171MainView_Refresh(); }   /* usb-control: control taken or given back */
+    if (!hidden && (ctl_now() != ctl_bits || Pmr171RxSql_Shut() != sql_shut)) { Pmr171MainView_Refresh(); }   /* usb-control: control taken or given back; the squelch opened or shut */
     if (h == clk_h && mi == clk_m && sec == clk_s) { return; }
     const bool had = clk_h >= 0;
     clk_h = (int8_t)h; clk_m = (int8_t)mi; clk_s = (int8_t)sec;   /* kept while hidden: the apps screens draw it */
