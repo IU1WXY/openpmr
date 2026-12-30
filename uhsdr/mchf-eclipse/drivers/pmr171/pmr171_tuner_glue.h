@@ -102,6 +102,8 @@ void        Pmr171Tuner_PowerLimits(uint32_t hz, uint16_t *trip_dw, uint16_t *tu
 /* fix-364c: the panel said the floor holds on this band: the once-a-band note counts as said. */
 /* The menu's status: "No tuner", "Tuning 42", "Matched 1.4" ... */
 const char *Pmr171Tuner_StatusText(void);
+/* own-tuner-2: the Tuner state row's note: the coils the last tune left out, NULL none */
+const char *Pmr171Tuner_CoilNote(void);
 /* TUNER_STATE's fields; 0 with no tuner (nothing to send). */
 int         Pmr171Tuner_State(uint8_t *state, uint8_t *band, uint16_t *swr_x100,
                               uint16_t *readings, uint8_t *end);

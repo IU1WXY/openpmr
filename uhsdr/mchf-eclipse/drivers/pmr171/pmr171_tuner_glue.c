@@ -1752,6 +1752,8 @@ const char *Pmr171Tuner_StatusText(void)
     return status;
 }
 
+const char *Pmr171Tuner_CoilNote(void) { static char note[112]; return layout() ? tun_coils_text(&tn, note, sizeof note) : NULL; }
+
 int Pmr171Tuner_Busy(void) { return tuning || pend_start || out_st != OUT_IDLE; }
 int Pmr171Tuner_Asked(void) { return start_req || auto_pend; }
 
@@ -1969,6 +1971,7 @@ uint8_t     Pmr171Tuner_PowerFloor(void) { return 0; }
 uint8_t     Pmr171Tuner_TuneFloor(uint32_t hz) { (void)hz; return 0; }
 int         Pmr171Tuner_Tuning(void) { return 0; }
 const char *Pmr171Tuner_PowerNote(void) { return NULL; }
+const char *Pmr171Tuner_CoilNote(void) { return NULL; }
 void        Pmr171Tuner_PowerLimits(uint32_t hz, uint16_t *trip_dw, uint16_t *tune_dw) { (void)hz; *trip_dw = 0; *tune_dw = 0; }
 
 #endif

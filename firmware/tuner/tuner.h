@@ -85,6 +85,14 @@
 #define TUN_FIN_ROOM        10u     /* the long search: a finish that shows no reflected power is a match when what the meter can show there, x100,
                                      * is this far over the limit at most: 1.51 to 1.53 at D's highest step, for a limit of 1.5 */
 #define TUN_FIN_MS          1200u   /* one set's finish at most: 3 results, then 4 steps up of 2 each, take 0.6 s */
+/* own-tuner-2: a coil that reads open. Sets without a capacitor are the antenna with a reactance before it, so from what comes
+ * back of one of them follows the most that can come back of another (open_most() in tuner.c). All of it back where that says it
+ * can't be: a relay of that set is open. Left out of the rest of this tune; the next tune finds out again */
+#define TUN_OPEN_RHO        0.97f   /* reflected over forward from here up: all of it came back */
+#define TUN_OPEN_LEAST      0.85f   /* and no more than this could have */
+#define TUN_OPEN_ROOM       1.5f    /* a coil may be half as much again as its marked value */
+#define TUN_OPEN_SETS       24u     /* sets without a capacitor kept to compare */
+#define TUN_OPEN_ASKS       2u      /* the long search's sets hold several coils: single ones read to tell which, at most, in a tune */
 #define TUN_SIDE_BYP        0xFFu   /* tun_t.tie[].side: bypass */
 #define TUN_SWR_INF         0xFFFFu /* reflected at or above forward, or unread */
 #define TUN_SWR_FAILED      0u      /* the auto trigger: a failed reading (NaN or infinite watts) */
@@ -283,6 +291,13 @@ typedef struct {
     uint16_t      s_swr, d_swr;     /* the dwell's reading; the best at the finishing power */
     float         d_rho;
     struct { uint8_t side, li, ci; } tie[TUN_TIES];
+    /* own-tuner-2: coils that read open */
+    uint8_t       l_out, l_good;    /* inductor bits left out of this tune (kept until the next, for the screen and the recall); read well in it */
+    uint16_t      nl;               /* the sets in l_sort: those without a bit of l_out */
+    uint8_t       n_oc, oc_ask, oc_asks, oc_net, oc_line;   /* sets in oc; the coil being asked after; asked; a set with the network in read well; line 0 again */
+    struct { uint8_t lm; uint16_t swr; float rho; } oc[TUN_OPEN_SETS];
+    tun_match_t   was;              /* the stored match in reach that this tune took out (tun_start), and its slot */
+    int8_t        was_at;
     tun_result_t  result;
     txp_result_t  refused;
     txpr_reason_t tripped;
@@ -299,6 +314,8 @@ void         tun_cfg_default(tun_cfg_t *c);
 tun_result_t tun_cfg_check(const tun_cfg_t *c);
 uint16_t     tun_trip_cap_x100(const tun_cfg_t *c);
 uint16_t     tun_accept_x100(const tun_cfg_t *c);   /* the highest SWR x100 kept as a match */
+/* own-tuner-2: the coils the last tune left out, for the Tuner page: NULL none */
+const char  *tun_coils_text(const tun_t *t, char *buf, unsigned n);
 const char  *tun_said_text(const tun_t *t, char *buf, unsigned n);   /* own-tuner: how the last tune ended, for the screen's line */
 /* lay NULL: no tuner. */
 void         tun_init(tun_t *t, const tun_layout_t *lay, const tun_cfg_t *c, const tun_port_t *port);

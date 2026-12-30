@@ -226,9 +226,10 @@ The radio's tuner is off by default. A short press of TUNE switches it on and of
 - The tune uses a set step on the bands where it has one. Elsewhere it runs at the lowest step, which is often too little to read an SWR, and it ends with "Bypassed: low power". Use an external tuner there.
 - While heat or long sending holds the power down, no tune starts: "Tune: wait, PA cooling".
 - A tune trips only above an SWR of 10, so don't repeat it into a bad load.
+- A coil whose relay reads open is left out of that tune. "Tuner state" in Settings names it, and the next tune tries it again.
 - Keep the supply at 13.8 V or less when you hold TUNE. <!-- TX -->
 
-On board variant 2 the radio's own tuner searches at about 1 W (2.2 W at most). It then reads the best settings again at up to 5 W, and keeps one only if that SWR is good enough. At up to 5 W the meter can't show an SWR under about 1.5. With "Tuner accepts SWR" at 1.5, the long search therefore keeps a setting that shows no reflected power, if its SWR can be 1.6 at most. Set under about 1.7, either search may still find no match in its time. With "Tuner search" on Long, set "Tuner time limit" to 40 s. On another board variant it tunes at the lowest power step. <!-- TX -->
+On board variant 2 the radio's own tuner searches at about 1 W (2.2 W at most). It then reads the best settings again at up to 5 W, and keeps one only if that SWR is good enough. An antenna that looks good by itself at 1 W gets one such reading too. At up to 5 W the meter can't show an SWR under about 1.5. With "Tuner accepts SWR" at 1.5, the long search therefore keeps a setting that shows no reflected power, if its SWR can be 1.6 at most. Set under about 1.7, either search may still find no match in its time. With "Tuner search" on Long, set "Tuner time limit" to 40 s. On another board variant it tunes at the lowest power step. <!-- TX -->
 
 ### An outside automatic tuner
 

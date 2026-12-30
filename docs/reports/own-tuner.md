@@ -1,6 +1,6 @@
 # own-tuner: the radio's own tuner finds a match on a real antenna (30 Dec 2026)
 
-Branch `own-tuner`, onto `stock-day`. No radio, no probe, no firmware build. Tests below, on 1b9d58e62.
+Branch `own-tuner`, onto `stock-day`. No radio, no probe, no firmware build.
 Marks: **R** read in the stock's code, **F** read in ours or in a record, **S** a sum or an inference of mine, **T** run in a host test, **?** not known.
 
 ## Why it never matched
@@ -10,21 +10,10 @@ Marks: **R** read in the stock's code, **F** read in ours or in a record, **S** 
 ## What is in
 | Item | Change | Commit |
 |---|---|---|
-| 1 | `tune-wire` (#471) merged in: 35 commits, 5 files in conflict (changelog, `Makefile`, `check.py`, `sim_main.c`, the tuner glue). Both sides kept | 6e76bcdff |
 | 3 | The searches use 0xC, then 0x0. 0x8 stays in the table as side 0, only so that matches stored with it still mean the same | 9f0008d9e |
 | 4 | The stock search stops at SWR 2.0, or at the user's limit when that is lower. A bypass over that is searched too | 9f0008d9e |
 | 4 | Nothing within the user's limit: the best set stays when its SWR is 90 % of the bypass's or less, and 8.0 at most. It is stored only under the SWR trip's cap, as a recall asks | 9f0008d9e |
-| 5 | The end says why, with the SWR (below) | 9f0008d9e |
-| 4 | A bypass with nothing reflected showing is good up to the user's limit: at 1 W the meter can't show under about 2.4 | cac5fca34 |
-| docs | The four configurations in `hardware-reference.md`; the changelog | 320307a06 |
-
-**What #471 changes for the owner** (F, `tune-wire.md`): about 1 W during the search, 2.2 W at most, then up to 5 W for the best sets, where it was 3 to 5 W all along. A tune takes about 1 s keyed per match with the stock search, twice what it was. TUNE held for an outside tuner sends 1 W, then the watts chosen, 10 s at most. After three tries without a match it waits 30 s.
-
-## Item 2: tonight's readings
-- The stages judge raw counts, not the stock's scale (F). The search holds from 0.7 W by the counts, and takes a reading from 0.2 W. Tonight's lowest reading, 0.17 W on the stock's scale, was 508 counts and 1.67 W on the radio's own meter: well over both.
-- So the stock's 0.1 W needs no change here (S). The stock searches only when the bypass reads over 0.1 W forward, and calls an SWR 10 under 0.05 W (R, `0x0805d8f2`, `0x0805d0c4`).
-- It starts at step 5 on every band and goes up until it reads (F). On 80, 20 and 17 m no search had been recorded by 04:24 UTC, so whether it reads there is ?.
-- `test_played` in `test_tunewire.c` plays the ten sets' ratios, rounded, with made-up ones for the sets never reached: five endings, all as wanted (T).
+| 5 | The end says why, with the SWR | 9f0008d9e |
 
 ## Item 3: the relays against the stock's code
 | What | Stock (R) | Ours |
@@ -37,31 +26,55 @@ Marks: **R** read in the stock's code, **F** read in ours or in a record, **S** 
 | After a coil's pulse | The strobe stays low until the next pulse, so the coil may still be driven while it reads | Ended after 10 ms |
 
 - 0x8 without capacitors: the stock's test page (`0x0805d3b0`) steps the coils alone with 0x8, the capacitors alone with the bypass, and both only with 0x0 and 0xC. **Read in code; that the capacitors are out with 0x8 is inferred.** Which of 0xC and 0x0 is the antenna side: ?.
-- **L 0x01 and 0x02 reading all reflected is not explained by the table.** They are the 160 and 200 coils in the stock's table too. One steady antenna fits the other six coils and the bypass to about 0.03 to 0.05 in reflection (S), and by it both should read close to the bypass.
-- L 0x01 read all reflected twice, 3.2 s apart, with good readings between (F). That leans to the radio (a contact, or a coil that needs its drive held), but the second time a capacitor's relay was in too. **Not settled.**
-- **The run that tells them apart**: one search on 40 m with the new image. It reads L 0x01 and 0x02 at its start with 0xC, and again some seconds later with 0x0. All reflected both times: the radio. Only the first time: the outside tuner moved. The same search with the outside tuner in its own bypass confirms it.
+- **L 0x01 and 0x02 reading all reflected is not explained by the table** (what may be: `coil-check.md`). They are the 160 and 200 coils in the stock's table too. One steady antenna fits the other six coils and the bypass to about 0.03 to 0.05 in reflection (S), and by it both should read close to the bypass.
 
 ## Item 4: what the stock does, and what I'd set
 - The stock leaves alone a bypass within 5 % of VSWR-TUNER, 3.0 by default (R). It takes 0.1 x forward off the reflected power first, so its 3.0 is about 3.9 by the raw reading (S).
 - It also ends at the first capacitor that doesn't help: on band index 0 and 1 always, elsewhere with a bypass of 8.0 or less (R, `0x0805d704`). Ours goes on through both sides.
 - I'd leave "Tuner accepts SWR" at 3.0. It now says only what counts as matched, and what a stored match may read; the search aims under 2 by itself. "Auto tune at SWR" is 2.0 by default already.
 
-## Item 5: the words
-"Matched: SWR 1.6", "Best found: SWR 2.3" (over the user's limit), "Good without tuner: SWR 1.8", "Nothing better, tuner out: SWR 2.9", "Time up, tuner out: SWR 2.9", "Too little power to read SWR". A key, a protection or a refusal says what it did before. The Settings row and the app keep their short words.
-
 ## Safety
 It touches transmit. No power, time limit, trip or protection is changed by this branch's own commits. More sets are read when the first is only within the limit, inside the same 20 s. A set kept over the user's limit can still trip a normal send, as the bypass would.
 
-## Made out of date
-`docs/manual/04-settings.md` and `05-transmitting.md`: what "Tuner accepts SWR" means, and the end words. `tune-wire-bench.md`: rows 1, 2, 5, 6 and 7 go on our own radio with this branch.
+## own-tuner-2: the review's mends, and a coil that reads open (30 Dec 2026)
+Branch `own-tuner-2`, onto `stock-day`. No radio, no probe, no firmware build. **S** and **T** as above. Each test failed without its mend (T).
 
-## Tests
-On 1b9d58e62: `test_tuner` 0 failed, `test_tunewire` 0 of 4908, `test_tunestage` 0 of 3753609, `test_tuner_glue` 0 of 12863, `test_tuneoff` 0 of 4486. ARM syntax: 0 errors.
-- Made-up antennas (T, `test_tunewire`), stock search: at a limit of 3.0, 57 of 57 that matched with the old power still do, 67 of 120 at random; keyed 2.95 s per match, where it stops at 3.0 no more. At 1.5, 43 of 49 and 64 of 120.
-- **Expectations changed on purpose** (item 4, 5): the stock search's stop is 2.0, not 3.0, so it reads on (`test_tuner`); a set over the limit may stay when it is better than the bypass (`test_tuner`, `test_tunewire`); a 2:1 antenna is searched, 1.5:1 is left alone (`test_tunewire`); "Matched" now has its SWR (`test_tuner_glue`). The made-up tuner has no capacitors at 0x8.
-- Not run: panelsim's tune scenes, the full suite, a firmware build.
+| What | Commit |
+|---|---|
+| A later finish that is worse no longer replaces a better one | 6adfb5261 |
+| A set kept but not stored stays in at the next step of the dial | ca28a50c1 |
+| A bypass where nothing reflected shows at 1 W is read once more at the finishing power, and searched when that is over 2. One that shows over 3 at 1 W never gets more. One lost on the way up is judged by that reading, not by what 1 W showed | 8259bf24f |
+| "SWR under 1.6" where nothing reflected shows | 772e965ee |
+| "No match under 8.0, tuner out", "Barely better, tuner out: SWR 2.9", "Protection tripped: SWR too high" | 03f396a88 |
+| Tests for the review's five uncaught pieces, a bound on every set kept over the limit | 9eb8af487 |
+| An open coil is left out; a stored match with it stays out, and stored | 116f1943f |
+| The note on Settings, "Tuner state" | e754a4986 |
 
-## Next
-1. The merge check, with the panel's tune scenes.
-2. The queue's `fw` build, then the run above on 40 m, then 80, 20 and 17 m.
-3. An idea, not built: single relay flips from the best set when both sides end over 2.
+- One of the five can't be caught, because it changes nothing: the best set must read 90 % of the bypass or less, so with the bypass inside the limit it is inside too (S: only a limit under 0.9 would differ).
+- **An open coil**: without a capacitor, a set is the antenna with a reactance before it. From one reading follows the most that can come back from another (S). A set where all comes back (0.97 or more) and at most 0.85 could: a coil in it is open. No reading of any other set with the network in is good: nothing is left out.
+- The stock search needs no extra reading. The long search reads one coil alone, twice at most in a tune, when a set holds several: about 1 W, inside the same key-up rules.
+- Not told: the biggest coils on the higher bands, where all may well come back; in the long search a coil that only comes in with every other. An outside tuner that moves during a reading can make a good coil look open: it is then out until the next tune, and so are stored matches with it.
+- A match in reach of a tune is still taken out when that tune starts. It is put back when it holds an open coil and the tune stores nothing; a new match for that frequency replaces it.
+- Left as it was: the long search doesn't read the bypass, and still says "Nothing better" of it.
+
+**3000 made-up antennas** (T, the review's simulator, 80, 40, 20 and 17 m, limit 3.0), before the open-coil change and after:
+| Search, coils | Matched before | After |
+|---|---|---|
+| Long, 40 s, all good | 1875 | 1875, every set the same in the same order |
+| Long, 160 and 200 nH open | 275 | **1406** |
+| Stock, all good | 1469 | 1469, every set the same in the same order |
+| Stock, 160 and 200 nH open | 1506 | 1509, 31 sets instead of 33 |
+
+With all the mends the stock search ends at 2.0 or under on 569, where it was 524. One key-up is 1.25 s at most, a tune 20.0 s.
+
+**Drain sum when the finish turns out all reflected** (S: supply + 24 x the root of the watts over the band's full power; nobody has measured it). The hold by the supply was in already (`tsg_limit_w`): nothing was added but the test, `test_drain`, on two radios' step tables from 0.7 to 1.65 times.
+| Supply | Most the rule allows | 160 m | 80 m | 40 m | 20 m | 17 m |
+|---|---|---|---|---|---|---|
+| 13.2 V | 5 W; 4.8 on 160 m | 28.9 V | 27.4 | 25.7 | 27.1 | 26.0 |
+| 14.7 V | 5 W; 4.0 on 160 m | 29.0 V | 28.9 | 27.2 | 28.6 | 27.5 |
+| 15.0 V, the worst | 5 W; 3.8 and 4.9 on 160 and 80 m | 29.0 V | 29.0 | 27.5 | 28.9 | 27.8 |
+| 16.8 V, the most a tune starts at | 2.5 W | 28.1 V | 26.8 | 25.6 | 26.6 | 25.8 |
+
+**Tests** on e754a4986, 0 failed in each: `test_tuner` 428615 checks, `test_tunewire` 9337, `test_tunestage` 3753609, `test_tuner_glue` 12863, `test_tuneoff` 4486, `test_tune_glue`, `test_keygate_glue`, `test_relaytry`. ARM syntax: 0 errors. Changed on purpose: a good antenna gets one reading at up to 5 W (`test_tunewire`, `test_tuner_glue`). Not run: the drawn Tuner page, the full suite, a firmware build.
+
+**Next**: the merge check with the drawn pages, the `fw` build, then the run on 40, 80, 20 and 17 m.

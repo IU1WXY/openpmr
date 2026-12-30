@@ -852,11 +852,11 @@ static void t_stages(void)
     now_ms += 10u; Pmr171Tuner_OutTick1ms();
     OCHECK(before == 0 && pins_low > 0, "stages: SysTick puts the pins low at 10 s, not before");
     s_wait(100);
-    s_idle(); pmr171_tuner_on = 1;                  /* the radio's own: a good antenna is found at about 1 W */
+    s_idle(); pmr171_tuner_on = 1;                  /* the radio's own: a good antenna is read at about 1 W, then once at the finish (own-tuner-2) */
     for (unsigned i = 0; i < 100u; i++) s_pass(0);
     OCHECK(Pmr171Tuner_LinkStart(0) == 0, "stages: the radio's own tune starts");
     for (unsigned i = 0; i < 1500u; i++) s_pass(0.2);
-    OCHECK(keyups == 1u && s_first == 5u && s_most <= 2.2 && tn.result == TUN_RES_BYPASS_OK && !sg_on && ts.txrx_mode != TRX_MODE_TX,
+    OCHECK(keyups == 1u && tn.reads == 2u && s_first == 5u && s_most > 2.2 && s_most <= 5.0 && tn.result == TUN_RES_BYPASS_OK && !sg_on && ts.txrx_mode != TRX_MODE_TX,
            "stages, own tuner: %u key-ups from step %u, %.1f W, result %d", keyups, s_first, s_most, tn.result);
     OCHECK(s_mixed == 0u, "stages: %u results of two steps", s_mixed);
     s_wait(100); t_stages_keyup();
