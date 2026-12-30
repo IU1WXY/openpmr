@@ -161,7 +161,7 @@ Range (the band, two channels, the channel list), from and to (1-1000), what to 
 
 GPS, FT8, FT4, WSPR, JS8 and logs always keep UTC.
 
-GPS to computer is the stock's GPS_TRANS: with a GPS module in the radio, each sentence it sends (GGA, RMC and VTG, about once a second) goes on to the port that last sent the radio CAT commands: USB, RS-232 or Bluetooth, and USB before any has. A mapping or clock program can read it there. Leave it off for a logging or CAT program on that port, which may take the sentences for a wrong answer. Nothing is sent while the OpenPMR app has the port, or with KISS TNC on (RS-232 still gets them). Not tried on a radio yet.
+GPS to computer is the stock's GPS_TRANS: with a GPS module in the radio, each sentence it sends (GGA, RMC and VTG, about once a second) goes on to the port that last sent the radio CAT commands: USB, RS-232 or Bluetooth, and USB before any has. A mapping or clock program can read it there. No sentence is sent within 2 seconds of a CAT command, so none comes between a program's request and its answer. A program that asks more often than that gets no sentences on that port. Nothing is sent while the OpenPMR app has the port, or with KISS TNC on (RS-232 still gets them). Not tried on a radio yet.
 
 ### 8 Links
 
