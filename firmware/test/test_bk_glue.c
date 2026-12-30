@@ -10,6 +10,13 @@
 
 GPIO_TypeDef stub_gpio[9];
 SPI_HandleTypeDef hspi2 = { HAL_SPI_STATE_READY };
+SPI_TypeDef stub_spi;
+/* vu-aprs: the bit timer's glue */
+static int in_irq, tone_holds, tone_stops;
+int Pmr171BkTone_InIrq(void) { return in_irq; }
+int Pmr171BkTone_Hold(void) { tone_holds++; return 7; }
+void Pmr171BkTone_Release(int was) { tone_holds -= was == 7; }
+void Pmr171BkTone_Stop(void) { tone_stops++; }
 volatile pmr171_diag_t pmr171_diag;
 void (*pmr171_rx_after_lo)(uint32_t hz);
 static unsigned frames, releases, sel_low_bad;
@@ -98,6 +105,27 @@ int main(void)
     /* back to normal: the next sequence goes out */
     Pmr171Bk_RxChange(147000000u);
     CHECK(frames > f0 && bk_missed == 0 && pmr171_diag.bk_seq == (6u << 16 | 3u));
+
+    CHECK(tone_stops >= 1);     /* the way back to receive ends a packet first */
+
+    /* vu-aprs: from the bit timer's interrupt: by SPI2's registers, no HAL call (its wait needs SysTick), the select raised, the bus left off */
+    ipsr = 71, in_irq = 1;
+    const unsigned f1 = frames, r1 = releases;
+    stub_spi.SR = SPI_SR_EOT;
+    CHECK(Pmr171Bk_WriteKeyed(0x71, 12389, 1) == 0 && frames == f1 && releases == r1 && tone_holds == 0);
+    CHECK(stub_spi.CR2 == 3u && (stub_spi.CR1 & SPI_CR1_CSTART) && !(stub_spi.CR1 & SPI_CR1_SPE) && (uint8_t)stub_spi.TXDR == (12389u & 0xFFu));
+    CHECK(PMR171_FULL_BK4819_SEL_PORT->ODR & PMR171_FULL_BK4819_SEL_PIN);
+    stub_spi.SR = 0;                                /* the bus stuck: told, and it returns */
+    CHECK(Pmr171Bk_WriteKeyed(0x71, 22714, 1) != 0 && !(stub_spi.CR1 & SPI_CR1_SPE) && (PMR171_FULL_BK4819_SEL_PORT->ODR & PMR171_FULL_BK4819_SEL_PIN));
+    stub_spi.SR = SPI_SR_EOT;
+    hspi2.State = HAL_SPI_STATE_BUSY;               /* another's transfer half done: not touched */
+    stub_spi.CR2 = 0;
+    CHECK(Pmr171Bk_WriteKeyed(0x71, 12389, 1) != 0 && stub_spi.CR2 == 0u);
+    hspi2.State = HAL_SPI_STATE_READY;
+    CHECK(Pmr171Bk_WriteKeyed(0x71, 1000, 1) != 0 && stub_spi.CR2 == 0u);     /* any other word: refused */
+    in_irq = 0;
+    CHECK(Pmr171Bk_WriteKeyed(0x71, 12389, 1) != 0 && frames == f1);          /* another interrupt: refused as ever */
+    ipsr = 0;
 
     printf(fails ? "bk glue: %d FAILED\n" : "bk glue: all passed\n", fails);
     return fails != 0;

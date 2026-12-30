@@ -43,6 +43,8 @@
 #include "beacon.h"
 #include "pmr171_aprs_glue.h"
 #include "pmr171_station.h"
+#include "pmr171_bktone_glue.h"   /* vu-chip-sound; brings its switch */
+#include "pmr171_txcarrier_glue.h"
 #include "pmr171_pttstop_glue.h"
 #include "pmr171_bt_glue.h"          /* the owner's allow for a Bluetooth connection */
 #include "kissport.h"
@@ -220,6 +222,10 @@ static uint8_t clr[OPROTO_PACKET_MAX];         /* the frame as given, for PACKET
 static uint16_t clen;
 static uint8_t lv[(HDLC_TX_BITS(OPROTO_PACKET_MAX, APRS_PRE_MAX, APRS_TAIL_MAX) + 7u) / 8u];
 static struct afsk_mod M;
+#if PMR171_VU_CHIP_TONES
+static size_t lv_n;     /* lv's bits */
+static bool chip;       /* vu-chip-sound: this send's tones are the BK4819's */
+#endif
 static volatile uint8_t aud;                    /* 0 off, 1 keyed for a send: silence, 2 the samples */
 static volatile uint8_t aud_done;               /* the samples are all out */
 static unsigned acc_pre = APRS_PRE, acc_tail = APRS_TAIL;   /* flags; KISS's TX delay and tail once set */
@@ -302,6 +308,9 @@ static void end(uint8_t why_stop)
         }
     }
     st = A_IDLE;
+#if PMR171_VU_CHIP_TONES
+    Pmr171BkTone_Stop();                        /* the tone silent now, the unkey follows */
+#endif
     if (why == W_BEACON) bcn_stop(why_stop);
     if (why == W_LINK && why_stop == APRS_S_REFUSED) env_refused(link_port, link_seq);   /* not left silent */
     link_port = -1;
@@ -348,6 +357,10 @@ static int start(uint8_t w, int port, uint32_t now)
     if (nb == 0u || !afsk_mod_init(&M, &c, APRS_TX_LEVEL)) return OPE_BAD_VALUE;
     afsk_mod_start(&M, lv, nb);
     send_ms = aprs_send_ms(nb);
+#if PMR171_VU_CHIP_TONES
+    lv_n = nb;
+    chip = false;
+#endif
     aud_done = 0;
     aud = 1;
     st = A_KEY;
@@ -383,6 +396,13 @@ static void run(uint32_t now, bool wait)
             t_on = now;
             if (why == W_KISS && now - kiss_off >= KISS_HOLD_GAP_MS) kiss_held = 0;   /* a gap: a fresh hold */
             f_on = env_freq();                  /* taken once TX is on: the key-up may set the dial back */
+#if PMR171_VU_CHIP_TONES
+            chip = Pmr171TxCarrier_Tones() != 0;
+            if (chip) {                         /* the chip makes the tones: the codec stays silent (aud 1) */
+                if (Pmr171BkTone_Start(lv, lv_n) != 0) end(APRS_S_TIME);
+                return;
+            }
+#endif
             __DSB();
             aud = 2;
         } else if (wait)
@@ -397,6 +417,10 @@ static void run(uint32_t now, bool wait)
     if (why == W_BEACON) bcn_txr_at = pmr171_txr_count;     /* TX still on: a refusal so far is another key-up's */
     if (env_freq() != f_on) { end(APRS_S_FREQ); return; }
     if (why == W_KISS && kiss_held + (now - t_on) >= env_tot_ms()) { end(APRS_S_HOLD); return; }
+#if PMR171_VU_CHIP_TONES
+    if (chip && Pmr171BkTone_Failed()) { end(APRS_S_TIME); return; }     /* a bit lost: the rest is no packet */
+    if (chip && Pmr171BkTone_Done()) aud_done = 1;
+#endif
     if (aud_done) {
         env_push(clr, clen);
         end(APRS_S_DONE);

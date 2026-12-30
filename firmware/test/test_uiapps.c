@@ -618,16 +618,16 @@ static void test_about(void)
     CHECK(!strcmp(r[8].label, "First transmission") && !strcmp(r[8].value, "none recorded"), "about: no transmission yet: %s", r[8].value);
     {   /* vu-try: the last V/UHF transmission, a line a figure, each within its place */
         ua_about_row_t v[UA_VUL_ROWS];
-        const ua_vul_t a = { 146520000u, 3240u, 231u, 64u, 3.28f, 1.24f, 1213u, 1186u, 31, 0 };
+        const ua_vul_t a = { 146520000u, 3240u, 231u, 64u, 3.28f, 1.24f, 1213u, 1186u, 31, 0, 0 };
         static const char *const want[UA_VUL_ROWS] = { "146.520 MHz", "3.2 s", "about 3.3 W", "about 1.2", "231 out, 64 back", "12.1 V, lowest 11.8 V", "31 C at most", "the key, let go", "test.17" };
         CHECK(ua_vul_rows(&a, "test.17", v) == UA_VUL_ROWS, "last V/UHF: rows");
         for (unsigned i = 0; i < UA_VUL_ROWS; i++) CHECK(v[i].label[0] && !strcmp(v[i].value, want[i]), "last V/UHF, %s: '%s'", v[i].label, v[i].value);
-        const ua_vul_t none = { 446000000u, 90u, 0, 0, NAN, NAN, 0, 0, UA_VUL_NO_TEMP, TXPR_WATT_HIGH };
+        const ua_vul_t none = { 446000000u, 90u, 0, 0, NAN, NAN, 0, 0, UA_VUL_NO_TEMP, TXPR_WATT_HIGH, 1 };
         (void)ua_vul_rows(&none, "", v);
-        CHECK(!strcmp(v[1].value, "0.0 s") && !strcmp(v[7].value, "too much power"), "%s, %s", v[1].value, v[7].value);
+        CHECK(!strcmp(v[1].value, "0.0 s, a packet") && !strcmp(v[7].value, "too much power"), "%s, %s", v[1].value, v[7].value);
         for (unsigned i = 2; i < 7u; i++) CHECK(!strcmp(v[i].value, "not read"), "not read, %s: '%s'", v[i].label, v[i].value);
         for (unsigned w = 0; w <= TXPR_REASON_COUNT; w++) {
-            const ua_vul_t x = { 449999999u, 0xFFFFFFFFu, 4095u, 4095u, 1e9f, 10.0f, 65535u, 65535u, -40, (uint8_t)w };
+            const ua_vul_t x = { 449999999u, 0xFFFFFFFFu, 4095u, 4095u, 1e9f, 10.0f, 65535u, 65535u, -40, (uint8_t)w, 1 };
             (void)ua_vul_rows(&x, "0123456789012345678901234567890123456789", v);
             for (unsigned i = 0; i < UA_VUL_ROWS; i++) CHECK(v[i].value[0] && strlen(v[i].value) < UA_ABOUT_VALUE, "reason %u, row %u", w, i);
             CHECK(!strcmp(v[3].value, "10 or more"), "SWR 10: '%s'", v[3].value);

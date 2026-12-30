@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "txrefuse.h"
+#include "vu_open.h"
 
 static int fails;
 #define CHECK(x) do { if (!(x)) { printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #x); fails++; } } while (0)
@@ -176,6 +177,9 @@ int main(void)
             CHECK(txr_spur(b[i].hz) == b[i].in && txr_spur_shut(b[i].hz) == (b[i].in && b[i].hz > 100000000u));
     }
     /* vu-2m-numbers: 70 cm's two causes, each its own code and words */
+    vu_try_on = 1u;     /* vu-aprs: with setting 638 on packets go there; off, the words of before */
+    CHECK(!strcmp(txr_text(TXR_VU_MIC), "TX off: mic or packet only here"));
+    vu_try_on = 0u;
     CHECK(txr_wire(TXR_VU_MIC) == 80 && !strcmp(txr_text(TXR_VU_MIC), "TX off: needs mic audio here") && txr_screen(TXR_VU_MIC));
     CHECK(txr_wire(TXR_VU_NARROW) == 81 && !strcmp(txr_text(TXR_VU_NARROW), "TX off: narrow FM only here") && txr_screen(TXR_VU_NARROW));
     CHECK(txr_wire(TXR_VU_OFF) == 87 && txr_screen(TXR_VU_OFF) && !strcmp(txr_text(TXR_VU_OFF), "TX off: Settings, V/UHF transmit"));      /* vu-try */

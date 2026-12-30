@@ -20,6 +20,7 @@ static scrhold_t pmr171_scrhold;
 static uint8_t pmr171_scrhold_on;
 #define PMR171_PANEL_HELD() (pmr171_scrhold_on && scrhold_drop(&pmr171_scrhold))
 static struct { uint32_t wx, wx1, cx, cy; bool on; } pmr171_band;
+static uint8_t pmr171_tones_hold;     /* vu-aprs */
 static uint16_t pmr171_dma_buf[2], pmr171_band_buf[2];
 static struct { int State; } hspi2;
 enum { HAL_SPI_STATE_READY = 1 };

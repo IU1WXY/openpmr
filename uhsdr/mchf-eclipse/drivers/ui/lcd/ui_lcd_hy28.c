@@ -106,7 +106,8 @@ static uint8_t pmr171_spi_slow;
 scrhold_t pmr171_scrhold __attribute__((section(".scrhold")));   // DTCM, not cached (the linker script)
 static uint8_t pmr171_scrhold_on;   // .bss, 0 at start: DTCM isn't cleared, so the hold is ignored until HoldTick clears it
 void UiLcdHy28_Pmr171_HoldTick(void);
-#define PMR171_PANEL_HELD() (pmr171_scrhold_on && scrhold_drop(&pmr171_scrhold))
+static uint8_t pmr171_tones_hold;   // vu-chip-sound: a packet's tones have SPI2 (pmr171_bktone_glue.c)
+#define PMR171_PANEL_HELD() (pmr171_tones_hold || (pmr171_scrhold_on && scrhold_drop(&pmr171_scrhold)))
 #endif
 void UiLcdHy28_Pmr171_SpiIdle(void);
 #define PMR171_SPI_WAIT() UiLcdHy28_Pmr171_SpiIdle()
@@ -1188,6 +1189,24 @@ static void UiLcdHy28_Pmr171_HoldRedraw(void* ctx)
     if (Pmr171MainView_Active() && !Pmr171UiKeys_Covers() && !Pmr171UiModes_Up())
     {
         Pmr171UiKeys_Uncover();
+    }
+}
+
+// vu-chip-sound: SPI2 handed to a packet's tones, idle, the panel released and at the BK4819's speed; and back
+void UiLcdHy28_Pmr171_PanelRelease(void);
+void UiLcdHy28_Pmr171_TonesHold(int on)
+{
+    if (on)
+    {
+        UiLcdHy28_Pmr171_SpiIdle();
+        UiLcdHy28_Pmr171_PanelRelease();
+        UiLcdHy28_Pmr171_SpiForBk4819();
+        pmr171_tones_hold = 1;
+    }
+    else if (pmr171_tones_hold)
+    {
+        pmr171_tones_hold = 0;
+        UiLcdHy28_Pmr171_HoldRedraw(NULL);
     }
 }
 
@@ -3047,6 +3066,7 @@ static int Pmr171Scr_Begin(unsigned x0, unsigned x1, unsigned y0, unsigned y1)
 uint8_t UiLcdHy28_Pmr171_ScreenRead(uint16_t x, uint16_t y, uint16_t w, uint16_t h, uint8_t* out, uint16_t* draws)
 {
     static const dpk_scr_ops_t ops = { Pmr171Scr_Rd, Pmr171Scr_Wr, Pmr171Scr_Begin, Pmr171Scr_Release, Pmr171Scr_Ms };
+    if (pmr171_tones_hold) { return DPK_SCR_BUS; }     // vu-aprs: a packet's bits go out between the read's transfers
     if (PMR171_PANEL_KEPT()) { return DPK_SCR_BUS; }   // SPI2 is the probe's until its hold ends
     if (!UiLcdHy28_SpiDisplayUsed() || pmr171_band.on || hspi2.State != HAL_SPI_STATE_READY) { return DPK_SCR_BUS; }
     if (Pmr171UiApps_KeysUp() || dpk_scr_secret(&pmr171_scr_rows, y, h)) { return DPK_SCR_KEYS; }

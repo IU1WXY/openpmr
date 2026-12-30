@@ -345,13 +345,14 @@ int Pmr171Meters_UpdatePowerAndVSWR(void)
  * counts' (the key-up's last 8 results), not the peaks: 2 m reads high at first */
 static const meters_vu_t *vul_row;     /* the key-up's meter row, NULL on HF */
 static ua_vul_t vul;
+static uint8_t vul_pkt;     /* vu-aprs: the key-up is a packet's, by the FM chip's tones */
 static void vul_take(void)
 {
     const meters_txlast_t *r = &pmr171_txlast;
     const int read = (r->info >> 8 & 0xFFu) != 0u;
     meters_power_t p = { .fwd_w = NAN, .swr = NAN };
     vul = (ua_vul_t){ .hz = r->tx_hz, .ms = r->keyed_ms, .fwd = (uint16_t)r->steady, .rev = (uint16_t)(r->steady >> 16), .supply = (uint16_t)(r->supply >> 16),
-                      .supply_lo = (uint16_t)r->supply_lo, .temp_c = (int16_t)(uint16_t)(r->temp_kp >> 16), .why = (uint8_t)(r->flags >> 8) };
+                      .supply_lo = (uint16_t)r->supply_lo, .temp_c = (int16_t)(uint16_t)(r->temp_kp >> 16), .why = (uint8_t)(r->flags >> 8), .packet = vul_pkt };
     if (read)
     {
         meters_power_vu(vul_row, 10.0f, (float)vul.fwd, (float)vul.rev, &p);
@@ -367,6 +368,11 @@ void Pmr171Meters_TxLastKey(int keyed, uint32_t ms, uint32_t hz, int temp_known,
     if (keyed && !was)
     {
         vul_row = vu_row(hz);
+        vul_pkt = 0u;
+    }
+    if (keyed && Pmr171TxCarrier_Tones())
+    {
+        vul_pkt = 1u;
     }
     meters_txlast_key(&pmr171_txlast, keyed != 0, ms, hz, temp_known ? temp_c : (int16_t)METERS_TXL_TEMP_NONE);
     if (!keyed && was && vul_row != NULL)

@@ -2436,7 +2436,8 @@ CHECK_WHY = {76: "TX is off here because of stray signals: Settings, Transmit ha
              77: "no power measured at the output: a filter, a cable or the power meter may be faulty",
              78: "the firmware in the radio is not complete: write it again",
              79: "too little power on this frequency for a bad SWR to show",
-             80: "2 m and 70 cm send the microphone's sound only: set the TX audio source to the microphone",
+             80: "2 m and 70 cm send the microphone's sound, and 1200 baud packets once V/UHF transmit is on, and no other sound: "
+                 "set the TX audio source to the microphone",
              81: "FM on 2 m and 70 cm goes out with the 2.5 kHz deviation only: turn the 5 kHz deviation off",
              83: "the Watt protection limit is under the least power this band sends: raise the limit, or use another band",
              85: "the power meter's rest isn't read on this band yet, or isn't steady: wait a second, then key again"}   # the TX check's, where the number needs words

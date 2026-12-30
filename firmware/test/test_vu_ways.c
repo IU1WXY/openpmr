@@ -39,12 +39,12 @@ static int aprs, keyer;
 int Pmr171Aprs_Sound(void) { return aprs; }
 int Pmr171Keyer_Sound(void) { return keyer; }
 
-enum { FM, USB, LSB, FM5, FM_PC, FM_OWN, FM_APRS, FM_KEYER, USB_PC, USB_OWN, LSB_KEYER, CW, AM, DIGI, SAM, N };
+enum { FM, USB, LSB, FM5, FM_PC, FM_OWN, FM_APRS, FM_KEYER, USB_PC, USB_OWN, LSB_KEYER, CW, AM, DIGI, SAM, FM5_APRS, N };
 static const struct { uint8_t mode; bool wide; uint8_t src; const char *nm; } snd[N] = {      /* src: 1 the computer, 2 the radio's own tones, 3 a packet, 4 the voice keyer */
     { DEMOD_FM, 0, 0, "FM" }, { DEMOD_USB, 0, 0, "USB" }, { DEMOD_LSB, 0, 0, "LSB" }, { DEMOD_FM, 1, 0, "FM 5 kHz" }, { DEMOD_FM, 0, 1, "FM, computer" },
     { DEMOD_FM, 0, 2, "FM, own tones" }, { DEMOD_FM, 0, 3, "FM, packet" }, { DEMOD_FM, 0, 4, "FM, voice keyer" }, { DEMOD_USB, 0, 1, "USB, computer" },
     { DEMOD_USB, 0, 2, "USB, own tones" }, { DEMOD_LSB, 0, 4, "LSB, voice keyer" }, { DEMOD_CW, 0, 0, "CW" }, { DEMOD_AM, 0, 0, "AM" }, { DEMOD_DIGI, 0, 0, "data" },
-    { DEMOD_SAM, 0, 0, "SAM" } };
+    { DEMOD_SAM, 0, 0, "SAM" }, { DEMOD_FM, 1, 3, "FM 5 kHz, packet" } };
 static void sound(unsigned s)
 {
     set(snd[s].mode, snd[s].wide);
@@ -56,6 +56,7 @@ static void sound(unsigned s)
 /* what the open steps are, in words of its own */
 static int may(uint32_t hz, unsigned s)
 {
+    if (s == FM_APRS && PMR171_VU_CHIP_TONES) s = FM;     /* vu-aprs: a packet in narrow FM goes where the microphone does */
     if (hz >= 144000000u && hz <= 148000000u) return (ON(2) && (s == USB || s == LSB || s == CW)) || (ON(8) && s == FM);
     if (hz >= 430000000u && hz <= 450000000u) return (ON(4) && (s == USB || s == LSB)) || (ON(1) && s == FM && hz >= VU70_HZ_CHIP);
     return 0;
@@ -170,10 +171,10 @@ static void walk(void)
         { 146520000u, FM, 0, TXR_SPUR }, { 146520000u, FM, 1, TXR_SPUR }, { 146520000u, FM, 2, TXR_VU_MODE }, { 146520000u, FM_APRS, 7, TXR_VU_MODE },
         { 146520000u, CW, 8, TXR_VU_MODE }, { 146520000u, CW, 1, TXR_SPUR }, { 146520000u, AM, 7, TXR_VU_MODE }, { 146520000u, DIGI, 7, TXR_VU_MODE }, { 146520000u, USB_PC, 2, TXR_VU_MIC }, { 146520000u, USB_OWN, 2, TXR_VU_MIC }, { 446000000u, USB_OWN, 4, TXR_VU_MIC }, { 446000000u, USB_OWN, 7, TXR_VU_MIC },
         { 446000000u, CW, -1, TXR_VU_MODE }, { 446000000u, AM, -1, TXR_VU_MODE }, { 446000000u, DIGI, -1, TXR_VU_MODE }, { 446000000u, USB, 3, TXR_VU_MODE },
-        { 446000000u, FM5, 1, TXR_VU_NARROW }, { 446000000u, FM_PC, 1, TXR_VU_MIC }, { 446000000u, FM5, 5, TXR_VU_NARROW }, { 446000000u, FM_APRS, 7, TXR_VU_MIC },
+        { 446000000u, FM5, 1, TXR_VU_NARROW }, { 446000000u, FM_PC, 1, TXR_VU_MIC }, { 446000000u, FM5, 5, TXR_VU_NARROW }, { 446000000u, FM5_APRS, 7, TXR_VU_NARROW },
         { 446000000u, FM5, 4, TXR_VU_MODE }, { 446000000u, FM, 4, TXR_VU_UNKNOWN }, { 446000000u, USB_PC, 4, TXR_VU_MIC }, { 430010000u, FM, 1, TXR_VU_UNKNOWN },
         { 430010000u, FM, 5, TXR_VU_MODE }, { 446000000u, FM, 2, TXR_VU_UNKNOWN },
-        { 146520000u, FM5, 9, TXR_VU_NARROW }, { 146520000u, FM_PC, 9, TXR_VU_MIC }, { 146520000u, FM_APRS, 9, TXR_VU_MIC }, { 146520000u, USB, 9, TXR_VU_MODE }, { 146520000u, CW, 9, TXR_VU_MODE },
+        { 146520000u, FM5, 9, TXR_VU_NARROW }, { 146520000u, FM_PC, 9, TXR_VU_MIC }, { 146520000u, FM5_APRS, 9, TXR_VU_NARROW }, { 446000000u, FM5_APRS, 9, TXR_VU_NARROW }, { 146520000u, FM_KEYER, 9, TXR_VU_MIC }, { 146520000u, USB, 9, TXR_VU_MODE }, { 146520000u, CW, 9, TXR_VU_MODE },
         { 446000000u, FM5, 9, TXR_VU_NARROW }, { 446000000u, FM_PC, 9, TXR_VU_MIC }, { 446000000u, USB, 9, TXR_VU_MODE }, { 430010000u, FM, 9, TXR_VU_UNKNOWN },
         { 146520000u, FM5, 0, TXR_SPUR }, { 146520000u, FM_PC, 0, TXR_SPUR }, { 446000000u, FM, 0, TXR_VU_UNKNOWN }, { 446000000u, FM5, 0, TXR_VU_UNKNOWN }, { 430010000u, FM, 0, TXR_VU_UNKNOWN } };
     for (unsigned i = 0; i < sizeof word / sizeof word[0]; i++) {
@@ -201,7 +202,7 @@ static void walk(void)
     /* with no ITU region picked the BK4819's own FM goes out at watts nobody has read: a region first (3); sideband by the IF path is as it was */
     for (unsigned i = 0; i < AT; i++)
         for (unsigned s = 0; s < N; s++) {
-            const int fm = s == FM && may(at[i], FM);
+            const int fm = (s == FM || s == FM_APRS) && may(at[i], s);
             for (plan_v = 0; plan_v <= EEPROMCAL_PLAN_ITU3; plan_v++) {
                 sound(s);
                 const int is = keys(by_line, at[i], at[i]);

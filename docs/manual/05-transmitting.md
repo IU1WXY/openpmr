@@ -53,14 +53,15 @@ If you use these bands on the air, know that this is what may be going out. The 
 
 ### 2 m and 70 cm: experimental
 
-FM, SSB and CW on 2 m and FM on 70 cm are there to try, and they are off until you turn them on. No radio running OpenPMR has a record of a contact there yet. <!-- TX -->
+FM, SSB and CW on 2 m, FM on 70 cm, and APRS on both are there to try, and they are off until you turn them on. No radio running OpenPMR has a record of a contact there yet. <!-- TX -->
 
 What works once it's on, inside your TX range: <!-- TX -->
 
 - FM from the microphone with the 2.5 kHz deviation, 144 to 148 MHz and 435 to 450 MHz. If you have set a sub-tone (CTCSS), it goes out under your voice. The power is fixed, about 3 to 5 W: your power setting changes nothing there. <!-- TX -->
 - LSB and USB from the microphone, and CW, 144 to 148 MHz. The power is about 2 W at most, and less if you set less. <!-- TX -->
+- APRS beacons, and 1200 baud packets from a program by KISS or from the app, go out too, in FM with the 2.5 kHz deviation. No radio has tried them yet, and we don't know whether other stations can decode them. If you try one, tell us either way. The screen stands still while a packet goes out, under 4 seconds. <!-- TX -->
 
-What doesn't: SSB and CW on 70 cm, AM, digital modes, APRS and packets, FM with the 5 kHz deviation, sound from a program or the app, the 1750 Hz tone burst, and 430 to 435 MHz. Each is refused, and the screen says why. <!-- TX -->
+What doesn't: SSB and CW on 70 cm, AM, digital modes, FM with the 5 kHz deviation, sound from a program or the app, the voice keyer, the 1750 Hz tone burst, and 430 to 435 MHz. Each is refused, and the screen says why. <!-- TX -->
 
 **Read this before you turn it on.** <!-- TX -->
 
@@ -80,7 +81,7 @@ To try it: <!-- TX -->
 3. Feel the back of the radio. If it gets hot, stop. If a message ends the transmission, read it before you key again. <!-- TX -->
 4. Then try a little longer each time, and let it cool in between. <!-- TX -->
 
-What to send us: open Apps › ABOUT, turn to the last row, "Last V/UHF transmission", and press the knob. Photograph that page. It shows the frequency, the time on the air, the power, the SWR, the supply, the heat and what ended it. Tell us the antenna or dummy load you used, and what an outside meter said if you have one. The page is gone when the radio is switched off, so take the photo first. Post it in an [issue](https://github.com/picocryptfan/openpmr/issues). <!-- TX -->
+What to send us: open Apps › ABOUT, turn to the last row, "Last V/UHF transmission", and press the knob. Photograph that page. It shows the frequency, the time on the air (with "a packet" after an APRS packet), the power, the SWR, the supply, the heat and what ended it. Tell us the antenna or dummy load you used, and what an outside meter said if you have one. The page is gone when the radio is switched off, so take the photo first. Post it in an [issue](https://github.com/picocryptfan/openpmr/issues). <!-- TX -->
 
 ## Power
 

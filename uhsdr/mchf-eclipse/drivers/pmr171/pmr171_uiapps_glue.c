@@ -1631,7 +1631,8 @@ static void ab_fill(void)
     Pmr171About_Uid(in.uid);
     in.cal = Pmr171About_Cal();
     in.first_tx = pmr171_first_tx;
-    in.vu_last = Pmr171Meters_VuLast() != NULL;
+    const ua_vul_t *const vul = Pmr171Meters_VuLast();
+    in.vu_last = vul == NULL ? 0u : vul->packet ? 2u : 1u;
     ab_n = ua_about_rows(&in, ab_r);
     ab_hidden = 0;
     if (s.about_sel < ab_n)

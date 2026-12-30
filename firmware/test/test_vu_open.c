@@ -93,7 +93,7 @@ static void t_refusals(void)
     CHECK(no(143990000u, S_FM) == 57u && no(429990000u, S_FM) == 57u && no(451000000u, S_FM) == 57u, "FM beside the bands: 57");
     CHECK(txsw_vu_sweep_refused(r, 144000000u, 148000000u) && txsw_vu_sweep_refused(r, 430000000u, 450000000u), "the SWR sweep: shut at every step");
     CHECK(!strcmp(txr_text(TXR_VU_MODE), HAS(6) ? "TX off: mode not on this band" : "TX off: FM only on this band")
-          && !strcmp(txr_text(TXR_VU_MIC), HAS(14) ? "TX off: needs mic audio here" : "TX off: 70 cm needs mic audio")
+          && !strcmp(txr_text(TXR_VU_MIC), HAS(9) && PMR171_VU_CHIP_TONES && vu_try_on == 1u ? "TX off: mic or packet only here" : HAS(14) ? "TX off: needs mic audio here" : "TX off: 70 cm needs mic audio")
           && !strcmp(txr_text(TXR_SPUR), "TX off: stray signals, 10/6/2 m"), "70 says %s, 80 %s", txr_text(TXR_VU_MODE), txr_text(TXR_VU_MIC));
     for (int k = TXR_NONE + 1; k < TXR_COUNT; k++) CHECK(strlen(txr_text((txr_reason_t)k)) <= TXR_TEXT_MAX, "too long for its line: %s", txr_text((txr_reason_t)k));
     CHECK(txr_spur(28500000u) && txr_spur(50100000u) && !txr_spur_shut(28500000u) && txr_spur(146520000u) == !ON(10), "10 m and 6 m as before");

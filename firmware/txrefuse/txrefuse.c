@@ -138,6 +138,9 @@ void txr_vu_watt(uint8_t limit_w, float need_w)
 
 const char *txr_text(txr_reason_t r)
 {
+    /* vu-aprs: with setting 638 on, packets go out there too (txc_tones_here); off, the words stay as they were */
+    if (r == TXR_VU_MIC && PMR171_VU_CHIP_TONES && VU_OPEN_NOW(VU_2M_FM | VU_70_FM))
+        return "TX off: mic or packet only here";
     return ((unsigned)r < TXR_COUNT && tab[r].text) ? tab[r].text : "";
 }
 

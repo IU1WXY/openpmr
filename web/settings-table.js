@@ -65,7 +65,7 @@
     [17057,53251,2,3,"Watt protection",1,50,1,1," W","",null,"Always on: over this, TX stops. It acts at the shown watts or sooner. VHF/UHF: 6 W at most.",0],
     [17262,53251,2,3,"PA temp limit",40,70,1,1," C","",null,"At this PA heat transmit stops, until the PA is 6 C cooler. PA throttle from cuts power before.",0],
     [17021,53251,1,3,"PA throttle from",40,66,1,1,"","",["40 C","41 C","42 C","43 C","44 C","45 C","46 C","47 C","48 C","49 C","50 C","51 C","52 C","53 C","54 C","55 C","56 C","57 C","58 C","59 C","60 C","61 C","62 C","63 C","64 C","65 C","off"],"From here power is held to step 20, then 15, 10 and 1 by the limit. Off: only the limit acts.",0],
-    [17022,53251,1,3,"V/UHF transmit",0,1,1,1,"","",["off","experimental"],"Experimental: FM, SSB and CW on 2 m, FM on 70 cm. It asks, and turns on only at the radio.",0],
+    [17022,53251,1,3,"V/UHF transmit",0,1,1,1,"","",["off","experimental"],"Experimental: FM, SSB, CW on 2 m, FM on 70 cm, APRS on both. Turns on only at the radio.",0],
     [17372,53251,2,3,"Power meter scale",50,5000,10,1," %","",null,"The shown watts x this, after the meter's curve. 100: none. An older scale isn't kept.",0],
     [17373,53251,2,3,"Power in watts",0,500,5,1,"","steps",null,"About means a guess: between the bands, or on a band not measured at your power range. No table: steps.",0],
     [17398,53251,1,3,"100 % means 20 W",0,1,1,1,"","",["off","on"],"On: a program's power percent is watts, 0.2 W each. Off: 100 % is step 25.",0],

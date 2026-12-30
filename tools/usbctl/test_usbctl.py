@@ -4567,7 +4567,7 @@ def test_ptt_why_no_power():
 
 def test_ptt_why_70cm():
     """70 cm but narrow FM from the microphone, 80 and 81, says which; 76 says the mode does not transmit on 2 m."""
-    assert "check 80: 2 m and 70 cm send the microphone's sound only" in U.ptt_why(bytes([0, 1, 80]))
+    assert "check 80: 2 m and 70 cm send the microphone's sound, and 1200 baud packets" in U.ptt_why(bytes([0, 1, 80]))
     assert "check 81: FM on 2 m and 70 cm goes out with the 2.5 kHz deviation only" in U.ptt_why(bytes([0, 1, 81]))
     assert "check 85: the power meter's rest isn't read" in U.ptt_why(bytes([0, 1, 85]))
     assert "check 83: the Watt protection limit is under the least power" in U.ptt_why(bytes([0, 1, 83]))

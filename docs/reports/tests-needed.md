@@ -24,6 +24,8 @@ It's for @aramder's bench first, and for anyone else with a PMR-171 and the gear
 | 14 | [Install and app on Windows](#14-install-and-app-on-windows) | We build on Linux and rarely see Windows | Windows files with **1.0** (Linux doesn't wait) | a Windows computer | 30 minutes, no transmitting |
 | 15 | [GPS with the older part](#15-gps-with-the-older-part) | Some radios have a cellular module with a GPS in it (Quectel MC25) in place of the plain receiver. From test.17 ours reads it; no radio with it has tried yet | known on both kinds of radio: **1.0** | a radio with that part, its GPS antenna, open sky | 15 minutes, no transmitting |
 | 16 | A last look at the transmit code | A second maintainer reads what changed in transmit before the tag | **1.0** itself | none | at the release candidate |
+| 17 | [APRS on 2 m or 70 cm](#17-aprs-on-2-m-or-70-cm) | From test.17 the V/UHF switch opens APRS and 1200 baud packets too. No radio has sent one, and we don't know whether another station can decode it | the words "no radio has tried them" on the warning page | a digipeater or IGate in reach, or a second radio with an APRS decoder | 10 beacons, 30 minutes |
+| 18 | [The packets' tones](#18-the-packets-tones) | Our packets are made by the FM chip's own tone maker. Their deviation has been worked out, not measured | the same | spectrum analyzer, 40 dB attenuator | 3 packets |
 
 Being done on @picocryptfan's radio, so not on this list: power, tuner and SWR on 80, 40, 20 and 17 m, every receive test, and the ways to key over USB.
 
@@ -169,6 +171,24 @@ For anyone whose GPS page says "No GPS data" on test.16 or older, and whose GPS 
 5. Turn the radio off and on. How long until the fix is back?
 
 If your GPS page already shows numbers, your radio has the plain receiver. Steps 2 to 5 help there too, on any version.
+
+### 17. APRS on 2 m or 70 cm
+
+Does anyone decode it?
+
+1. Set your call sign (Settings, Modes, Station call, grid) and let the GPS get a fix. Pick FM, 2.5 kHz, and your area's APRS frequency.
+2. Turn on Settings, Transmit, V/UHF transmit. Listen until the frequency is quiet.
+3. Set APRS BEACON to its shortest interval, let one go out, and turn it off.
+4. Look for your call on an APRS map site, or on the second radio. Write down yes or no, and the decoder's audio level if it gives one.
+5. Do it ten times, a minute or more apart. Write down how many were seen.
+6. Photograph Apps, ABOUT, last row, and send it with the numbers.
+7. If none decode, send a recording of the second radio's sound.
+
+### 18. The packets' tones
+
+1. V/UHF port into the 40 dB attenuator and the analyzer. The V/UHF switch on, 146.520 MHz, FM 2.5 kHz.
+2. Send a beacon, and note the deviation on the analyzer. Row B of `vu-chip-sound.md`, section 6, says what to set and what to expect.
+3. With a probe on, read `pmr171_pktlast` after each packet: `run.py symbol pmr171_pktlast`.
 
 ## Sending results
 

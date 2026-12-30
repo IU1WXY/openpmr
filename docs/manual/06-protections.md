@@ -42,7 +42,7 @@ What to know:
 | TX off: pick a region first | TX range is Regional and Region is not set. |
 | TX off: stray signals, 10/6/2 m | TX on 10 m and 6 m is off until you allow it. On 2 m it is said in the modes that don't transmit there, such as AM. FM with the 2.5 kHz deviation, LSB, USB and CW can be [turned on](05-transmitting.md#2-m-and-70-cm-experimental). See [chapter 5](05-transmitting.md#10-m-and-6-m-off-until-you-allow-them). |
 | TX off: Settings, V/UHF transmit | Transmit on 2 m and 70 cm is an experiment, off until you turn it on at the radio: Settings › Transmit › V/UHF transmit. Read [chapter 5](05-transmitting.md#2-m-and-70-cm-experimental) first. |
-| TX off: mode not on this band, needs mic audio here, narrow FM only here | 2 m transmits FM with the 2.5 kHz deviation, LSB, USB and CW. 70 cm transmits only that FM. Your voice must come from the microphone. |
+| TX off: mode not on this band, needs mic audio here, mic or packet only here, narrow FM only here | 2 m transmits FM with the 2.5 kHz deviation, LSB, USB and CW. 70 cm transmits only that FM. Your voice must come from the microphone. In that FM, APRS and 1200 baud packets go out too. |
 | TX off: too little power here | On 2 m and 70 cm. The radio gives so little power on this frequency that a bad SWR would not show, so it stopped. A radio that gives too much says WATT PROTECTION instead. |
 | TX off: meter not ready, wait | On 2 m and 70 cm. The radio reads its power meter at rest first, about a second after you change to the band. Wait, then press again. If it stays, another transmitter may be near, or the meter may be faulty. |
 | TX off: set off for channel | Turn the channel's TX row on, pick another channel or go to the VFO. |

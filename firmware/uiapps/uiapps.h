@@ -201,7 +201,7 @@ typedef struct {
     uint32_t uid[3];        /* the MCU's 96-bit unique id, word 0 first */
     uint8_t cal;            /* ua_cal */
     uint16_t first_tx;      /* ua_first_tx_stamp's, 0: none recorded */
-    uint8_t vu_last;        /* vu-try: 1: a key-up on 2 m or 70 cm since the start, its page behind the last row */
+    uint8_t vu_last;        /* vu-try: 1, or 2 for a packet (vu-aprs): a key-up on 2 m or 70 cm since the start, its page behind the last row */
 } ua_about_t;
 #define UA_ABOUT_ROWS   12u
 #define UA_ABOUT_SHOWN  8u   /* the rows the body holds below its title */
@@ -226,6 +226,7 @@ typedef struct ua_vul {
     uint16_t supply, supply_lo;     /* 0.01 V, the mean and the lowest; 0 not read */
     int16_t temp_c;         /* the hottest; UA_VUL_NO_TEMP not known */
     uint8_t why;            /* txprotect's reason, 0: no protection ended it */
+    uint8_t packet;         /* vu-aprs: 1: APRS or a packet, by the FM chip's own tones */
 } ua_vul_t;
 #define UA_VUL_NO_TEMP (-32768)
 #define UA_VUL_ROWS 9u
