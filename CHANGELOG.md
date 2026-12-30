@@ -1,6 +1,10 @@
 # Changelog
 
-## 1.0-beta1-test.17 (not released yet)
+## 1.0-beta1-test.17 - 2026-12-31
+
+The sixteenth firmware build for testers, not a release. TX Lock is on in this build when your radio has no TX Lock setting saved yet. Read "Read this before you update" in [the release notes](docs/public/release-notes-test17.md) first: a power step on 80 m can give more watts than before, and from test.14 or older you need test.15 first, or a USB stick. Update the app along with the radio.
+
+Changes since test.16. Where a line does not say it was tried on the radio, no radio test is recorded here.
 
 ### 2 m and 70 cm: an experiment, off as it comes
 
@@ -130,6 +134,11 @@
 - Back from the stock firmware, each tested on a computer only: hold `7` to tune onto the carrier in the passband; "Tone burst length" from 500 to 3000 ms; "GPS to computer" passes the GPS sentences on to the port that last sent CAT commands; your call sign at start-up; a CAT program can open, tune and read the broadcast radio; "First transmission" in About. <!-- TX -->
 - The radio now clicks when you press a key, as the stock firmware does: Settings › Sound › Key beep, off or 1 to 20, 10 as it comes. Before, the setting was there and no key made a sound. You hear a new value as you turn to it. The click comes from the speaker only, follows the volume, and never plays while sending, in the app's sound or over USB. Beep pitch now comes as 1500 Hz, the stock's, where it was 1000 Hz; a pitch your radio has stored stays. On a radio it was right by the radio's own readings; nobody has listened to it yet.
 - A long press now counts after 1 second of holding a key. Before, it took 1.5 seconds. Tested on a computer.
+
+### Settings and docs
+
+- When you go back from a later version, a setting holding a value this version doesn't know runs at its safe default. The stored value stays until you change that setting, so the later version finds it again. Power settings are not kept that way, and a TX lock value it doesn't know counts as on. Tested on a computer. <!-- TX -->
+- Docs: how the stock firmware shows its watts in the 5 W and the 20 W range, what its two BW numbers mean, what sets its power range, how it stores a channel, and its HF drive values. By @IU1WXY (#528, #537, #539, #541, #543).
 
 ## 1.0-beta1-test.16 - 2026-12-26
 
