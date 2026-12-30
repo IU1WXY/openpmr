@@ -1586,7 +1586,7 @@ void oproto_ka_set(struct oproto_ka *k, bool on, uint32_t now_ms) { k->keyed = o
 
 bool oproto_ka_expired(const struct oproto_ka *k, uint32_t now_ms)
 {
-    return k->keyed && (uint32_t)(now_ms - k->last_ms) >= OPROTO_PTT_TIMEOUT_MS;
+    return k->keyed && oproto_elapsed(now_ms, k->last_ms, OPROTO_PTT_TIMEOUT_MS);
 }
 
 size_t oproto_reduce(const uint8_t *in, size_t n_in, uint8_t *out, size_t n_out)

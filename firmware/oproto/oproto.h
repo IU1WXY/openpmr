@@ -630,6 +630,13 @@ void oproto_dec_cut(struct oproto_dec *d);
 bool oproto_dec_busy(const struct oproto_dec *d, uint32_t now_ms);
 
 /* PTT keep-alive, a pure function of the time. */
+/* limit_ms or more lie between the two times. A stamp a little newer than the now beside it is 0 ms old, not 49 days: the
+ * glue reads its now once a pass, and the bytes it then takes carry the USB interrupt's own time. A stamp ahead by the
+ * limit or more is no such thing, and counts as over: a wait that holds a carrier ends. */
+static inline bool oproto_elapsed(uint32_t now_ms, uint32_t since_ms, uint32_t limit_ms)
+{
+    return now_ms - since_ms >= limit_ms && since_ms - now_ms >= limit_ms;
+}
 struct oproto_ka { bool keyed; uint32_t last_ms; };
 void oproto_ka_set(struct oproto_ka *k, bool on, uint32_t now_ms);
 bool oproto_ka_expired(const struct oproto_ka *k, uint32_t now_ms);
