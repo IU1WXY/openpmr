@@ -648,6 +648,13 @@ static _Bool stock_next(tun_t *t)
 
 /* ---- tuner-fit: the readings name the antenna, and the antenna names the set (tunefit.h). This only picks the sets: they are
  * keyed, read, finished and ended as every search's. */
+/* no more sets: the user's readings are used up, or the time left is what reading the best one again takes */
+static _Bool spent(const tun_t *t)
+{
+    const uint32_t end = t->cfg.time_limit_ms, last = end / 4u < TUN_LAST_MS ? end / 4u : TUN_LAST_MS;
+    return t->reads >= t->cfg.step_limit || t->run_ms + last >= end;
+}
+
 static uint16_t aim_x100(const tun_t *t);
 static void open_leave(tun_t *t, uint8_t out);
 static _Bool next_cand(tun_t *t);
@@ -1072,7 +1079,16 @@ static _Bool settled(const tun_t *t)
 
 static void end_or_finish(tun_t *t, const tun_in_t *in, tun_result_t above)
 {
-    if (settled(t) || !(in->staged && !in->low_only && fin_begin(t))) end_search(t, above);
+    if (settled(t)) { end_search(t, above); return; }
+    if (in->staged && !in->low_only && fin_begin(t)) return;
+    if (in->staged && in->low_only && !t->look && t->best_swr <= TUN_FIN_SWR
+        && t->relays != tun_pattern(t->lay, t->best_side, t->l_sort[t->best_li], t->c_sort[t->best_ci])) {
+        t->look = 1; t->look_end = (uint8_t)above; t->oc_ask = 0; t->sk_byp = 0;
+        t->side = t->best_side; t->li = t->best_li; t->ci = t->best_ci;
+        set_cand(t); rekey(t);
+        return;
+    }
+    end_search(t, above);
 }
 
 static void search_from_start(tun_t *t);
@@ -1081,7 +1097,7 @@ static void search_from_start(tun_t *t);
 static _Bool fit_more(tun_t *t)
 {
     if (t->byp_fin && t->byp_swr <= aim_x100(t)) return 0;      /* good without the tuner */
-    if (t->d_rho <= 0.0f || t->reads >= t->cfg.step_limit) return 0;    /* nothing shows there either: the meter can't tell a better one */
+    if (t->d_rho <= 0.0f || spent(t)) return 0;    /* nothing shows there either: the meter can't tell a better one */
     t->fit_sure = 0;
     if (t->fit_fins < TUN_FIT_FINS) return fit_next(t);
     return t->d_swr <= tun_accept_x100(&t->cfg) ? 0 : fit_long(t);
@@ -1117,7 +1133,7 @@ static void fin_dwell(tun_t *t, const tun_in_t *in)
         if (fit_more(t)) { set_cand(t); rekey(t); return; }
         /* another set read before at 1 W is foreseen to be better: its turn */
         if (!(t->byp_fin && t->byp_swr <= aim_x100(t)) && t->d_rho > 0.0f && t->best_rho <= 0.0f && !t->best_fin && t->fit_fins < TUN_FIT_FINS
-            && t->reads < t->cfg.step_limit && fin_begin(t)) return;
+            && !spent(t) && fin_begin(t)) return;
         t->fin = 1;
         fin_take(t);
         end_search(t, TUN_RES_NO_MATCH);
@@ -1125,7 +1141,7 @@ static void fin_dwell(tun_t *t, const tun_in_t *in)
     }
     /* own-tuner: the stock search goes on past a set that is only within the limit; a match tried from the memory is kept there */
     const _Bool good = stock && !t->fin_try ? t->d_swr <= aim || (t->byp_read && t->byp_swr <= aim)
-                     : good_at(t, t->d_swr, t->d_rho, 1) || (t->byp_read && good_at(t, t->byp_swr, t->byp_rho, t->byp_fin)), again = t->reads < t->cfg.step_limit;
+                     : good_at(t, t->d_swr, t->d_rho, 1) || (t->byp_read && good_at(t, t->byp_swr, t->byp_rho, t->byp_fin)), again = !spent(t);
     if (t->fin_try && !good && again) {     /* a miss's stored match: rejected, as in the search's own reading */
         t->fin = t->fin_try = 0; t->n_tie = 0;
         t->try_open = 0; note_bypassed(t);
@@ -1167,7 +1183,7 @@ tun_result_t tun_start(tun_t *t, uint32_t hz)
     if (t->l_out) { t->l_out = 0; sort_l(t); }
     t->l_good = t->n_oc = t->oc_ask = t->oc_asks = t->oc_net = t->oc_line = 0;
     t->was.stored = 0;
-    t->fit_now = fit_can(t); t->fit_sure = t->fit_fins = t->fit_hone = 0;
+    t->fit_now = fit_can(t); t->fit_sure = t->fit_fins = t->fit_hone = t->look = 0;
     tfit_start(&t->fit, hz);
     _Bool near = 0;
     const int p = tun_mem_pick(t, hz, &near);
@@ -1358,13 +1374,20 @@ void tun_tick(tun_t *t, const tun_in_t *in, tun_out_t *out)
                 }
                 break;
             }
+            if (t->look) {        /* the best set again: what it reads now stands for it, and a bad one sends the search on once */
+                if (!t->n_read) { end_abort(t, TUN_RES_NO_READING); break; }
+                t->best_rho = rho; t->best_swr = read ? s : TUN_SWR_INF;
+                if (t->look == 1u && t->best_swr > aim_x100(t) && !spent(t) && t->stage == ST_FIT && open_or_next(t)) t->look = 0;
+                else end_search(t, (tun_result_t)t->look_end);
+                break;
+            }
             if (t->oc_ask) {      /* own-tuner-2: a coil alone; then the search goes on from where it was */
                 const uint8_t one = t->oc_ask;
                 t->oc_ask = 0;
                 if (!t->n_read) end_abort(t, TUN_RES_NO_READING);
                 else {
                     if (read) open_read(t, one, 0, rho, s);
-                    if (t->reads >= t->cfg.step_limit) end_or_finish(t, in, TUN_RES_STEPS);
+                    if (spent(t)) end_or_finish(t, in, t->reads >= t->cfg.step_limit ? TUN_RES_STEPS : TUN_RES_TIME);
                     else if (!open_or_next(t)) end_or_finish(t, in, TUN_RES_NO_MATCH);
                 }
                 break;
@@ -1387,7 +1410,7 @@ void tun_tick(tun_t *t, const tun_in_t *in, tun_out_t *out)
             else if (t->best_swr <= (t->stage == ST_STOCK ? aim_x100(t) : TUN_GOOD_X100))
                 end_or_finish(t, in, TUN_RES_NO_MATCH);   /* the stock's: the first reading within its limit */
             else if (t->n_tie >= TUN_TIES) end_or_finish(t, in, TUN_RES_NO_MATCH);
-            else if (t->reads >= t->cfg.step_limit) end_or_finish(t, in, TUN_RES_STEPS);
+            else if (spent(t)) end_or_finish(t, in, t->reads >= t->cfg.step_limit ? TUN_RES_STEPS : TUN_RES_TIME);
             else if (!open_or_next(t)) end_or_finish(t, in, TUN_RES_NO_MATCH);
         }
         break;
