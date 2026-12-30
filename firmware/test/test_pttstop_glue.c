@@ -5,7 +5,7 @@
 #include <stdio.h>
 void Pmr171WsprTx_Stop(void);
 int wspr_stops;
-static bool wspr;
+static _Bool wspr;
 _Bool Pmr171WsprTx_Sending(void);
 _Bool Pmr171WsprTx_Sending(void) { return wspr; }
 void Pmr171WsprTx_Stop(void) { wspr_stops++; }   /* wspr-send-2: a program's stop ends a beacon */
