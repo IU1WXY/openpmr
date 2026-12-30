@@ -55,3 +55,17 @@ Antenna at SWR 1.1. The time is from key-down to the end of the key-up; in brack
 1. **The panel simulator hasn't passed.** Its build stopped four times on this branch's code; each stop is mended, the last (a helper used before it was declared, in `sim_main.c`) with this report's push. So the ten `vt` scenes have never run, and one may still fail. Run `python -I tools/panelsim/check.py` and read the `vt` and `about` scenes first.
 2. **ARM syntax:** the plain check on 3be282a5f read 80 files and found one error, a missing header in `pmr171_vutry_glue.c`. It is mended in 69bb4ca9f, and that file and `pmr171_uiapps_glue.c` then passed by themselves, plain and `dev`. The whole `armsyn.sh` run, plain and `dev`, `since=562f33bfe`, is still to run on the last commit.
 3. The firmware build, after the radio's rows 13 and 14 have read the two numbers taken on trust.
+
+## 6. Joined for test.17, and Full power (30 Dec 2026, branch `test17`)
+Cut from `vu-17` at da3a093d8. No radio, nothing keyed.
+
+- **Joined:** the batch of 30 Dec in c2499d7f9, APRS and packets in c55865486, the mends of both in 5359cb78a.
+- **The beacon keeps both:** its place comes from the GPS or the grid, and on 2 m and 70 cm it goes out by the chip's tones.
+- **The warning page** has one set of words, five lines: what opens on each band in one line, three on SWR, one on APRS. **The APRS line as it came was too wide for the screen** and seven scenes failed on it; it is shorter since 7ab817fc7. Panel simulator on 414ae7693: 297 of 297 scenes, and I looked at the page and at the last-transmission page.
+- **Code no build compiles:** I looked for conditions on a name nothing defines, in the 289 C files that differ from test.16. None is left in what this release adds. A name that is defined, but in a header the file doesn't include, wouldn't show.
+- **Flash room,** built on c55865486: 71,012 B free in bank 1, 5,476 over the least.
+- **That build failed its layout check, by a false alarm.** The check follows calls by name, and two files had a function called `apply`: the settings pages' own, in the second bank, and the keys', which writes the store. The settings pages' is `set_value` now. In the built image it calls `st_clamp` and the page's setter through a pointer, nothing else. **The pointer is real:** through it the second bank's code does start a store write, in the batch's image too, and the check doesn't follow pointers. Whether that is allowed is for the review.
+- **Tests:** the 54 host tests whose source differs from `master`: 50 passed on c55865486, and `test_aprs_glue` and `test_vutry` after their mend. The other two, `test_vu_open` and `test_vu_ways`, pass at the 13 sums of steps they are built for and as shipped, on 5359cb78a, as does `test_vu_waits`. Web 89, `usbctl` 229 on the refusals. ARM syntax, 191 files, plain and development: 0 errors. New statics: none missing.
+- **Full power: designed, not built.** No code for it is in this branch, so setting 638 is still off or on. What the readings allow, at 12.0 V: 10.4 W on all of 2 m (the stock gives 11.1). On 70 cm 6.9 W at 446 and 6.5 at 449.990, the stock's own level; from 435 to 446 MHz only 3.5 to 4.8 W, as nothing higher was read there.
+
+**Next:** the build of the last commit, then Full power by its brief, then a transmit review.
