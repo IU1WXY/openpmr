@@ -27,6 +27,7 @@ What to know:
 - Long transmissions heat the PA. How warm it gets in several minutes at high power has not been measured, so start low and watch the temperature. The long-sending figures are placeholders until then. <!-- TX -->
 - No power out has no setting. It watches only where the built-in power table says the carrier should be 3 W or more, on HF, from about 11.5 V. Under 3 W, on a band where you filled in your own power table, and in SSB, AM and digital modes, there is no such guard. <!-- TX -->
 - The watt limit uses the larger of the shown watts and the stock's own reading, so it still works if your power meter scale is off. The scale never changes the SWR trip. The watts come from a curve measured on one PMR-171. <!-- TX -->
+- On 2 m and 70 cm, two readings in a row over 9 W end the transmission at once, about half a second after you key at the latest. Between 6 and 9 W it takes about a second. That is worked out on a computer, not measured. The SWR there isn't proven yet, so the screen puts a "~" in front of the watts and the SWR: take them as a guide ([before you try it](05-transmitting.md#2-m-and-70-cm-experimental)). <!-- TX -->
 - The SWR trip has been seen to act on 60 m at an SWR of 4, and on 40 and 20 m at an SWR over 3. The watt protection was seen at a 21 W limit on 40 and 12 m. The rest are built and tested on a computer. <!-- TX -->
 - There is no supply-current stop, and none is planned: the radio can't read the current. <!-- TX -->
 
@@ -39,9 +40,10 @@ What to know:
 | TX lock is on | Turn TX lock off (Settings › Transmit, or hold PA). |
 | TX off: outside the filters, outside your TX range, outside wide open | The frequency is outside what your TX range covers ([chapter 5](05-transmitting.md#tx-range-and-region)). |
 | TX off: pick a region first | TX range is Regional and Region is not set. |
-| TX off: stray signals, 10/6/2 m | TX on 10 m and 6 m is off until you allow it, and 2 m doesn't transmit yet. See [chapter 5](05-transmitting.md#10-m-and-6-m-off-until-you-allow-them). |
-| TX off: FM only on this band, 70 cm needs mic audio, 70 cm: narrow FM only | 70 cm doesn't transmit yet. When it does, it will be FM only, from the microphone, with the 2.5 kHz deviation. No setting turns 2 m or 70 cm on yet. |
-| TX off: meter not ready, wait | For the day 2 m or 70 cm transmits. The radio reads its power meter at rest first, about a second after you change to the band. Wait, then press again. If it stays, another transmitter may be near, or the meter may be faulty. |
+| TX off: stray signals, 10/6/2 m | TX on 10 m and 6 m is off until you allow it. On 2 m it is said in every mode but FM with the 2.5 kHz deviation: only that one can be [turned on](05-transmitting.md#2-m-and-70-cm-experimental). See [chapter 5](05-transmitting.md#10-m-and-6-m-off-until-you-allow-them). |
+| TX off: Settings, V/UHF transmit | FM on 2 m and 70 cm is an experiment, off until you turn it on at the radio: Settings › Transmit › V/UHF transmit. Read [chapter 5](05-transmitting.md#2-m-and-70-cm-experimental) first. |
+| TX off: FM only on this band, needs mic audio here, narrow FM only here | 2 m and 70 cm transmit only FM, from the microphone, with the 2.5 kHz deviation. |
+| TX off: meter not ready, wait | On 2 m and 70 cm. The radio reads its power meter at rest first, about a second after you change to the band. Wait, then press again. If it stays, another transmitter may be near, or the meter may be faulty. |
 | TX off: set off for channel | Turn the channel's TX row on, pick another channel or go to the VFO. |
 | TX off: turn split off to sweep | The SWR sweep doesn't run with split on. |
 | TX off: unknown TX range, unknown region, this mode can't send, NO TX: SETTING | A setting holds a value the radio doesn't know. Set it again. |

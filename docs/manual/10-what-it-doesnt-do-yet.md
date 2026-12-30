@@ -4,9 +4,7 @@ What works only in part, what hasn't been seen on a radio, and what isn't built.
 
 ## 2 m and 70 cm
 
-2 m and 70 cm are receive only. Transmit there isn't in yet. <!-- TX -->
-
-<!-- V/UHF TX: fill in -->
+They receive. Transmit is an experiment you turn on yourself: FM from the microphone only, about 3 to 5 W, with SWR protection that isn't proven there. SSB, CW, AM and digital modes don't transmit on these bands. [Chapter 5](05-transmitting.md#2-m-and-70-cm-experimental) has how to try it. <!-- TX -->
 
 ## Works in part
 
@@ -32,7 +30,7 @@ Built and tested on a computer, so treat the first use as a test: the scope and 
 
 | Feature | Note |
 |---|---|
-| VHF and UHF transmit | See above. <!-- TX --> |
+| VHF and UHF transmit | FM voice only, as an experiment: see above. <!-- TX --> |
 | FX.25 and IL2P on packet | The code is written, and the radio doesn't use it yet. <!-- TX --> |
 | Custom TX regions | Regions today are IARU 1, 2 and 3, Canada and the United States. <!-- TX --> |
 | Transmitting while hopping | Refused. <!-- TX --> |

@@ -2,7 +2,7 @@
 
 Only your own settings restrict where the radio transmits: TX lock and the TX range. The protections in [chapter 6](06-protections.md) are always on. <!-- TX -->
 
-The radio transmits on HF, and on 6 m once you allow it. It doesn't transmit on 2 m or 70 cm yet. FM and CW have been keyed on every HF ham band from 160 m to 10 m on a radio. Much of the rest is tested on a computer only, so treat your first key-up on a new mode or band as the test. <!-- TX -->
+The radio transmits on HF, and on 6 m once you allow it. FM on 2 m and 70 cm is an [experiment](#2-m-and-70-cm-experimental), off until you turn it on. FM and CW have been keyed on every HF ham band from 160 m to 10 m on a radio. Much of the rest is tested on a computer only, so treat your first key-up on a new mode or band as the test. <!-- TX -->
 
 ## Your first key-up
 
@@ -51,11 +51,30 @@ What has been measured, on one radio into a dummy load: <!-- TX -->
 
 If you use these bands on the air, know that this is what may be going out. The figures are in [known issues](../known-issues.md) and [issue #411](https://github.com/picocryptfan/openpmr/issues/411). <!-- TX -->
 
-### 2 m and 70 cm
+### 2 m and 70 cm: experimental
 
-2 m and 70 cm are receive only for now. A PTT on 2 m says "TX off: stray signals, 10/6/2 m", and no setting opens that band. On 70 cm the text says what stands in the way: "FM only on this band", "70 cm needs mic audio", "70 cm: narrow FM only" or "V/UHF drive not known". <!-- TX -->
+FM voice on 2 m and 70 cm is there to try, and it is off until you turn it on. No radio running OpenPMR has a record of a contact there yet. <!-- TX -->
 
-<!-- V/UHF TX: fill in -->
+What works once it's on: FM from the microphone with the 2.5 kHz deviation, 144 to 148 MHz and 435 to 450 MHz, inside your TX range. If you have set a sub-tone (CTCSS), it goes out under your voice. The power is fixed, about 3 to 5 W: your power setting changes nothing there. <!-- TX -->
+
+What doesn't: SSB, CW, AM, digital modes, FM with the 5 kHz deviation, sound from a program or the app, the 1750 Hz tone burst, and 430 to 435 MHz. Each is refused, and the screen says why. <!-- TX -->
+
+**Read this before you turn it on.** <!-- TX -->
+
+- SWR protection isn't proven on these bands. The radio does watch the SWR and stops when it reads high, but nobody has checked that reading against an outside meter yet. The stock firmware has no SWR protection there at all. <!-- TX -->
+- Use an antenna with an SWR under 1.5 on the frequency you try, or a dummy load made for it. <!-- TX -->
+- Your radio may give more power than the few that were measured. If it does, it stops at about 9 W within half a second, and between 6 and 9 W within about a second. Those times are worked out on a computer, not measured. <!-- TX -->
+
+To turn it on, open Settings › Transmit › V/UHF transmit at the radio and pick "experimental". A page asks if you are sure. Wait a second, then press ▶ on the radio itself. Any other key means no, the knob does nothing, and after 30 seconds the page goes away. It stays on when you switch the radio off and on again. Turning it off takes one press, and the app and other programs can turn it off too, never on. A backup or a reset doesn't turn it on. <!-- TX -->
+
+To try it: <!-- TX -->
+
+1. Key for 3 seconds and let go. Say your call sign. <!-- TX -->
+2. Look at the main screen while you key. A "~" in front of the watts and the SWR, as in "~4.8 W SWR ~1.3", means they are a guide, not a measurement. <!-- TX -->
+3. Feel the back of the radio. If it gets hot, stop. If a message ends the transmission, read it before you key again. <!-- TX -->
+4. Then try a little longer each time, and let it cool in between. <!-- TX -->
+
+What to send us: open Apps › ABOUT, turn to the last row, "Last V/UHF transmission", and press the knob. Photograph that page. It shows the frequency, the time on the air, the power, the SWR, the supply, the heat and what ended it. Tell us the antenna or dummy load you used, and what an outside meter said if you have one. The page is gone when the radio is switched off, so take the photo first. Post it in an [issue](https://github.com/picocryptfan/openpmr/issues). <!-- TX -->
 
 ## Power
 
@@ -189,7 +208,7 @@ The stock manual's figures for mic gain and compression are on a different scale
 
 ## Working an FM repeater
 
-A repeater listens on one frequency and sends on another, and often wants a sub-tone. You receive on its output and transmit on its input. OpenPMR transmits FM on 10 m and 6 m once you allow it ([above](#10-m-and-6-m-off-until-you-allow-them)), and not yet on 2 m or 70 cm, so there you can set a repeater up and listen. No repeater has been worked with OpenPMR in any record we have. <!-- TX -->
+A repeater listens on one frequency and sends on another, and often wants a sub-tone. You receive on its output and transmit on its input. OpenPMR transmits FM on 10 m and 6 m once you allow it ([above](#10-m-and-6-m-off-until-you-allow-them)), and on 2 m and 70 cm as an [experiment](#2-m-and-70-cm-experimental) you turn on yourself. Your sub-tone (CTCSS) goes out there too, but not the 1750 Hz tone burst. No repeater has been worked with OpenPMR in any record we have. <!-- TX -->
 
 Take a repeater with output 29.660 MHz, input 29.560 MHz (100 kHz down) and an 88.5 Hz tone.
 
