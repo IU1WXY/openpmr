@@ -6,8 +6,7 @@
 - **The setting,** id 638, "V/UHF transmit" in Settings › Transmit: off or experimental, off as it comes, kept over a restart.
 - **It goes on only at the radio.** Picking "experimental" opens a page that asks. The yes is ▶ on the radio's own keys, begun a second or more after the page came up. The knob does nothing, any other key is a no, and so are 30 seconds. A link, CAT, a backup, a file or a USB keyboard can turn it off, never on (c4a9792d5).
 - **One writer:** `pmr171_vutry_glue.c` alone writes the word in force, `vu_try_on`, and only in receive. Turned off while keyed on either band, it ends the key-up first.
-- **What it opens:** narrow FM from the microphone, 144 to 148 and 435 to 450 MHz. CTCSS goes out under the voice when it is set; the manual says so. Everything else is refused with its reason, and 87 names the setting's place.
-- **2 m has one level and no power control:** the one row 48 read, 3.28 W at 146.520 MHz and 12.0 V.
+- **What it opens:** narrow FM from the microphone, 144 to 148 and 435 to 450 MHz. CTCSS goes out under the voice when it is set; the manual says so. Everything else is refused with its reason, and 87 names the setting's place. **2 m has one level and no power control:** the one row 48 read, 3.28 W at 146.520 MHz and 12.0 V.
 - **A faster stop:** two readings in a row over 9 W end the key-up (397bd8cf4). In the first 320 ms a reading counts as half, since the meter reads high just after key-down.
 - **"~" in front of the live watts and SWR** on these bands, and About's last row, "Last V/UHF transmission": one page to photograph (e7b356b15). It is kept in memory only, so switching the radio off clears it.
 - **Words:** manual 03, 04, 05, 06, 10 and 12, known issues and the CHANGELOG, in a place of their own under test.17 (3f1fc578c). The README has no table row on these bands, so it is unchanged.
@@ -47,9 +46,7 @@ Antenna at SWR 1.1. The time is from key-down to the end of the key-up; in brack
 (1) `pmr171_vutry_glue.c`, whole, and `Pmr171TxSwitch_VuOut`. (2) `row_set`, `page_set` and `vt_*` in `pmr171_uiapps_glue.c`. (3) `TXPR_VU_HOT_*` in `txprotect.c`: is 9 W, twice in a row, right with reflected on trust? (4) `Pmr171TxSwitch_DriveOps`: 2 m's lower bias. `VU2M_CHIP_PA36` is the one word let through the BK4819 driver that isn't the stock's.
 
 ## 6. Joined for test.17, and Full power (30 Dec 2026, branch `test17`)
-Cut from `vu-17` at da3a093d8. No radio, nothing keyed.
-
-- **Joined:** the batch of 30 Dec in c2499d7f9, APRS and packets in c55865486, the mends of both in 5359cb78a.
+- **Joined,** cut from `vu-17` at da3a093d8 (no radio, nothing keyed): the batch of 30 Dec in c2499d7f9, APRS and packets in c55865486, the mends of both in 5359cb78a.
 - **The beacon keeps both:** its place comes from the GPS or the grid, and on 2 m and 70 cm it goes out by the chip's tones.
 - **The warning page** has one set of words, five lines: what opens on each band in one line, three on SWR, one on APRS. **The APRS line as it came was too wide for the screen** and seven scenes failed on it; it is shorter since 7ab817fc7. Panel simulator on 414ae7693: 297 of 297 scenes, and I looked at the page and at the last-transmission page.
 - **Code no build compiles:** I looked for conditions on a name nothing defines, in the 289 C files that differ from test.16. None is left in what this release adds. A name that is defined, but in a header the file doesn't include, wouldn't show.
@@ -76,6 +73,8 @@ Nothing keyed, no radio. Narrow FM from the microphone alone, by the BK4819's ow
 - **Model, 12.0 to 14.8 V:** a good radio goes through at every frequency read, with forward reading up to 1.98 times high at first. 5 % over a stop ends within 450 ms.
 - **Not known:** the V/UHF final's heating rate, and where the sensor sits beside it. The first long key-up at full is a bench row: a load, the PA's heat every 5 s, up to 150 s.
 - **The transmit review's mends** (it read 16ec224d4, before Full power): 2 m's sideband and CW went out with four times the driver bias their rows were read with, a quarter since 8ef90a9af; the packet timer's interrupt could come back for ever, e7819b8b9; with the setting off, a keyed move to 2 m snapped the dial back, 1ec07fdd2. Each had a test that failed first.
-- **Tests:** TESTLINE
+- **Tests,** on 5180feee2 and, for the V/UHF group and the two tests changed after it, on 7de3e836d: 53 host tests whose source differs from `master`, each by itself; the groups `run-vuopen` (`test_vu_waits` in it), `run-vutry`, `run-bktone`, `run-vumodes`, `run-vu70`, `run-vu2m`; the web's settings tests, 23; the panel simulator, 299 of 299 scenes. All pass. ARM syntax: 0 errors, plain and development. New statics: none missing. The full host suite wasn't run.
+- **Broken copies:** 32, one guard of Full power undone in each. 31 were caught; the last (the user's limit between 6 W and the stop) has a check of its own since 7de3e836d, and is caught. `test_vu_waits` failed on 5180feee2 by a mistake in the new test: it took half of forward's number where a made-up row had another for reflected.
+- **Flash room,** built on 20d6a63fc: 69,140 B free in bank 1, 1,872 less than on c55865486.
 
 **For the reviewer, first:** `vu_full_at`, `vu_full_down` and `Pmr171TxCarrier_Reading` in `pmr171_txcarrier_glue.c`; then `txpr_watt_limit_full` and the fast stop in `txprotect.c`; then the gate in `row_set` and `vt_answer` in `pmr171_uiapps_glue.c`. **Next:** a transmit review of this section's code, then `tests-needed.md` test 1.
