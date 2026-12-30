@@ -83,7 +83,7 @@ Most rows here are amber. VOX, the TX compressor and the TX bass, treble and EQ 
 | Watt protection | 1-50 W, one limit for every band, always on; VHF and UHF stop at 6 W at most | 20 W |
 | PA temp limit | 40-70 °C | 70 |
 | PA throttle from | 40-65 °C, off | 50 |
-| V/UHF transmit ([experimental: read this first](05-transmitting.md#2-m-and-70-cm-experimental)) | off, experimental | off |
+| V/UHF transmit ([experimental: read this first](05-transmitting.md#2-m-and-70-cm-experimental)) | off, experimental, full power | off |
 | Power meter scale | 50-5000 % | 100 |
 | 10 m and 6 m TX ([what it's for](05-transmitting.md#tx-range-and-region)) | off, on | off |
 | SWR trip | 2-10, never off | 3 |

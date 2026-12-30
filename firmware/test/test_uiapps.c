@@ -619,7 +619,7 @@ static void test_about(void)
     {   /* vu-try: the last V/UHF transmission, a line a figure, each within its place */
         ua_about_row_t v[UA_VUL_ROWS];
         const ua_vul_t a = { 146520000u, 3240u, 231u, 64u, 3.28f, 1.24f, 1213u, 1186u, 31, 0, 0, 1, 3.36f };
-        static const char *const want[UA_VUL_ROWS] = { "146.520 MHz, full", "3.2 s", "3.3 W, at most 3.4 W", "about 1.2", "231 out, 64 back", "12.1 V, lowest 11.8 V", "31 C at most", "the key, let go", "test.17" };
+        static const char *const want[UA_VUL_ROWS] = { "146.520 MHz, full", "3.2 s", "3.3 W, most 3.4 W", "about 1.2", "231 out, 64 back", "12.1 V, lowest 11.8 V", "31 C at most", "the key, let go", "test.17" };
         CHECK(ua_vul_rows(&a, "test.17", v) == UA_VUL_ROWS, "last V/UHF: rows");
         for (unsigned i = 0; i < UA_VUL_ROWS; i++) CHECK(v[i].label[0] && !strcmp(v[i].value, want[i]), "last V/UHF, %s: '%s'", v[i].label, v[i].value);
         const ua_vul_t none = { 446000000u, 90u, 0, 0, NAN, NAN, 0, 0, UA_VUL_NO_TEMP, TXPR_WATT_HIGH, 1, 0, NAN };
@@ -631,7 +631,7 @@ static void test_about(void)
             (void)ua_vul_rows(&x, "0123456789012345678901234567890123456789", v);
             for (unsigned i = 0; i < UA_VUL_ROWS; i++) CHECK(v[i].value[0] && strlen(v[i].value) < UA_ABOUT_VALUE, "reason %u, row %u", w, i);
             CHECK(!strcmp(v[3].value, "10 or more"), "SWR 10: '%s'", v[3].value);
-            CHECK(!strcmp(v[0].value, w % 5u == 1u ? "449.999 MHz, full" : w % 5u == 2u ? "449.999 MHz, full, then less" : "449.999 MHz"), "the choice: '%s'", v[0].value);
+            CHECK(!strcmp(v[0].value, w % 5u == 1u ? "449.999 MHz, full" : w % 5u == 2u ? "449.999 MHz, began full" : "449.999 MHz"), "the choice: '%s'", v[0].value);
         }
     }
     in.first_tx = ua_first_tx_stamp(2026, 12, 30); ua_about_rows(&in, r);

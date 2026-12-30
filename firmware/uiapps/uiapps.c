@@ -983,13 +983,13 @@ unsigned ua_vul_rows(const ua_vul_t *v, const char *release, ua_about_row_t *o)
         [TXPR_LOW_VOLTAGE] = "supply too low", [TXPR_HIGH_VOLTAGE] = "supply too high", [TXPR_NO_TEMP] = "PA heat not read", [TXPR_NO_SWR] = "SWR not read",
         [TXPR_WATT_HIGH] = "too much power", [TXPR_NO_POWER] = "no power read", [TXPR_VU_LOW] = "too little power" };
     char t[UA_ABOUT_VALUE];
-    static const char *const how[3] = { "", ", full", ", full, then less" };
+    static const char *const how[3] = { "", ", full", ", began full" };
     snprintf(t, sizeof t, "%lu.%03lu MHz%s", (unsigned long)(v->hz / 1000000u), (unsigned long)(v->hz / 1000u % 1000u), how[v->full < 3u ? v->full : 0u]);
     about_put(&o[0], "Frequency", t);
     snprintf(t, sizeof t, "%lu.%lu s%s", (unsigned long)(v->ms / 1000u), (unsigned long)(v->ms / 100u % 10u), v->packet ? ", a packet" : "");
     about_put(&o[1], "Time on the air", t);
     if (v->w >= 0.0f) snprintf(t, sizeof t, "about %.1f W", v->w < 99.0f ? (double)v->w : 99.0);
-    if (v->w >= 0.0f && v->most >= 0.0f) snprintf(t, sizeof t, "%.1f W, at most %.1f W", v->w < 99.0f ? (double)v->w : 99.0, v->most < 99.0f ? (double)v->most : 99.0);
+    if (v->w >= 0.0f && v->most >= 0.0f) snprintf(t, sizeof t, "%.1f W, most %.1f W", v->w < 99.0f ? (double)v->w : 99.0, v->most < 99.0f ? (double)v->most : 99.0);
     about_put(&o[2], "Power (a guide)", v->w >= 0.0f ? t : "not read");
     if (v->swr >= 1.0f && v->swr < 9.95f) snprintf(t, sizeof t, "about %.1f", (double)v->swr);
     else snprintf(t, sizeof t, "%s", v->swr >= 1.0f ? "10 or more" : "not read");

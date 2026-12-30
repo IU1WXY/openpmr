@@ -969,6 +969,15 @@ static void t_full(void)
         CHECK(Pmr171TxCarrier_VuFull() == 2 && pa_writes(&w) == 0u && !Pmr171TxCarrier_VuLow(), "%u Hz, case %u: it never goes back up, and On goes on", (unsigned)hz, c);
         unkey();
     }
+    /* the long-sending hold and the last step of the heat's (step 10, 2.5 W) are under what On gives on 2 m and near 446.000: down, then the key-up ends there */
+    for (unsigned a = 0; a < 2u; a++) {
+        CHECK(Pmr171TxCarrier_Key(a ? 446000000u : 146520000u) == 0 && Pmr171TxCarrier_VuFull() == 1, "keyed at full");
+        held_level = PMR171_POWER_STEPS - 10u;
+        for (unsigned i = 0; i < 20u; i++) { tick_ms += 50u; Pmr171TxCarrier_Reading(3.3f, 0.0f); }
+        CHECK(Pmr171TxCarrier_VuFull() == 2 && Pmr171TxCarrier_VuLow(), "%s, held to 2.5 W: ends %d", a ? "446.000" : "146.520", Pmr171TxCarrier_VuLow());
+        held_level = 0;
+        unkey();
+    }
     /* a keyed move: near and at the same level it stays; far, or to another level, down before the carrier moves; a write that fails: refused */
     static const struct { uint32_t from, to; int stays; } mv[] = { { 146520000u, 146900000u, 1 }, { 146520000u, 147100000u, 0 }, { 439900000u, 440100000u, 1 }, { 441900000u, 442100000u, 0 }, { 442100000u, 441900000u, 0 },
                                                                  { 445900000u, 446100000u, 0 }, { 446100000u, 445900000u, 0 }, { 446000000u, 446400000u, 1 }, { 446000000u, 447000000u, 0 }, { 449000000u, 443000000u, 0 } };

@@ -74,6 +74,24 @@ What doesn't: SSB and CW on 70 cm, AM, digital modes, FM with the 5 kHz deviatio
 
 To turn it on, open Settings › Transmit › V/UHF transmit at the radio and pick "experimental". A page asks if you are sure. Wait a second, then press ▶ on the radio itself. Any other key means no, the knob does nothing, and after 30 seconds the page goes away. It stays on when you switch the radio off and on again. Turning it off takes one press, and the app and other programs can turn it off too, never on. A backup or a reset doesn't turn it on. <!-- TX -->
 
+**Full power** is the third choice in the same setting, for FM from the microphone alone. Your power setting changes nothing there either. SSB, CW and packets go out as before. <!-- TX -->
+
+| Where | About, at 12 V | Ends the transmission over |
+|---|---|---|
+| 144 to 148 MHz | 10 W | 20 W |
+| 435 to 442 MHz | 3 to 5 W, the same as "experimental" | 11 W |
+| 442 to 446 MHz | 4 to 5 W | 11 W |
+| 446 to 450 MHz | 6.5 to 7 W | 11 W <!-- TX --> |
+
+These are the highest levels we have measured, all on one radio. Between 435 and 446 MHz the stock firmware sends more. <!-- TX -->
+
+- It has a page of its own that asks, at the radio, and the yes works as before. Use a dummy load made for the power, or an antenna you know is good on that band. <!-- TX -->
+- The watts on the screen are worked out from one radio. Compare them with your own meter. <!-- TX -->
+- A bad antenna may not show. If the radio's reading is as low as we fear it could be, a true SWR of 5 reads about 2.8, under a trip set at 3. <!-- TX -->
+- It starts only with the PA at 45 °C or cooler, and with Watt protection set to at least the watts in the table. At 50 °C it goes down to "experimental" power and stays there until you key again. Near 435 MHz it ends instead. Two and a half minutes of sending within 5 end it on 2 m, and may on 70 cm. "Experimental" has the same limits. <!-- TX -->
+- Nobody has measured how fast the radio heats up at this power. Keep the first ones short. <!-- TX -->
+- After you switch the radio off and on it is back at "experimental". The app and other programs can turn it down, never up. <!-- TX -->
+
 To try it: <!-- TX -->
 
 1. Key for 3 seconds and let go. Say your call sign. <!-- TX -->
@@ -81,7 +99,7 @@ To try it: <!-- TX -->
 3. Feel the back of the radio. If it gets hot, stop. If a message ends the transmission, read it before you key again. <!-- TX -->
 4. Then try a little longer each time, and let it cool in between. <!-- TX -->
 
-What to send us: open Apps › ABOUT, turn to the last row, "Last V/UHF transmission", and press the knob. Photograph that page. It shows the frequency, the time on the air (with "a packet" after an APRS packet), the power, the SWR, the supply, the heat and what ended it. Tell us the antenna or dummy load you used, and what an outside meter said if you have one. The page is gone when the radio is switched off, so take the photo first. Post it in an [issue](https://github.com/picocryptfan/openpmr/issues). <!-- TX -->
+What to send us: open Apps › ABOUT, turn to the last row, "Last V/UHF transmission", and press the knob. Photograph that page. It shows the frequency (with "full" after full power, or "began full" if it went down on the way), the time on the air (with "a packet" after an APRS packet), the power and the most it read, the SWR, the supply, the heat and what ended it. Tell us the antenna or dummy load you used, and what an outside meter said if you have one. The page is gone when the radio is switched off, so take the photo first. Post it in an [issue](https://github.com/picocryptfan/openpmr/issues). <!-- TX -->
 
 ## Power
 

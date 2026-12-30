@@ -354,6 +354,12 @@ static void t_full(void)
         CHECK(u.why == (unsigned)TXPR_TOT && u.ms <= 40100u, "%u Hz: the TX timer: %u after %u ms", (unsigned)hz[i], u.why, u.ms);
         peak = 1.0f;
     }
+    /* and just over it, it goes on: the limit takes the watts the meter shows, as under the 6 W cap (own_w) */
+    for (unsigned i = 0; i < sizeof hz / sizeof hz[0]; i++) if (may(hz[i], S_FM)) {
+        const float w0 = hz[i] < 300000000u ? 10.44f : chip_w(hz[i], txc_vu_full(txc_vu_row(6u, 2u, hz[i], 1), hz[i])->level);
+        const run_t j = key_up(hz[i], S_FM, 1u, 1.0f, 1.1f, 3u, (uint8_t)(w0 + 1.0f), 60u, 8000u);
+        CHECK(j.why == 0u, "%u Hz, %.2f W, a limit of %u W: %u after %u ms", (unsigned)hz[i], (double)w0, (unsigned)(w0 + 1.0f), j.why, j.ms);
+    }
     /* the user's own Watt protection under what goes out (set lower since) still ends it, by its time */
     if (may(146520000u, S_FM)) { const run_t l = key_up(146520000u, S_FM, 1u, 1.0f, 1.1f, 3u, 8u, 60u, 8000u); CHECK(l.why == (unsigned)TXPR_WATT_HIGH && l.ms <= 2000u, "a limit of 8 W: %u after %u ms", l.why, l.ms); }
     for (unsigned i = 0; i < sizeof hz / sizeof hz[0]; i++) for (unsigned v = 0; v < 2u && may(hz[i], S_FM); v++) {

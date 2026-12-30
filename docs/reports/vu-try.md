@@ -66,6 +66,28 @@ Cut from `vu-17` at da3a093d8. No radio, nothing keyed.
 - **Flash room,** built on c55865486: 71,012 B free in bank 1, 5,476 over the least.
 - **That build failed its layout check, by a false alarm.** The check follows calls by name, and two files had a function called `apply`: the settings pages' own, in the second bank, and the keys', which writes the store. The settings pages' is `set_value` now. In the built image it calls `st_clamp` and the page's setter through a pointer, nothing else. **The pointer is real:** through it the second bank's code does start a store write, in the batch's image too, and the check doesn't follow pointers. Whether that is allowed is for the review.
 - **Tests:** the 54 host tests whose source differs from `master`: 50 passed on c55865486, and `test_aprs_glue` and `test_vutry` after their mend. The other two, `test_vu_open` and `test_vu_ways`, pass at the 13 sums of steps they are built for and as shipped, on 5359cb78a, as does `test_vu_waits`. Web 89, `usbctl` 229 on the refusals. ARM syntax, 191 files, plain and development: 0 errors. New statics: none missing.
-- **Full power: designed, not built.** No code for it is in this branch, so setting 638 is still off or on. What the readings allow, at 12.0 V: 10.4 W on all of 2 m (the stock gives 11.1). On 70 cm 6.9 W at 446 and 6.5 at 449.990, the stock's own level; from 435 to 446 MHz only 3.5 to 4.8 W, as nothing higher was read there.
+- **Full power:** built, section 7.
 
-**Next:** the build of the last commit, then Full power by its brief, then a transmit review.
+## 7. Full power (30 Dec 2026, branch `test17`)
+Nothing keyed, no radio. Narrow FM from the microphone alone, by the BK4819's own FM.
+
+| Dial | Level (0x36) | Watts read at 12.0 V | Stop | Under the stock |
+|---|---|---|---|---|
+| 144 to 148 MHz | 0xFF90, the driver's bias as at On | 10.44 (rows 2, 4) | 20 W | 0.3 dB |
+| 435 to 442 | 0, as On | 4.76 at 435, 3.50 at 440 (row 42) | 11 W | 1.5 to 2.8 dB |
+| 442 to 446 | 1 | 4.70 at 442 (row 46) | 11 W | about 1.5 dB |
+| 446 to 450 | 3, never over the unit's own | 6.86 at 446, 6.53 at 449.990 (rows 3, 45) | 11 W | level |
+
+- **Starts at full only** with the setting at 2, an ITU region, no heat or long-sending hold, Watt protection at or over the table's watts, and the PA's heat known and at 45 °C or under. Else it goes out at On.
+- **Goes down to On,** for the rest of the key-up: any hold, 50 °C, the setting turned down, Watt protection set under the watts, or a keyed move over 500 kHz or to another level. The word goes out before the carrier moves; if that write fails the key-up stays at full with its stop, and a move is refused. The stop stays 310 ms after the step down, while old watts still come in.
+- **Ends it:** two results over the stop (the first 320 ms halved), Watt protection's time, the SWR trip, 8 results under the least watts, 70 °C, supply, TX timer, TX lock, the setting turned off. No time limit of its own.
+- **A hold can end it, as it does at On today.** After 150 s keyed in 300 s the hold is step 10, 2.5 W. On's least is 3.3 W on 2 m, 3.5 at 440, 3.9 at 446, so the key-up goes down and then ends. The PA's heat, with PA throttle from at 50: step 20 (4.2 W) at 50 °C ends it near 435 MHz (4.8 W), step 15 (3.3 W) at 55 °C near 440 and 446, step 10 at 60 °C on 2 m. From the code, not timed on a radio.
+- **Who may set it:** `Pmr171VuTry_Set(2)`, only from the second question's yes on the radio's own key. A link's, CAT's, a backup's or a reset's 2 is refused with "Turn it on at the radio". The store holds 1. A backup made at full holds 2, and restoring it is refused where the radio is at off or on.
+- **SWR trip at 3, at 10.4 and 6.9 W (model):** with reflected as trusted, a true SWR of 5 ends after 450 ms and 10 after 200. With half its counts, 3, 5 and 10 read 2.09, 2.78 and 3.75, and only 10 ends, after 850 ms.
+- **Model, 12.0 to 14.8 V:** a good radio goes through at every frequency read, with forward reading up to 1.98 times high at first. 5 % over a stop ends within 450 ms.
+- **Not known:** the V/UHF final's heating rate, and where the sensor sits beside it. The first long key-up at full is a bench row: a load, the PA's heat every 5 s, up to 150 s.
+- **Tests:** TESTLINE
+
+**For the reviewer, first:** `vu_full_at`, `vu_full_down` and `Pmr171TxCarrier_Reading` in `pmr171_txcarrier_glue.c`; then `txpr_watt_limit_full` and the fast stop in `txprotect.c`; then the gate in `row_set` and `vt_answer` in `pmr171_uiapps_glue.c`.
+
+**Next:** the transmit review, then `tests-needed.md` test 1.
