@@ -234,6 +234,8 @@ int Pmr171EepromCal_BkCal(int32_t *c);  /* 0: the BK4819 calibration (id 546, 0.
 int Pmr171EepromCal_FmPaLevel(uint8_t band); /* txc-fm-digi: the band's FM PA level 0-7 (ids 521-523, 532-544), -1 not held */
 int Pmr171EepromCal_IqTrim(void);       /* the unit's transmit I/Q trim (id 583), -127 to 128; 0 none, or not loaded */
 extern volatile uint8_t pmr171_iq_trim_on; /* 1: a trim is in use, never which */
+float Pmr171EepromCal_VuOwn(int seventy);   /* vu-factor: this radio's V/UHF drive over the bench radio's (ids 486 and 487), 0 not loaded */
+uint8_t Pmr171EepromCal_VuStd(void);        /* bit 0 2 m, bit 1 70 cm: no usable value stored, a standard one in its place */
 int Pmr171EepromCal_TxIf(uint32_t *hz); /* 0: the TX IF (ids 74, 73, Hz) loaded, 45-200 MHz (txif-import) */
 
 #endif

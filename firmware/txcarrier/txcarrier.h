@@ -228,6 +228,8 @@ float   txc_vuf_top(const txc_vu_t *b, uint32_t hz);    /* the most factor at hz
 float   txc_vuf_held_top(const txc_vu_t *b, uint32_t hz);
 float   txc_vuf_blind(const txc_vu_t *b);
 float   txc_vuf_out(float f, float amp);             /* the factor for a sound whose peak is amp */
+/* vu-factor: the rule counts in the bench radio's factor; out as it leaves for this one: times own (Pmr171EepromCal_VuOwn), TXC_VUF_MOST at most */
+float   txc_vuf_own(float out, float own);
 typedef struct {
     const txc_vu_t *b;
     float   f, aim_w, top;

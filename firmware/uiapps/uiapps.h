@@ -192,6 +192,9 @@ size_t ua_bar(const ua_state_t *s, const ua_pair_t **out);
 /* About: what the glue reads (the build, the board found, the MCU's id, the calibration), and the rows it shows.
  * The calibration's state, as the glue's Pmr171About_Cal reads it from the import (firmware/eepromcal). */
 enum ua_cal { UA_CAL_NOT_RUN = 0, UA_CAL_IMPORTED, UA_CAL_KEPT, UA_CAL_NO_STORE, UA_CAL_STORE_FAILED, UA_CAL_CHECK_FAILED };
+/* vu-factor: added to UA_CAL_IMPORTED and UA_CAL_KEPT: the stock's memory has no usable drive value for the band, so a standard one is used */
+#define UA_CAL_NO_2M 0x10u
+#define UA_CAL_NO_70 0x20u
 typedef struct {
     const char *release, *main_commit, *fork_commit, *built;   /* "" or NULL: not known */
     const char *board;      /* rfp_board_label: NULL when no board was found ("not known") */

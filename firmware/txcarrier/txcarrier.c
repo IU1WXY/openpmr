@@ -330,6 +330,12 @@ float txc_vuf_out(float f, float amp)
     return amp > 0.0f ? f * (TXC_VUF_AMP_FM / amp) : 0.0f;
 }
 
+float txc_vuf_own(float out, float own)
+{
+    const float f = own > 0.0f ? out * own : 0.0f;
+    return f < TXC_VUF_MOST ? f : TXC_VUF_MOST;
+}
+
 static int vuf_row_ok(const txc_vu_t *b)
 {
     if (b->curve == NULL || b->n < 2u || !(b->curve[0].f > 0.0f) || !(b->curve[0].w > 0.0f) || !(b->lo_g > 0.1f) || !(b->lo_g <= 1.0f)

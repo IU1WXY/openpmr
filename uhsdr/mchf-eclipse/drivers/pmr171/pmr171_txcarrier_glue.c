@@ -662,6 +662,12 @@ void Pmr171TxCarrier_Curve(float *i, float *q, uint16_t n, float scale)
     }
 }
 
+/* vu-factor: the rule's factor f, in the bench radio's, as this radio's own */
+static float vuf_out(const txc_vu_t *b, float f, float amp)
+{
+    return txc_vuf_own(txc_vuf_out(f, amp), Pmr171EepromCal_VuOwn(b->band == TXC_VU_70));
+}
+
 int Pmr171TxCarrier_VuFactor(uint32_t hz, float *pf)
 {
     const txc_vu_t *b = vu_row(hz);
@@ -684,7 +690,7 @@ int Pmr171TxCarrier_VuFactor(uint32_t hz, float *pf)
     }
     if (pf != NULL)
     {
-        *pf = txc_vuf_out(f, amp);
+        *pf = vuf_out(b, f, amp);
     }
     return 1;
 }
@@ -723,7 +729,7 @@ int Pmr171TxCarrier_Key(uint32_t hz)
         const float f = vuf_first(b, &in, &aim, &txc_vuf_amp, &held);
         txc_vuf_start(&txc_vuf, b, hz, f, aim, held);
         txc_vuf_ms = HAL_GetTick();
-        ts.tx_power_factor = txc_vuf_out(txc_vuf.f, txc_vuf_amp);
+        ts.tx_power_factor = vuf_out(txc_vuf.b, txc_vuf.f, txc_vuf_amp);
         txc_vu_now.w = 0.0f;
         txc_vuf_on = 1;
         if (!held)
@@ -777,7 +783,7 @@ void Pmr171TxCarrier_Reading(float fwd_w, float fit_w)
         {
             vue_make();
         }
-        ts.tx_power_factor = txc_vuf_out(f, txc_vuf_amp);
+        ts.tx_power_factor = vuf_out(txc_vuf.b, f, txc_vuf_amp);
         Pmr171AmLin_Power();    /* am-bench: AM's map for it (nothing to do when it hasn't changed) */
         if (f != was)
         {
@@ -1105,7 +1111,7 @@ int Pmr171TxCarrier_Move(uint32_t hz)
         if (txc_vuf.f < was || txc_vuf.b != had)
         {
             vue_make();
-            ts.tx_power_factor = txc_vuf_out(txc_vuf.f, txc_vuf_amp);
+            ts.tx_power_factor = vuf_out(txc_vuf.b, txc_vuf.f, txc_vuf_amp);
             Pmr171AmLin_Power();
             HAL_Delay(TXC_MOVE_MS);
         }
