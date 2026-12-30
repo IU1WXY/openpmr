@@ -278,6 +278,30 @@ static float step_by(const float (*r)[2], unsigned n, float w)
         i++;
     return r[i - 1u][0] * powf(r[i][0] / r[i - 1u][0], logf(w / r[i - 1u][1]) / logf(r[i][1] / r[i - 1u][1]));
 }
+/* Range 0's 80 m over its row's end (23 W): never less shown than the wattmeter read in FM at steps 19 to 25, one run's 25 W
+ * and the other's 27 W; no power in watts takes any drive from it, and no other band goes on over its end */
+static void over_the_end(void)
+{
+    static const float r[] = { 23, 23, 24, 24, 25, 25, 27 };
+    for (int v = 0; v < 2; v++) {
+        const float volts = v ? 13.8f : 12.0f;
+        float was = 0;
+        for (unsigned i = 0; i < N(r); i++) {
+            const float w = wattstab_watts(key(0, 1), PWRTAB_K_FM, volts, (float)(19u + i));
+            CHECKF(w >= r[i] - 0.05f && w <= 27.01f && w >= was, "80 m range 0, FM step %u: %.2f W shown, %.0f read", 19u + i, (double)w, (double)r[i]);
+            was = w;
+        }
+        CHECKF(wattstab_watts(key(0, 1), PWRTAB_K_CW, volts, 25.0f) == was, "80 m range 0, CW step 25: %.2f W", (double)wattstab_watts(key(0, 1), PWRTAB_K_CW, volts, 25.0f));
+        const wattstab_drive_t most = wattstab_drive(key(0, 1), PWRTAB_K_CW, volts, 1000.0f), w20 = wattstab_drive(key(0, 1), PWRTAB_K_CW, volts, 20.0f);
+        CHECKF(most.st == WATTSTAB_MAX && fabsf(most.watts - 23.0f) < 0.01f && fabsf(most.pos - 16.6f) < 0.01f && fabsf(w20.pos - 14.8f) < 0.01f,
+               "80 m range 0: the most %.2f W at %.2f, 20 W at %.2f", (double)most.watts, (double)most.pos, (double)w20.pos);
+        for (uint8_t range = 0; range < 2u; range++) for (uint8_t b = 0; b < WATTSTAB_BANDS; b++) {
+            const wattstab_drive_t m = wattstab_drive(key(range, b), PWRTAB_K_CW, volts, 1000.0f);
+            CHECK((wattstab_watts(key(range, b), PWRTAB_K_CW, volts, 25.0f) > m.watts + 0.01f) == (range == 0u && b == 1u));
+        }
+    }
+}
+
 /* By those at 5.3320 MHz (set A, 12.0 V, in the 80 m slot). */
 static float step5332(float w)
 {
@@ -366,6 +390,7 @@ int main(int argc, char **argv)
     test_supply();
     test_60m();
     test_measured();
+    over_the_end();
     printf("wattstab: %s (%d failures)\n", failures ? "FAIL" : "all pass", failures);
     return failures != 0;
 }

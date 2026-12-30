@@ -25,6 +25,8 @@ The last figure beside a row is 1 when a set read on that range and supply has a
 A row ends at the band's top: its last reading that is over the one before, and that reading's position.
    On range 0 no later than END_W: the figures end at 20 W, and one long line from there to 25 W, over readings that bend,
    would lower the 20 W figure itself.
+ Over that end, on 80 m, what is shown goes on in one line to the "over" reading, moved to CW by FM's level, and stays there:
+   the most read in FM. No power set in watts takes its drive from it, and what CW gives past it isn't known.
 Positions are rounded down to 1/10 step, then lowered where the straight line between two of them would be over a
    reading's own position (hold): the watts asked at a reading are never more than that by the readings.
 """
@@ -45,13 +47,17 @@ UNIT = 10                                                # a stored position is 
 
 def read(path):
     """The sets, (set, band) to [(step, watts)], and the drives read with them, (set, band) to {step: drive}."""
-    steps, sets, drives = {}, {}, {}
+    steps, sets, drives, over = {}, {}, {}, {}
     for line in open(path):
         f = line.split("#")[0].split()
         if not f:
             continue
         if f[0] == "steps":
             steps[f[1]] = [int(x) for x in f[2:]]
+            continue
+        if f[0] == "over":
+            assert f[1] == "C", line            # FM, moved by FM_LEVEL
+            over[f[1], int(f[2])] = int(f[3]), float(f[4])
             continue
         drive = f[0] == "drive"
         name, bands, *values = f[drive:]
@@ -61,7 +67,7 @@ def read(path):
             to = (drives if drive else sets).setdefault((name, int(b)), {})
             assert not set(to) & set(steps[name]), line
             to.update(zip(steps[name], got))
-    return {k: sorted(v.items()) for k, v in sets.items()}, drives
+    return {k: sorted(v.items()) for k, v in sets.items()}, drives, over
 
 
 def between(xs, ys, x):
@@ -197,7 +203,19 @@ NAMES = ["range 1 at 12.0 V", "range 1 at 13.8 V", "range 0"]
 READ_BY = ["AD", "B", "C"]                                # the sets read on each
 
 
-def text(rows):
+def ends(rows, sets, over):
+    """Per "over" reading: the row, the band, its position and watts; over the row's end and every reading there."""
+    out = []
+    for (name, b), (step, w) in sorted(over.items()):
+        row = next(i for i, by in enumerate(READ_BY) if name in by)
+        k = BANDS.index(b)
+        p = math.floor(step * FM_LEVEL * UNIT)
+        assert p > rows[row][k][1] and w * 100 > rows[row][k][2] and w >= max(x or 0 for _, x in sets[name, b]), (name, b)
+        out.append((row, k, p, round(w * 100)))
+    return out
+
+
+def text(rows, over):
     o = ["/* Made by tools/watts/gen_table.py from tools/watts/readings.txt: don't edit. Positions in 1/%d step at the" % UNIT,
          " * figures of wattstab_set_cw (0: over the band's top), then the band's top: position, 0.01 W,",
          " * and 1 for a band read on that range and supply. */",
@@ -210,11 +228,15 @@ def text(rows):
         for b, (pos, tp, tw, rd) in zip(BANDS, r):
             o.append("    { { %s }, %d, %d, %d },   /* %d m */" % (", ".join("%d" % p for p in pos), tp, tw, rd, b))
         o.append("  },")
-    return "\n".join(o + ["};", ""])
+    o += ["};", "/* The most read over a row's end, in FM: the row, the band, the position in CW terms, 0.01 W. For what is shown, no drive. */",
+          "static const struct { uint8_t row, band, pos; uint16_t cw; } wattstab_over[] = { %s };"
+          % ", ".join("{ %d, %d, %d, %d }" % x for x in over)]
+    return "\n".join(o + [""])
 
 
 def main(args):
-    rows = table(*read(os.path.join(HERE, "readings.txt")))
+    sets, drives, over = read(os.path.join(HERE, "readings.txt"))
+    rows = table(sets, drives)
     if "-v" in args:
         for name, r in zip(NAMES, rows):
             print(name, *SET_W)
@@ -226,7 +248,7 @@ def main(args):
             return
     out = args[0] if args else os.path.join(ROOT, "firmware/wattstab/wattstab_data.h")
     with open(out, "w") as f:
-        f.write(text(rows))
+        f.write(text(rows, ends(rows, sets, over)))
 
 
 if __name__ == "__main__":
