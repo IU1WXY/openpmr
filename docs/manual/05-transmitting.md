@@ -2,7 +2,7 @@
 
 Only your own settings restrict where the radio transmits: TX lock and the TX range. The protections in [chapter 6](06-protections.md) are always on. <!-- TX -->
 
-The radio transmits on HF, and on 6 m once you allow it. FM on 2 m and 70 cm is an [experiment](#2-m-and-70-cm-experimental), off until you turn it on. FM and CW have been keyed on every HF ham band from 160 m to 10 m on a radio. Much of the rest is tested on a computer only, so treat your first key-up on a new mode or band as the test. <!-- TX -->
+The radio transmits on HF, and on 6 m once you allow it. 2 m (FM, SSB and CW) and 70 cm (FM) are an [experiment](#2-m-and-70-cm-experimental), off until you turn it on. FM and CW have been keyed on every HF ham band from 160 m to 10 m on a radio. Much of the rest is tested on a computer only, so treat your first key-up on a new mode or band as the test. <!-- TX -->
 
 ## Your first key-up
 
@@ -53,17 +53,23 @@ If you use these bands on the air, know that this is what may be going out. The 
 
 ### 2 m and 70 cm: experimental
 
-FM voice on 2 m and 70 cm is there to try, and it is off until you turn it on. No radio running OpenPMR has a record of a contact there yet. <!-- TX -->
+FM, SSB and CW on 2 m and FM on 70 cm are there to try, and they are off until you turn them on. No radio running OpenPMR has a record of a contact there yet. <!-- TX -->
 
-What works once it's on: FM from the microphone with the 2.5 kHz deviation, 144 to 148 MHz and 435 to 450 MHz, inside your TX range. If you have set a sub-tone (CTCSS), it goes out under your voice. The power is fixed, about 3 to 5 W: your power setting changes nothing there. <!-- TX -->
+What works once it's on, inside your TX range: <!-- TX -->
 
-What doesn't: SSB, CW, AM, digital modes, FM with the 5 kHz deviation, sound from a program or the app, the 1750 Hz tone burst, and 430 to 435 MHz. Each is refused, and the screen says why. <!-- TX -->
+- FM from the microphone with the 2.5 kHz deviation, 144 to 148 MHz and 435 to 450 MHz. If you have set a sub-tone (CTCSS), it goes out under your voice. The power is fixed, about 3 to 5 W: your power setting changes nothing there. <!-- TX -->
+- LSB and USB from the microphone, and CW, 144 to 148 MHz. The power is about 2 W at most, and less if you set less. <!-- TX -->
+
+What doesn't: SSB and CW on 70 cm, AM, digital modes, APRS and packets, FM with the 5 kHz deviation, sound from a program or the app, the 1750 Hz tone burst, and 430 to 435 MHz. Each is refused, and the screen says why. <!-- TX -->
 
 **Read this before you turn it on.** <!-- TX -->
 
 - SWR protection isn't proven on these bands. The radio does watch the SWR and stops when it reads high, but nobody has checked that reading against an outside meter yet. The stock firmware has no SWR protection there at all. <!-- TX -->
 - Use an antenna with an SWR under 1.5 on the frequency you try, or a dummy load made for it. <!-- TX -->
-- Your radio may give more power than the few that were measured. If it does, it stops at about 9 W within half a second, and between 6 and 9 W within about a second. Those times are worked out on a computer, not measured. <!-- TX -->
+- Your radio may give more power than the few that were measured. If it does, it stops at about 9 W within half a second, and between 6 and 9 W within about a second. That is for FM, and CW stops the same way over 6 W. In SSB nothing stops short peaks: a radio with four times the power of the one measured would send peaks of about 8 W. All of this is worked out on a computer, not measured. <!-- TX -->
+- If your radio gives much less power than the one measured, SSB may be too weak for the radio to see a bad antenna. <!-- TX -->
+- In CW the radio judges the SWR from your dots and dashes, and takes the careful side. With the SWR trip at 3 it can stop from a true SWR of about 2.4. <!-- TX -->
+- The stray signals from SSB on 2 m are about as strong as the stock firmware's, and a little stronger at the bottom of the band. CW is taken to be the same. <!-- TX -->
 
 To turn it on, open Settings › Transmit › V/UHF transmit at the radio and pick "experimental". A page asks if you are sure. Wait a second, then press ▶ on the radio itself. Any other key means no, the knob does nothing, and after 30 seconds the page goes away. It stays on when you switch the radio off and on again. Turning it off takes one press, and the app and other programs can turn it off too, never on. A backup or a reset doesn't turn it on. <!-- TX -->
 
