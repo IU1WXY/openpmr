@@ -356,6 +356,18 @@ uint8_t expander_start(expander_t *ex, const softi2c_bus_t *bus)
     return expander_start_ms(ex, bus, 0);
 }
 
+/* A chip's three start writes, the whole of them again when one is lost: a row not started is left alone until power off */
+#define EXP_START_TRIES 3u
+static int start_row(const softi2c_bus_t *bus, const expander_init_t *e, uint16_t output)
+{
+    for (unsigned t = 0; t < EXP_START_TRIES; t++)
+        if (write_reg(bus, e->addr7, EXP_REG_OUTPUT, output) == SOFTI2C_OK &&
+            write_reg(bus, e->addr7, EXP_REG_POLARITY, e->polarity) == SOFTI2C_OK &&
+            write_reg(bus, e->addr7, EXP_REG_CONFIG, e->config) == SOFTI2C_OK)
+            return 1;
+    return 0;
+}
+
 static uint8_t start_all(expander_t *ex, const softi2c_bus_t *bus, int front_off)
 {
     uint8_t failed = 0;
@@ -373,9 +385,7 @@ static uint8_t start_all(expander_t *ex, const softi2c_bus_t *bus, int front_off
     for (unsigned n = 0; n < EXPANDER_COUNT; n++) {
         const expander_init_t *e = &expander_startup[n];
         ex->output[n] = (uint16_t)(e->output ^ (front_off ? expander_front[n] : 0u));
-        if (write_reg(bus, e->addr7, EXP_REG_OUTPUT, ex->output[n]) == SOFTI2C_OK &&
-            write_reg(bus, e->addr7, EXP_REG_POLARITY, e->polarity) == SOFTI2C_OK &&
-            write_reg(bus, e->addr7, EXP_REG_CONFIG, e->config) == SOFTI2C_OK)
+        if (start_row(bus, e, ex->output[n]))
             ex->started |= (uint8_t)(1u << n);
         else
             failed |= (uint8_t)(1u << n);

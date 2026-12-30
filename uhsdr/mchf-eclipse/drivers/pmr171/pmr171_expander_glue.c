@@ -289,9 +289,20 @@ void Pmr171Expander_SpeakerSleep(int asleep)
         off = asleep != 0;
 }
 
+static uint32_t front_ms;       /* the last try */
+static uint8_t front_asked;     /* a receive tune has asked for it: until then the chips behind it aren't set */
 void Pmr171Expander_FrontOn(void)
 {
     for (unsigned t = 0; t < 3u && pmr171_expanders.front_off; t++) expander_front_on(&pmr171_expanders);
+    front_ms = HAL_GetTick();
+    front_asked = 1;
+}
+
+/* A front end still off after that is tried again by itself: a radio left on one frequency would stay deaf */
+void Pmr171Expander_FrontRetry(uint32_t ms)
+{
+    if (front_asked && pmr171_expanders.front_off && ms - front_ms >= PMR171_FRONT_RETRY_MS)
+        Pmr171Expander_FrontOn();
 }
 
 void Pmr171Expander_PanelReset(void)

@@ -8848,6 +8848,10 @@ void UiDriver_TaskHandler_MainTasks()
 	            }
 	        }
 #endif
+	        if (ts.txrx_mode == TRX_MODE_RX)
+	        {
+	            Pmr171Expander_FrontRetry(ms);   // the front end not on after a tune: a write was lost
+	        }
 	        if (Pmr171Meters_Tick(ms))   // the battery and PA temperature reads, on the meters' 80 ms cadence
 	        {
 	            UiDriver_DisplayVoltage();

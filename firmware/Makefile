@@ -422,8 +422,10 @@ build/test_txpath: $(TXP) $(EXP) $(RFP) test/test_txpath.c | build
 build/test_calib: $(CAL) test/test_calib.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 
-build/test_expander: $(EXP) $(RFP) $(RX4) $(BRD) rfpath/rfp_relays.c test/test_expander.c | build
-	$(CC) $(CFLAGS) $^ -o $@
+FRONT_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_expander_glue.c
+build/test_expander: $(EXP) $(RFP) $(RX4) $(BRD) rfpath/rfp_relays.c test/test_expander.c $(wildcard $(FRONT_SRC)) test/glue_cut.awk | build
+	$(if $(wildcard $(FRONT_SRC)),awk -f test/glue_cut.awk -v re='^static uint32_t front_ms;|^static uint8_t front_asked;|^void Pmr171Expander_Front(On|Retry)[(]' $(FRONT_SRC) > build/front_fn.c)
+	$(CC) $(CFLAGS) $(if $(wildcard $(FRONT_SRC)),-DFRONT_FN='"$(abspath build/front_fn.c)"') $(filter-out $(FRONT_SRC) test/glue_cut.awk,$^) -o $@
 
 build/test_compass: $(CMP) test/test_compass.c | build
 	$(CC) $(CFLAGS) $^ -o $@ -lm
