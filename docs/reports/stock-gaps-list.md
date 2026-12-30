@@ -11,30 +11,30 @@ Kinds: **M** missing, **N** in ours but not shown on a radio, **D** differs on p
 | # | What the stock does | Ours today | Size | Waits for |
 |---|---|---|---|---|
 | M1 | Transmits on 2 m and 70 cm | closed; 70 cm FM and 2 m by a bench image only | more | the bench rows on @aramder's radio, then a TX review |
-| M2 | Switches itself off after 60 s of low supply (Low Power Shutdown) | the row acts now: off after 60 s under the voltage set, off to start as the stock's | done | on this branch, not tried on a radio yet |
+| M2 | Switches itself off after 60 s of low supply (Low Power Shutdown) | the row acts now: off after 60 s under the voltage set, off to start as the stock's | done | in since 30 Dec 2026; not tried on a radio yet |
 | M3 | Phone FT8 over Bluetooth sound (the radio as a headset) | control and music only | more | our Android app, after 1.0 (decided 29 Dec) |
 | M4 | Network socket: control over TCP, sound over UDP, the NETWORK page | nothing on the socket | more | later (`docs/release-1-roadmap.md`) |
 | M5 | DMR, and analog FM through the same module (DFM) | groundwork, closed | more | roadmap item 71, a module |
-| M6 | EX_SQL: squelch in every mode | "Squelch, not FM" (id 534), off to start: over the band's own noise, not a fixed S-meter level | done | on this branch, not heard on a radio yet |
-| M7 | User setup page behind a code: correct the frequency, voltage and S-meter calibration | four rows in System, no code, 0 is the factory's: receive and transmit frequency, supply, S-meter (ids 535-538) | done | on this branch, not tried on a radio yet |
-| M8 | Key `7` held: tunes onto the carrier in the passband (UHSDR's snap) | key `7` held does it | done | on this branch, not tried on a radio yet |
-| M9 | KEY MODE's fourth choice, BUG: automatic dots, dashes by hand. Only the name: no code in V3.7.2, V3.7.6 or V3.7.7 can select it | Keyer mode "bug" does it | done | on this branch, not keyed on a radio yet |
+| M6 | EX_SQL: squelch in every mode | "Squelch, not FM" (id 534), off to start: over the band's own noise, not a fixed S-meter level | done | in since 30 Dec 2026 and seen on a radio that day by the speaker's own gain: open at 0, shut on the band's noise at 12 in USB, LSB, CW, AM and digital; at 6 it shut in USB and AM and stayed open in LSB, CW and digital. The computer hears it all, as its help says |
+| M7 | User setup page behind a code: correct the frequency, voltage and S-meter calibration | four rows in System, no code, 0 is the factory's: receive and transmit frequency, supply, S-meter (ids 535-538) | done | in since 30 Dec 2026; not tried on a radio yet |
+| M8 | Key `7` held: tunes onto the carrier in the passband (UHSDR's snap) | key `7` held does it | done | in since 30 Dec 2026; not tried on a radio yet |
+| M9 | KEY MODE's fourth choice, BUG: automatic dots, dashes by hand. Only the name: no code in V3.7.2, V3.7.6 or V3.7.7 can select it | Keyer mode "bug" does it | done | in since 30 Dec 2026; not keyed on a radio yet |
 | M10 | A USB mouse, or a wheel that reports as one, tunes the radio | a mouse is recognised, but nothing reads its movement | small | whether the maker's wheel reports as a mouse is not known: try one |
-| M11 (built 30 Dec, `stock-chan-gps`) | Hopping through the stored channels, in order | a band range by a keyed pattern; sets from channels refused | a day | nothing for receive; sending while hopping is refused |
-| M12 | CAT 0x33: USB sound or I/Q chosen by the computer | the computer's choice is followed | done | on this branch, not tried on a radio yet |
-| M13 | CAT 0x0C: sleep, and the same command wakes | sleep, and the same command or a key wakes | done | on this branch, not tried on a radio yet |
-| M14 | CAT 0x1D numbers 14 to 16: 4 m (region 2 list), 2200 m, 630 m | 14, 15 and 16 as the stock's | done | on this branch, not tried on a radio yet |
-| M15 | L-Time: length of the lead-in tone, 50 to 300 | "Tone burst length", 500 to 3000 ms (the stock's 50 to 300), 1 s to start | done | on this branch, not tried on a radio yet |
-| M16 (built 30 Dec, `stock-chan-gps`) | A recalled channel can bring back the settings stored with it (squelch, gains), and the VFO is kept aside: the Factory Reset switch | channels keep their own fields; no such switch | a day | nothing; no decision found |
-| M17 | GPS_TRANS: GPS sentences passed on to the computer | "GPS to computer" | done | on this branch, not tried on a radio yet |
-| M18 | Call sign shown at start-up | the call sign shows at start-up | done | on this branch, not tried on a radio yet |
-| M19 | CAT 0x02 to 0x05: open, tune and read the broadcast radio | open, tune and read, as the stock | done | on this branch, not tried on a radio yet |
+| M11 | Hopping through the stored channels, in order | a band range by a keyed pattern; sets from channels refused | done | in since 30 Dec 2026: four channels on 20 m hopped in order at the rate set, each on its own frequency, and 40 m as before after it; one hop in 24 was skipped. Sending while hopping is refused |
+| M12 | CAT 0x33: USB sound or I/Q chosen by the computer | the computer's choice is followed | done | in since 30 Dec 2026; not tried on a radio yet |
+| M13 | CAT 0x0C: sleep, and the same command wakes | sleep, and the same command or a key wakes | done | in since 30 Dec 2026; not tried on a radio yet |
+| M14 | CAT 0x1D numbers 14 to 16: 4 m (region 2 list), 2200 m, 630 m | 14, 15 and 16 as the stock's | done | in since 30 Dec 2026; not tried on a radio yet |
+| M15 | L-Time: length of the lead-in tone, 50 to 300 | "Tone burst length", 500 to 3000 ms (the stock's 50 to 300), 1 s to start | done | in since 30 Dec 2026; not tried on a radio yet |
+| M16 | A recalled channel can bring back the settings stored with it (squelch, gains), and the VFO is kept aside: the Factory Reset switch | channels keep their own fields; no such switch | done | in since 30 Dec 2026: volume and RF gain came with the channel both ways, a mute stayed, and the VFO's own came back |
+| M17 | GPS_TRANS: GPS sentences passed on to the computer | "GPS to computer" | done | in since 30 Dec 2026; not tried on a radio yet |
+| M18 | Call sign shown at start-up | the call sign shows at start-up | done | in since 30 Dec 2026; not tried on a radio yet |
+| M19 | CAT 0x02 to 0x05: open, tune and read the broadcast radio | open, tune and read, as the stock | done | in since 30 Dec 2026; not tried on a radio yet |
 | M20 | Air pressure on the DIR page, with the 9-axis module | heading, pitch and roll only | small | whether our sensor board carries a barometer is not known |
-| M21 | Date of the first transmit enable, on ABOUT | "First transmission" in About | done | on this branch, not tried on a radio yet |
+| M21 | Date of the first transmit enable, on ABOUT | "First transmission" in About | done | in since 30 Dec 2026; not tried on a radio yet |
 | M22 | Keys `3` and `5` held: short checksummed bursts in RTTY on a timer, one role each, until the same key stops them; `4` and `6` go with them | none | small | the owner: what it is for is not known, and it keys TX |
 | M23 | APRS position reports over a cellular module | APRS on the air instead | more | nothing: the maker took it out in V3.7.6 |
 
-Not a page or a key: the unit's own I/Q trim at each transmit frequency and the tuner search's start pattern are in this branch too, both seen on a radio on 30 Dec 2026; the wait at key-up is still longer in ours.
+Not a page or a key: the unit's own I/Q trim at each transmit frequency and the tuner search's start pattern are in since 30 Dec 2026 too, both seen on a radio on 30 Dec 2026; the wait at key-up is still longer in ours.
 
 ## In ours, not shown on a radio
 
@@ -46,7 +46,7 @@ Not a page or a key: the unit's own I/Q trim at each transmit frequency and the 
 | N4 | Voice in FM and AM | FM never listened to; AM measured on a bench, no voice |
 | N5 | MIC gain, CMP, transmit BAS and TRB | set and read back; effect never heard |
 | N6 | Receive on 2 m and 70 cm by ear, the air band, 4 m, 6 m | levels only, or never tried |
-| N7 | NR, NB and PEAK, their levels, and DSP held | Heard over USB, 30 Dec 2026: NR takes 12.8 dB off noise at strength 160, and 21.5 dB more at 200 than at 1; it takes a steady carrier down too, 25.8 dB. NB leaves steady noise alone at level 5 and adds 3 dB at 15; not tried on real pulses. PEAK, the notches and DSP held: not shown |
+| N7 | NR, NB and PEAK, their levels, and DSP held | Heard over USB, 30 Dec 2026: NR takes 12.8 dB off noise at strength 160, and 21.5 dB more at 200 than at 1; it takes a steady carrier down too, 25.8 dB. NB leaves steady noise alone at level 5 and adds 3 dB at 15; not tried on real pulses. The app's NR, NB and manual notch work and show in the radio's state; the notch at 1000 Hz sits at 1002 Hz, 18 dB deep. PEAK and DSP held: not shown |
 | N8 | AGC I to V and OFF, IF gain | Heard over USB, 30 Dec 2026: IF gain 1.00 dB a step; the AGC holds the sound within 6.2 dB for 56 dB at the input; OFF holds the gain; IV recovers in 178 ms for 250 set. I, II and III recover faster than set (2.5 s for 4, 0.94 for 2, 0.25 for 0.5), and I and II take 0.7 and 0.4 s to settle after a rise. V: not told |
 | N9 | Receive BAS and TRB | Heard over USB, 30 Dec 2026: at -20, -10, +10 and +20 dB both follow their curves within 2.5 dB |
 | N10 | T-CTSS, R-CTSS, L-Voice | never tried on the air |
@@ -76,7 +76,7 @@ Not a page or a key: the unit's own I/Q trim at each transmit frequency and the 
 | N34 | WSJT-X and the like, sending | never tried with the program |
 | N35 | FT-817 commands, for programs that know them | a frequency read; no program used |
 | N36 | DIR: GPS page and compass | the fix works; the page and a heading not seen |
-| N37 | Hopping on and off, rate, GPS sync | starts and stops; never between two radios |
+| N37 | Hopping on and off, rate, GPS sync | starts, stops and hops in order over a range and over stored channels, by the receiver's own frequency (30 Dec 2026); never between two radios |
 | N38 | RADIO: broadcast FM | tunes by its level; not listened to. The computer does not hear it over USB, by design (30 Dec 2026) |
 | N39 | OUT-BAND-EN (ours: Band pull, the other way round) | no record found |
 | N40 | Mic/Line Select (V3.7.7) | our microphone source row; no record found |
