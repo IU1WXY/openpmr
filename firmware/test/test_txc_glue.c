@@ -248,6 +248,30 @@ int Pmr171Aprs_Sound(void) { return aprs_sound; }
 int Pmr171Keyer_Sound(void) { return keyer_sound; }
 /* batch-12: FmByChip says which path a key-up takes, as the key-up itself then does: the watts are shown and refused by
  * it. The stock's power loop runs for the BK4819's own FM alone, so txc_fmpl_on is the path the key-up took */
+/* stock-gaps: expander 7 bits 11-12 in receive, as the key-up's and the unkey's code; none while keyed */
+static void t_rxcode(void)
+{
+    const uint8_t m0 = ts.dmod_mode, a0 = var_a;
+    static const struct { uint8_t mode, a; uint32_t hz; uint16_t v; } c[] = {
+        { DEMOD_USB, 2, 14200000u, 1u }, { DEMOD_USB, 1, 14200000u, 2u }, { DEMOD_FM, 2, 14200000u, 1u },
+        { DEMOD_FM, 2, 29600000u, 3u }, { DEMOD_USB, 2, 29600000u, 1u } };
+    for (unsigned i = 0; i < sizeof c / sizeof c[0]; i++)
+    {
+        ts.dmod_mode = c[i].mode;
+        var_a = c[i].a;
+        nev = 0;
+        Pmr171TxCarrier_RxCode(c[i].hz);
+        CHECK(nev == 1u && evs[0].ev == EV_EXP && evs[0].a == 7 && evs[0].v == c[i].v, "case %u: %u writes, code %u", i, (unsigned)nev, evs[0].v);
+    }
+    txc_keyed = 1;
+    nev = 0;
+    Pmr171TxCarrier_RxCode(14200000u);
+    CHECK(nev == 0u, "keyed: no write");
+    txc_keyed = 0;
+    ts.dmod_mode = m0;
+    var_a = a0;
+}
+
 static void t_path(void)
 {
     static const uint8_t modes[] = { DEMOD_FM, DEMOD_AM };
@@ -1171,6 +1195,7 @@ int main(void)
     return fails != 0;
 #endif
     t_path();
+    t_rxcode();
     t_cw_tx();
     t_lineout();
     /* tx-review-5 finding 1: the exciter's mirror not known on any board (the model table): SSB

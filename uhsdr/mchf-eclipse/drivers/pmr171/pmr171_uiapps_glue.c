@@ -11,6 +11,9 @@
 #include "ui_lcd_hy28.h"
 #include "radio_management.h"
 #include "pmr171_rfpath_glue.h"   /* pmr171_rfpath_model */
+#include "pmr171_usercal.h"
+#include "pmr171_rxsql_glue.h"
+#include "pmr171_pll_glue.h"
 #include "ui_configuration.h"
 #include "pmr171_mainview_glue.h"
 #include "pmr171_uikeys_glue.h"
@@ -19,6 +22,7 @@
 #include "pmr171_txrefuse_glue.h"   /* ft8-stall-3: Pmr171TxRefuse_Keyed */
 #endif
 #include "pmr171_uiapps_glue.h"
+#include "pmr171_menu_glue.h"   /* app-noise: the DSP panel's own get and set */
 #include "pmr171_expander_glue.h"   /* owner-asks: Pmr171Expander_ApplyAnswer */
 #include "pmr171_fwupdate_glue.h"   /* before the portable headers: their <stdbool.h> would change its bool */
 #include "pmr171_modekey_glue.h"
@@ -421,6 +425,9 @@ static int32_t row_get(void *ctx, unsigned row)
     case ST_R_STEP:      { const int i = uk_step_index(df.tuning_step); return i < 0 ? (int)UK_STEP_DEF : i; }
     case ST_R_AGC:       return agc_wdsp_conf.mode;
     case ST_R_AGC_THRESH: return agc_wdsp_conf.thresh;
+    case ST_R_NB_ON:     return Pmr171Menu_ModeGet(UK_MENU_NB_ON);      /* app-noise: the DSP panel's own three, one value each */
+    case ST_R_DSP_MODE:  return Pmr171Menu_ModeGet(UK_MENU_DSP_MODE);
+    case ST_R_NOTCH_F:   return Pmr171Menu_ModeGet(UK_MENU_NOTCH_F);
     case ST_R_NB:        return ts.dsp.nb_setting;
     case ST_R_NB_TIME:   return pmr171_nb_tc_ms;
     case ST_R_NR:        return ts.dsp.nr_strength;
@@ -430,6 +437,7 @@ static int32_t row_get(void *ctx, unsigned row)
     case ST_R_EDGE_SSB_LO: case ST_R_EDGE_SSB_HI: case ST_R_EDGE_CW_LO: case ST_R_EDGE_CW_HI:
                          return pmr171_rx_edge[row - ST_R_EDGE_SSB_LO];
     case ST_R_BAND_PULL: return pmr171_band_pull;
+    case ST_R_CHAN_LEVELS: return pmr171_chan_levels;
     case ST_R_OOB_KEEP:  return (ts.flags2 & FLAGS2_FREQ_MEM_LIMIT_RELAX) ? 1 : 0;
     case ST_R_RX_MODEL:  return pmr171_rfpath_model > 7 ? 8 : pmr171_rfpath_model;   /* 8: not set */
     case ST_R_LINKED:    return pmr171_linked_view;
@@ -463,6 +471,7 @@ static int32_t row_get(void *ctx, unsigned row)
     case ST_R_PWR_W:     return Pmr171EepromCal_PwrSetDw(RadioManagement_GetTXDialFrequency());              /* pwr-watts: 0.1 W, 0 steps */
     case ST_R_WATT:      return pmr171_watt_w;
     case ST_R_PA_TEMP:   return pmr171_pa_temp_limit;
+    case ST_R_PA_THROTTLE: return pmr171_pa_throttle;
     case ST_R_METER_SCALE: return pmr171_meter_scale;   /* tx-meter */
     case ST_R_PT_SLOT:   return pt_slot;                /* pwr-table: which point the next two rows show */
     case ST_R_PT_POINT:  return pt_point;
@@ -501,6 +510,7 @@ static int32_t row_get(void *ctx, unsigned row)
     case ST_R_GPS:       return pmr171_gps_en;
     case ST_R_GPS_CLOCK: return pmr171_gps_clock;
     case ST_R_GPS_GRID:  return pmr171_gps_grid;
+    case ST_R_GPS_OUT:   return pmr171_gps_out;
     case ST_R_APRS_INT:  return pmr171_aprs_int;
     case ST_R_APRS_SSID: return pmr171_aprs_ssid;
     case ST_R_APRS_PATH: return pmr171_aprs_path;
@@ -537,6 +547,7 @@ static int32_t row_get(void *ctx, unsigned row)
     case ST_R_TUNER_STEPS: return pmr171_tuner_steps;
     case ST_R_TUNER_SEARCH: return pmr171_tuner_search;
     case ST_R_TUNE_HOLD: return pmr171_tune_hold;
+    case ST_R_OUT_NEEDS: return pmr171_out_needs;
     case ST_R_PWR_PCT: return pmr171_pwr_pct;
     case ST_R_PWR_BY: return pmr171_pwr_by;
     /* menu-out-fix-5: the last ROW_NEXT fields; a bit field's row reads its own bits */
@@ -583,6 +594,11 @@ static int32_t row_get(void *ctx, unsigned row)
     case ST_R_FREQ_CAL:  return ts.freq_cal;
     case ST_R_DBM_CAL:   return ts.dbm_constant;
     case ST_R_VOLT_CAL:  return (int32_t)ts.voltmeter_calibrate;
+    case ST_R_USER_RXF:  return pmr171_user_rx_freq;
+    case ST_R_USER_TXF:  return pmr171_user_tx_freq;
+    case ST_R_USER_VOLT: return pmr171_user_volt;
+    case ST_R_USER_DBM:  return pmr171_user_dbm;
+    case ST_R_RX_SQL:    return pmr171_rxsql;
     case ST_R_IQ_MODE:   return ts.iq_freq_mode;
     case ST_R_RX_CODEC:  return ts.rf_codec_gain;
     case ST_R_TX_MUTE:   return ts.txrx_switch_audio_muting_timing;
@@ -631,6 +647,7 @@ static int32_t row_get(void *ctx, unsigned row)
     case ST_R_FM_TONE_TX:    return (int32_t)ts.fm_subaudible_tone_gen_select;
     case ST_R_FM_TONE_RX:    return (int32_t)ts.fm_subaudible_tone_det_select;
     case ST_R_FM_BURST:      return ts.fm_tone_burst_mode;
+    case ST_R_FM_BURST_T:    return pmr171_burst_time;
     case ST_R_CW_PRACTICE:   return pmr171_cw_practice;   /* settings-move-8 */
     case ST_R_FT8:           return pmr171_ft8_mode;
     case ST_R_FT8_WD:        return pmr171_ft8_wd;
@@ -696,7 +713,7 @@ static int row_set(void *ctx, unsigned row, int32_t v)
         const int arms = row == ST_R_VOX ? v && !pmr171_vox_en
                        : row == ST_R_BEACON_ON ? v && !Pmr171CwBeacon_Running()   /* menu-out-fix: stopping the beacon never refused */
                        : row == ST_R_VOX_LEVEL ? pmr171_vox_en && !pmr171_vox_threshold && v
-                       : (st_table[row].flags & ST_F_TX) != 0;
+                       : (st_table[row].flags & ST_F_TX) != 0 || row == ST_R_NB_ON || row == ST_R_DSP_MODE || row == ST_R_NOTCH_F;   /* app-noise: as Pmr171Menu_ModeSet */
         if (arms) { refused = busy; return 1; }
     }
     if (row == ST_R_CRYPT_SLOT || (row >= ST_R_HOP_ON && row <= ST_R_HOP_HOLD))
@@ -747,6 +764,12 @@ static int row_set(void *ctx, unsigned row, int32_t v)
     case ST_R_AF_VOL:    Pmr171Cat_RxSet(RXP_SVOL, v); break;   /* ctl-rx: the panels' path, its clamp */
     case ST_R_RF_GAIN:   Pmr171Cat_RxSet(RXP_RFG, v); break;    /* ctl-rx: preamp B narrows it to 0-48 */
     case ST_R_PREAMP:    Pmr171Cat_RxSet(RXP_AMP, v); break;    /* preamp-row: B clips RF gain and sends its word again */
+    case ST_R_NB_ON:     Pmr171Menu_ModeSet(UK_MENU_NB_ON, v); break;    /* app-noise: set as the DSP panel sets them */
+    case ST_R_DSP_MODE:
+        if (ts.dmod_mode == DEMOD_FM && v != Pmr171Menu_ModeGet(UK_MENU_DSP_MODE)) { refused = "No NR, notch or TONE in FM"; return 1; }
+        Pmr171Menu_ModeSet(UK_MENU_DSP_MODE, v);
+        break;
+    case ST_R_NOTCH_F:   Pmr171Menu_ModeSet(UK_MENU_NOTCH_F, v); break;
     case ST_R_NB:        ts.dsp.nb_setting = (uint8_t)v; break;          /* read each block */
     case ST_R_NB_TIME:   pmr171_nb_tc_ms = (uint16_t)v; break;           /* read each frame */
     case ST_R_NR:        /* the spectral NR's alpha, only with NR on, as the menu */
@@ -762,6 +785,7 @@ static int row_set(void *ctx, unsigned row, int32_t v)
         Pmr171Afx_SetEdges(AudioFilter_GetFilterModeFromDemodMode(ts.dmod_mode) == FILTER_MODE_CW);
         break;
     case ST_R_BAND_PULL: pmr171_band_pull = (uint8_t)v; break;   /* read at a band change or recall */
+    case ST_R_CHAN_LEVELS: pmr171_chan_levels = (uint8_t)v; Pmr171ChanUi_LevelsSet(); break;
     case ST_R_OOB_KEEP:  /* UHSDR's flag, read when the settings are saved and loaded */
         if (v) ts.flags2 |= FLAGS2_FREQ_MEM_LIMIT_RELAX; else ts.flags2 &= ~FLAGS2_FREQ_MEM_LIMIT_RELAX;
         break;
@@ -826,6 +850,11 @@ static int row_set(void *ctx, unsigned row, int32_t v)
         break;
     case ST_R_DBM_CAL:   ts.dbm_constant = v; Pmr171Cat_CalDrop(&ts.dbm_constant); break;
     case ST_R_VOLT_CAL:  ts.voltmeter_calibrate = (uint32_t)v; Pmr171Cat_CalDrop(&ts.voltmeter_calibrate); break;
+    case ST_R_USER_RXF:  pmr171_user_rx_freq = v; Pmr171Pll_Again(); break;
+    case ST_R_USER_TXF:  pmr171_user_tx_freq = v; break;   /* a TX row, read at the next key-up */
+    case ST_R_USER_VOLT: pmr171_user_volt = v; break;      /* read at each supply reading */
+    case ST_R_USER_DBM:  pmr171_user_dbm = v; break;
+    case ST_R_RX_SQL:    pmr171_rxsql = (uint8_t)v; break; /* read each block */
     case ST_R_IQ_MODE:   /* a TX row; off is not offered in AM, SAM, FM and CW (fix-130-3: CW's carrier needs the shift) */
         if (v == FREQ_IQ_CONV_MODE_OFF && (ts.dmod_mode == DEMOD_AM || ts.dmod_mode == DEMOD_SAM || ts.dmod_mode == DEMOD_FM || ts.dmod_mode == DEMOD_CW)) v = FREQ_IQ_CONV_P6KHZ;
         ts.iq_freq_mode = v;
@@ -889,6 +918,7 @@ static int row_set(void *ctx, unsigned row, int32_t v)
         ts.fm_subaudible_tone_det_select = (uint32_t)v;
         AudioManagement_CalcSubaudibleDetFreq(fm_subaudible_tone_table[v]);
         break;
+    case ST_R_FM_BURST_T:    pmr171_burst_time = (uint16_t)v; break;   /* read when a burst starts */
     case ST_R_FM_BURST:      /* a TX row: any burst under way stopped, the mode loaded */
         ts.fm_tone_burst_mode = (uint8_t)v;
         ads.fm_conf.tone_burst_active = 0;
@@ -959,6 +989,7 @@ static int row_set(void *ctx, unsigned row, int32_t v)
         pmr171_watt_w = (uint8_t)v;
         break;
     case ST_R_PA_TEMP:   pmr171_pa_temp_limit = (uint8_t)v; break;   /* pa-temp-limit: 40-70 degC */
+    case ST_R_PA_THROTTLE: pmr171_pa_throttle = (uint8_t)v; break;   /* full-power: 40-65 degC, 66 off */
     case ST_R_METER_SCALE: pmr171_meter_scale = (uint16_t)v; break;   /* tx-meter: the meters read it at their next result */
     case ST_R_PT_SLOT:   pt_slot = (uint8_t)v; pt_edit_on = 0u; break;   /* pwr-table; another point drops a half edit */
     case ST_R_PT_POINT:  pt_point = (uint8_t)v; pt_edit_on = 0u; break;
@@ -1045,6 +1076,7 @@ static int row_set(void *ctx, unsigned row, int32_t v)
     case ST_R_GPS:       pmr171_gps_en = (uint8_t)v; break;
     case ST_R_GPS_CLOCK: pmr171_gps_clock = (uint8_t)v; break;
     case ST_R_GPS_GRID:  pmr171_gps_grid = (uint8_t)v; break;
+    case ST_R_GPS_OUT:   pmr171_gps_out = (uint8_t)v; break;
     case ST_R_APRS_INT:  pmr171_aprs_int = (uint8_t)v; break;
     case ST_R_APRS_SSID: pmr171_aprs_ssid = (uint8_t)v; break;
     case ST_R_APRS_PATH: pmr171_aprs_path = (uint8_t)v; break;
@@ -1074,6 +1106,7 @@ static int row_set(void *ctx, unsigned row, int32_t v)
     case ST_R_TUNER_STEPS: pmr171_tuner_steps = (uint8_t)v; break;
     case ST_R_TUNER_SEARCH: pmr171_tuner_search = (uint8_t)v; break;
     case ST_R_TUNE_HOLD: pmr171_tune_hold = v != 0; break;
+    case ST_R_OUT_NEEDS: pmr171_out_needs = (uint8_t)v; break;
     case ST_R_PWR_PCT: pmr171_pwr_pct = v != 0; break;   /* watts-power */
     case ST_R_PWR_BY: pmr171_pwr_by = v != 0; break;     /* watts-screen: the screens and the knob, no drive */
     /* menu-out-fix-5: each bit field or half of a pair changes only its own bits */
@@ -1424,6 +1457,7 @@ static void set_help_draw(void)
     const int e = page && s.row < sp_n ? sp_idx[s.row] : -1;
     const char *wn = e == (int)ST_R_PWR_W ? Pmr171EepromCal_PwrWNote(RadioManagement_GetTXDialFrequency()) : NULL;   /* fix-66-8 */
     if (wn == NULL && e == (int)ST_R_PWR_W) wn = Pmr171Tuner_PowerNote();   /* watts-screen */
+    if (e == (int)ST_R_TUNER_STATE) wn = Pmr171Tuner_CoilNote();   /* own-tuner-2: a coil that read open */
     if ((e == (int)ST_R_PT_STEP || e == (int)ST_R_PT_WATTS) && Pmr171EepromCal_PwrPointRemeasure(pt_slot, (uint8_t)(pt_point - 1u)))
         wn = "Measure this point again: stored when FM on 10 m took the direct path. Not used until saved.";   /* fix-318-3 */
     const char *h = s.msg ? s.msg : wn ? wn : e >= 0 ? st_help((unsigned)e, row_get(NULL, (unsigned)e))
@@ -1526,6 +1560,22 @@ static void draw_links(void)
 #define AB_RH  21   /* UA_ABOUT_SHOWN rows: 48-215, none under the key line (216 and down) */
 /* about-scroll: the knob picks a row (highlighted); a picked value too long for its place scrolls sideways,
  * ua_about_offset's pace; only the picked row redraws while it does. */
+/* stock-small M21, each pass of the main loop: the first transmission's day (the RTC's own date), kept once and saved
+ * with the settings */
+void Pmr171About_TxPoll(void)
+{
+    if (pmr171_first_tx != 0u || ts.txrx_mode != TRX_MODE_TX)
+        return;
+    RTC_TimeTypeDef t = { 0 };
+    RTC_DateTypeDef d = { 0 };
+    if (ts.rtc_present)
+    {
+        Rtc_GetTime(&hrtc, &t, RTC_FORMAT_BIN);
+        HAL_RTC_GetDate(&hrtc, &d, RTC_FORMAT_BIN);   /* after the time: frees the shadow registers */
+    }
+    pmr171_first_tx = ua_first_tx_stamp(2000u + d.Year, d.Month, d.Date);
+    ts.menu_var_changed = 1;
+}
 static ua_about_row_t ab_r[UA_ABOUT_ROWS];
 static unsigned ab_n;
 static unsigned ab_hidden;   /* the picked value's characters cut off at its start (0: it fits) */
@@ -1554,6 +1604,7 @@ static void ab_fill(void)
     in.board = rfp_board_label(&pmr171_board, ab_board, sizeof ab_board) ? ab_board : NULL;
     Pmr171About_Uid(in.uid);
     in.cal = Pmr171About_Cal();
+    in.first_tx = pmr171_first_tx;
     ab_n = ua_about_rows(&in, ab_r);
     ab_hidden = 0;
     if (s.about_sel < ab_n)
@@ -1718,7 +1769,7 @@ static void hop_body(void)
         const int y = HP_TOP + (int)i * HP_RH, base = mid(y, HP_RH, F11);
         const int lx = text(6, base, r[i].label, dim, bg, F11, 0);
         /* amber: a refused start, a missing key, and hopping with no sync */
-        const bool warn = (i == 0 && !hop_in.on && hop_in.note) || (i == 5 && !hop_in.key_ok)
+        const bool warn = (i == 0 && !hop_in.on && hop_in.note) || (i == 5 && !hop_in.key_ok && !hop_in.pattern)
                        || (i == 6 && hop_in.running && hop_in.sync != UA_HS_SYNCED);
         text(W - 6, base, fit(r[i].value, F11, W - 6 - lx - 10, v, sizeof v), warn ? amb : fg, bg, F11, 2);
         rect(6, y + HP_RH - 1, W - 12, 1, faint);

@@ -8,7 +8,7 @@ const { DemoRadio, DemoTransport } = require('../demo.js');
 const S = require('../settings.js');
 const flush = () => new Promise(r => setImmediate(r));
 async function ready() {
-  const clock = { t: 1000 }, radio = new DemoRadio();
+  const clock = { t: 1000 }, radio = new DemoRadio({ tree: require('./fixtures/old-tree.js') });
   const s = new Session(new DemoTransport({ radio, now: () => clock.t, auto: false }), { name: 'node test', now: () => clock.t });
   await s.open();
   const st = new S.Settings();

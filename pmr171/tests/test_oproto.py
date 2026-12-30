@@ -855,6 +855,8 @@ def test_state_watts():
     assert "drive_dw" not in decode_payload(T.STATE, p[:21]) and decode_payload(T.STATE, p[:21])["step_top"] == 30
     assert "step_top" not in decode_payload(T.STATE, p[:19])
     assert "trip_dw" not in decode_payload(T.STATE, p)
+    h = decode_payload(T.STATE, p + struct.pack("<HHBb", 13, 24, 1, 57))   # full-power: why the power is held, the PA's degrees
+    assert (h["tune_dw"], h["held"], h["held_c"]) == (24, 1, 57) and "held" not in decode_payload(T.STATE, p + struct.pack("<HH", 13, 24))
     p = encode_payload(T.STATE, dict(_ST, power_step=10, tune_dw=24))   # one limit, no watts known
     assert p[21:] == struct.pack("<HHHH", 0, 0, 0, 24) and decode_payload(T.STATE, p)["tune_dw"] == 24
     with pytest.raises(OprotoError):

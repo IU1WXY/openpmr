@@ -470,6 +470,21 @@ static uint32_t keyup_hz(uint32_t dial)
     return Pmr171Tune_Clamp(txp_tx_hz(dial, Pmr171UiKeys_XitHz()));
 }
 
+/* full-power: STATE's held, worked out four times a second: STATE is filled at every pass of the main loop */
+static struct { uint32_t at, hz; uint8_t by; int8_t c; } held_was;
+static void fill_held(struct oproto_state *s)
+{
+    const uint32_t now = HAL_GetTick();
+    if (held_was.hz != s->tx_hz || now - held_was.at >= 250u)
+    {
+        held_was.at = now;
+        held_was.hz = s->tx_hz;
+        held_was.by = Pmr171EepromCal_HeldBy(s->tx_hz, &held_was.c);
+    }
+    s->held = held_was.by;
+    s->held_c = held_was.c;
+}
+
 static void fill_state(struct oproto_state *s)
 {
     memset(s, 0, sizeof *s);
@@ -488,6 +503,7 @@ static void fill_state(struct oproto_state *s)
     s->step_fm_top = RadioManagement_PowerStepTopIn(1);
     s->rit_hz = (int16_t)(ts.rit_value * 20);          /* vfo-keep: as RadioManagement adds it on receive */
     s->xit_hz = (int16_t)Pmr171UiKeys_XitHz();         /* vfo-keep: R/X's XIT, added at key-up */
+    fill_held(s);       /* full-power: why the power is under what is set; pushed when it changes */
 }
 
 static void send_state(int seq)
@@ -1657,6 +1673,17 @@ static void peek_get(const struct oproto_msg *m, uint8_t seq)
     reply_send(&a, seq);
 }
 
+/* RELAY_TRY (docs/protocol.md, 0xDE): the tuner's relays held while receiving */
+static void relay_try(const struct oproto_msg *m, uint8_t seq)
+{
+    uint8_t out[RT_LEN];
+    if (P != &ports[0]) { send_error_why(OPE_LINK_REFUSED, OP_RELAY_TRY, seq, OPROTO_WHY_NOT_USB); return; }
+    const int why = Pmr171Tuner_RelayTry(m->u.peek.data, out);
+    if (why) { send_error_why(OPE_BAD_VALUE, OP_RELAY_TRY, seq, (uint8_t)why); return; }
+    const struct oproto_msg a = { .type = OP_RELAY_TRY, .u.peek = { .len = RT_LEN, .data = out } };
+    reply_send(&a, seq);
+}
+
 /* screen-usb (docs/protocol.md, SCREEN_GET): the panel's own pixels. A message may arrive between two parts of a pass,
  * so the panel is read where a pass begins (Pmr171Oproto_Poll): no draw is open there, one read a pass. */
 static void screen_get(const struct oproto_msg *m, uint8_t seq)
@@ -2190,6 +2217,9 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
         break;
     case OP_SCREEN_GET:
         screen_get(m, seq);
+        break;
+    case OP_RELAY_TRY:
+        relay_try(m, seq);
         break;
 #endif
     case OP_UPDATE_GET:                     /* idle; the hash, when a size is given, over main loop passes */

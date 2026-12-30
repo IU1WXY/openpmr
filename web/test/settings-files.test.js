@@ -30,8 +30,10 @@ function radio(at, on25) {
   st.byId = new Map(st.items.map(i => [i.item, i]));
   return st;
 }
-// The same meaning in other words since: a tone row's 0 Hz is "no tone" now
-const same = (a, b) => a === b || (a === 'no tone' && b === '0.0 Hz');
+// The same meaning in other words since: a tone row's 0 Hz is "no tone" now, and the hop rows say "stored channels"
+// and "in order" since test.17
+const SINCE = { 'no tone': '0.0 Hz', 'stored channels': 'memories', 'in order': 'stock order' };
+const same = (a, b) => a === b || SINCE[a] === b;
 function check(list, st, name, moved) {
   const p = st.plan(list), row = c => list.find(x => x.item === c.item) || list.find(x => last(x.label) === last(c.label));
   assert.deepEqual(p.refused.map(r => r.label), [], name + ': refused as untrue');

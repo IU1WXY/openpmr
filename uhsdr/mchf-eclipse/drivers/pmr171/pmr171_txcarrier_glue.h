@@ -42,6 +42,7 @@ int      Pmr171TxCarrier_TuneKeyingUp(void);  /* band-drive-3: 1 while that key-
 /* The undo, only after a key-up: part 0 before the receive tune (the Si5351's receive
  * state), part 1 after it (the BK4819 receive-on, the exp 7 code). */
 void     Pmr171TxCarrier_Unkey(int part);
+void     Pmr171TxCarrier_RxCode(uint32_t hz);   /* expander 7 bits 11-12 in receive, by the mode and the dial */
 /* vu-join: each main loop turn: a V/UHF unkey whose carrier-off write never went out is tried again, one round a turn, for
  * TXC_LEFT_MS.  0 nothing left, 1 being tried, 2 given up: the carrier may still be on. */
 int      Pmr171TxCarrier_LeftTick(uint32_t now);

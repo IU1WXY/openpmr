@@ -11,47 +11,47 @@ Kinds: **M** missing, **N** in ours but not shown on a radio, **D** differs on p
 | # | What the stock does | Ours today | Size | Waits for |
 |---|---|---|---|---|
 | M1 | Transmits on 2 m and 70 cm | closed; 70 cm FM and 2 m by a bench image only | more | the bench rows on @aramder's radio, then a TX review |
-| M2 | Switches itself off after 60 s of low supply (Low Power Shutdown) | the row is there, nothing acts on it | small | job `stock-gaps`, running |
+| M2 | Switches itself off after 60 s of low supply (Low Power Shutdown) | the row acts now: off after 60 s under the voltage set, off to start as the stock's | done | on this branch, not tried on a radio yet |
 | M3 | Phone FT8 over Bluetooth sound (the radio as a headset) | control and music only | more | our Android app, after 1.0 (decided 29 Dec) |
 | M4 | Network socket: control over TCP, sound over UDP, the NETWORK page | nothing on the socket | more | later (`docs/release-1-roadmap.md`) |
 | M5 | DMR, and analog FM through the same module (DFM) | groundwork, closed | more | roadmap item 71, a module |
-| M6 | EX_SQL: squelch in every mode | FM only | a day | planned for 1.1 (decided 29 Dec) |
-| M7 | User setup page behind a code: correct the frequency, voltage and S-meter calibration | shown read only | a day | the owner's answer: `docs/settings-app.md` question 2, none on record |
-| M8 | Key `7` held: tunes onto the carrier in the passband (UHSDR's snap) | the code is there, its key path is compiled out; only the CW decoder's own snap is left | small | nothing; no decision found |
-| M9 | KEY MODE's fourth choice, BUG: automatic dots, dashes by hand | iambic A and B, ultimatic, straight | small | nothing; no decision found |
+| M6 | EX_SQL: squelch in every mode | "Squelch, not FM" (id 534), off to start: over the band's own noise, not a fixed S-meter level | done | on this branch, not heard on a radio yet |
+| M7 | User setup page behind a code: correct the frequency, voltage and S-meter calibration | four rows in System, no code, 0 is the factory's: receive and transmit frequency, supply, S-meter (ids 535-538) | done | on this branch, not tried on a radio yet |
+| M8 | Key `7` held: tunes onto the carrier in the passband (UHSDR's snap) | key `7` held does it | done | on this branch, not tried on a radio yet |
+| M9 | KEY MODE's fourth choice, BUG: automatic dots, dashes by hand. Only the name: no code in V3.7.2, V3.7.6 or V3.7.7 can select it | Keyer mode "bug" does it | done | on this branch, not keyed on a radio yet |
 | M10 | A USB mouse, or a wheel that reports as one, tunes the radio | a mouse is recognised, but nothing reads its movement | small | whether the maker's wheel reports as a mouse is not known: try one |
-| M11 | Hopping through the stored channels, in order | a band range by a keyed pattern; sets from channels refused | a day | nothing for receive; sending while hopping is refused |
-| M12 | CAT 0x33: USB sound or I/Q chosen by the computer | kept, acts on nothing | small | job `stock-gaps`, running |
-| M13 | CAT 0x0C: sleep, and the same command wakes | switches the radio off for good | small | job `stock-gaps`, running |
-| M14 | CAT 0x1D numbers 14 to 16: 4 m (region 2 list), 2200 m, 630 m | stops at 13 | small | job `stock-gaps`, running |
-| M15 | L-Time: length of the lead-in tone, 50 to 300 | fixed at 1 s | small | nothing; no decision found |
-| M16 | A recalled channel can bring back the settings stored with it (squelch, gains), and the VFO is kept aside: the Factory Reset switch | channels keep their own fields; no such switch | a day | nothing; no decision found |
-| M17 | GPS_TRANS: GPS sentences passed on to the computer | none | small | planned for 1.1 (decided 29 Dec) |
-| M18 | Call sign shown at start-up | kept for FT8 only | small | planned for 1.1 (decided 29 Dec) |
-| M19 | CAT 0x02 to 0x05: open, tune and read the broadcast radio | echo or nothing | small | nothing; left open in `cat-parity.md` |
+| M11 (built 30 Dec, `stock-chan-gps`) | Hopping through the stored channels, in order | a band range by a keyed pattern; sets from channels refused | a day | nothing for receive; sending while hopping is refused |
+| M12 | CAT 0x33: USB sound or I/Q chosen by the computer | the computer's choice is followed | done | on this branch, not tried on a radio yet |
+| M13 | CAT 0x0C: sleep, and the same command wakes | sleep, and the same command or a key wakes | done | on this branch, not tried on a radio yet |
+| M14 | CAT 0x1D numbers 14 to 16: 4 m (region 2 list), 2200 m, 630 m | 14, 15 and 16 as the stock's | done | on this branch, not tried on a radio yet |
+| M15 | L-Time: length of the lead-in tone, 50 to 300 | "Tone burst length", 500 to 3000 ms (the stock's 50 to 300), 1 s to start | done | on this branch, not tried on a radio yet |
+| M16 (built 30 Dec, `stock-chan-gps`) | A recalled channel can bring back the settings stored with it (squelch, gains), and the VFO is kept aside: the Factory Reset switch | channels keep their own fields; no such switch | a day | nothing; no decision found |
+| M17 | GPS_TRANS: GPS sentences passed on to the computer | "GPS to computer" | done | on this branch, not tried on a radio yet |
+| M18 | Call sign shown at start-up | the call sign shows at start-up | done | on this branch, not tried on a radio yet |
+| M19 | CAT 0x02 to 0x05: open, tune and read the broadcast radio | open, tune and read, as the stock | done | on this branch, not tried on a radio yet |
 | M20 | Air pressure on the DIR page, with the 9-axis module | heading, pitch and roll only | small | whether our sensor board carries a barometer is not known |
-| M21 | Date of the first transmit enable, on ABOUT | none | small | nothing |
+| M21 | Date of the first transmit enable, on ABOUT | "First transmission" in About | done | on this branch, not tried on a radio yet |
 | M22 | Keys `3` and `5` held: short checksummed bursts in RTTY on a timer, one role each, until the same key stops them; `4` and `6` go with them | none | small | the owner: what it is for is not known, and it keys TX |
 | M23 | APRS position reports over a cellular module | APRS on the air instead | more | nothing: the maker took it out in V3.7.6 |
 
-Not a page or a key, but the stock does them and ours doesn't yet: the unit's own I/Q trim at each transmit frequency, and the tuner search's start pattern (both in job `stock-gaps`); the wait at key-up is longer in ours.
+Not a page or a key: the unit's own I/Q trim at each transmit frequency and the tuner search's start pattern are in this branch too, both seen on a radio on 30 Dec 2026; the wait at key-up is still longer in ours.
 
 ## In ours, not shown on a radio
 
 | # | The stock's | Ours, and what is on record |
 |---|---|---|
 | N1 | VSWR scan page | failed on 29 Dec (flat curves); mended on master, no run since |
-| N2 | Internal tuner: TUNE short and long, tuning by itself over VSWR-TUNER | relays moved into a load; never matched an antenna |
+| N2 | Internal tuner: TUNE short and long, tuning by itself over VSWR-TUNER | It tunes an antenna: with the stock's search it matched on 20 m and said "Good without tuner" on 17 m; on 80 m the longer search matched where the stock's way stopped short; on 40 m the set it kept was better than none and still over the limit (30 Dec 2026). Tuning by itself over VSWR-TUNER: not shown |
 | N3 | Voice in SSB, on the right sideband | about 20 W from a whistle; sideband never checked on a receiver |
 | N4 | Voice in FM and AM | FM never listened to; AM measured on a bench, no voice |
 | N5 | MIC gain, CMP, transmit BAS and TRB | set and read back; effect never heard |
 | N6 | Receive on 2 m and 70 cm by ear, the air band, 4 m, 6 m | levels only, or never tried |
-| N7 | NR, NB and PEAK, their levels, and DSP held | noise reduction failed on 1 Dec, mended, not heard since |
-| N8 | AGC I to V and OFF, IF gain | never tried |
-| N9 | Receive BAS and TRB | read back only |
+| N7 | NR, NB and PEAK, their levels, and DSP held | Heard over USB, 30 Dec 2026: NR takes 12.8 dB off noise at strength 160, and 21.5 dB more at 200 than at 1; it takes a steady carrier down too, 25.8 dB. NB leaves steady noise alone at level 5 and adds 3 dB at 15; not tried on real pulses. PEAK, the notches and DSP held: not shown |
+| N8 | AGC I to V and OFF, IF gain | Heard over USB, 30 Dec 2026: IF gain 1.00 dB a step; the AGC holds the sound within 6.2 dB for 56 dB at the input; OFF holds the gain; IV recovers in 178 ms for 250 set. I, II and III recover faster than set (2.5 s for 4, 0.94 for 2, 0.25 for 0.5), and I and II take 0.7 and 0.4 s to settle after a rise. V: not told |
+| N9 | Receive BAS and TRB | Heard over USB, 30 Dec 2026: at -20, -10, +10 and +20 dB both follow their curves within 2.5 dB |
 | N10 | T-CTSS, R-CTSS, L-Voice | never tried on the air |
 | N11 | Split and XIT while sending | never tried |
-| N12 | Paddles (AUTO-L, AUTO-R), KEY SPEED | keyed; dots and speed not checked |
+| N12 | Paddles (AUTO-L, AUTO-R), KEY SPEED | keyed; dots and speed not checked with a paddle. CW text sent by CAT was on the air 3.92 s where its speed gives 3.74 s (30 Dec 2026) |
 | N13 | STF and STG sidetone, TX-RX delay | never tried |
 | N14 | TRAINING (practice, no transmit) | never tried |
 | N15 | A-CALL: texts, COUNT, DELAY, keys 1 to 4 held | never tried |
@@ -77,7 +77,7 @@ Not a page or a key, but the stock does them and ours doesn't yet: the unit's ow
 | N35 | FT-817 commands, for programs that know them | a frequency read; no program used |
 | N36 | DIR: GPS page and compass | the fix works; the page and a heading not seen |
 | N37 | Hopping on and off, rate, GPS sync | starts and stops; never between two radios |
-| N38 | RADIO: broadcast FM | tunes by its level; not listened to |
+| N38 | RADIO: broadcast FM | tunes by its level; not listened to. The computer does not hear it over USB, by design (30 Dec 2026) |
 | N39 | OUT-BAND-EN (ours: Band pull, the other way round) | no record found |
 | N40 | Mic/Line Select (V3.7.7) | our microphone source row; no record found |
 

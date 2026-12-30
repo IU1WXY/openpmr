@@ -76,6 +76,7 @@ enum oproto_type {
     OP_DIAG_GET = 0xD0, OP_DIAG = 0xD1, OP_RESTART = 0xD2,   /* diag-link: 0xC0-0xCE are taken by open branches */
     OP_PEEK = 0xD3, OP_PEEK_DATA = 0xD4,   /* dev-peek: development builds only (PMR171_DEV_PEEK); ERROR 1 from any other */
     OP_SCREEN_GET = 0xD5, OP_SCREEN_DATA = 0xD6,   /* screen-usb: as PEEK, development builds only */
+    OP_RELAY_TRY = 0xDE,   /* coil-check: as PEEK, development builds only; 12 bytes both ways (devpeek/relaytry.h) */
 };
 
 /* diag-link (1.6). The first capability word is full, so a second one follows HELLO_ACK's release name.
@@ -289,10 +290,14 @@ enum oproto_key {                       /* the key map's names (firmware/keys/ke
 #define OPROTO_TS_CLEAR         0x02u   /* clear the queue first; with no text, cancel the send */
 #define OPROTO_SCALE_DBM        0x01u   /* SPECTRUM scale: calibrated dBm (0: dB relative to full scale) */
 
+/* full-power: STATE held: what keeps the power under what is set */
+enum { OPROTO_HELD_NO, OPROTO_HELD_HEAT, OPROTO_HELD_LONG, OPROTO_HELD_WATT, OPROTO_HELD_STRAY, OPROTO_HELD_SUPPLY };
 #define OPROTO_STATE_ABOUT      0x40u   /* watts-join: STATE flags: the watts given for the TX frequency are a guess, not measured there */
 
 struct oproto_state { uint32_t rx_hz, tx_hz; uint8_t mode, flags; uint16_t filter_hz, power_dw; uint8_t power_step; int16_t rit_hz, xit_hz; uint8_t step_top, step_fm_top;
-                      uint16_t drive_dw, top_dw, trip_dw, tune_dw; };   /* power_step 1.6: 0 none; rit_hz, xit_hz (vfo-keep): STATE only, sent when either is not 0; step_top, step_fm_top
+                      uint16_t drive_dw, top_dw, trip_dw, tune_dw;
+                      uint8_t held; int8_t held_c; };   /* full-power: STATE only, sent last when held is not 0: OPROTO_HELD_*, the PA's degrees C when it is the heat */
+/* power_step 1.6: 0 none; rit_hz, xit_hz (vfo-keep): STATE only, sent when either is not 0; step_top, step_fm_top
  * (steps-30-fix): STATE only, the highest step the radio offers outside FM and in FM, sent after RIT and XIT
  * when step_top is not 0; 0 from an older radio (a client takes 25) */
 
@@ -630,6 +635,13 @@ void oproto_dec_cut(struct oproto_dec *d);
 bool oproto_dec_busy(const struct oproto_dec *d, uint32_t now_ms);
 
 /* PTT keep-alive, a pure function of the time. */
+/* limit_ms or more lie between the two times. A stamp a little newer than the now beside it is 0 ms old, not 49 days: the
+ * glue reads its now once a pass, and the bytes it then takes carry the USB interrupt's own time. A stamp ahead by the
+ * limit or more is no such thing, and counts as over: a wait that holds a carrier ends. */
+static inline bool oproto_elapsed(uint32_t now_ms, uint32_t since_ms, uint32_t limit_ms)
+{
+    return now_ms - since_ms >= limit_ms && since_ms - now_ms >= limit_ms;
+}
 struct oproto_ka { bool keyed; uint32_t last_ms; };
 void oproto_ka_set(struct oproto_ka *k, bool on, uint32_t now_ms);
 bool oproto_ka_expired(const struct oproto_ka *k, uint32_t now_ms);
