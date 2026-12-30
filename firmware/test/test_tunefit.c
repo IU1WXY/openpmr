@@ -125,6 +125,7 @@ static run_t tune(double hz, double complex g, const tun_cfg_t *cfg, _Bool keep)
         in.final = G.stage == TSG_MATCH && G.top;
         if (plain > 0) in.power_moving = in.final = 0;
         in.fwd_w = si.r.fwd_w; in.rev_w = si.r.rev_w; in.swr_x100 = si.r.swr_x100;
+        if (plain > 0 && in.rev_w <= 0.0f && in.swr_x100) in.swr_x100 = 100;     /* known issue 5: 1.00 where nothing shows */
         const unsigned reads = T.reads;
         const uint32_t set = o.relays;
         const _Bool sure = T.stage == IN_FIT && T.fit_sure && !T.fin && !G.low, none = res && in.rev_w <= 0.0f && in.fwd_w > 0.0f;
@@ -389,6 +390,7 @@ static void test_round(void)
         (void)tune(14.2e6, g, &c, 0);
         for (unsigned i = 0; i < T.fit.n; i++) {
             under += T.fit.r[i].kind == TFIT_UNDER;
+            CHECK(T.fit.r[i].kind != TFIT_UNDER || T.fit.r[i].swr_x100 >= TUN_FIT_FLOOR, "%.1f W: at most %u", plain, T.fit.r[i].swr_x100);
             CHECK(T.fit.r[i].kind != TFIT_SWR || T.fit.r[i].g > 0.41f, "%.1f W: a reflection of %.2f taken as it is", plain, (double)T.fit.r[i].g);
         }
     }
