@@ -1,15 +1,12 @@
 # link-clock-2: times read out of order in the link
-
 Branch `link-clock-2`, cut from `stock-day` (`a70a3db8f`). Read in the code; nothing here was tried on a radio.
 
 ## What went wrong
-
 `Pmr171Oproto_Poll` reads its `now` once. `usb_pass(now)` then takes the bytes queued by then, each with the time the USB interrupt gave its packet, which can be 1 ms newer. `opctl_poll(.., now)` follows with the older `now`. An unsigned `now - stamp` is then about 4 billion ms, so every "that long ago?" test says yes. The keep-alive said lapsed, and the carrier dropped as a repeat came in.
 
 `oproto_elapsed(now, since, limit)` (`firmware/oproto/oproto.h`) is the mend: over only when the two times are `limit` or more apart in both directions of the counter. A plain signed compare would also do for the carrier, but the refusal's and KISS's stamps can stand for weeks, and a signed one reads them as new again after 24.8 days.
 
 ## Every place looked at
-
 "Wraps" means that a stamp newer than the `now` beside it can happen in the firmware's order of calls.
 
 | Place | Stamped by | Compared by | Wraps | What a user saw |
@@ -41,37 +38,21 @@ Branch `link-clock-2`, cut from `stock-day` (`a70a3db8f`). Read in the code; not
 23 rows: 5 mended, 5 signed already, 3 that can but do no harm, 10 that can't. The brief names a 125 s wait: a search of the link, KISS, opctl, CAT, Bluetooth and stream code for 125 finds none. The 60 s waits are rows 3 and 15.
 
 ## What each mend adds at worst
-
 | Mend | Before | Now | Added to a carrier that should end |
 |---|---|---|---|
 | 1. Keep-alive | 1000 ms after the last repeat, to the next pass; or at once by mistake | 1000 ms after the last repeat's arrival, to the next pass | 0 ms |
 | 2. Key-up not in TX | 500 ms, or at once by mistake | 500 ms after the PTT's arrival, to the next pass | 0 ms (the radio isn't in TX; the keep-alive runs beside it) |
-| 3. Prompt | 60 s, or at once | 60 s | no carrier |
-| 4. Hold-off | 10 s, or none for a CONTROL from before it | 10 s | no carrier |
+| 3. Prompt; 4. hold-off | 60 s, or at once; 10 s, or none for a CONTROL from before it | 60 s; 10 s | no carrier |
 | 5. KISS frame open | 500 ms, or at once | 500 ms | 0 ms: a PTT off outside a frame is heard as before |
 
 A stamp ahead of `now` by the whole limit or more counts as over, so a time that makes no sense ends the carrier.
 
 ## Tests
-
-- `test_oproto`: the keep-alive at 999 and 1000 ms and with a `now` 1 and 3 ms older, at five places of the counter, the wrap and 2^31 among them; anything further off is lapsed.
-- `test_opctl` `stamps`: the glue's order, frames stamped 0 to 3 ms after the pass's `now`, at four places of the counter: the first key-up, twelve repeats, then the lapse to the millisecond; the 500 ms, the 60 s, the 10 s.
-- `test_kissport`: the frame's idle limit, both ways.
-- `test_usbq` `newer`: the real `usb_pass` with a KISS frame over two packets and a PTT off in its data.
+New checks: `test_oproto`, the keep-alive at 999 and 1000 ms and with a `now` 1 and 3 ms older, at five places of the counter, the wrap and 2^31 among them. `test_opctl` `stamps`, the glue's order with frames stamped 0 to 3 ms after the pass's `now`: the first key-up, twelve repeats, then the lapse to the millisecond; the 500 ms, the 60 s, the 10 s. `test_kissport`, the idle limit both ways. `test_usbq` `newer`, the real `usb_pass` with a KISS frame over two packets and a PTT off in its data.
 
 On `e540550dc` (the code is `209aad604`): `test_oproto` 0 failed, `test_opctl` ok, `test_kissport` 31 checks and `test_usbq` 2,703 checks, 0 failed. Fourteen more that build the changed files or sit beside them, 0 failed: `opports`, `btmod`, `btcat`, `usbrx_glue`, `pttend`, `pttover`, `linktxoff_glue`, `linkburst_glue`, `linkkeys_glue`, `streams_glue`, `restart_glue`, `helloack_glue`, `musicapp`, `aprs_glue`. `armsyn.sh`: 31 files, 0 with errors. The full host suite and a firmware build were not run.
 
-Each mend undone in a copy, the test then run:
-
-| Undone | Test | Failed checks |
-|---|---|---|
-| 1. Keep-alive | `test_oproto`; `test_opctl` | 5; 61 |
-| 1. A plain signed compare in place of `oproto_elapsed` | `test_oproto` | 6 |
-| 2. Key-up not in TX | `test_opctl` | 49 |
-| 3. Prompt | `test_opctl` | 25 |
-| 4. Hold-off | `test_opctl` | 25 |
-| 5. KISS frame open | `test_kissport`; `test_usbq` | 4; 12, the transmission ended by the data among them |
+Each mend undone in a copy, its test then fails: the keep-alive 5 checks of `test_oproto` and 61 of `test_opctl` (with a plain signed compare in its place, 6 of `test_oproto`), the key-up 49, the prompt 25 and the hold-off 25 of `test_opctl`, the KISS frame 4 of `test_kissport` and 12 of `test_usbq`, the transmission ended by the data among them.
 
 ## Next
-
 The merge check, then a firmware build and a keyed run over the link with the repeats at 250 ms: that the drop is gone on a radio is not known until then.
