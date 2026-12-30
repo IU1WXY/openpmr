@@ -192,9 +192,11 @@ uint32_t txc_vuf_settle_ms(uint32_t hz) { return hz >= VU70_HZ_A ? VU70_SETTLE :
     _Static_assert(!(PMR171_VU_OPEN & (bit)) || ((trust) != VU_TRUST) || !((ours) > VU_NOT_READ), #ours " is read now, and VU_STRAYS still has it on trust: " row); \
     _Static_assert(!(PMR171_VU_OPEN & (bit)) || (((ours) > VU_NOT_READ || (trust) == VU_TRUST) && (stock) > VU_NOT_READ), #ours " beside " #stock " is not read: " row); \
     _Static_assert(!(PMR171_VU_OPEN & (bit)) || (ours) <= (stock) + (more) + 0.04f, #ours " is over " #stock ": " row); \
+    _Static_assert((more) <= VU_OVER_AT(VU_OVER_2, VU_OVER_YES_##ours, 0.0f, 0.0f, 0) && ((more) <= 0.0f || ((watts) >= VU_OVER_AT(VU_OVER_3, VU_OVER_YES_##ours, 0.0f, 0.0f, 0) && (watts) <= VU_OVER_AT(VU_OVER_3, VU_OVER_YES_##ours, 0.0f, 0.0f, 0))), #ours " over " #stock " is not what the owner said yes to: " row); \
     _Static_assert(!(PMR171_VU_OPEN & (bit)) || (trust) == VU_TRUST || (ours) >= (stock) - 20.0f, #ours " is over 20 dB under " #stock ", the 40 dB left out or dBc? " row); \
     _Static_assert(!(PMR171_VU_OPEN & (bit) & VU_70_FM) || (watts) >= VU70_CHIP_LEAST_W, #ours " was read under the least watts of narrow FM: " row); \
     _Static_assert(!(PMR171_VU_OPEN & (bit) & VU_2M_FM) || (watts) >= VU2M_CHIP_LEAST_W, #ours " was read under the least watts of narrow FM: " row);
+_Static_assert(VU2M_SB_OVER_DB <= 1.8f, "VU2M_SB_OVER_DB is over the 1.8 dB the owner said yes to");
 VU_STRAYS(VU_STRAY)
 #undef VU_STRAY
 #define VU_AIM_2M(bit, ours, watts, stock, row, more, trust) + ((bit) == VU_2M_SB && (trust) != VU_TRUST && (watts) >= TXC_VUF_AIM_W)
@@ -657,6 +659,8 @@ float txc_vuf_next(txc_vuf_t *l, float target_w, float fwd_w, float stop_w, int 
     const float is_w = early ? fwd_w / TXC_VUF_HIGH : fwd_w;
     const _Bool num = fwd_w >= 0.0f, seen = fwd_w >= TXC_VU_SEEN_W, over = is_w > aim * TXC_VU_DOWN;
     if (fwd_w >= TXC_VU_CAP_W || stop_w >= TXC_VU_CAP_W) {
+        if (!l->capped)
+            l->over_w = stop_w > fwd_w || !num ? stop_w : fwd_w;
         l->capped = 1u;
         l->f = 0.0f;
     }

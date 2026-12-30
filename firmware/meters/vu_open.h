@@ -90,7 +90,16 @@ __attribute__((weak)) uint8_t vu_try_on = PMR171_VU_TRY_AT_START;
  * vu-modes: the last two of each: the dB it may be over the stock's, 0 but where the owner said yes to that figure (VU2M_SB_OVER_DB): a worse one
  * read later still stops the build; and VU_TRUST: nobody has read it, and the step opens without it, named here until a row reads it.  Then it
  * must hold VU_NOT_READ: a figure typed in stops the build until the word is taken out, so none is ever left unjudged */
-#define VU2M_SB_OVER_DB 1.8f    /* 30 Dec 2026: 2 m sideband and CW behind the switch, told that at the bottom of the band ours read up to 1.8 dB over: yes */
+/* The owner's yes, 30 Dec 2026, for 2 m behind the switch: "up to 1.8 dB over the stock's strays at the bottom of the band".  vu-17: it covers two
+ * figures by name, VU_OVER_YES_: 144.010 at 1.33 W and two tones at 144.200, 2.20 W.  The build stops for any other over the stock's, for either at
+ * other watts, and for more dB than that */
+#define VU2M_SB_OVER_DB 1.8f
+#define VU_OVER_YES_VU2M_SB_LO_1W_DBM 0, VU2M_SB_OVER_DB, 1.33f
+#define VU_OVER_YES_VU2M_SB_TONES_DBM 0, VU2M_SB_OVER_DB, 2.20f
+#define VU_OVER_2(a, b, ...) b
+#define VU_OVER_3(a, b, c, ...) c
+#define VU_OVER_AT(n, ...) n(__VA_ARGS__)
+/* VU_OVER_AT(VU_OVER_2 or _3, VU_OVER_YES_##ours, 0.0f, 0.0f, 0): the dB and the watts of that yes, 0 for every other figure (txcarrier.c, VU_STRAY) */
 #define VU_STRAYS(X) \
     X(VU_70_FM, VU70_FM_EDGE_DBM, VU70_EDGE_W, VU70_FM_STOCK_DBM, "row 42, at VU70_HZ_CHIP itself", 0.0f, 0) \
     X(VU_70_FM, VU70_FM_LOW_DBM, 3.50f, VU70_FM_STOCK_DBM, "row 42, 440.000", 0.0f, 0) \

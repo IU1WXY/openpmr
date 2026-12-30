@@ -130,6 +130,20 @@ for e in $strays; do
     builds $((15 - bit)) "-D$name=VU_NOT_READ"
 done
 [ "$(grep -c '^ *X(VU_[A-Z0-9_]*, [A-Z0-9_]*_DBM, ' meters/vu_open.h)" = "$s" ] || no "vu_open.h lists another stray signal: put it here too"
+# vu-17: the owner's yes is for those two figures, at their watts, and for 1.8 dB: the same word on another row, other watts, or more dB, stops the build
+yes() { w=$1 e=$2
+    rm -rf "${dir:?}/t" && mkdir "$dir/t" && cp meters/*.h "$dir/t/" && sed "$e" meters/vu_open.h > "$dir/t/vu_open.h"
+    if cmp -s meters/vu_open.h "$dir/t/vu_open.h"; then no "the owner's yes: $e changes nothing"; fi
+    if ${cc%% *} -I"$dir/t" ${cc#* } -c txcarrier/txcarrier.c -o "$dir/o" 2>"$dir/err"; then no "the owner's yes: $e builds"; fi
+    grep -qF -- "$w" "$dir/err" || { head -5 "$dir/err"; no "the owner's yes, $e: stopped by something else"; }
+    wrong=$((wrong + 1)); }
+for name in $(sed -n 's/^ *X(VU_[A-Z0-9_]*, \([A-Z0-9_]*_DBM\), .*, 0\.0f, .*/\1/p' meters/vu_open.h); do
+    yes "$name over " "s/\(X([A-Z0-9_]*, $name, .*, \)0\.0f, /\1VU2M_SB_OVER_DB, /"
+done
+yes "VU2M_SB_LO_1W_DBM over " 's/VU2M_SB_LO_1W_DBM, 1\.33f/VU2M_SB_LO_1W_DBM, 1.40f/'
+yes "VU2M_SB_TONES_DBM over " 's/VU2M_SB_TONES_DBM, 2\.20f/VU2M_SB_TONES_DBM, 0.47f/'
+yes "VU2M_SB_OVER_DB is over the 1.8 dB" 's/^#define VU2M_SB_OVER_DB 1\.8f/#define VU2M_SB_OVER_DB 1.9f/'
+[ "$(grep -c '^#define VU_OVER_YES_' meters/vu_open.h)" = 2 ] || no "the owner's yes covers two figures"
 [ "$(grep -c "_DBM, .*, VU_TRUST) " meters/vu_open.h) $(grep -c "_DBM, .*, VU2M_SB_OVER_DB, 0) " meters/vu_open.h)" = "1 2" ] || no "vu_open.h trusts or allows another stray signal"
 echo "vu waits: $n numbers and $s stray signals each stop their step alone, and so do $wrong wrong numbers"
 

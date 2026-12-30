@@ -575,8 +575,16 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
                     p->latch = TXPR_NO_POWER;
             }
         }
-        if (p->latch == TXPR_OK && in->vu_low)      /* vu-join: the rule has counted its own results */
+        if (p->latch == TXPR_OK && in->vu_low) {    /* vu-join: the rule has counted its own results */
             p->latch = TXPR_VU_LOW;
+            if (in->vu_over_w > 0.0f) {             /* vu-17: it took the drive away for a reading over the cap: the watt limit's words */
+                p->latch = TXPR_WATT_HIGH;
+                p->watt_limit = b->vu_watt_cap_w;
+                p->watt_vu = 1;
+                p->watt_timed = 0;
+                p->watt_read_dw = !(in->vu_over_w < 99.9f) ? 999u : (uint16_t)(in->vu_over_w * 10.0f + 0.5f);
+            }
+        }
         if (p->latch != TXPR_OK)
             out->tripped = p->latch;
         if (temp_ok && in->temp_c >= drop)

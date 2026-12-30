@@ -55,7 +55,7 @@ Numbers in `firmware/meters/vu_bench.h`, lists in `vu_open.h`. The bench reads, 
 | 2 | `VU2M_SB_WEAK_DBM` | the three key-ups asked after row 42, 146.520, 0.32 | **not read, on trust** | +4.8 (146.520 USB) |
 | 2 | `VU2M_SB_1W_DBM`, `VU2M_SB_3W_DBM`, `VU2M_SB_5W_DBM` | 27 and 28 Dec, 146.520, 1.18, 2.99, 5.03 | +4.5, +2.5, -2.5 | +4.8 |
 | 2 | `VU2M_SB_LO_1W_DBM`, `VU2M_SB_LO_3W_DBM` | 44, 144.010, 1.33 and 3.66 | **+6.6**, allowed (`VU2M_SB_OVER_DB`, 1.8 dB), +3.4 | +4.8 |
-| 2 | `VU2M_SB_TONES_DBM` | G, two tones at 144.200, 2.20 | **+6.3**, allowed the same | +4.8 |
+| 2 | `VU2M_SB_TONES_DBM` | G, two tones at 144.200, 2.20 | **+6.3**, allowed the same: these two alone (`VU_OVER_YES_`) | +4.8 |
 | 2 | `VU2M_SB_HI_1W_DBM`, `VU2M_SB_HI_3W_DBM` | 44, 147.990 | +3.3, +1.1 | +4.8 |
 | 4 | `VU70_SB_430_DBM`, `VU70_SB_446_DBM`, `VU70_SB_449_DBM` | 26, 2.57, 2.72, 2.64 | +9.0, +8.4, +8.7 | **not read**: row C |
 | 4 | `VU70_SB_430_4W_DBM`, `VU70_SB_446_4W_DBM` | 26, 430.010 at 4.11, 446.000 at 4.16 | +12.7, +12.7 | **not read** |

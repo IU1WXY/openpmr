@@ -2086,6 +2086,19 @@ static void test_vu_low(void)
     CHECK(!strcmp(txpr_text(TXPR_VU_LOW), "TX OFF: TOO LITTLE POWER HERE\nA BAD SWR WOULD NOT SHOW"), "its words");
     in.vu_low = 0; in.keyed = in.key_req = 0; ticks(TXPR_RELEASE_MS / 10u + 2u);
     CHECK(tick() == TXPR_OK, "let go: a new key-up may try");
+    /* vu-17: a radio too hot, its drive taken away over the cap: the watt limit's words with what was read, never "too little power" */
+    static const struct { float w; const char *says; } o[] = { { 6.0f, "WATT PROTECTION: 6.0 W > 6 W\n" }, { 8.14f, "WATT PROTECTION: 8.1 W > 6 W\n" }, { 250.0f, "WATT PROTECTION: 99.9 W > 6 W\n" } };
+    for (unsigned i = 0; i < sizeof o / sizeof o[0]; i++) {
+        char t[80];
+        fresh(); in.freq_hz = 146520000u; ticks(20); key(); in.vu_over_w = o[i].w; tick();
+        CHECK(!out.unkey && out.tripped == TXPR_OK, "over, and the rule not done yet: goes on");
+        in.vu_low = 1; tick();
+        txpr_watt_text(&p, t, sizeof t);
+        CHECK(out.unkey && out.pa_off && out.tripped == TXPR_WATT_HIGH && !strncmp(t, o[i].says, strlen(o[i].says)) && !strcmp(strchr(t, '\n') + 1, TXPR_WATT_VU_TEXT),
+              "%.1f W: tripped %d, \"%s\"", (double)o[i].w, (int)out.tripped, t);
+        in.vu_low = 0; in.vu_over_w = 0.0f; in.keyed = in.key_req = 0; ticks(TXPR_RELEASE_MS / 10u + 2u);
+        CHECK(tick() == TXPR_OK, "let go: a new key-up may try");
+    }
 }
 
 /* tx-timer-long: 62 to 65 are 2, 3, 5 and 10 minutes; what is stored below them keeps its meaning */

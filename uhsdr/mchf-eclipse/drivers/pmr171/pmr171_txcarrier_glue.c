@@ -842,6 +842,12 @@ int Pmr171TxCarrier_VuLow(void)
     return txc_keyed && ((txc_vu_on && txc_vu.low) || (txc_vuf_on && txc_vuf.low));
 }
 
+/* vu-17: by the IF path the rule takes the drive away at the cap: that key-up ends for too much power, not too little */
+float Pmr171TxCarrier_VuOverW(void)
+{
+    return txc_keyed && txc_vuf_on ? txc_vuf.over_w : 0.0f;
+}
+
 /* The last key-up's own watts near there at the same aim; before one, what the rule aims at.  *raised: the step asks for less
  * than the band's least */
 float Pmr171TxCarrier_VuW(uint32_t hz, uint8_t step, int *raised)

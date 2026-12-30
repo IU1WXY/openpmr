@@ -381,7 +381,12 @@ static void t_vu2m_curve(void)
         CHECK(txc_vue_live != live && memcmp(&txc_vue[live], &used, sizeof used) == 0, "the live table was written over");
         Pmr171TxCarrier_Reading(1.0f, 6.0f);        /* the stop's own watts end it, whatever the shown ones say */
         CHECK(ts.tx_power_factor == 0.0f && txc_vuf.capped && curve_at(1.6f) < 1.04f, "stopped by the stop's watts");
+        /* vu-17: then nothing is read, the rule ends the key-up, and says it was over: 6.0 W, not too little */
+        CHECK(!Pmr171TxCarrier_VuLow() && Pmr171TxCarrier_VuOverW() == 6.0f, "over: %.2f W", (double)Pmr171TxCarrier_VuOverW());
+        for (unsigned n = 0; n < TXC_VU_STUCK; n++) Pmr171TxCarrier_Reading(n ? 0.0f : 7.5f, 0.0f);
+        CHECK(Pmr171TxCarrier_VuLow() && Pmr171TxCarrier_VuOverW() == 6.0f, "ends as over: low %d, %.2f W", Pmr171TxCarrier_VuLow(), (double)Pmr171TxCarrier_VuOverW());
         Pmr171TxCarrier_Abort(rx_tune);
+        CHECK(Pmr171TxCarrier_VuOverW() == 0.0f, "nothing keyed");
         txc_vuf_was.f = 0.0f;
     }
     CHECK(quiet[1] < quiet[0] * 0.95f, "less for the radio that needs less: %f, %f", (double)quiet[0], (double)quiet[1]);
@@ -908,7 +913,7 @@ static void t_vu70(void)
     CHECK(Pmr171TxCarrier_Key(446000000u) == 0, "446");
     unsigned n = 0;
     for (; n < 400u && !Pmr171TxCarrier_VuLow(); n++) { tick_ms += 50u; Pmr171TxCarrier_Reading(1.5f, 1.5f); }
-    CHECK(Pmr171TxCarrier_VuLow() && ts.tx_power_factor == 0.0f, "1.5 W at the top: 79, after %u results", n);
+    CHECK(Pmr171TxCarrier_VuLow() && ts.tx_power_factor == 0.0f && Pmr171TxCarrier_VuOverW() == 0.0f, "1.5 W at the top: 79, after %u results", n);
     unkey();
     memset(&txc_vuf_was_70, 0, sizeof txc_vuf_was_70);
 #endif

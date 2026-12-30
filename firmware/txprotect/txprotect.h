@@ -242,6 +242,7 @@ typedef struct {
     _Bool    watt_early;     /* vu-join: this result holds reads of a forward detector still settling (meters_vu_t's settle_ms):
                               * its forward reads up to TXPR_EARLY_HIGH too high, and so its SWR too low.  Still over a limit with
                               * that taken off, it counts as over; else the watt limit and the SWR trip take nothing from it */
+    float    vu_over_w;      /* vu-17: with vu_low: the reading over the V/UHF cap that took the drive away, W; 0 none.  Then it is too much power, not too little */
     _Bool    vu_low;         /* vu-join: keyed, the V/UHF drive rule has no level that gives its band's least watts (txc_vu_loop_t's low) */
     _Bool    vu_uncal;       /* fix-134-1: the V/UHF meter factor is not known (meters_vu_uncal); 0: a NaN is a fault, over */
     _Bool    tune;           /* fix-134-2: plain TUNE is on: no pass, as the scan and the tuner */

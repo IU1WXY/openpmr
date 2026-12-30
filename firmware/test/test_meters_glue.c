@@ -108,6 +108,8 @@ float Pmr171TxCarrier_FmLowW(void) { return fm_low_w; }
 static int left;   /* vu-join: V/UHF carrier off never heard */
 static int vu_low;
 int Pmr171TxCarrier_VuLow(void) { return vu_low; }
+static float vu_over;
+float Pmr171TxCarrier_VuOverW(void) { return vu_over; }
 int Pmr171TxCarrier_VuChip(void) { return 0; }   /* vu-try: test_vu_open has its rule */
 static int vu_if;    /* vu-70-side: 70 cm by the IF path */
 int Pmr171TxCarrier_VuIf(uint32_t hz) { (void)hz; return vu_if; }
@@ -525,7 +527,12 @@ static void t_vu_low(void)
         CHECK(vu_low ? at > 0u && at <= 50u && pmr171_txpr_trip_last == TXPR_VU_LOW && !strcmp(np_text, txpr_text(TXPR_VU_LOW)) : at == 0u,
               "low %d: unkeyed at %u ms, trip %u, \"%s\"", vu_low, at, pmr171_txpr_trip_last, np_text);
     }
-    vu_low = 0;
+    /* vu-17: the rule took the drive away for a reading over the cap: the words are the watt limit's, with that reading */
+    vu_low = 1, vu_over = 7.93f;
+    const unsigned at = np_run((np_t){ .mode = DEMOD_FM, .w = 5, .f = 300, .r = 30, .ms = 1000 });
+    CHECK(at > 0u && at <= 50u && pmr171_txpr_trip_last == TXPR_WATT_HIGH && strstr(np_text, "7.9 W > 6 W") != NULL && strstr(np_text, "LITTLE") == NULL,
+          "over: unkeyed at %u ms, trip %u, \"%s\"", at, pmr171_txpr_trip_last, np_text);
+    vu_low = 0, vu_over = 0.0f;
 }
 
 static void t_no_power(void)

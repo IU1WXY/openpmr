@@ -71,7 +71,7 @@ static end_t run(uint32_t on, uint32_t off, float db, float swr, float high, uin
         CHECK(l.f <= e.start, "the drive climbed: %f", (double)l.f);
         told = in.swr_new ? 0u : told + 10u;
         e.dark = told > e.dark ? told : e.dark;
-        in.vu_low = l.low;
+        in.vu_low = l.low, in.vu_over_w = l.over_w;
         txpr_tick(&p, &in, &o);
         if (o.unkey) { e.ms = t; e.why = p.latch; break; }
     }
@@ -99,6 +99,9 @@ int main(void)
                 }
                 printf("\n");
             }
+    /* vu-17: a radio 6 dB hotter is ended for too much power, never told it has too little */
+    CHECK(run(180u, 60u, 6.0f, 1.1f, 1.0f, 3u).why == TXPR_WATT_HIGH && run(60u, 60u, 6.0f, 1.1f, 1.5f, 3u).why == TXPR_WATT_HIGH, "hot, the reason: %d, %d",
+          (int)run(180u, 60u, 6.0f, 1.1f, 1.0f, 3u).why, (int)run(60u, 60u, 6.0f, 1.1f, 1.5f, 3u).why);
     CHECK(run(60u, 60u, 0.0f, 2.2f, 1.5f, 2u).why == TXPR_VSWR_HIGH, "trip at 2: SWR 2.2 goes on in dots");
     /* a carrier out while the keyer says none is judged all the same; one stray read at an edge is not */
     const meters_vu_t *v = meters_vu_if(METERS_PMR171, 2u, HZ);
