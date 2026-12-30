@@ -258,6 +258,12 @@ eepromcal_status_t eepromcal_bk_cal(const uint8_t *img, size_t len, int32_t *c);
 #define EEPROMCAL_TX_IF_MIN   45000000u
 #define EEPROMCAL_TX_IF_MAX   200000000u
 eepromcal_status_t eepromcal_tx_if(const uint8_t *img, size_t len, uint32_t *raw, uint32_t *hz);
+/* The unit's trim of the transmit I/Q balance, store +0x2dc, the CAT 0x64 value: the stock (0x080349e0) sets the translated
+ * path's I gain to 1 + v and its Q gain to 1 - v, v = id 583 x 5 / 2731. *t: -127 to 128, 0 no trim. EEPROMCAL_OUT_OF_RANGE
+ * (*t 0) outside -128 to 128 or 0xFFFF (never written); -128 is the stock's own "off": OK, 0. Read only. */
+#define EEPROMCAL_IQ_TRIM_ID  583u
+#define EEPROMCAL_IQ_TRIM_MAX 128
+eepromcal_status_t eepromcal_iq_trim(const uint8_t *img, size_t len, int16_t *t);
 /* txc-fm-digi: the BK4819 PA level by band for FM from 28 MHz, store +0x2a8 + k (setup-trace: slot k 0-2 ids
  * 521-523, 3-15 ids 532-544; 0-7, default 7), read by 0x0805f2e8 at 0x0804591c's band index. lvl[k]: 0-7, or
  * EEPROMCAL_FM_PA_UNSET above 7 (0xFFFF: never written). BADARG and SHORT as eepromcal_tx_if (every slot

@@ -219,7 +219,24 @@ static void AudioManagement_CalcTxIqGain(volatile iq_float_t* var, float32_t adj
     var->i = (1.0f + adj) / most;
     var->q = (1.0f - adj) / most;
 }
+
+/* The translated path's gain: the user's own TX IQ rows when any is set (they were set by ear or meter against what goes
+ * out, so they stand alone), else this unit's trim, as the stock applies it at each frequency set (0x080349e0), on every
+ * band the I/Q path sends on. Through CalcTxIqGain like the rows, so neither side ever goes over 1: no drive rises. */
+int Pmr171EepromCal_IqTrim(void);   // pmr171_eepromcal_glue.c
+static float AudioManagement_CalcTxTransOnGain(float32_t freq)
+{
+    for (int32_t idx = 0; idx < IQ_FREQ_NUM; idx++)
+    {
+        if (AudioManagement_GetBalanceValFromStruct(&iq_adjust[idx], IQ_TX_TRANS_ON_GAIN) != IQ_BALANCE_OFF)
+        {
+            return AudioManagement_CalcTxAdjust(iq_adjust, IQ_TX_TRANS_ON_GAIN, freq, SCALING_FACTOR_IQ_AMPLITUDE_ADJUST);
+        }
+    }
+    return (float)(Pmr171EepromCal_IqTrim() * 5) / 2731.0f;
+}
 #else
+#define AudioManagement_CalcTxTransOnGain(freq) AudioManagement_CalcTxAdjust(iq_adjust, IQ_TX_TRANS_ON_GAIN, freq, SCALING_FACTOR_IQ_AMPLITUDE_ADJUST)
 #define AudioManagement_CalcTxAdjust AudioManagement_CalcAdjustInFreqRangeHelperNew
 #define AudioManagement_CalcTxIqGain(var, adj, phase) AudioManagement_CalcIqGainAdjustVarHelper(var, adj)
 #endif
@@ -260,11 +277,7 @@ void AudioManagement_CalcIqPhaseGainAdjust(float freq)
             freq,
             SCALING_FACTOR_IQ_PHASE_ADJUST);
 
-    AudioManagement_CalcTxIqGain(&ts.tx_adj_gain_var[IQ_TRANS_ON],AudioManagement_CalcTxAdjust(
-            iq_adjust,
-            IQ_TX_TRANS_ON_GAIN,
-            freq,
-            SCALING_FACTOR_IQ_AMPLITUDE_ADJUST), ads.iq_phase_balance_tx[IQ_TRANS_ON]);
+    AudioManagement_CalcTxIqGain(&ts.tx_adj_gain_var[IQ_TRANS_ON], AudioManagement_CalcTxTransOnGain(freq), ads.iq_phase_balance_tx[IQ_TRANS_ON]);
 
     AudioManagement_CalcTxIqGain(
             &ts.tx_adj_gain_var[IQ_TRANS_OFF],

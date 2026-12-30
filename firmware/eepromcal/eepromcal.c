@@ -826,6 +826,27 @@ eepromcal_status_t eepromcal_tx_if(const uint8_t *img, size_t len, uint32_t *raw
     return EEPROMCAL_OK;
 }
 
+eepromcal_status_t eepromcal_iq_trim(const uint8_t *img, size_t len, int16_t *t)
+{
+    if (img == NULL || t == NULL)
+    {
+        return EEPROMCAL_BADARG;
+    }
+    *t = 0;
+    if (len < EEPROMCAL_IMAGE_LEN)
+    {
+        return EEPROMCAL_SHORT;
+    }
+    const uint16_t raw = txcal_id(img, EEPROMCAL_IQ_TRIM_ID);
+    const int16_t v = (int16_t)raw;
+    if (raw == 0xFFFFu || v < -EEPROMCAL_IQ_TRIM_MAX || v > EEPROMCAL_IQ_TRIM_MAX)
+    {
+        return EEPROMCAL_OUT_OF_RANGE;
+    }
+    *t = v == -EEPROMCAL_IQ_TRIM_MAX ? 0 : v;
+    return EEPROMCAL_OK;
+}
+
 const uint16_t eepromcal_fm_pa_ids[EEPROMCAL_FM_PA_SLOTS] = {
     521, 522, 523, 532, 533, 534, 535, 536, 537, 538, 539, 540, 541, 542, 543, 544 };
 
