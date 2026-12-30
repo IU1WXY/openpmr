@@ -2329,7 +2329,7 @@ test: run-hop-glue
 run-hop-glue: $(HOPG_T)
 	$(if $(HOPG_T),timeout 300 ./build/test_hop_glue,@echo "hop glue: skipped, no $(HOPG_SRC)")
 build/test_hop_glue: test/test_hop_glue.c test/glue_cut.awk $(HOPG_SRC) $(dir $(HOPG_SRC))pmr171_chanui_glue.c $(HSY) hop/hopsync.h $(HOP) hop/hop.h $(HRN) hop/hoprun.h $(CRY) crypt/crypt.h packet/ax25.c packet/ax25.h $(TXP) $(EXP) $(RFP) $(RX4) $(TXPR) $(TXSW) $(MONO_OBJ) | build
-	awk -f test/glue_cut.awk -v re='^void Pmr171Hop_(FrameRx|Changed)[(]|^static uint32_t chan_hz[(]|^uint32_t Pmr171ChanUi_RxHz[(]' $(dir $(HOPG_SRC))pmr171_chanui_glue.c $(HOPG_SRC) > build/hop_fns.c
+	awk -f test/glue_cut.awk -v re='^void Pmr171Hop_(FrameRx|Changed)[(]|^static void (path_to|stop)[(]|^static uint32_t chan_hz[(]|^uint32_t Pmr171ChanUi_RxHz[(]' $(dir $(HOPG_SRC))pmr171_chanui_glue.c $(HOPG_SRC) > build/hop_fns.c
 	$(CC) $(CFLAGS) -Ihop -Icrypt -Ikeyslot $(MONO_INC) -DHOPFNS='"$(abspath build/hop_fns.c)"' $(filter-out $(HSY) $(HOPG_SRC) %/pmr171_chanui_glue.c,$(filter %.c %.o,$^)) -o $@
 
 # pttend: how an over ends, whoever keyed it: the PTT handler, its requests and each release's own code, cut out of the
@@ -2769,7 +2769,7 @@ build/test_chanui_keyed: test/test_chanui_keyed.c $(CKG_SRC) $(CATG_SRC) $(dir $
 	awk '/^bool RadioManagement_ModeNeedsTranslation\(/{p=1} p{print} p&&/^}/{exit}' $(RM_SRC) > build/ckg_rm.c
 	@test "$$(grep -c Pmr171ChanUi_KeyUpWait build/ckg_req.c)" = 1 || { echo "chanui keyed: the PTT request's text not found in $(RM_SRC)"; exit 1; }
 	awk '/^#define (QN|LIST_W|SAY_MS|TYPED_MS) / ||(/^static [^(]*;/ && !/ line_(own|cur)/) || /^enum want_how / || /^static void recall_body\(uint16_t idx\);/' $(CKG_SRC) > build/ckg_decl.c
-	awk '/^(static void (recall|recall_body|chan_filter|read_vfo|save_vfo|restore_vfo|scan_vfo|vfo_snap|own_mode|want_put|list_vfo|apply_named|act|list_hide|scan_retune|scan_tick|cat_mode_act|rem_apply|remote_apply|remote_end|wc_start)|void Pmr171ChanUi_(KeyEvent|Turn|CatMode|Tick|FreqMoved|RemoteApply|RemoteWill|RemoteB|MoveTaken|ChanTouched|PowerOff|BandSlot)|static int (ab_on_channel|ab_busy)|static void ab_now|int Pmr171ChanUi_(KeyUpWait|Waiting|Applied|SaveOwn|SwapAB|CopyAB|AbBusy|RemoteSet|SplitSet|LinkScan)|void Pmr171ChanUi_ScanInfo)\(/{p=1} p{print} p&&(/^}/||/^[a-z].*\{.*\}$$/||/^static [^=]*\);$$/){p=0}' $(CKG_SRC) > build/ckg_fn.c
+	awk '/^(static void (lv_follow|recall|recall_body|chan_filter|read_vfo|save_vfo|restore_vfo|scan_vfo|vfo_snap|own_mode|want_put|list_vfo|apply_named|act|list_hide|scan_retune|scan_tick|cat_mode_act|rem_apply|remote_apply|remote_end|wc_start)|void Pmr171ChanUi_(KeyEvent|Turn|CatMode|Tick|FreqMoved|RemoteApply|RemoteWill|RemoteB|MoveTaken|ChanTouched|PowerOff|BandSlot)|static int (ab_on_channel|ab_busy)|static void ab_now|int Pmr171ChanUi_(KeyUpWait|Waiting|Applied|SaveOwn|SwapAB|CopyAB|AbBusy|RemoteSet|SplitSet|LinkScan)|void Pmr171ChanUi_ScanInfo)\(/{p=1} p{print} p&&(/^}/||/^[a-z].*\{.*\}$$/||/^static [^=]*\);$$/){p=0}' $(CKG_SRC) > build/ckg_fn.c
 	@L="$$(grep -rlE --include='*.[ch]' --exclude-dir=test --exclude-dir=build 'chanui\.h"|struct chanui|chanui_set_on' . ../uhsdr | grep -vE '(^|/)chanui/chanui\.[ch]$$' | xargs -r grep -HnE 'chanui_set_on\(|[.>]on[[:space:]]*([-+*/|&^]|<<|>>)?=([^=]|$$)')"; \
 	test "$$(printf '%s\n' "$$L" | grep -c .)" = 1 && printf '%s\n' "$$L" | grep -q 'pmr171_chanui_glue\.c:[0-9]*: *chanui_set_on(&cui, ' \
 	  && test "$$(awk '/^static void apply_named\(void\)$$/{p=1} p{print} p&&/^}/{exit}' $(CKG_SRC) | grep -c 'chanui_set_on(')" = 1 \
@@ -2971,7 +2971,7 @@ test: run-chanlevels
 run-chanlevels: $(CHLV_T)
 	$(if $(CHLV_T),timeout 60 ./build/test_chanlevels && timeout 120 ./build/test_gpsmod,@echo "channel levels, GPS part: skipped, no $(CHLV_SRC)")
 build/test_chanlevels: test/test_chanlevels.c test/glue_cut.awk $(CHLV_SRC) $(CUI) $(WCN) $(MMP) channel/channel_manager.c channel/channel_manager.h chanui/chanui.h $(OPR) rxpanel/rxpanel.c | build
-	awk -f test/glue_cut.awk -v re='^static int16_t lv_get[(]|^bool chanui_levels_now[(]|^static void lv_(set|apply)[(]|^int Pmr171ChanUi_OwnLevel[(]' $(CHLV_SRC) > build/chanlevels_fns.c
+	awk -f test/glue_cut.awk -v re='^static int16_t lv_get[(]|^bool chanui_levels_now[(]|^static void lv_(set|apply)[(]|^static bool lv_stay[(]|^static void lv_follow[(]|^void Pmr171ChanUi_LevelsSet[(]|^int Pmr171ChanUi_OwnLevel[(]' $(CHLV_SRC) > build/chanlevels_fns.c
 	$(CC) $(CFLAGS) -I$(dir $(CHLV_SRC)) -DLV_FNS='"$(abspath build/chanlevels_fns.c)"' test/test_chanlevels.c $(CUI) $(WCN) $(MMP) channel/channel_manager.c $(OPR) rxpanel/rxpanel.c -o $@
 build/test_gpsmod: test/test_gpsmod.c test/glue_cut.awk gps/gps.c gps/gps.h $(dir $(OPG_SRC))pmr171_gps_glue.c | build
 	awk -f test/glue_cut.awk -v re='^static void (port_start|port_stop|send_text)[(]|^void Pmr171Gps_Tick[(]' $(dir $(OPG_SRC))pmr171_gps_glue.c > build/gpsmod_fns.c

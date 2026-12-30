@@ -84,7 +84,8 @@ static uint32_t speed(void) { return u2.BRR ? (PCLK1 + u2.BRR / 2u) / u2.BRR : 0
 static bool at_speed(uint32_t want) { const uint32_t s = speed(); return s > want - want / 50u && s < want + want / 50u; }
 
 /* the true time: 12:00:00 at ms 0; a new second's sentences are ready 60 ms into it */
-static uint32_t true_utc(void) { return 43200000u + ms; }
+static uint32_t shift;           /* where in a second the run starts */
+static uint32_t true_utc(void) { return 43200000u + shift + ms; }
 static void say(const char *s) { if (wire_n == 0) { wire_at = ms; wire_done = 0; } wire_n += (uint32_t)snprintf(wire + wire_n, sizeof wire - wire_n, "%s", s); }
 static void sentence(const char *kind, const char *before)
 {
@@ -133,10 +134,11 @@ static void deliver(void)
     if (wire_done == wire_n) wire_n = wire_done = 0;
 }
 static uint32_t worst;           /* the clock's error, worst seen, once it runs */
+static uint32_t n_time, n_none, first_ms;   /* passes with a fix and the time, with a fix and none; the first one with both */
 static void run(uint32_t until)
 {
     for (; ms < until; ms++) {
-        if (part == PLAIN && ms >= from_ms && ms % 1000u == 60u && at_speed(9600)) { sentence("GGA", ""); sentence("RMC", ""); sentence("VTG", ""); }
+        if (part == PLAIN && ms >= from_ms && true_utc() % 1000u == 60u && at_speed(9600)) { sentence("GGA", ""); sentence("RMC", ""); sentence("VTG", ""); }
         deliver();
         if (ms % 7u == 0u) Pmr171Gps_Tick();   /* the main loop's pass */
         if (u2.BRR != was_brr) { was_brr = u2.BRR; n_speeds++; if (part != PLAIN) wire_n = wire_done = 0; }
@@ -149,7 +151,9 @@ static void run(uint32_t until)
         }
         struct gps_fix f;
         gps_now(&G, ms, &f);
+        if (f.fix && !(f.flags & GPS_F_TIME)) n_none++;
         if (f.fix && (f.flags & GPS_F_TIME)) {
+            if (!n_time++) first_ms = ms;
             const int32_t e = (int32_t)(true_utc() - (f.utc_ms + (ms - G.time_ms)));
             const uint32_t a = (uint32_t)(e < 0 ? -e : e);
             if (a > worst) worst = a;
@@ -163,7 +167,7 @@ static void start(enum part p, uint32_t from)
     ms = 0; running = pcas_due = have_line = out_ok = 0; line_ms = 0;
     part = p; from_ms = from; dead_from = dead_to = 0; nofix = powered = false;
     n_pcas = n_at = n_cmd = n_bad = n_speeds = 0; was_brr = 0; wire_n = wire_done = 0;
-    out_rmc = out_gga = out_vtg = out_other = 0; worst = 0;
+    out_rmc = out_gga = out_vtg = out_other = 0; worst = n_time = n_none = first_ms = 0;
     pmr171_gps_en = 1; pmr171_gps_out = 1;
 }
 static bool here(void)
@@ -223,6 +227,24 @@ int main(void)
     pmr171_gps_en = 0; run(25000); CHECK(!running && u2.CR1 == 0, "off");
     pmr171_gps_en = 1; run(26000); CHECK(at_speed(9600), "it listens at 9600 first");
     run(35000); CHECK(here(), "and finds the module again");
+
+    /* the first time, the module already on with a fix, at 40 parts of a second: right from the first one given, and given
+     * soon; then always there. After a silence, and where answers are lost for a while, the same */
+    for (unsigned i = 0; i < 40u; i++) {
+        start(MODULE, 0); shift = i * 25u; powered = true;
+        run(20000);
+        CHECK(n_time && worst <= 400u, "shift %u: %u ms out at worst", shift, worst);
+        CHECK(first_ms && first_ms < 9000u, "shift %u: no time until %u ms", shift, first_ms);
+        worst = n_none = 0; run(30000);
+        CHECK(n_none == 0 && worst <= 400u, "shift %u: %u passes with no time, %u ms", shift, n_none, worst);
+        dead_from = 30000u + i * 37u; dead_to = dead_from + 900u;       /* under the 3 s a fix is held */
+        run(40000); CHECK(worst <= 400u, "shift %u: %u ms out after a gap", shift, worst);
+        dead_from = 40000; dead_to = 48000; run(75000);
+        CHECK(here() && worst <= 400u, "shift %u: %u ms out after a silence", shift, worst);
+    }
+    shift = 0;
+    /* the plain part says each second as it begins: its first one counts */
+    start(PLAIN, 0); run(3000); CHECK(n_time && worst <= 400u && first_ms < 1500u, "the plain part's first time: %u ms, %u", first_ms, worst);
 
     printf("gpsmod: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;

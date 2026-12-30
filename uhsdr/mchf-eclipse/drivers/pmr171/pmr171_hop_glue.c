@@ -2,7 +2,8 @@
  * (50 a second at most), so a retune lands under 1 ms after its edge, under 5 % of
  * the shortest dwell; no timer of its own is needed. Each retune writes only the
  * SPI4 PLL words (Pmr171Pll_Tune): the set is one hop cell (hop_set_build), so no
- * relay, band-pass or expander write changes, and the rfpath is not called. */
+ * relay, band-pass or expander write changes. The receive path goes to that cell once,
+ * when Hop starts, and back to the dial when it ends (path_to). */
 #include "uhsdr_board.h"     /* first: UHSDR's own bool and the chip family */
 #include "pmr171_hop_glue.h"
 #include <string.h>
@@ -10,6 +11,8 @@
 #include "radio_management.h"
 #include "pmr171_pll_glue.h"
 #include "pmr171_rfpath_glue.h"
+#include "pmr171_bk4819_glue.h"    /* pmr171_rx_after_lo */
+#include "pmr171_txcarrier_glue.h" /* Pmr171TxCarrier_RxCode */
 #include "pmr171_txpolicy_glue.h"
 #include "pmr171_oproto_glue.h"
 #include "hoprun.h"            /* UHSDR headers before the firmware ones, which take <stdbool.h> */
@@ -46,14 +49,23 @@ void PMR171_HOP_IRQHandler(void);
 
 static void wipe(void *p, size_t n) { volatile uint8_t *v = p; while (n--) *v++ = 0; }
 
+/* The receive path for a signal at sig, as a tune sets it (radio_management.c): the band filters, expander 4 and the
+ * receive chip, then expander 7's receive code by the dial. Main loop only, in receive */
+static void path_to(uint32_t sig, uint32_t dial)
+{
+    RadioManagement_SetHWFiltersForTune(sig);
+    if (pmr171_rx_after_lo != NULL) pmr171_rx_after_lo(sig);
+    Pmr171TxCarrier_RxCode(dial);
+}
+
 static void stop(void)
 {
     if (!running) return;
     running = 0;                                /* the ISR checks it first */
     if (retuned && ts.txrx_mode == TRX_MODE_RX) {   /* back to the dial's tune frequency; never in transmit */
         const uint32_t t = RadioManagement_Dial2TuneFrequency(df.tune_new, TRX_MODE_RX);
-        RadioManagement_SetHWFiltersForTune(RadioManagement_Pmr171SignalHz(df.tune_new, TRX_MODE_RX)); /* bandpath-fix: by the signal */
         Pmr171Pll_Tune(t);
+        path_to(RadioManagement_Pmr171SignalHz(df.tune_new, TRX_MODE_RX), df.tune_new); /* bandpath-fix: by the signal */
     }
     pmr171_hop_mute = 0;
     retuned = 0;
@@ -109,6 +121,8 @@ void Pmr171Hop_Changed(void)
     kid = have_key ? ki.id : 0;
     hoprun_init(&run, c, &hop, rdv);
     lo_off = (int32_t)(RadioManagement_Dial2TuneFrequency(df.tune_new, TRX_MODE_RX) - df.tune_new);
+    path_to(set.hz[0], set.hz[0]);              /* the dial may be on another band; every channel of the set shares this path */
+    retuned = 1;                                /* stop() puts the dial's back, a hop heard or not */
     HAL_NVIC_SetPriority(PMR171_HOP_IRQn, 15, 0);  /* the lowest, as PendSV: under audio DMA, the UARTs and SysTick */
     HAL_NVIC_EnableIRQ(PMR171_HOP_IRQn);
     running = 1;

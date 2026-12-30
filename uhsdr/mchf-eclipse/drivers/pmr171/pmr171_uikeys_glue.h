@@ -93,6 +93,8 @@ int Pmr171UiKeys_KbdNoTx(void);   /* 1 or 0; not bool: UHSDR's is an int, <stdbo
 bool Pmr171UiKeys_TextOpen(void);  /* an input screen that takes text is up: the typed frequency, a JS8 message, or an apps screen's entry */
 void Pmr171UiKeys_Char(char c);    /* a USB keyboard's character into it; '\b' deletes */
 bool Pmr171UiKeys_Queued(void);   /* review-fixes-2: a key or turn waits for Pmr171UiKeys_Poll */
+int32_t Pmr171UiKeys_UnmuteVol(void);                /* the volume an unmute gives */
+void Pmr171UiKeys_SetUnmuteVol(int32_t vol);         /* the same, set while muted: a channel's levels, or the VFO's back */
 int32_t Pmr171UiKeys_XitHz(void);                    /* dead-keys: R/X's XIT in Hz, 0 unless picked */
 uint32_t Pmr171UiKeys_KeyUpHz(void);                 /* fix-333-13: a pre-check's TX frequency (TX VFO, XIT) */
 void Pmr171UiKeys_RxText(char* buf, size_t n);        /* dead-keys: "RIT +120", "XIT -200" or "" */

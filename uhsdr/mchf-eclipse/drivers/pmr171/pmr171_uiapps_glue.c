@@ -774,7 +774,7 @@ static int row_set(void *ctx, unsigned row, int32_t v)
         Pmr171Afx_SetEdges(AudioFilter_GetFilterModeFromDemodMode(ts.dmod_mode) == FILTER_MODE_CW);
         break;
     case ST_R_BAND_PULL: pmr171_band_pull = (uint8_t)v; break;   /* read at a band change or recall */
-    case ST_R_CHAN_LEVELS: pmr171_chan_levels = (uint8_t)v; break;   /* taken by channel mode's next look */
+    case ST_R_CHAN_LEVELS: pmr171_chan_levels = (uint8_t)v; Pmr171ChanUi_LevelsSet(); break;
     case ST_R_OOB_KEEP:  /* UHSDR's flag, read when the settings are saved and loaded */
         if (v) ts.flags2 |= FLAGS2_FREQ_MEM_LIMIT_RELAX; else ts.flags2 &= ~FLAGS2_FREQ_MEM_LIMIT_RELAX;
         break;

@@ -91,7 +91,7 @@ static struct { uint8_t dmod, cw_lsb, digi_lsb, digital; } sc_own;   /* #108: a 
  * W_FULL recalls `ch`; W_RESTORE names none, the VFO's own back; W_HERE names none at the frequency and mode in
  * effect, or `hz` and `mode` when given. `seq` counts the writes, so a write during the apply is not lost */
 enum want_how { W_FULL, W_RESTORE, W_HERE, W_NO_MODE = 0xFF };
-static volatile struct { uint32_t hz, seq; uint16_t ch; uint8_t how, mode, set; } want;
+static volatile struct { uint32_t hz, seq; uint16_t ch; uint8_t how, mode, set, touched; } want;   /* touched: the channel in use was written to, no recall */
 /* recall-follow-3 (review-277b): what a keyed move on a channel changed, put back if ChangeFrequency refuses it */
 static struct { uint32_t hz; uint16_t ch, cur; uint8_t how, mode, set, cat, swap, left, state, list, renaming, confirm; } keyed_was;
 /* fix-374-2: `have` (PMR171_RK_*): what the computer set on the channel in use, or in a scan: it goes with the computer's
@@ -236,10 +236,11 @@ static int16_t lv_get(unsigned i)
     }
 }
 
-/* A save from the radio takes them too (firmware/chanui's hook). */
+/* A save from the radio takes them too (firmware/chanui's hook). Mute is volume 0: the volume it was muted from counts */
 bool chanui_levels_now(int16_t lv[CUI_LV_N])
 {
     for (unsigned i = 0; i < CUI_LV_N; i++) lv[i] = lv_get(i);
+    if (lv[CUI_LV_VOL] == 0) lv[CUI_LV_VOL] = (int16_t)Pmr171UiKeys_UnmuteVol();
     return true;
 }
 
@@ -268,9 +269,33 @@ static void lv_apply(uint16_t idx)
     int16_t now[CUI_LV_N], set[CUI_LV_N];
     (void)chanui_levels_now(now);
     if (!chanui_levels_next(&lv_own, idx, pmr171_chan_levels != 0, now, set)) return;
+    if (lv_get(CUI_LV_VOL) == 0) {                   /* muted stays muted: unmute gives this volume */
+        Pmr171UiKeys_SetUnmuteVol(set[CUI_LV_VOL]);
+        set[CUI_LV_VOL] = 0;
+    }
     lv_set(CUI_LV_AB, set[CUI_LV_AB]);               /* first: B holds the RF gain to 0-48 */
     for (unsigned i = 0; i < CUI_LV_N; i++) lv_set(i, set[i]);
 }
+
+/* A write by the app or CAT to the channel in use (keep), its levels in effect: they stay as the user has them now, unless
+ * the channel has none any more */
+static bool lv_stay(uint16_t idx, uint16_t keep)
+{
+    int16_t lv[CUI_LV_N];
+    return keep != CHANUI_ON_NONE && idx == keep && lv_own.in && pmr171_chan_levels && chanui_levels(idx, lv);
+}
+
+/* The setting changed on a channel: at once, in receive. Off brings the radio's own back in a scan too */
+static void lv_follow(void)
+{
+    if (pmr171_chan_levels == lv_was || ts.txrx_mode == TRX_MODE_TX || want.set || (cui.scanning && pmr171_chan_levels)) return;
+    lv_was = pmr171_chan_levels;
+    lv_apply(cui.on);
+}
+
+/* The setting's row was written: before its answer goes out, so an app that turns it off to put a settings copy back, or
+ * to take one, finds the radio's own levels at its next message (web/settings.js ownLevels) */
+void Pmr171ChanUi_LevelsSet(void) { if (cui_ready) lv_follow(); }
 
 uint32_t Pmr171ChanUi_RxHz(uint16_t n)
 {
@@ -378,6 +403,7 @@ static void want_put(uint8_t how, uint16_t ch, uint32_t hz, uint8_t mode)
     want.ch = ch;
     want.hz = hz;
     want.mode = mode;
+    want.touched = 0;
     want.set = 1;
     want.seq++;
 }
@@ -642,7 +668,10 @@ void Pmr171ChanUi_MoveTaken(uint32_t dial_hz, uint8_t taken, uint8_t back)
 void Pmr171ChanUi_ChanTouched(uint16_t idx)
 {
     if (!cui_ready || want.set || cui.on == CHANUI_ON_NONE) return;   /* a waiting request reads the records live */
-    if ((idx == PMR171_CHANUI_ALL && !wc_is(cui.on)) || idx == cui.on) want_put(W_FULL, cui.on, 0, W_NO_MODE);
+    if ((idx == PMR171_CHANUI_ALL && !wc_is(cui.on)) || idx == cui.on) {
+        want_put(W_FULL, cui.on, 0, W_NO_MODE);
+        want.touched = 1;
+    }
 }
 
 /* ctl-scan: SCAN_CTL through the acts the radio's own scan keys give (chanui_link_scan). 0 done, or nothing to stop
@@ -886,6 +915,7 @@ static void apply_named(void)
     uint16_t ch = want.ch;
     const uint32_t hz = want.hz;
     const uint8_t mode = want.mode;
+    const uint16_t lv_keep = want.touched ? ch : CHANUI_ON_NONE;
     in_recall = 1;
     (void)Pmr171ModeKey_Now();   /* the user's own flip since the last look, noted before the channel's side */
     if (how == W_FULL && !chanui_usable(ch)) {
@@ -932,7 +962,7 @@ static void apply_named(void)
         ch = CHANUI_ON_NONE;
     }
     chanui_set_on(&cui, ch);                        /* chan-txoff: its TX row counts from here */
-    lv_apply(ch);                                   /* M16: the levels saved with it, or the radio's own back */
+    if (!lv_stay(ch, lv_keep)) lv_apply(ch);        /* M16: the levels saved with it, or the radio's own back */
     wc_last_set(ch);                                /* what a start finds it by, saved with the settings */
     own_kept = 0;
     rem.have = rem.scan = 0;                        /* rem_apply puts them back after a set by the computer */
@@ -1205,10 +1235,7 @@ void Pmr171ChanUi_Tick(void)
     const bool prog = swap_pend && swap_prog && !tx;   /* sb-pick: a program's swap: the side it holds stays over both */
     if (prog) Pmr171ModeKey_Prog(1);
     if (want.set && !tx && !cui.scanning && !Pmr171TxProtect_RestorePending()) apply_named();   /* recall-keyed-8: the one apply, at RX */
-    if (pmr171_chan_levels != lv_was && !tx && !cui.scanning && !want.set) {   /* the setting changed on a channel: at once */
-        lv_was = pmr171_chan_levels;
-        lv_apply(cui.on);
-    }
+    lv_follow();
     if (swap_pend && !want.set) { const uint8_t w = swap_pend; swap_pend = 0; ab_now(w); }   /* recall-keyed-14, -15: asked keyed (a guard, review-260l R3a), its RESTORE now in effect */
     if (prog) Pmr171ModeKey_Prog(0);
     /* recall-keyed-3: the draw waits while keyed or a key-up is asked, so a key's note in the asked window shows at RX,

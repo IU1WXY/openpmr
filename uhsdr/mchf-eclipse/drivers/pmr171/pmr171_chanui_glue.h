@@ -18,6 +18,7 @@ extern uint16_t pmr171_scan_from, pmr171_scan_to, pmr171_scan_prio;
  * and the radio's own come back after it. The stock's switch for it is called "Factory Reset". */
 #define PMR171_CHAN_LEVELS_DEFAULT 0u
 extern uint8_t pmr171_chan_levels;
+void Pmr171ChanUi_LevelsSet(void);   /* pmr171_chan_levels was set by its row: followed now */
 int  Pmr171ChanUi_OwnLevel(const volatile void *p, int32_t *v);   /* a save: 1: *v is the radio's own in place of the channel's at p */
 
 /* From the key scan: each keys_step event (kind 1 short, 2 long; code the stock key). Queued. */
