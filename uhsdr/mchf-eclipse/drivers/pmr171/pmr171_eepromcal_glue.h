@@ -128,6 +128,8 @@ wattset_show_t Pmr171EepromCal_PwrShow(uint32_t hz, uint16_t *dw, uint16_t *aske
 uint8_t Pmr171EepromCal_HeldBy(uint32_t hz, int8_t *deg_c);
 const char *Pmr171EepromCal_HeldWord(char *out, size_t n);
 uint8_t Pmr171EepromCal_HeldStep(uint8_t step);
+/* full-power: a hold in watts, 0.1 W, as the step that gives no more on hz; 0 no watts known there */
+uint8_t Pmr171EepromCal_DwStep(uint32_t hz, uint16_t dw);
 /* watts-about: 1 when hz is inside a band the power table was measured on at this radio's power range (wattstab_measured),
  * 0 where the watts are worked out from another band or range, and the screens say "about". PwrRead: at the next key-up's frequency, split and XIT in it. No drive */
 int Pmr171EepromCal_WattsRead(uint32_t hz);

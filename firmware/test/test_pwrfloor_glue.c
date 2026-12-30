@@ -1294,6 +1294,11 @@ static void screens(void)
                     CHECK(kd >= 150u && held < 150u);
                     (void)Pmr171EepromCal_PwrShow(dial, &dw, &asked);
                     CHECK(dw == 150u && asked == (kd > 150u ? kd : 0u));
+                    int8_t deg;
+                    uint16_t drive, top;
+                    CHECK(Pmr171EepromCal_HeldBy(dial, &deg) == OPROTO_HELD_NO && deg == 0);     /* nothing is lowered: no word */
+                    Pmr171EepromCal_LinkDw(dial, &drive, &top);
+                    CHECK(drive == kd);
                 }
                 else CHECK(held != 0u && Pmr171EepromCal_PwrShow(dial, &dw, &asked) == (rd ? WATTSET_SHOW_SET : WATTSET_SHOW_SET_NEAR) && dw == held
                       && asked == Pmr171EepromCal_KeyedDw(dial, &most) && Pmr171EepromCal_PwrText(t, sizeof t) != NULL && strchr(t, '(') != NULL);

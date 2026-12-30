@@ -10,11 +10,12 @@ static void Pmr171TxProtect_PaOff(void) { }
 static void CwGen_AbortSending(void) { }
 static void CwGen_DropKept(void) { }
 #define Pmr171Meters_TxLastKey(k, ms, f, known, c) ((void)(k), (void)(ms), (void)(f), (void)(known), (void)(c))
+static uint16_t hold_dw = TXPR_DW_ANY;      /* a hold in watts */
 static void tick(uint8_t step_max, int power_min)   /* one Pmr171TxProtect_Tick, its caps from the test */
 {
     const uint32_t freq = dial, ms = 0;
     txpr_in_t in = { .keyed = ts.txrx_mode == TRX_MODE_TX };
-    txpr_out_t out = { .step_max = step_max, .power_min = power_min != 0, .hold_next = power_min != 0 };
+    txpr_out_t out = { .dw_max = hold_dw, .step_max = step_max, .power_min = power_min != 0, .hold_next = power_min != 0 };
 #include PROT_TICK
 }
 
@@ -116,6 +117,73 @@ static void caps_down(void)
     table(false); rx();
     printf("caps coming down keyed: %u key-ups, over %u, not back at the unkey %u, the watt protection let under the watts %u\n", n, over, back, prot);
     CHECK(n > 1600u && over == 0u && back == 0u && prot == 0u);
+}
+
+/* the heat's 15, 10 and 5 W and the long sending's 4 W: on every band, range, supply and mode, by the built-in table and by the
+ * user's own points, the drive under a hold is at most what those watts set give and at most what was asked, no more than a
+ * step under it, and a power set under them isn't touched */
+static void holds(void)
+{
+    static const uint16_t hs[] = { 150, 100, 50, 40 };
+    unsigned n = 0, over = 0, low = 0, less = 0, back = 0, said = 0;
+    rx(); pmr171_watt_w = 20; pmr171_low_power = 1;
+    for (unsigned t = 0; t < 2u; t++) for (unsigned v = 0; v < 2u; v++) {
+        table(t != 0u);
+        EACH(range, i, mode) for (unsigned h = 0; h < 4u; h++) {
+            PUT(range, i, mode); volts = v ? 13.8f : 12.0f;
+            hold_dw = TXPR_DW_ANY; rx();
+            if (!can_w(200) || !can_w(20)) continue;
+            CHECK(set_w(hs[h]) == NULL);
+            const float at = key_up();                  /* what the hold's watts give as a power set */
+            const int edge = win.put > 0.0f && win.put < win.from;
+            CHECK(set_w(20) == NULL);
+            const float two = key_up();
+            for (unsigned a = 0; a < 3u; a++) {         /* 20 W set, step 30, 2 W set */
+                int8_t c;
+                hold_dw = TXPR_DW_ANY; rx();
+                if (a == 1u) CHECK(RadioManagement_SetPowerStep(30));
+                else CHECK(set_w(a ? 20 : 200) == NULL);
+                const uint8_t lvl = ts.power_level;
+                const float full = key_up();
+                hold_dw = hs[h];
+                tick(20, 0);                            /* the step the row has beside the watts: not on a band whose watts are known */
+                key(); tick(20, 0);
+                const float f = ts.tx_power_factor;
+                n++;
+                if ((f > at * 1.0002f || f > full) && over++ < 6u)
+                    printf("  over: range %u %.2f MHz mode %u table %u, %u dW held, set %u: %.4f for %.4f, %.4f full\n", range, dial / 1e6, mode, t, hs[h], a, (double)f, (double)at, (double)full);
+                low += a < 2u && !edge && full >= at && f < at * 0.80f && !(win.put > 0.0f && win.put < win.from);
+                less += a == 2u && (f != two || Pmr171EepromCal_HeldBy(dial, &c) != OPROTO_HELD_NO);
+                said += a == 0u && f < full * 0.99f && win.put >= win.from && Pmr171EepromCal_HeldBy(dial, &c) == OPROTO_HELD_NO;
+                ts.txrx_mode = TRX_MODE_RX;
+                hold_dw = TXPR_DW_ANY; tick(30, 0);
+                back += ts.power_level != lvl || key_up() != full;
+            }
+        }
+    }
+    table(false); rx();
+    printf("holds in watts: %u key-ups, over the hold or the power set %u, over a step short of it %u, a lower power touched %u, no word %u, not back %u\n", n, over, low, less, said, back);
+    CHECK(n > 5000u && over == 0u && low == 0u && less == 0u && back == 0u && said == 0u);
+    /* no watts known: the row's own step */
+    dial = 145000000u; CHECK(Pmr171EepromCal_DwStep(dial, 150u) == 0u);
+    hold_dw = 150; tick(20, 0); CHECK(level_cap == PMR171_POWER_STEPS - 20u);
+    hold_dw = TXPR_DW_ANY; dial = 7100000u; rx();
+    CHECK(Pmr171EepromCal_DwStep(dial, 0u) == 0u);
+    pmr171_txcal.ok = 0; CHECK(Pmr171EepromCal_DwStep(dial, 150u) == 0u); pmr171_txcal.ok = 1u;
+    /* the watts, for the report */
+    static const uint8_t bs[] = { 1, 3, 5, 6 };
+    for (uint8_t r = 0; r < 2u; r++) for (unsigned h = 0; h < 4u; h++) {
+        printf("  range %u, 13.8 V, CW, %.0f W held:", r, hs[h] / 10.0);
+        for (unsigned b = 0; b < 4u; b++) {
+            PUT(r, bs[b], DEMOD_CW); volts = 13.8f;
+            const uint8_t s = Pmr171EepromCal_DwStep(dial, hs[h]);
+            const uint16_t w = Pmr171EepromCal_StepWatts(dial, PWRTAB_K_CW, s);
+            CHECK(s != 0u && w != 0u && w <= hs[h]);
+            printf(" %.1f MHz %.1f W (%u)", dial / 1e6, w / 10.0, s);
+        }
+        printf("\n");
+    }
+    volts = 0;
 }
 
 /* one step down from watts never drives more: every figure up to 3 W and some over, Low power as an older build left it too */
@@ -411,6 +479,7 @@ int main(void)
     tn.lay = tun_layout(EEPROMCAL_MODEL_PMR171, 2);
     ts.tune_power_level = PA_LEVEL_TUNE_KEEP_CURRENT;
     caps_down();
+    holds();
     one_down();
     sweeps();
     outside();

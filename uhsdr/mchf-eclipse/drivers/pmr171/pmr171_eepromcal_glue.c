@@ -865,6 +865,25 @@ static int dial_read(uint32_t hz) { return Pmr171EepromCal_WattsRead(on_air(hz))
 
 int Pmr171EepromCal_PwrRead(void) { return dial_read(RadioManagement_GetTXDialFrequency()); }
 
+/* full-power: a protection's hold in watts as a step on hz in the mode now: the highest whole step that gives dw (0.1 W)
+ * or less by the band's own curve, range, supply and the user's points, and never one over the last whose watts are
+ * known. 0: no watts known there, V/UHF too */
+uint8_t Pmr171EepromCal_DwStep(uint32_t hz, uint16_t dw)
+{
+    wattset_in_t in;
+    pwrtab_drive_t d;
+    float f = 0, fs = 0;
+    if (dw == 0u || vu_shift(hz) >= 0 || !watts_in(hz, tx_kind(), dw, &in))
+        return 0u;
+    in.limit_dw = 0u;                   /* the Watt protection has its own hold */
+    if (!wattset_tx_factor(&in, &f, &d) || !(d.step > 0.0f))
+        return 0u;
+    uint8_t s = d.step < 1.0f ? 1u : (uint8_t)d.step;
+    while (s > 1u && Pmr171EepromCal_HfFactor(hz, s, &fs) > 0 && fs > f * 1.0001f)
+        s--;                            /* between two bands the nearer one's row can take less */
+    return s;
+}
+
 /* full-power: the highest step a protection leaves, keyed or for the next key-up; 0 none */
 static uint8_t cap_step(void)
 {
@@ -887,7 +906,7 @@ uint8_t Pmr171EepromCal_HeldBy(uint32_t hz, int8_t *deg_c)
     const int w = Pmr171EepromCal_PwrWOn(hz), hf = vu_shift(hz) < 0;
     uint8_t most = 0u, m = 0u;
     const uint16_t gives = w ? Pmr171EepromCal_KeyedDw(hz, &most) : 0u;
-    const uint8_t cap = cap_step();
+    const uint8_t cap = !car_on() && Pmr171TxCarrier_FmByChip(hz) ? 0u : cap_step();    /* the BK4819's FM on 10 m: no step lowers it */
     if (cap != 0u)
     {
         const uint16_t c = w ? Pmr171EepromCal_StepWatts(hz, tx_kind(), cap) : 0u;
@@ -1314,7 +1333,7 @@ void Pmr171EepromCal_LinkDw(uint32_t hz, uint16_t *drive, uint16_t *top)
     if (!Pmr171EepromCal_WattsHere())
         return;                         /* a board or a calibration not known */
     *drive = Pmr171EepromCal_KeyedDw(hz, &most);
-    const uint8_t cap = cap_step();     /* full-power: a hold lowers what the power gives; STATE says why (HeldBy) */
+    const uint8_t cap = Pmr171TxCarrier_FmByChip(hz) ? 0u : cap_step();     /* full-power: a hold lowers what the power gives; STATE says why (HeldBy) */
     const uint16_t held = cap != 0u ? Pmr171EepromCal_StepWatts(hz, tx_kind(), cap) : 0u;
     if (held != 0u && held < *drive)
         *drive = held;
