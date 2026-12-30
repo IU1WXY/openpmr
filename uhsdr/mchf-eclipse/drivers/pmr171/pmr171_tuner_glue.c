@@ -671,10 +671,12 @@ static tsg_end_t sg_start(uint32_t hz, _Bool own)
     uint8_t top = TSG_TOP;
     uint16_t tab[TSG_STEPS + 1u] = { 0 };
     const uint16_t most = own ? 0u : sg_most(hz);
-    if (most != 0u) {           /* by the table: the highest step that gives no more than the carrier may have */
+    if (most != 0u) {           /* by the table: the highest step that gives no more than the carrier may have, 2.5 W at most: the
+                                 * steps are for about 1 W only, and a meter that stands still would take them on up */
+        const uint16_t by_step = most < 25u ? most : 25u;
         for (uint8_t s = 1; s <= TSG_STEPS; s++)
             tab[s] = Pmr171EepromCal_StepWatts(hz, PWRTAB_K_CW, s);
-        while (top > 1u && (tab[top] == 0u || tab[top] > most))
+        while (top > 1u && (tab[top] == 0u || tab[top] > by_step))
             top--;
     } else if (!own)
         top = keyup_step(hz, TSG_TOP);
@@ -737,7 +739,8 @@ static void sg_run(uint32_t dt, int keyed, _Bool searching)
         .dt_ms = dt, .keyed = keyed, .searching = searching, .reading = rd_new && keyed, .r = rd_raw,
         .dw = sg_dw_now(),
         .step = keyed && sg_dw == 0u && ts.power_level < PMR171_POWER_STEPS ? (uint8_t)(PMR171_POWER_STEPS - ts.power_level) : sg_step,
-        .supply_10mv = keyed ? 0u : sg_supply(),
+        /* an outside tuner's: read while keyed too, since a supply that rises then puts more on the finals; it only tightens */
+        .supply_10mv = !keyed ? sg_supply() : sg.own ? 0u : (uint16_t)Pmr171Meters_Supply10mv(),
     };
     tsg_tick(&sg, &in, &sgo);
     sg_moved = sgo.end == TSG_END_NONE && (sgo.step != sg_step || sgo.dw != sg_dw);
