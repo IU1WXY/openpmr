@@ -51,6 +51,8 @@ static void life(void)
     kclk_ask(&k, t / 15u, 0, 10); n = play(&k, &t, 10, 0, 10);
     t += 15u * 4u;                                              /* a send: no receive block for 40 ms */
     CHECK(n == 320 && play(&k, &t, 100, 0, 10) == 0, "a click cut by a send doesn't go on after it");
+    kclk_ask(&k, t / 15u, 0, 10); n = play(&k, &t, 10, 0, 10);
+    CHECK(n == 320 && play(&k, &t, 5, 1, 10) == 0 && play(&k, &t, 100, 0, 10) == 0, "nor one a send meets in the block itself");
     kclk_ask(&k, t / 15u, 0, 10); t += 15u * (KCLK_LATE_CS + 1u);
     CHECK(play(&k, &t, 100, 0, 10) == 0, "one that comes late is dropped");
     kclk_ask(&k, t / 15u, 0, 10);
@@ -164,6 +166,11 @@ static void sound(void)
     level_is(20); ts.txrx_mode = TRX_MODE_TX; AudioManagement_KeyBeep(); run(9, 9, 100);
     bool quiet = same(9, 9, 3200); ts.txrx_mode = TRX_MODE_RX; run(9, 9, 100);
     CHECK(quiet && same(9, 9, 3200), "a key while sending: nothing then, nothing after");
+    ts.txrx_mode = TRX_MODE_TX; run(9, 9, 100); AudioManagement_KeyBeep(); run(9, 9, 2); ts.txrx_mode = TRX_MODE_RX; run(9, 9, 100);
+    CHECK(same(9, 9, 3200), "a key in a send's last moment: nothing once it is over");
+    ts.flags2 = 0; Pmr171KeyClick_Ask(); run(9, 9, 100);
+    CHECK(same(9, 9, 3200), "the sound itself looks at the flag too");
+    level_is(20);
     AudioManagement_KeyBeep(); run(9, 9, 10); ts.txrx_mode = TRX_MODE_TX; run(9, 9, 100); quiet = same(9, 9, 3200);
     ts.txrx_mode = TRX_MODE_RX; run(9, 9, 100);
     CHECK(quiet && same(9, 9, 3200), "a send in the middle of a click: nothing in it, nothing after");
