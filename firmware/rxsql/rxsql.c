@@ -13,6 +13,8 @@
 #define EVEN_50     0.15f    /* the spread of the power over 50 ms, (sigma / mean)^2: noise 300 Hz wide has 0.07 */
 #define EVEN_X      0.5f     /* or, narrower still, no more than this of the spread over 10 ms: noise's evens out, a voice's stays */
 #define LINE_X      0.3f     /* I/Q: this much of the power still there 5 ms later: a carrier. Noise alone has 0.05 */
+#define PART_LO     0.75f    /* the part of the power that is a carrier, from the shape or the line: from here, 5 dB over the rest, noise never looks like it */
+#define PART_HI     0.94f    /* and to here, 12 dB: nearer to 1 the rest is a small difference of two large numbers */
 #define DROP_X       0.63f    /* 2 dB under the noise learnt: it is lower now */
 #define LEAK_X       1.0058f  /* 0.25 dB a second, up to the window's quietest block */
 
@@ -72,6 +74,7 @@ static void block(rxsql_t *s, float x2, float x4, bool iq)
     const bool carrier = iq ? line > LINE_X * m2 : steady && shape < SHAPE_LO;
     const bool noise = steady && even && !carrier, spiky = shape > SHAPE_HI;
     const bool gap = lo > 0.0f ? (iq ? s->blkc[lk] <= LINE_X * lo : s->blk4[lk] >= SHAPE_LO * lo * lo) : true;   /* a gap holds the band's noise; a station that fades is still a carrier at its weakest */
+    const float said = !carrier ? 0.0f : iq ? line / m2 : sqrtf(2.0f - 2.0f * (shape > 0.5f ? shape : 0.5f)), part = said < PART_HI ? said : PART_HI;
     if (!s->known) {
         if (s->count >= (spiky ? SPIKY_BLOCKS : FIRST_BLOCKS) && noise) {
             s->floor = m2;
@@ -86,6 +89,8 @@ static void block(rxsql_t *s, float x2, float x4, bool iq)
         s->floor = m2;
     else if (x2 < s->floor * DROP_X)
         s->floor = x2;
+    else if (part > PART_LO && s->floor > m2 * (1.0f - part))   /* a carrier says itself how much of the power it is: the noise is no more than the rest */
+        s->floor = m2 * (1.0f - part);
     else if (!carrier && gap && s->count >= RISE_BLOCKS && s->floor < lo)
         s->floor = s->floor * LEAK_X < lo ? s->floor * LEAK_X : lo;
 }

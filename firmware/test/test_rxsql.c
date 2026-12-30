@@ -13,7 +13,7 @@ static double uni(void) { seed = seed * 1664525u + 1013904223u; return ((double)
 static double gauss(void) { return sqrt(-2.0 * log(uni())) * cos(6.283185307179586 * uni()); }
 
 enum { FS = 12000, N = 8 };
-enum what { NOISE, CARRIER, VOICE, KEYED, FADING, SPIKES, HELD };
+enum what { NOISE, CARRIER, VOICE, KEYED, FADING, SPIKES, HELD, STATION };
 static rxsql_t s;
 static double t;             /* seconds */
 static double bw = 2700;     /* the filter: a two-pole low pass on noise moved to the middle of the passband */
@@ -49,6 +49,12 @@ static double sig(enum what k)
     if (k == HELD) {   /* a held vowel: a pitch of 120 Hz with its formants, its level even */
         double v = 0; for (int h = 1; h <= 20; h++) v += (h == 4 || h == 9 || h == 18 ? 1.0 : 0.25) * cos(w * 120 * h * t);
         return 0.6 * v;
+    }
+    if (k == STATION) {   /* a broadcaster by night: its programme, noise to the eye, 10 dB under the carrier; for 3 s in 11 the carrier alone fades out, in a loud passage 3 dB under it */
+        static double lp; lp += 0.5 * (gauss() - lp);
+        const double f = fmod(t, 11);
+        const int faded = f > 4 && f < 7;
+        return (faded ? 0.05 : 1.0) * sqrt(2.0) * sin(w * 1000 * t) + (faded ? 0.7 : 0.32) / 0.577 * lp;
     }
     return 0.0;
 }
@@ -111,6 +117,24 @@ int main(void)
             (void)play(6, NOISE, 0, 0, 3);
             CHECK(play(6, NOISE, 0, 0, 5) == 0.0, "open after the fading station, from %.1f s, %g Hz", at, bw);
         }
+        /* a broadcaster whose carrier alone fades for some seconds has the look of noise meanwhile: once the carrier is back it is heard again
+         * within two seconds (7.435 MHz on a radio, 30 Dec 2026: shut for 6 and 7 s at a time, four fifths of 20 s) */
+        const uint32_t was = seed;   /* put back below: the other rows keep the noise they were set with */
+        for (double at = 0; at < 11; at += 2.7) {
+            fresh(); t = at; (void)play(6, STATION, 0, 36, 0.6);
+            const double o = play(6, STATION, 0, 36, 66);
+            CHECK(o > 0.72, "a station whose carrier fades is open %.0f %% of the time, from %.1f s, %g Hz", 100 * o, at, bw);
+            (void)play(6, STATION, 0, 36, 11 * ceil(t / 11) + 9 - t);
+            CHECK(play(6, STATION, 0, 36, 5.9) == 1.0, "2 s after the carrier is back it is still cut, from %.1f s, %g Hz", at, bw);
+            (void)play(6, NOISE, 0, 0, 3);
+            CHECK(play(6, NOISE, 0, 0, 5) == 0.0, "open after that station, from %.1f s, %g Hz", at, bw);
+        }
+        /* and a carrier never teaches a noise lower than there is, which would hold it open after */
+        for (int over = 12; over <= 30; over += 3) {
+            fresh(); (void)play(6, NOISE, 0, 0, 3); (void)play(6, CARRIER, 0, over, 30);
+            CHECK(s.floor > 0.5 * 1e4, "a carrier %d dB over the noise taught %.1f dB, %g Hz", over, 10 * log10(s.floor / 1e4), bw);
+        }
+        seed = was;
         fresh(); (void)play(6, VOICE, 0, 20, 0.7);
         CHECK(play(6, VOICE, 0, 20, 20) > 0.97, "tuned into a voice, %g Hz", bw);
         fresh(); (void)play(6, VOICE, 0, 20, 0.6);
