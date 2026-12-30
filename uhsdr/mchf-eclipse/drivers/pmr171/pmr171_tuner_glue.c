@@ -1816,7 +1816,7 @@ int Pmr171Tuner_AutoArmed(void)
 }
 
 #ifdef PMR171_PANELSIM
-/* panelsim's T scenes: 1 on; 2 on, the band's match recalled; 3 on, after a tune that found none (stopped) */
+/* panelsim's T scenes: 1 on; 2 on, the band's match recalled; 3 on, after a tune that found none (stopped); 4 on, two coils left out */
 int Pmr171Tuner_SimState(int s)
 {
     if (!setup())
@@ -1838,6 +1838,7 @@ int Pmr171Tuner_SimState(int s)
         tun_bypass(&tn, &o);
         tn.failed = 1;
     }
+    tn.l_out = s == 4 ? 0x05u : 0u;
     last_on = pmr171_tuner_on;
     last_band = b;
     return r;
