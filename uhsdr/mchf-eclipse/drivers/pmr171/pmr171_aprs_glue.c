@@ -104,6 +104,7 @@ static uint32_t aprs_send_ms(size_t bits)
 bool env_other(void);
 bool env_busy(void);
 bool env_fix(int32_t *lat_e7, int32_t *lon_e7);
+bool env_gps_waits(void);
 void env_call(char *call, size_t cap);
 void env_grid(char *g);
 int  env_in_control(int port);
@@ -140,6 +141,7 @@ static bool env_fix(int32_t *lat_e7, int32_t *lon_e7)
     *lon_e7 = f.lon_e7;
     return true;
 }
+static bool env_gps_waits(void) { return Pmr171Gps_Waits(); }
 static void env_grid(char *g) { Pmr171Ft8_StationGrid(g); }
 /* the Station row's callsign: one call for the radio */
 static void env_call(char *call, size_t cap)
@@ -183,14 +185,14 @@ static uint32_t env_tot_ms(void)
 }
 #endif
 
-/* station-grid: where a beacon is sent from. A fix always wins. The grid's 6 characters are the user's own: a grid of 4,
+/* station-grid: where a beacon is sent from. A fix always wins, and one that was had and lost is waited for, on the page too. The grid's 6 characters are the user's own: a grid of 4,
  * all a station set before them has, sends nothing, so a beacon that was waiting for a fix waits on after the update */
 static bool my_place(int32_t *lat_e7, int32_t *lon_e7, uint8_t *amb)
 {
     char g[STN_GRID_MAX + 1u];
     *amb = 0;
     if (env_fix(lat_e7, lon_e7)) return true;
-    if (pmr171_aprs_from == 0u) return false;
+    if (pmr171_aprs_from == 0u || env_gps_waits()) return false;
     env_grid(g);
     *amb = (uint8_t)stn_beacon_amb(stn_grid_len(g));
     return *amb != 0u && stn_grid_mid(g, lat_e7, lon_e7) != 0u;
@@ -594,11 +596,12 @@ void Pmr171Aprs_Screen(aa_screen_t *v)
     my_call(me, sizeof me);
     Pmr171Ft8_StationGrid(sg);
     int32_t la = f.lat_e7, lo = f.lon_e7;
-    v->fix = (uint8_t)aa_fix_of(f.fix != 0u, stn_grid_len(sg) != 0u, pmr171_aprs_from);
+    const uint8_t from = Pmr171Gps_Waits() ? 0u : pmr171_aprs_from;     /* as the beacon: my_place */
+    v->fix = (uint8_t)aa_fix_of(f.fix != 0u, stn_grid_len(sg) != 0u, from);
     if (v->fix == AA_FIX_GRID) (void)stn_grid_mid(sg, &la, &lo);
     v->lat = la / 10;
     v->lon = lo / 10;
-    v->wait = (uint8_t)aa_who_text(me, v->fix, v->lat, v->lon, sg, pmr171_aprs_from, v->who, sizeof v->who);
+    v->wait = (uint8_t)aa_who_text(me, v->fix, v->lat, v->lon, sg, from, v->who, sizeof v->who);
     v->rx_on = pmr171_decoder == DECRX_APRS;
 #ifndef PMR171_RX_ONLY
     v->beacon_min = pmr171_aprs_int;

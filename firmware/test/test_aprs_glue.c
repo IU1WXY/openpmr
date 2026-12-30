@@ -59,6 +59,8 @@ _Bool Pmr171PttStop_Taken(void) { return mic != 0 || (ky_on && ky_taken()); }
 bool env_busy(void) { return busy != 0; }
 bool env_fix(int32_t *lat, int32_t *lon) { *lat = 455000000; *lon = -732500000; return fix != 0; }
 void env_call(char *call, size_t cap) { snprintf(call, cap, "N0CALL"); }
+static int gps_waits;
+bool env_gps_waits(void) { return gps_waits != 0; }
 static const char *my_grid = "";
 void env_grid(char *g) { snprintf(g, 9, "%s", my_grid); }
 static int ctl_port = -1;                       /* a KISS port (0, 1) whose link is in control */
@@ -341,6 +343,9 @@ static void test_places(void)
     my_grid = "FN44aa00"; CHECK(sent_as(g8) == 1, "a grid of 8: to the minute");
     fix = 1;            CHECK(sent_as(fixed) == 1, "a fix always wins");
     fix = 0;            CHECK(sent_as(g8) == 1, "the fix lost: the grid again");
+    gps_waits = 1;      CHECK(sent_as(g8) == 0, "a lost fix is waited for: the grid is not sent in its place");
+    fix = 1;            CHECK(sent_as(fixed) == 1, "and sent from when it is back");
+    fix = 0; gps_waits = 0;
     pmr171_aprs_from = 0; CHECK(sent_as(g8) == 0, "GPS only: nothing without a fix");
     fix = 1;            CHECK(sent_as(fixed) == 1, "GPS only, a fix");
     fix = 0;

@@ -192,7 +192,7 @@
     [16927,53255,3,1,"Grid from GPS",0,1,1,1,"","",["off","on"],"Sets the station grid from the GPS position while a fix is held.",0],
     [16888,53255,3,1,"GPS to computer",0,1,1,1,"","",["off","on"],"Passes the GPS module's sentences on to the port that last had CAT. The stock's GPS_TRANS.",0],
     [16928,53255,2,1,"APRS beacon",0,60,1,1," min","off",null,"Sends an APRS position beacon on FM every so many minutes. Off sends none.",0],
-    [17026,53255,1,1,"Position from",0,1,1,1,"","",["GPS only","GPS, else grid"],"The beacon's place: a GPS fix, or with none the station's 6-character grid, sent as a rough place.",0],
+    [17026,53255,1,1,"Position from",0,1,1,1,"","",["GPS only","GPS, else grid"],"The beacon's place: GPS, or with no GPS the station's 6-character grid. A lost fix is waited for.",0],
     [16929,53255,2,1,"APRS SSID",0,15,1,1,"","",null,"The SSID after the station's call in APRS, 0 to 15.",0],
     [16930,53255,1,1,"APRS path",0,2,1,1,"","",["none","WIDE1-1","WIDE1-1,WIDE2-1"],"The digipeater path the beacon asks for.",0],
     [16931,53255,1,1,"APRS symbol",0,5,1,1,"","",["car","house","walker","bicycle","truck","boat"],"The symbol the beacon shows on a map.",0],

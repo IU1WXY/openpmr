@@ -16,7 +16,8 @@ Branch `station-grid`, 30 Dec 2026, from `origin/master` 562f33bfe. No radio use
 Read from the code of the app before this change, not run against test.16's own files: it finds the row by id 525. With 4 characters nothing changes. With 6 it doesn't know the text as a station and leaves its FT8, WSPR and JS8 fields as they were (empty on a first connection); its Settings page shows and sets the row, and sending works from the radio's own station.
 
 ## For the owner to know
-- A radio that travels and loses its fix sends the grid square, perhaps home, until the fix is back: the default asked for. "GPS only" stops it; the manual says so.
+- A radio that had a fix since power-on and lost it sends nothing until the fix is back: its grid says where it was, home perhaps (`stn_gps_waits`, `pmr171_station.h`; first built the other way and changed on 30 December 2026). One that hears its GPS part gives it 10 minutes from power-on for the first fix, then uses the grid. The page says the same as the beacon.
+- What is left: a radio turned off away from home and on again where GPS finds no fix within those 10 minutes sends the grid. "GPS only" stops it; the manual says so.
 - `aprs_pos_parse` reads another station's blanked digits as 0, so its place is a corner of its square, not the middle. As before; not changed here.
 
 ## Tests

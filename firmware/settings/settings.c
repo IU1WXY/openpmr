@@ -451,7 +451,7 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     { 544, 6, ST_NUM, 0, A, 1, 0, 60, 1, "APRS beacon", " min", "off", NULL, NULL,
       "Sends an APRS position beacon on FM every so many minutes. Off sends none." },
     { 642, 6, ST_LIST, 0, A, 1, 0, 1, 1, "Position from", "", "", o_aprs_from, NULL,   /* station-grid */
-      "The beacon's place: a GPS fix, or with none the station's 6-character grid, sent as a rough place." },
+      "The beacon's place: GPS, or with no GPS the station's 6-character grid. A lost fix is waited for." },
     { 545, 6, ST_NUM, 0, A, 1, 0, 15, 1, "APRS SSID", "", "", NULL, NULL,
       "The SSID after the station's call in APRS, 0 to 15." },
     { 546, 6, ST_LIST, 0, A, 1, 0, 2, 1, "APRS path", "", "", o_aprs_path, NULL,

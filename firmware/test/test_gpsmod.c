@@ -54,7 +54,7 @@ static volatile uint32_t rx_head, rx_tail, tx_head, tx_tail;
 static struct gps G;
 static struct gps_mod mod;
 static struct gps_out out_line;
-static uint8_t running, pcas_due, out_ok, have_line;
+static uint8_t running, pcas_due, out_ok, have_line, had_fix;
 static uint32_t line_ms;
 static unsigned out_rmc, out_gga, out_vtg, out_other;
 static int Pmr171Cat_GpsLine(const uint8_t *line, uint32_t n)
@@ -164,7 +164,7 @@ static void start(enum part p, uint32_t from)
 {
     memset(&u2, 0, sizeof u2); memset(&u4, 0, sizeof u4); memset(&mod, 0, sizeof mod); memset(&out_line, 0, sizeof out_line);
     gps_init(&G);
-    ms = 0; running = pcas_due = have_line = out_ok = 0; line_ms = 0;
+    ms = 0; running = pcas_due = have_line = had_fix = out_ok = 0; line_ms = 0;
     part = p; from_ms = from; dead_from = dead_to = 0; nofix = powered = false;
     n_pcas = n_at = n_cmd = n_bad = n_speeds = 0; was_brr = 0; wire_n = wire_done = 0;
     out_rmc = out_gga = out_vtg = out_other = 0; worst = n_time = n_none = first_ms = 0;
@@ -221,10 +221,10 @@ int main(void)
     CHECK(here(), "a module slow to start");
     /* no fix and no time: the satellites' line is read all the same */
     start(MODULE, 0); nofix = true; run(20000);
-    CHECK(have_line && ms - line_ms < 400u && G.have_gga && ms - G.gga_ms < 2000u && G.f.fix == 0, "no fix yet");
-    nofix = false; run(24000); CHECK(here(), "then one");
+    CHECK(have_line && ms - line_ms < 400u && G.have_gga && ms - G.gga_ms < 2000u && G.f.fix == 0 && !had_fix, "no fix yet");
+    nofix = false; run(24000); CHECK(here() && had_fix, "then one");
     /* GPS off and on */
-    pmr171_gps_en = 0; run(25000); CHECK(!running && u2.CR1 == 0, "off");
+    pmr171_gps_en = 0; run(25000); CHECK(!running && u2.CR1 == 0 && had_fix, "off; a fix was had all the same");
     pmr171_gps_en = 1; run(26000); CHECK(at_speed(9600), "it listens at 9600 first");
     run(35000); CHECK(here(), "and finds the module again");
 

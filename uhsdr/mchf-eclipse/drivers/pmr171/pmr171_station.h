@@ -74,4 +74,13 @@ static inline uint16_t stn_check(const uint8_t st[16], const uint8_t ext[4])
     }
     return c ? c : 1u;
 }
+/* Whether a missing fix is waited for, and the grid not used in its place.  A radio that has had one since it was turned on may be on the
+ * move: its grid says where it was, home perhaps.  One that hears its GPS part has STN_GPS_FIRST_MS from the start to find the first.
+ * running: GPS on in Settings; had: a fix since the start; heard: a sentence in the last seconds */
+#define STN_GPS_FIRST_MS 600000u
+static inline int stn_gps_waits(int running, int had, int heard, uint32_t up_ms)
+{
+    return running && (had || (heard && up_ms < STN_GPS_FIRST_MS));
+}
+
 #endif

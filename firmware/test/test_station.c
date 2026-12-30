@@ -122,8 +122,20 @@ static void test_store(void)
     CHECK(set("N0CALL FN44aa", 1) == 0 && stops == 1, "a new station stops what runs");
 }
 
+/* when the grid may stand in for a missing GPS fix */
+static void test_waits(void)
+{
+    const uint32_t t = STN_GPS_FIRST_MS;
+    CHECK(!stn_gps_waits(0, 1, 1, 0) && !stn_gps_waits(0, 1, 1, t), "GPS off in Settings: nothing to wait for");
+    CHECK(!stn_gps_waits(1, 0, 0, 0) && !stn_gps_waits(1, 0, 0, t), "no GPS part heard: the grid at once");
+    CHECK(stn_gps_waits(1, 0, 1, 0) && stn_gps_waits(1, 0, 1, t - 1u), "heard, no fix yet: ten minutes for the first");
+    CHECK(!stn_gps_waits(1, 0, 1, t) && !stn_gps_waits(1, 0, 1, UINT32_MAX), "none in that time (indoors): the grid");
+    CHECK(stn_gps_waits(1, 1, 1, t) && stn_gps_waits(1, 1, 0, UINT32_MAX), "had one: waits, however long, heard or not");
+}
+
 int main(void)
 {
+    test_waits();
     test_grid();
     test_store();
     printf("test_station: %d checks, %d failed\n", checks, failed);

@@ -5,7 +5,7 @@
 ### Station and APRS
 
 - Your call sign and grid are now one setting for every mode: "Station call, grid" in Settings › Modes. It was called "FT8 station", though APRS and the other modes used it too. It takes a grid of 4, 6 or 8 characters; FT8, FT4, WSPR and JS8 go on sending 4. Tested on a computer.
-- APRS beacons no longer need GPS. Without a fix, the radio sends the middle of your grid square, if you entered 6 characters or more, marked as a rough position. "Position from" in Settings › Position and time turns that off. A beacon that was already on and waiting for GPS stays silent until you enter the longer grid. Tested on a computer. <!-- TX -->
+- APRS beacons no longer need GPS. Without a fix, the radio sends the middle of your grid square, if you entered 6 characters or more, marked as a rough position. If it had a fix and lost it, it waits for the fix instead. "Position from" in Settings › Position and time turns that off. A beacon that was already on and waiting for GPS stays silent until you enter the longer grid. Tested on a computer. <!-- TX -->
 - The APRS tile shows your call and position, or what is missing and where to set it. Distances work from your grid too, marked "about". Tested on a computer.
 
 ### Transmit and protection
