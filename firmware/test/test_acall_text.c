@@ -56,6 +56,7 @@ static void (*in_send)(void);                 /* what happens in the middle of t
 uint32_t Pmr171UiKeys_KeyUpHz(void) { return df.tune_new; }   /* a pre-check's TX frequency (TX VFO, XIT) */
 uint8_t Pmr171TxCarrier_OwnNo(uint32_t hz) { (void)hz; return 0; }
 void Pmr171TxRefuse_Note(uint8_t r) { (void)r; }
+int Pmr171TxPolicy_LockOn(void) { return 0; }
 txp_result_t Pmr171TxPolicy_Check(uint32_t f, uint8_t m) { (void)f; (void)m; if (in_send) { void (*a)(void) = in_send; in_send = NULL; a(); } return policy; }
 int32_t Pmr171UiKeys_XitHz(void) { return 0; }
 void Pmr171Ft8_StationText(char *out, size_t cap) { snprintf(out, cap, "%s", "VE1XYZ FN84"); }

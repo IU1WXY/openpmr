@@ -83,6 +83,7 @@ SPECS = [
     ("text_send_clear", T.TEXT_SEND, 15, {"target": 1, "flags": 2, "text": ""}),
     ("text_state_get", T.TEXT_STATE_GET, 16, {"target": 1}),
     ("text_state", T.TEXT_STATE, 16, {"target": 1, "wpm": 22, "queued": 12, "room": 244}),
+    ("text_state_stops", T.TEXT_STATE, 16, {"target": 1, "wpm": 22, "queued": 0, "room": 256, "stops": 255}),
     ("text_send_olivia", T.TEXT_SEND, 19, {"target": 4, "flags": 1, "text": "CQ"}),
     ("text_state_get_olivia", T.TEXT_STATE_GET, 20, {"target": 4}),
     ("text_send_hell", T.TEXT_SEND, 21, {"target": 5, "flags": 1, "text": "CQ"}),
