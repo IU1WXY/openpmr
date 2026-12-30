@@ -40,7 +40,7 @@ Watts of speech by the bench's curve, worked out, not measured. "Gain follows": 
 | twice, 446.000 | 0.23 / 0.23 | 2.8 / 2.8 |
 
 - The PA gave about 11 W at most on 2 m; the curve's figures above its last row are only a square law.
-- The BK4819's own FM, range 0, step 25: 70 cm 0.400 before; now 0.200 at half, 0.400 at twice. 2 m 0.0005 at every step before; now 0.0100 for the bench radio, as the stock had it, and 0.0050 at half. The stock's FM watts didn't change over that range on 2 m.
+- The BK4819's own FM, range 0, step 25: 70 cm 0.400 before; now 0.200 at half, 0.400 at twice. 2 m 0.0005 at every step before; here up to 0.0100. **Not so any more:** `vu-17.md` holds both bands at what they were measured with, 0.0005 on 2 m. The stock's FM watts didn't change over that range on 2 m.
 
 ## 5. Tests
 On 3238d7dd3, each host test run by itself.

@@ -262,7 +262,7 @@ Press MENU or hold the knob on the main screen. A grid of tiles, four across, op
 | KEYS | Crypt keys: four slots, net name and id |
 | LINKS | USB, Bluetooth and LAN, and who is in control |
 | DMR | Digital voice on DMR, not built yet |
-| ABOUT | Version, build, board, serial number, calibration source, the day of the first transmission, licence and, in the last row, your last transmission on 2 m or 70 cm: press the knob there to see it. The day is taken once, at the first key-up on this firmware, from the radio's clock; if the clock wasn't set it says so instead of a day. The board line shows the model and board variant, such as "PMR-171, board variant A 2", or "not known: receive only". |
+| ABOUT | Version, build, board, serial number, calibration source, the day of the first transmission, licence and, in the last row, your last transmission on 2 m or 70 cm: press the knob there to see it. The day is taken once, at the first key-up on this firmware, from the radio's clock; if the clock wasn't set it says so instead of a day. The board line shows the model and board variant, such as "PMR-171, board variant A 2", or "not known: receive only". The calibration line may say "all but the 2 m drive value", or the 70 cm one: your radio has no usable value stored for that band, so a standard one is used. |
 
 Not all of these have been seen on a radio.
 

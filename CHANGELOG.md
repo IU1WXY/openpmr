@@ -9,6 +9,7 @@
 - It turns on only at the radio, after a page that asks. The app, a CAT program, a backup or a reset can turn it off, never on. It stays as you set it when the radio restarts. Tested on a computer. <!-- TX -->
 - Over 9 W in FM on these bands, two readings in a row end the transmission, about half a second after you key at the latest. Tested on a computer. <!-- TX -->
 - A V/UHF transmission that ends because the radio gave too much power now says so, with the watts it read. In SSB, CW and TUNE it would have said "too little power here". Tested on a computer. <!-- TX -->
+- The drive on 2 m and 70 cm now goes down with the two values your radio has stored for these bands, where they are lower than those of the radio we measured. A higher value doesn't raise it. ABOUT's Calibration row says "all but the 2 m drive value", or the 70 cm one, when your radio has none that can be used; a standard one then takes its place. Tested on a computer. <!-- TX -->
 - The watts and the SWR have a "~" in front there: they are a guide. ABOUT's last row keeps your last transmission on these bands, on one page you can photograph for us. Tested on a computer. <!-- TX -->
 
 ### Transmit and protection
