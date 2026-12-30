@@ -19,6 +19,7 @@
 #include "pmr171_txrefuse_glue.h"   /* ft8-stall-3: Pmr171TxRefuse_Keyed */
 #endif
 #include "pmr171_uiapps_glue.h"
+#include "pmr171_menu_glue.h"   /* app-noise: the DSP panel's own get and set */
 #include "pmr171_expander_glue.h"   /* owner-asks: Pmr171Expander_ApplyAnswer */
 #include "pmr171_fwupdate_glue.h"   /* before the portable headers: their <stdbool.h> would change its bool */
 #include "pmr171_modekey_glue.h"
@@ -421,6 +422,9 @@ static int32_t row_get(void *ctx, unsigned row)
     case ST_R_STEP:      { const int i = uk_step_index(df.tuning_step); return i < 0 ? (int)UK_STEP_DEF : i; }
     case ST_R_AGC:       return agc_wdsp_conf.mode;
     case ST_R_AGC_THRESH: return agc_wdsp_conf.thresh;
+    case ST_R_NB_ON:     return Pmr171Menu_ModeGet(UK_MENU_NB_ON);      /* app-noise: the DSP panel's own three, one value each */
+    case ST_R_DSP_MODE:  return Pmr171Menu_ModeGet(UK_MENU_DSP_MODE);
+    case ST_R_NOTCH_F:   return Pmr171Menu_ModeGet(UK_MENU_NOTCH_F);
     case ST_R_NB:        return ts.dsp.nb_setting;
     case ST_R_NB_TIME:   return pmr171_nb_tc_ms;
     case ST_R_NR:        return ts.dsp.nr_strength;
@@ -699,7 +703,7 @@ static int row_set(void *ctx, unsigned row, int32_t v)
         const int arms = row == ST_R_VOX ? v && !pmr171_vox_en
                        : row == ST_R_BEACON_ON ? v && !Pmr171CwBeacon_Running()   /* menu-out-fix: stopping the beacon never refused */
                        : row == ST_R_VOX_LEVEL ? pmr171_vox_en && !pmr171_vox_threshold && v
-                       : (st_table[row].flags & ST_F_TX) != 0;
+                       : (st_table[row].flags & ST_F_TX) != 0 || row == ST_R_NB_ON || row == ST_R_DSP_MODE || row == ST_R_NOTCH_F;   /* app-noise: as Pmr171Menu_ModeSet */
         if (arms) { refused = busy; return 1; }
     }
     if (row == ST_R_CRYPT_SLOT || (row >= ST_R_HOP_ON && row <= ST_R_HOP_HOLD))
@@ -750,6 +754,12 @@ static int row_set(void *ctx, unsigned row, int32_t v)
     case ST_R_AF_VOL:    Pmr171Cat_RxSet(RXP_SVOL, v); break;   /* ctl-rx: the panels' path, its clamp */
     case ST_R_RF_GAIN:   Pmr171Cat_RxSet(RXP_RFG, v); break;    /* ctl-rx: preamp B narrows it to 0-48 */
     case ST_R_PREAMP:    Pmr171Cat_RxSet(RXP_AMP, v); break;    /* preamp-row: B clips RF gain and sends its word again */
+    case ST_R_NB_ON:     Pmr171Menu_ModeSet(UK_MENU_NB_ON, v); break;    /* app-noise: set as the DSP panel sets them */
+    case ST_R_DSP_MODE:
+        if (ts.dmod_mode == DEMOD_FM && v != Pmr171Menu_ModeGet(UK_MENU_DSP_MODE)) { refused = "No NR, notch or TONE in FM"; return 1; }
+        Pmr171Menu_ModeSet(UK_MENU_DSP_MODE, v);
+        break;
+    case ST_R_NOTCH_F:   Pmr171Menu_ModeSet(UK_MENU_NOTCH_F, v); break;
     case ST_R_NB:        ts.dsp.nb_setting = (uint8_t)v; break;          /* read each block */
     case ST_R_NB_TIME:   pmr171_nb_tc_ms = (uint16_t)v; break;           /* read each frame */
     case ST_R_NR:        /* the spectral NR's alpha, only with NR on, as the menu */

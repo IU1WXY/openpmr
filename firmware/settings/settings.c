@@ -33,6 +33,7 @@ static const st_opt_t o_decoder[] ST_BANK2 = { "off", "NavTex", "DSC HF", "DSC V
 static const st_opt_t o_lpm[] ST_BANK2 = { "60", "90", "120", "240", "" };
 static const st_opt_t o_ioc[] ST_BANK2 = { "576", "288", "" };
 static const st_opt_t o_agc[] ST_BANK2 = { "very long", "long", "slow", "medium", "fast", "off", "" };
+static const st_opt_t o_dspmode[] ST_BANK2 = { "off", "NR", "auto notch", "NR and auto notch", "manual notch", "TONE", "" };   /* app-noise: dspctl.h DSPCTL_* */
 static const st_opt_t o_nrtype[] ST_BANK2 = { "spectral", "leaky LMS", "" };
 static const st_opt_t o_rxmodel[] ST_BANK2 = { "0", "1", "2", "3", "4", "5", "6", "7", "not set", "" };   /* the stock model number; its name from st_model_name */
 static const st_opt_t o_dbm[] ST_BANK2 = { "off", "dBm", "dBm/Hz", "" };   /* ts.display_dbm */
@@ -249,12 +250,17 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "The RF and IF panel's Preamp A/B. For now all B does is keep RF gain at 48 or less." },
     { 375, 3, ST_LIST, 0, A, 1, 0, 5, 1, "AGC", "", "", o_agc, NULL, "How fast the receive gain follows the signal. Off holds it." },
     { 376, 3, ST_NUM, 0, A, 1, -20, 120, 1, "AGC threshold", " dB", "", NULL, NULL, "The AGC's knee: the level it starts to act at." },
+    { ST_KEY_NONE + 65, 3, ST_ONOFF, 0, A, 1, 0, 1, 1, "NB", "", "", o_offon, NULL,   /* app-noise: the DSP panel's NB, a bit of the DSP state's store id */
+      "The noise blanker, as the DSP panel turns it on and off. On at level 0 it goes to level 6." },
     { 76, 3, ST_NUM, 0, A, 1, 0, 15, 1, "NB level", "", "", NULL, NULL, "How hard the noise blanker cuts pulses, with NB on." },
     { 565, 3, ST_NUM, 0, A, 1, 0, 1000, 10, "NB time", " ms", "", NULL, NULL,
       "The time constant of the level the noise blanker holds pulses against." },
+    { ST_KEY_NONE + 66, 3, ST_LIST, 0, A, 1, 0, 5, 1, "DSP mode", "", "", o_dspmode, NULL,   /* app-noise: the DSP panel's NR, notches and TONE */
+      "NR, the notches and TONE, as the DSP panel sets them. None runs in FM." },
     { 161, 3, ST_NUM, 0, A, 1, 1, 200, 5, "NR strength", "", "", NULL, NULL, "The spectral noise reduction's strength, with NR on." },
     { 563, 3, ST_LIST, 0, A, 1, 0, 1, 1, "NR type", "", "", o_nrtype, NULL, "Which noise reduction NR runs. The mode panel sets it too." },
     { 564, 3, ST_NUM, 0, A, 1, 1, 1000, 1, "LMS gain", "", "", NULL, NULL, "The leaky LMS noise reduction's gain: higher adapts faster." },
+    { 356, 3, ST_NUM, 0, A, 1, 200, 5000, 5, "Notch frequency", " Hz", "", NULL, NULL, "The manual notch's frequency. The DSP panel sets it too." },   /* app-noise */
     { 648, 3, ST_NUM, 0, A, 1, 10, 600, 10, "Notch width", " Hz", "", NULL, NULL, "The manual notch's width. The mode panel sets it too." },
     { 656, 3, ST_NUM, 0, A, 1, 0, 1000, 50, "SSB edge low", " Hz", "", NULL, NULL, "The receive passband's low edge in SSB on the Custom filter path." },
     { 657, 3, ST_NUM, 0, A, 1, 1000, 5000, 50, "SSB edge high", " Hz", "", NULL, NULL, "The receive passband's high edge in SSB on the Custom filter path." },
