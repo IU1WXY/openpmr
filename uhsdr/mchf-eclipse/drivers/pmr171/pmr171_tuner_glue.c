@@ -500,7 +500,7 @@ static void relay_drive(unsigned relay)
 /* Before rly_step, which writes a due rest: the drive is let go before any relay moves */
 static void relay_try_tick(uint32_t ms)
 {
-    const _Bool settled = rly_quiet() && rly.latched == rly.want;
+    const _Bool settled = rly_quiet() && rly.latched == (rtry.on ? rt_want(&rtry) : rly.want);
     if (rt_tick(&rtry, ms, relays_taken() != 0, settled)) {
         if (!tuning && !pend_start) {   /* the tuner is told: at the bypass */
             tun_out_t o;

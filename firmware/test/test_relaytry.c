@@ -22,7 +22,7 @@ static void tick(void)
 {
     now += 10;
     tun_rly_age(&rly, 10);
-    if (rt_tick(&t, now, taken != 0, quiet() && rly.latched == rly.want) || t.on)
+    if (rt_tick(&t, now, taken != 0, quiet() && rly.latched == (t.on ? rt_want(&t) : rly.want)) || t.on)
         rly.want = rt_want(&t);
     const int d = rt_drive(&t, now, quiet() && rly.latched == rly.want);
     if (d) { driving = d > 0; drives += d > 0; }
