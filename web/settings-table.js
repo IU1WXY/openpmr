@@ -127,7 +127,7 @@
     [16811,53252,3,1,"Smooth tuning",0,1,1,1,"","",["off","on"],"Off by default. On, with dynamic tuning: the step follows the knob's speed smoothly.",0],
     [4097,53253,5,1,"CW keyer",0,0,1,1,"","",["press the knob"],"Speed, keyer, pitch and break-in. Also: MODE twice, turn to CW, press the right arrow.",0],
     [16397,53253,2,1,"CW speed",5,48,1,1," wpm","",null,"The keyer's speed in words a minute.",0],
-    [16398,53253,1,1,"Keyer mode",0,3,1,1,"","",["iambic B","iambic A","straight key","ultimatic"],"Iambic A or B, or ultimatic, for a paddle; straight key for a hand key or a keyer of its own.",0],
+    [16398,53253,1,1,"Keyer mode",0,4,1,1,"","",["iambic B","iambic A","straight key","ultimatic","bug"],"Iambic A or B, or ultimatic, for a paddle; bug: automatic dits, dahs as long as you hold them; straight key for a hand key or a keyer of its own.",0],
     [16772,53253,2,1,"Keyer weight",50,150,1,1," %","",null,"A dit's length against the space after it: 100 is even, more makes the dits heavier.",0],
     [16464,53253,2,3,"CW pitch",400,2000,10,1," Hz","",null,"The sidetone's pitch, and how far the CW signal sits from the dial frequency.",0],
     [16399,53253,2,1,"Sidetone level",0,15,1,1,"","off",null,"How loud the sidetone is while you send.",0],
