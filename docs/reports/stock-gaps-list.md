@@ -12,14 +12,14 @@ Kinds: **M** missing, **N** in ours but not shown on a radio, **D** differs on p
 |---|---|---|---|---|
 | M1 | Transmits on 2 m and 70 cm | closed; 70 cm FM and 2 m by a bench image only | more | the bench rows on @aramder's radio, then a TX review |
 | M2 | Switches itself off after 60 s of low supply (Low Power Shutdown) | the row acts now: off after 60 s under the voltage set, off to start as the stock's | done | in since 30 Dec 2026; not tried on a radio yet |
-| M3 | Phone FT8 over Bluetooth sound (the radio as a headset) | control and music only | more | our Android app, after 1.0 (decided 29 Dec) |
-| M4 | Network socket: control over TCP, sound over UDP, the NETWORK page | nothing on the socket | more | later (`docs/release-1-roadmap.md`) |
-| M5 | DMR, and analog FM through the same module (DFM) | groundwork, closed | more | roadmap item 71, a module |
+| M3 | Phone FT8 over Bluetooth sound (the radio as a headset) | control and music only | more | our Android app, after 1.0 (decided 29 Dec); not needed for 1.0 (@picocryptfan, 30 Dec 2026) |
+| M4 | Network socket: control over TCP, sound over UDP, the NETWORK page | nothing on the socket | more | later (`docs/release-1-roadmap.md`); not needed for 1.0 (@picocryptfan, 30 Dec 2026) |
+| M5 | DMR, and analog FM through the same module (DFM) | groundwork, closed | more | roadmap item 71, a module; not needed for 1.0 (@picocryptfan, 30 Dec 2026) |
 | M6 | EX_SQL: squelch in every mode | "Squelch, not FM" (id 534), off to start: over the band's own noise, not a fixed S-meter level | done | in since 30 Dec 2026 and seen on a radio that day by the speaker's own gain: open at 0, shut on the band's noise at 12 in USB, LSB, CW, AM and digital; at 6 it shut in USB and AM and stayed open in LSB, CW and digital. The computer hears it all, as its help says |
 | M7 | User setup page behind a code: correct the frequency, voltage and S-meter calibration | four rows in System, no code, 0 is the factory's: receive and transmit frequency, supply, S-meter (ids 535-538) | done | in since 30 Dec 2026; not tried on a radio yet |
 | M8 | Key `7` held: tunes onto the carrier in the passband (UHSDR's snap) | key `7` held does it | done | in since 30 Dec 2026; not tried on a radio yet |
 | M9 | KEY MODE's fourth choice, BUG: automatic dots, dashes by hand. Only the name: no code in V3.7.2, V3.7.6 or V3.7.7 can select it | Keyer mode "bug" does it | done | in since 30 Dec 2026; not keyed on a radio yet |
-| M10 | A USB mouse, or a wheel that reports as one, tunes the radio | a mouse is recognised, but nothing reads its movement | small | whether the maker's wheel reports as a mouse is not known: try one |
+| M10 | A USB mouse, or a wheel that reports as one, tunes the radio | a mouse is recognised, but nothing reads its movement | small | whether the maker's wheel reports as a mouse is not known: try one; not needed for 1.0 (@picocryptfan, 30 Dec 2026) |
 | M11 | Hopping through the stored channels, in order | a band range by a keyed pattern; sets from channels refused | done | in since 30 Dec 2026: four channels on 20 m hopped in order at the rate set, each on its own frequency, and 40 m as before after it; one hop in 24 was skipped. Sending while hopping is refused |
 | M12 | CAT 0x33: USB sound or I/Q chosen by the computer | the computer's choice is followed | done | in since 30 Dec 2026; not tried on a radio yet |
 | M13 | CAT 0x0C: sleep, and the same command wakes | sleep, and the same command or a key wakes | done | in since 30 Dec 2026; not tried on a radio yet |

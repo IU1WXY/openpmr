@@ -26,6 +26,8 @@ These are early test builds. The latest firmware test build is 1.0-beta1-test.16
 
 What test.16 changes, what to read before you update and what was tried on a radio are in its [release notes](docs/public/release-notes-test16.md). The older notes for [test.15](docs/public/release-notes-test15.md), [test.14](docs/public/release-notes-test14.md), [test.13](docs/public/release-notes-test13.md), [test.11](docs/public/release-notes-test11.md) and [test.10](docs/public/release-notes-test10.md) are kept. The manual, covering what the firmware and the apps do, don't do, and will do, is in [docs/manual/](docs/manual/README.md), with [known issues](docs/known-issues.md) and [the tester guide](docs/tester-guide.md) beside it.
 
+**Testers wanted, 2 m and 70 cm most of all.** [Tests we need](docs/reports/tests-needed.md) lists each one, most important first: why, with what gear, and step by step.
+
 ## New in test.16
 
 Since test.15. Most of it is tested on a computer only; the [release notes](docs/public/release-notes-test16.md) say what was tried on a radio and what to read before you update.
