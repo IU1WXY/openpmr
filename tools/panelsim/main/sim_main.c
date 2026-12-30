@@ -331,7 +331,8 @@ static void set_write_check(void)
         const int txeq = r >= ST_R_TX_COMP && r <= ST_R_TX_EQ2K, eq = (r >= ST_R_BASS && r <= ST_R_EQ2K) || txeq || r == ST_R_NOTCH_W;
         if (sim_n_chain - chain != (eq ? 2 : 0)) sw_fail(r, "AudioDriver_SetProcessingChain: not once a write");
         if (sim_n_txcomp - tc != (txeq ? 2 : 0)) sw_fail(r, "AudioManagement_CalcTxCompLevel: not once a write");
-        if (sim_n_beep_prep - prep != (r == ST_R_BEEP_HZ ? 2 : 0) || sim_n_beep - beep != (r == ST_R_BEEP_HZ ? 2 : 0))
+        const int bp = r == ST_R_BEEP_HZ || r == ST_R_BEEP ? 2 : 0;   /* key-click: the level is made and heard at once too */
+        if (sim_n_beep_prep - prep != bp || sim_n_beep - beep != bp)
             sw_fail(r, "the beep: not prepared and sounded once a write");
         /* dead-settings: HVOL drives codec register 3 through Codec_VolumeLineOut, at once like LINEOUT */
         if (sim_n_lineout - lo != (r == ST_R_LINEOUT || r == ST_R_HVOL ? 2 : 0)) sw_fail(r, "Codec_VolumeLineOut: not once a write");

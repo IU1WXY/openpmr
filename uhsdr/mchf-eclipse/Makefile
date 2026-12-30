@@ -291,6 +291,7 @@ ifneq (,$(findstring -DPMR171_CAT,$(CONFIGFLAGS)))
     SRC += $(PMR171_FW)/t9/t9.c $(PMR171_FW)/t9/t9_words.c $(PMR171_FW)/t9/t9_noen.c $(PMR171_FW)/cwtext/ita2.c   # acall-2: A-CALL's slot texts typed on the keypad; radio words only (t9_noen.c says why)
     INC_DIRS += -I$(PMR171_FW)/t9
     SRC += $(PMR171_FW)/cwprac/cwprac.c   # CW practice's keyer (dead-settings); both images
+    SRC += drivers/pmr171/pmr171_keyclick_glue.c $(PMR171_FW)/keys/keyclick.c   # the key click; both images
     SRC += drivers/pmr171/pmr171_koch_glue.c   # the Koch sender, sidetone only (cw-glue-2); both images
     SRC += drivers/pmr171/pmr171_kbdrx_glue.c   # the CW, RTTY and PSK decoders' text to the link (TEXT, stream 4; kbd-rx); both images
     CONFIGFLAGS += -DUSE_LEAKY_LMS

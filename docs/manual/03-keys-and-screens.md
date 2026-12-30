@@ -30,7 +30,9 @@ This is the main screen's key table. Other screens use the same keys differently
 | `.` | The DMR screen. DMR is groundwork only. | Nothing. TUNE gives a carrier. |
 | Power | Cycles the meter shown, on a channel too. | Powers the radio off. |
 
-Volume 0 mutes the radio, and holding AF brings the last volume back. Keys 1 to 4 held send A-CALL slots 1 to 4; the other four slots are on the A-CALL screen and a USB keyboard. Some holds have not been seen on a radio yet. <!-- TX -->
+The speaker clicks once for each press: when you let go of a key, or after 1 second when you hold it. A key pressed in the app makes no click, and nothing clicks while the radio is sending. Set how loud with Key beep ([chapter 4](04-settings.md#2-sound)); off is silent.
+
+Volume 0 mutes the radio, the clicks too, and holding AF brings the last volume back. Keys 1 to 4 held send A-CALL slots 1 to 4; the other four slots are on the A-CALL screen and a USB keyboard. Some holds have not been seen on a radio yet. <!-- TX -->
 
 Key 7 held tunes the dial onto the strongest signal inside the filter, to the hertz, in about a second. It works in AM, in PSK31 and in CW, where it listens only while a dot or dash is heard. If it hears nothing for 5 seconds it leaves the dial alone. Tune close first: it can't see past the filter's edges. Not seen on a radio yet.
 
