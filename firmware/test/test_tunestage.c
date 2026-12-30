@@ -445,6 +445,28 @@ static void test_outside(void)
     to_b(B40, 0, TSG_NEED_7W, 1300); tab7(9);
     for (unsigned i = 0; i < 60; i++) wres(1, 1.0f, i % 2 ? 229 : 205);
     CHECK(o.dw == 70, "2.05 to 2.29: %u asked after 3 s", o.dw);
+    /* a match isn't done while the tuner still works inside it (the last five results of the moving part are still already) */
+    to_b(B40, 0, TSG_NEED_7W, 1300); tab7(9);
+    wres(12, 1.0f, 900);
+    for (unsigned i = 0; i < 60; i++) { wres(1, 1.0f, (i / 5) % 2 ? 110 : 190); CHECK(o.key, "done after %u ms while the SWR went from 1.1 to 1.9: end %u", i * MS, o.end); }
+    CHECK(o.stage == TSG_MATCH, "stage %u in a moving match", o.stage);
+    for (n = 0; n < 60 && o.key; n++) wres(1, 1.0f, 110);
+    CHECK(o.end == TSG_END_MATCHED && (n + 5) * MS >= 600 && n * MS <= 1500, "still: end %u after %u ms", o.end, n * MS);
+    /* over the drain's 30 V sum by the power read, whatever was asked for: down on that one result, on every band and supply */
+    for (uint8_t b2 = 0; b2 < TUN_BANDS; b2++) for (uint16_t v = 1200; v <= 1500; v += 50) for (unsigned m = 0; m < 2; m++) {
+        go(b2, 0, TSG_NEED_7W, v);
+        if (!t.row->full_dw[b2])
+            continue;
+        low(); low(); res(0.3f, 900); res(0.3f, 900); res(0.9f, 900); res(0.9f, 900); tab7(9);
+        wres(60, 1.0f, 900);
+        if (m) wres(4, 1.0f, 150);
+        const float d = tsg_drain_w(t.row, b2, v / 100.0f);
+        const uint16_t was = o.dw;
+        CHECK(was && o.key && o.stage == (m ? TSG_MATCH : TSG_MORE), "band %u, %u: stage %u", b2, v, o.stage);
+        CHECK(tsg_limit_w(&t) <= d, "band %u, %u: limit %.2f W over %.2f", b2, v, tsg_limit_w(&t), d);
+        res(d * 1.02f, m ? 150 : 900);
+        CHECK(o.dw < was, "band %u, %u: %.2f W read over %.2f, still %u asked", b2, v, d * 1.02f, d, o.dw);
+    }
     /* no more to use: 3 s, then 3 or under ends it, and not as a match */
     for (unsigned k = 0; k < 4; k++) {
         const uint8_t band = k == 1 ? B60 : B40;
