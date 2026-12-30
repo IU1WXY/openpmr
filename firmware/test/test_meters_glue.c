@@ -9,6 +9,7 @@
 #include <string.h>
 #define PMR171_CAT 1   /* the meters glue alone: Pmr171Cat_VoltCalSaved */
 #include MTRG_SRC
+txsw_cal_t pmr171_txcal;          /* full-power: the power range the shown watts' curve goes by */
 #undef PMR171_CAT
 #include TXPRG_SRC
 

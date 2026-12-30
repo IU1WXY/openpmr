@@ -5,6 +5,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include "tuner.h"
+#include "wattstab.h"
+#include "eepromcal.h"
 #include "txp_pmr171.h"
 #include "txswitch.h"
 /* fix-26-5 (#26 review, M3): the relay planner's old PMR-171 constants; the tests below check the PMR-171
@@ -184,7 +186,7 @@ static run_t run(tun_t *t, const sim_t *s, int ev_tick, int ev, txpr_reason_t tr
 static void test_tune_power(void)
 {
     static const struct { uint32_t hz; uint8_t step, floor; } want[] = {
-        { 1850000u, 7, 8 }, { 3600000u, 11, 9 }, { 7100000u, 12, 14 }, { 14200000u, 12, 14 }, { 18100000u, 11, 13 },
+        { 1850000u, 7, 8 }, { 3600000u, 8, 9 }, { 7100000u, 12, 14 }, { 14200000u, 12, 14 }, { 18100000u, 11, 13 },
         { 5300000u, 1, 0 }, { 10120000u, 1, 0 }, { 21200000u, 1, 0 }, { 24940000u, 1, 0 }, { 28500000u, 1, 0 },
         { 50100000u, 1, 0 }, { 70200000u, 1, 0 }, { 9000000u, 1, 0 },
     };
@@ -844,6 +846,11 @@ static void test_range0(void)
         CHECK(cw > 0.0f && dw == up_dw(cw) && dw <= 53u, "range 0, band %u: step %u in CW gives %.2f W, the row %u", b, st, (double)cw, dw);
         CHECK(m >= TUN_MIN_CALC_W && under < TUN_MIN_CALC_W,
               "range 0, band %u: step %u reads %.3f W on our meter, the one under it %.3f", b, st, (double)m, (double)under);
+        {   /* full-power: and by the table that power in watts goes by, 80 m's without its old drive limit: about 5 W, at any supply */
+            const wattstab_key_t key = { EEPROMCAL_MODEL_PMR171, 2u, 0u, (uint8_t)b };
+            const float t = wattstab_watts(key, PWRTAB_K_CW, 13.8f, (float)st);
+            CHECK(t >= 4.0f && t <= 6.0f, "range 0, band %u: step %u gives %.2f W by the watts table", b, st, (double)t);
+        }
         /* tune-seven: the outside tuner's carrier, the step these readings put nearest 7 W, or the tune's where none is 5.5 to 8 W */
         uint16_t odw = 0, t[26] = { 0 };
         unsigned fits = 0;
@@ -1006,7 +1013,7 @@ int main(void)
     CHECK(tun_swr_x100(10, 0) == 100 && tun_swr_x100(0.1f, 0) == TUN_SWR_INF && tun_swr_x100(1, 1) == TUN_SWR_INF, "swr");
     CHECK(tun_start(&T, 1000000u) == TUN_RES_RANGE && tun_start(&T, 144000000u) == TUN_RES_RANGE, "range");
     {   /* fix-133-10: a band with no row in the band table tunes at step 1, through the same checks as any tune */
-        static const uint8_t want[TUN_BANDS] = { 7, 11, 0, 12, 0, 12, 11, 0, 0, 0, 0, 0 };
+        static const uint8_t want[TUN_BANDS] = { 7, 8, 0, 12, 0, 12, 11, 0, 0, 0, 0, 0 };
         static const uint32_t mid[TUN_BANDS] = { 1900000u, 3700000u, 5350000u, 7100000u, 10120000u, 14200000u,
                                                  18100000u, 21200000u, 24940000u, 28500000u, 50200000u, 70200000u };
         for (uint8_t b = 0; b < TUN_BANDS; b++) {

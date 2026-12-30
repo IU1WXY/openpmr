@@ -267,6 +267,37 @@ static void test_meter_floors(void)
  * 80, 40, 20 and 15 m; 40 m step 10 missed, 15 m step 10 0.46 W below his fit's range) */
 static float fit_count(float w) { return 62.0f + (sqrtf(w) - 0.343f) / 0.002125f; }
 
+/* full-power: power range 0's own curve. The pairs are averages over several key-ups, bands and steps of a wattmeter's watts
+ * and the forward count (docs/reports/full-power.md): each within 4 %, where range 1's curve reads 14 % or more under them all */
+static void test_meter_range(void)
+{
+    static const struct { float w, n; } pair[] = { { 1.24f, 359 }, { 2.29f, 524 }, { 5.15f, 853 }, { 10.92f, 1310 }, { 20.21f, 1851 } };
+    const meters_board_t *one = meters_board(METERS_PMR171, 0), *b = meters_board_range(one, METERS_RANGE_20W);
+    CHECK(one && one->range == METERS_RANGE_5W && b != one && b && b->range == METERS_RANGE_20W, "a row for each power range");
+    CHECK(meters_board_range(one, METERS_RANGE_5W) == one && meters_board_range(b, METERS_RANGE_5W) == one && meters_board_range(one, 7u) == one
+          && meters_board_range(b, 7u) == b, "by the range, either way; a range with no row: as it was");
+    for (unsigned i = 0; b && i < sizeof pair / sizeof pair[0]; i++) {
+        meters_power_t p = { .swr = 1.0f }, q = p;
+        meters_power_scaled(b, pair[i].n, 62.0f, 100, 100, 100, METERS_SCALE_DEFAULT, &p);
+        meters_power_scaled(one, pair[i].n, 62.0f, 100, 100, 100, METERS_SCALE_DEFAULT, &q);
+        CHECK(fabsf(p.shown_w / pair[i].w - 1.0f) <= 0.04f, "range 0, %.2f W: shown %.2f", (double)pair[i].w, (double)p.shown_w);
+        CHECK(q.shown_w <= 0.86f * pair[i].w, "range 1's curve there: %.2f of %.2f", (double)q.shown_w, (double)pair[i].w);
+        /* what trips and matches reads what it did: the stock's watts, the SWR, and the watt limit by range 1's curve */
+        CHECK(p.fwd_w == q.fwd_w && p.swr == q.swr && p.limit_w == q.shown_w && q.limit_w == q.shown_w, "%.2f W: the limit's watts %.3f and %.3f",
+              (double)pair[i].w, (double)p.limit_w, (double)q.limit_w);
+        meters_power_scaled(b, pair[i].n, 62.0f, 100, 100, 100, 200, &q);
+        CHECK(fabsf(q.shown_w - 2.0f * p.shown_w) < 1e-3f, "the user's scale on top");
+    }
+    /* put in a running meter: only the curve moves, and the live curve's marker with it */
+    static meters_t m;
+    meters_init(&m, METERS_PMR171, 0);
+    CHECK(m.b == one, "the row till the range is read");
+    meters_set_range(&m, METERS_RANGE_20W);
+    CHECK(m.b == b && pmr171_meter_curve_live[2] == b->fwd_curve_b, "range 0's row and its marker");
+    meters_set_range(&m, METERS_RANGE_5W);
+    CHECK(m.b == one && pmr171_meter_curve_live[2] == one->fwd_curve_b, "and back");
+}
+
 static void test_meter_fit(void)
 {
     static const float real[14] = { 2.06f, 8.56f, 13.6f, 15.8f, 3.82f, 11.2f, 16.2f,
@@ -1376,6 +1407,7 @@ int main(int argc, char **argv)
     test_meter_scale();
     test_meter_floors();
     test_meter_fit();
+    test_meter_range();
     test_meter_fit78();
     test_meter_fit4();
     test_followup();

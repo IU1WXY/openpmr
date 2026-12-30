@@ -236,13 +236,16 @@ static void test_supply(void)
         wattstab_drive_t mid = wattstab_drive(key(1, b), PWRTAB_K_CW, 12.9f, 30.0f);
         wattstab_drive_t hi = wattstab_drive(key(1, b), PWRTAB_K_CW, 13.8f, 30.0f);
         CHECK(lo.st == WATTSTAB_MAX && mid.st == WATTSTAB_MAX && hi.st == WATTSTAB_MAX);
-        CHECK(lo.pos == 25.0f && hi.pos == 25.0f);
+        /* full-power: 80 m was read under a drive limit, so its readings, and its most, end at that drive */
+        const float end = b == 1u ? 18.1f : 25.0f;
+        CHECKF(lo.pos == end && hi.pos == end, "%d m: the most at %.1f and %.1f", metres[b], (double)lo.pos, (double)hi.pos);
         CHECKF(fabsf(lo.watts - t120[b]) < 0.01f && fabsf(hi.watts - t138[b]) < 0.01f, "%d m: %.2f %.2f", metres[b],
                (double)lo.watts, (double)hi.watts);
         CHECK(fabsf(mid.watts - sqrtf(t120[b] * t138[b])) < 0.01f);
         /* 10 W asked at 13.8 V: less drive than at 12.0 V, and in FM the most is under CW's */
         CHECK(wattstab_drive(key(1, b), PWRTAB_K_CW, 13.8f, 10.0f).pos < wattstab_drive(key(1, b), PWRTAB_K_CW, 12.0f, 10.0f).pos);
-        CHECK(wattstab_drive(key(1, b), PWRTAB_K_FM, 12.0f, 30.0f).watts < lo.watts);
+        const float fm = wattstab_drive(key(1, b), PWRTAB_K_FM, 12.0f, 30.0f).watts;
+        CHECK(b == 1u ? fm == lo.watts : fm < lo.watts);     /* FM's step 25 has more drive than 80 m's last reading */
         for (unsigned r = 0; r < 2u; r++) {
             float at138 = wattstab_drive(key(r, b), PWRTAB_K_CW, 13.8f, 10.0f).pos;
             CHECK(wattstab_drive(key(r, b), PWRTAB_K_CW, 0.0f, 10.0f).pos == at138);
@@ -311,7 +314,8 @@ static void test_60m(void)
     for (float p = 5.0f; p <= 25.0f; p += 0.1f) {
         float up60 = db(wattstab_watts(key(1, 2), PWRTAB_K_CW, 13.8f, p), wattstab_watts(key(1, 2), PWRTAB_K_CW, 12.0f, p));
         float up80 = db(wattstab_watts(key(1, 1), PWRTAB_K_CW, 13.8f, p), wattstab_watts(key(1, 1), PWRTAB_K_CW, 12.0f, p));
-        CHECKF(fabsf(up60 - up80) <= 0.2f, "60 m at 13.8 V, position %.1f: %.2f dB up, 80 m %.2f", (double)p, (double)up60, (double)up80);
+        /* 80 m's positions are kept to 0.1 too, and stand WAS_80M nearer to 0 since full-power: that rounding weighs as much more */
+        CHECKF(fabsf(up60 - up80) <= 0.2f / WAS_80M, "60 m at 13.8 V, position %.1f: %.2f dB up, 80 m %.2f", (double)p, (double)up60, (double)up80);
     }
     for (unsigned i = 0; i < N(set) + 200u; i++) {
         float w = i < N(set) ? set[i] : (float)(i - N(set) + 1u) / 10.0f;
