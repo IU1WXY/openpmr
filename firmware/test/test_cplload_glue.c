@@ -20,6 +20,7 @@ static int failures, checks;
 #define EEPROM_PMR171_TX_LEVEL 470u
 #define SWR_COUPLING_DEFAULT 100
 enum { CONFIGSTORE_IN_USE_I2C, CONFIGSTORE_IN_USE_FLASH };
+static void user_cal_move(size_t got) { (void)got; }   /* test_usercal has it */
 static struct { uint8_t configstore_in_use; } ts = { CONFIGSTORE_IN_USE_FLASH };
 static rfp_board_t pmr171_board;
 

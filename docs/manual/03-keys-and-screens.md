@@ -160,6 +160,17 @@ The app's Channels page does all of this on a bigger screen, and can fill empty 
 
 <!-- source: firmware/chanui/chanui.c, firmware/chanui/chanui.h -->
 
+## Levels saved with a channel
+
+Every save from the VFO also keeps the levels in use: volume, handset volume, squelch, RF gain, preamp, AGC mode and threshold, bass, treble, mic gain and the mic key's compressor. Turn on Settings › Receive › Channel levels, and a channel comes up with the levels saved with it. The VFO keeps its own: they come back when you leave the channel, when you go to a channel saved without any, and when you turn the setting off. It is off to start with, and channels then use the levels in use. <!-- TX -->
+
+- A level you change on such a channel lasts until you leave it. To keep it, save the channel again.
+- Channels imported from the stock firmware, written by a CAT program or the app, or saved by an earlier version have no levels of their own until you save them on the radio.
+- Transmit power is not one of these levels: it is the channel's own Power row, as before. The volume limit in Settings › Sound still holds.
+- A scan listens with the levels in use, and takes a channel's own when it stops there.
+
+On the stock firmware this switch is called "Factory Reset", and it resets nothing. Built and tested on a computer, not yet seen on a radio.
+
 ## If you know the stock keys
 
 Most keys do what they did. These don't:
@@ -195,7 +206,7 @@ A panel is a short list of settings a key opens. Turn the knob to pick a row. Pr
 | Panel | Opened by | Rows |
 |---|---|---|
 | Audio | AF | Volume (0-30), Line out, Treble, Bass |
-| RF and IF | RF | RF gain, AGC (I to V, off), IF gain, Squelch, Preamp A/B |
+| RF and IF | RF | RF gain, AGC (I to V, off), IF gain, Squelch (the mode's own), Preamp A/B |
 | Spectrum | BW hold | Span (48 to 1.5 kHz), Range (5 dB/div to 3 S/div), Waterfall speed. A change of Span or Range redraws the spectrum, then the panel over it. |
 | DSP | DSP | NR, NR type (spectral or LMS), NR strength, NB, NB threshold, Auto notch, Manual notch, Notch, Notch width, TONE |
 | Power | PA | Power (0.1-20 W, a new radio starts at 5 W; a step, 1-30, on a band with no power table or with Power set by on Steps; 26-30 show red), Watt protection (1-50 W, default 20), TX range, Tune power, SWR trip, TX timer, PA temp limit, PA throttle from, Antenna tuner, Auto tune at SWR, Tuner accepts SWR. The last seven are the same settings as in Settings, not copies. |
@@ -245,7 +256,7 @@ Press MENU or hold the knob on the main screen. A grid of tiles, four across, op
 | RADIO | The broadcast FM receiver: the knob steps 100 kHz, seek, volume, 10 presets, no RDS. Hold a key to store a preset. |
 | MUSIC | Plays Bluetooth music and ends when you key up <!-- TX --> |
 | KEYER | A voice keyer. It records received audio into a clip and plays it back. Sending a clip refuses until recording from the mic exists. <!-- TX --> |
-| HFSS | Frequency hopping. The knob's press turns it on or off. With no key in the slot it stays off and says why. |
+| HFSS | Frequency hopping. The knob's press turns it on or off. Keyed hopping with no key in the slot stays off and says why. |
 | KEYS | Crypt keys: four slots, net name and id |
 | LINKS | USB, Bluetooth and LAN, and who is in control |
 | DMR | Digital voice on DMR, not built yet |

@@ -100,6 +100,7 @@ typedef struct {
     uint32_t tx_if_hz;    /* settings +0x4c: the unit's, stock ids 74 and 73 (txif-import); 0 not known */
     int32_t  si_offset_hz;/* 0x08032fd4 from ts+0x1f8 (txc_si_offset) */
     int32_t  bk_cal;      /* store +0x5dc, 0.1 ppm */
+    int32_t  user_hz;     /* the user's own correction at the dial, on top of bk_cal; 0 none */
     uint8_t  iq_path;     /* txc_iq_t, from the model table (txc_iq_path) */
     int32_t  pa36_fm_hi;  /* FM from 28 MHz: 0x36's value, -1 not known */
     int32_t  bw43_fm_hi;  /* FM from 28 MHz: 0x0805f454(2)'s 0x43 word, -1 not known */

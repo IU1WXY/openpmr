@@ -587,6 +587,19 @@ static void t_link(void)
     struct oproto_ka k;
     oproto_ka_set(&k, true, 0xFFFFFF00u);
     CHECK(!oproto_ka_expired(&k, 0xFFFFFF00u + OPROTO_PTT_TIMEOUT_MS - 1) && oproto_ka_expired(&k, 0xFFFFFF00u + OPROTO_PTT_TIMEOUT_MS), "keep-alive across the wrap");
+    /* link-clock-2: a now read before the last repeat's stamp, on both sides of the wrap; a full lapse still ends it */
+    static const uint32_t last[] = { 5000u, 0u, 1u, 0x80000000u, 0xFFFFFFFFu };
+    for (size_t i = 0; i < sizeof last / sizeof *last; i++) {
+        oproto_ka_set(&k, true, last[i]);
+        CHECK(!oproto_ka_expired(&k, last[i]) && !oproto_ka_expired(&k, last[i] - 1u) && !oproto_ka_expired(&k, last[i] - 3u),
+              "a repeat newer than now isn't lapsed (%lx)", (unsigned long)last[i]);
+        CHECK(!oproto_ka_expired(&k, last[i] + OPROTO_PTT_TIMEOUT_MS - 1u) && oproto_ka_expired(&k, last[i] + OPROTO_PTT_TIMEOUT_MS),
+              "lapsed at the limit, not before (%lx)", (unsigned long)last[i]);
+        CHECK(oproto_ka_expired(&k, last[i] + 0x7FFFFFFFu) && oproto_ka_expired(&k, last[i] + 0x80000000u)
+              && oproto_ka_expired(&k, last[i] - OPROTO_PTT_TIMEOUT_MS), "any time further off is lapsed (%lx)", (unsigned long)last[i]);
+    }
+    CHECK(!oproto_elapsed(10, 10, 5) && !oproto_elapsed(14, 10, 5) && oproto_elapsed(15, 10, 5) && !oproto_elapsed(6, 10, 5) && oproto_elapsed(5, 10, 5),
+          "elapsed: the limit's edges, both ways");
     oproto_ka_set(&k, false, 0);
     CHECK(!oproto_ka_expired(&k, 100000), "unkeyed expired");
 }

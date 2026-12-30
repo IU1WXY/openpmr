@@ -34,7 +34,10 @@ static const tun_layout_t layouts[] = {
       { 4, 5, 6, 7, 8, 9, 10, 11 }, { 12, 13, 14, 15, 16, 17, 18, 19 },
       { 160, 200, 260, 320, 620, 1100, 2100, 4000 },
       { 15, 25, 45, 88, 155, 330, 660, 1200 },
-      0x0000Bu, 2, { 0x8u, 0xCu, 0 }, 0xFu, 0, 5000u,   /* reach +-0.5 %: a default, not measured */
+      /* own-tuner: the stock's search writes 0xC or 0x0 (0x0805d5f4: 0x0805d1dc(3) or (2)), and its test page steps both
+       * banks only with those two, the inductors alone with 0x8 and the capacitors alone with the bypass (0x0805d3b0).
+       * So 0x8 has no capacitors in: it stays as side 0 for matches stored with it, and no search uses it (first, below) */
+      0x0000Bu, 3, { 0x8u, 0xCu, 0x0u }, 0xFu, 0, 5000u,   /* reach +-0.5 %: a default, not measured */
       /* the power floor (tune-power): docs/reports/power-steps-16dec.md, our forward meter's first step at 0.25 W or more, in FM:
        * 160 m 8 (0.32 W), 80 m 9 (0.32), 40 m 14 (0.29), 20 m 14 (0.34), 17 m 13 (0.40); no data elsewhere */
       { 8, 9, 0, 14, 0, 14, 13, 0, 0, 0, 0, 0 },
@@ -59,7 +62,7 @@ static const tun_layout_t layouts[] = {
          * (0.26 W) and 17 m 10 (0.25 to 0.26) sit on that limit, 40 m 13 (0.36 or more), 30 m 10 (0.29). None on 20, 15, 12
          * and 10 m (step 10 reads under 0.25 W, step 13 gives 6.6 W or more), 80 m (step 13 not read on our meter) and 60 m */
         { 1, { 10, 0, 0, 13, 10, 0, 10, 0, 0, 0, 0, 0 }, { 24, 0, 0, 42, 34, 0, 27, 0, 0, 0, 0, 0 } } },
-      &rly_pmr171 },
+      &rly_pmr171, 1u },
 };
 
 static const uint32_t band_edges[TUN_BANDS][2] = {
@@ -460,19 +463,20 @@ static int l_up(const tun_t *t, uint8_t li)
 /* A line has ended: the next one, or 0 when the lines are done. */
 static _Bool line_done(tun_t *t)
 {
-    uint8_t ns = t->lay->n_sides, s = t->g_side;
+    const uint8_t f = t->lay->first, ns = (uint8_t)(t->lay->n_sides - f);
+    uint8_t s = t->g_side;
     int up;
     if (t->line == 0) {
         up = l_up(t, t->lb_idx);
         t->l0 = (uint8_t)(up < 0 ? t->lb_idx : up);
         t->line = 1;
-        return line_go(t, 1, 0, t->l0);
+        return line_go(t, 1, f, t->l0);
     }
     if (t->line <= ns) {
         t->sc_ci[s] = t->lb_idx; t->sc_rho[s] = t->lb_rho;
-        if (t->line < ns) { t->line++; return line_go(t, 1, t->line - 1u, t->l0); }
-        s = 0;
-        for (uint8_t i = 1; i < ns; i++) if (t->sc_rho[i] < t->sc_rho[s]) s = i;
+        if (t->line < ns) { t->line++; return line_go(t, 1, (uint8_t)(f + t->line - 1u), t->l0); }
+        s = f;
+        for (uint8_t i = (uint8_t)(f + 1u); i < t->lay->n_sides; i++) if (t->sc_rho[i] < t->sc_rho[s]) s = i;
         t->g_side = s; t->m_rho = t->sc_rho[s];
         t->line = t->sc_rho[s] < t->coarse_rho ? LN_MARCH : LN_MARCH + 4u;   /* no better than the grid: no march */
     } else if (t->line < LN_LAST) {
@@ -592,9 +596,9 @@ static void stock_cand(tun_t *t, uint8_t lm, uint8_t cm)
     t->ci = (uint8_t)index_of(t->c_sort, 1u << t->lay->n_c, cm);
 }
 
-/* The stock searches with both configuration relays in (0xC, V3.7.2 0x0805d1dc) and nothing else: that side, the
- * layout's last, first; then the rest down. side[] keeps its order: a stored match holds an index into it. */
-static uint8_t stock_first(const tun_t *t) { return (uint8_t)(t->lay->n_sides - 1u); }
+/* The stock's tune searches with 0xC and nothing else: the layout's first searched side; then the rest up. side[]
+ * keeps its order: a stored match holds an index into it. */
+static uint8_t stock_first(const tun_t *t) { return t->lay->first; }
 
 static void stock_side(tun_t *t, uint8_t sd)
 {
@@ -620,7 +624,7 @@ static _Bool stock_next(tun_t *t)
         stock_cand(t, t->sk_lm, t->sk_try);
         return 1;
     }
-    if (t->side > 0u) { stock_side(t, (uint8_t)(t->side - 1u)); return 1; }
+    if (t->side + 1u < t->lay->n_sides) { stock_side(t, (uint8_t)(t->side + 1u)); return 1; }
     return 0;
 }
 
@@ -637,7 +641,7 @@ static _Bool next_cand(tun_t *t)
         }
         if (t->best_swr > t->cfg.accept_x100) {
             t->stage = ST_LINE; t->line = 0; t->coarse_rho = t->best_rho; t->coarse_side = t->best_side;
-            return line_go(t, 0, 0, 0);
+            return line_go(t, 0, t->lay->first, 0);
         }
         begin_start(t, t->best_side);
     }
@@ -721,13 +725,27 @@ static void end_abort(tun_t *t, tun_result_t r)
     go_bypass(t);
 }
 
+/* own-tuner: where the stock search stops and the bypass is left alone. A high limit doesn't leave a 2.9 as it is */
+static uint16_t aim_x100(const tun_t *t)
+{
+    const uint16_t a = tun_accept_x100(&t->cfg);
+    return a < TUN_AIM_X100 ? a : TUN_AIM_X100;
+}
+
 /* The search ended (done, or a limit): keep the best within the accept limit. */
+/* within the user's limit; fin: read at the finishing power, where no reflected power shown may be a little over it (TUN_FIN_ROOM) */
+static _Bool good_at(const tun_t *t, uint16_t swr, float rho, _Bool fin)
+{
+    const uint16_t acc = tun_accept_x100(&t->cfg);
+    return swr <= acc || (fin && rho <= 0.0f && t->cfg.search == TUN_SEARCH_LONG && swr <= acc + TUN_FIN_ROOM
+                          && (!t->cfg.trip_x100 || swr <= t->cfg.trip_x100));
+}
+
 static void end_search(tun_t *t, tun_result_t above)
 {
     t->phase = P_IDLE;
-    uint16_t acc = tun_accept_x100(&t->cfg);
     _Bool byp_better = t->byp_read && t->byp_rho <= t->best_rho;   /* never a set worse than bypass */
-    if (t->got_reading && t->best_swr <= acc && !byp_better) {
+    if (t->got_reading && good_at(t, t->best_swr, t->best_rho, t->best_fin) && !byp_better) {
         uint8_t lm = t->l_sort[t->best_li], cm = t->c_sort[t->best_ci];
         set_relays(t, tun_pattern(t->lay, t->best_side, lm, cm));
         t->state = TUN_MATCHED;
@@ -737,14 +755,112 @@ static void end_search(tun_t *t, tun_result_t above)
         t->slot = (int8_t)tun_mem_store(t, t->hz, t->best_side, lm, cm, t->best_swr);
         return;
     }
+    /* own-tuner: over the limit, but clearly better than bypass: it stays in. Stored only under the trip's cap, as mem_use asks */
+    if (t->got_reading && t->byp_read && !byp_better && t->best_swr <= TUN_ACCEPT_MAX && !good_at(t, t->byp_swr, t->byp_rho, t->byp_fin)
+        && (uint32_t)t->best_swr * 100u <= (uint32_t)t->byp_swr * TUN_BETTER_PCT) {
+        const uint8_t lm = t->l_sort[t->best_li], cm = t->c_sort[t->best_ci];
+        const uint16_t cap = tun_trip_cap_x100(&t->cfg);
+        set_relays(t, tun_pattern(t->lay, t->best_side, lm, cm));
+        t->state = TUN_MATCHED;
+        t->result = TUN_RES_MATCHED;
+        t->failed = 0;
+        t->over = 1;
+        note_clear(t);
+        t->slot = !cap || t->best_swr <= cap ? (int8_t)tun_mem_store(t, t->hz, t->best_side, lm, cm, t->best_swr) : (int8_t)-1;
+        return;
+    }
     if (t->got_reading && !t->try_open) note_bypassed(t);   /* nothing better here; a tried match with no reading isn't rejected */
-    if (t->byp_read && t->byp_swr <= acc) {
+    if (t->byp_read && good_at(t, t->byp_swr, t->byp_rho, t->byp_fin)) {
         go_bypass(t);
         t->result = TUN_RES_BYPASS_OK;
         t->failed = 0;
         return;
     }
     end_abort(t, t->got_reading ? above : TUN_RES_NO_READING);
+}
+
+/* ---- tune-wire: the finish. The search at about 1 W is over, or has TUN_TIES sets that show no reflected power: those are
+ * read again at the finishing power (tunestage.c's D), and the best there is the match. None good enough: the search goes on. */
+static void tie_add(tun_t *t, uint8_t side, uint8_t li, uint8_t ci)
+{
+    for (uint8_t i = 0; i < t->n_tie; i++)
+        if (t->tie[i].side == side && t->tie[i].li == li && t->tie[i].ci == ci) return;
+    if (t->n_tie >= TUN_TIES) return;
+    t->tie[t->n_tie].side = side; t->tie[t->n_tie].li = li; t->tie[t->n_tie].ci = ci;
+    t->n_tie++;
+}
+
+static void tie_go(tun_t *t)
+{
+    t->side = t->tie[t->tie_i].side; t->li = t->tie[t->tie_i].li; t->ci = t->tie[t->tie_i].ci;
+    if (t->side == TUN_SIDE_BYP) set_relays(t, t->lay->bypass ^ t->lay->invert); else set_cand(t);
+    rekey(t);
+}
+
+static _Bool fin_begin(tun_t *t)
+{
+    if (!t->n_tie && t->best_swr <= TUN_FIN_SWR) tie_add(t, t->best_side, t->best_li, t->best_ci);
+    if (t->byp_read && t->byp_rho <= 0.0f && t->byp_swr <= TUN_FIN_SWR) {   /* bypass tied too */
+        if (t->n_tie >= TUN_TIES) t->n_tie--;
+        tie_add(t, TUN_SIDE_BYP, 0, 0);
+        t->byp_rho = 1.99f;     /* its reading comes now */
+    }
+    if (!t->n_tie) return 0;
+    t->fin = 1; t->tie_i = 0; t->d_rho = 2.0f; t->d_swr = TUN_SWR_INF;
+    t->sv_side = t->side; t->sv_li = t->li; t->sv_ci = t->ci;
+    tie_go(t);
+    return 1;
+}
+
+/* the finish's best stands for the search's; with none read there, the search's own stays */
+static void fin_take(tun_t *t)
+{
+    if (t->fin && t->d_rho < 2.0f) {
+        t->best_side = t->d_side; t->best_li = t->d_li; t->best_ci = t->d_ci; t->best_rho = t->d_rho; t->best_swr = t->d_swr;
+        t->best_fin = 1;
+    }
+    t->fin = 0;
+}
+
+static void end_or_finish(tun_t *t, const tun_in_t *in, tun_result_t above)
+{
+    if (!(in->staged && !in->low_only && fin_begin(t))) end_search(t, above);
+}
+
+static void search_from_start(tun_t *t);
+
+static void fin_dwell(tun_t *t, const tun_in_t *in)
+{
+    if (in->reading && in->final) {
+        const float rho = in->fwd_w > 0.0f ? in->rev_w / in->fwd_w : 2.0f;
+        t->reads++;
+        if (t->side == TUN_SIDE_BYP) { t->byp_rho = rho; t->byp_swr = in->swr_x100; t->byp_fin = 1; }
+        else if (rho < t->d_rho) { t->d_rho = rho; t->d_swr = in->swr_x100; t->d_side = t->side; t->d_li = t->li; t->d_ci = t->ci; }
+    } else if (!(in->reading && !in->power_moving && in->swr_x100 > TUN_FIN_SWR) && t->phase_ms < TUN_FIN_MS)
+        return;     /* still going up, and the set still reads good */
+    const _Bool stock = t->cfg.search == TUN_SEARCH_STOCK;
+    const uint16_t aim = stock ? aim_x100(t) : TUN_GOOD_X100;
+    if (++t->tie_i < t->n_tie && t->d_swr > aim) { tie_go(t); return; }
+    /* own-tuner: the stock search goes on past a set that is only within the limit; a match tried from the memory is kept there */
+    const _Bool good = stock && !t->fin_try ? t->d_swr <= aim || (t->byp_read && t->byp_swr <= aim)
+                     : good_at(t, t->d_swr, t->d_rho, 1) || (t->byp_read && good_at(t, t->byp_swr, t->byp_rho, t->byp_fin)), again = t->reads < t->cfg.step_limit;
+    if (t->fin_try && !good && again) {     /* a miss's stored match: rejected, as in the search's own reading */
+        t->fin = t->fin_try = 0; t->n_tie = 0;
+        t->try_open = 0; note_bypassed(t);
+        search_from_start(t); rekey(t);
+        return;
+    }
+    if (!good && again && !t->fin_try) {
+        t->side = t->sv_side; t->li = t->sv_li; t->ci = t->sv_ci;
+        if (next_cand(t)) {
+            if (stock) fin_take(t);     /* the best is what the finish read, so the same set isn't finished again */
+            t->fin = 0; t->n_tie = 0; set_cand(t); rekey(t);
+            return;
+        }
+    }
+    fin_take(t);
+    end_search(t, TUN_RES_NO_MATCH);
+    if (t->fin_try && t->state == TUN_MATCHED) t->kept = 1;
 }
 
 tun_result_t tun_start_check(tun_t *t, uint32_t hz)
@@ -780,10 +896,13 @@ tun_result_t tun_start(tun_t *t, uint32_t hz)
     t->phase_ms = t->keyed_ms = t->run_ms = 0;
     t->reads = 0;
     t->low_n = 0;
+    t->fin = t->fin_try = t->n_tie = 0;
+    t->best_fin = t->byp_fin = 0;
+    t->over = 0;
     t->got_reading = 0;
     t->was_keyed = 0;
-    t->stage = ST_COARSE; t->side = 0; t->grid = 0; t->li = 0; t->ci = 0;
-    t->best_side = 0; t->best_li = 0; t->best_ci = 0; t->best_swr = TUN_SWR_INF; t->best_rho = 2.0f;
+    t->stage = ST_COARSE; t->side = t->lay->first; t->grid = 0; t->li = 0; t->ci = 0;
+    t->best_side = t->lay->first; t->best_li = 0; t->best_ci = 0; t->best_swr = TUN_SWR_INF; t->best_rho = 2.0f;
     t->started = 0; t->ridge = 0; t->run_rho = 2.0f;
     for (uint8_t i = 0; i < TUN_SIDES_MAX; i++) { t->cs_li[i] = t->cs_ci[i] = 0; t->cs_rho[i] = 2.0f; }
     t->sk_byp = 0; t->byp_read = 0; t->byp_swr = TUN_SWR_INF; t->byp_rho = 2.0f;
@@ -800,8 +919,8 @@ tun_result_t tun_start(tun_t *t, uint32_t hz)
 static void search_from_start(tun_t *t)
 {
     t->trying = 0;
-    t->stage = ST_COARSE; t->side = 0; t->grid = 0; t->li = 0; t->ci = 0;
-    t->best_side = 0; t->best_li = 0; t->best_ci = 0; t->best_swr = TUN_SWR_INF; t->best_rho = 2.0f;
+    t->stage = ST_COARSE; t->side = t->lay->first; t->grid = 0; t->li = 0; t->ci = 0;
+    t->best_side = t->lay->first; t->best_li = 0; t->best_ci = 0; t->best_swr = TUN_SWR_INF; t->best_rho = 2.0f;
     if (t->cfg.search == TUN_SEARCH_STOCK) { t->stage = ST_STOCK; stock_side(t, stock_first(t)); t->sk_byp = !t->byp_read; }
     if (t->sk_byp) set_relays(t, t->lay->bypass ^ t->lay->invert); else set_cand(t);
 }
@@ -809,6 +928,7 @@ static void search_from_start(tun_t *t)
 static void emit(tun_t *t, tun_out_t *out)
 {
     out->key = t->phase >= P_KEY;
+    out->finishing = t->fin != 0;
     out->power_lowest = t->phase != P_IDLE;
     out->relays = t->relays;
     out->relays_changed = t->relays_dirty;
@@ -843,9 +963,11 @@ void tun_tick(tun_t *t, const tun_in_t *in, tun_out_t *out)
      * hertz: the glue's tx_hz adds XIT only in receive, the key-up having put it in the TX dial; the CW offset is 0
      * (txc_cw_offset); the key-up's clamp (100 kHz-2 GHz) is outside the tuner's range. */
     else if (in->keyed && in->keyed_hz && in->keyed_hz != t->hz) end_abort(t, TUN_RES_STOP);
+    else if (in->stage_end == TUN_RES_TIME) { fin_take(t); end_search(t, TUN_RES_TIME); }   /* tune-wire */
+    else if (in->stage_end) end_abort(t, (tun_result_t)in->stage_end);
     else if (t->phase >= P_SETTLE && !in->keyed) end_abort(t, TUN_RES_UNKEYED);
     else if ((t->phase >= P_KEY || in->keyed) && !in->power_is_lowest) end_abort(t, TUN_RES_POWER);
-    else if (t->keyed_ms >= cap || t->run_ms >= t->cfg.time_limit_ms) end_search(t, TUN_RES_TIME);   /* TOT on the keyed time */
+    else if (t->keyed_ms >= cap || t->run_ms >= t->cfg.time_limit_ms) { fin_take(t); end_search(t, TUN_RES_TIME); }   /* TOT on the keyed time */
     else switch (t->phase) {
     case P_PREP:
         if (in->power_is_lowest && !in->keyed && !t->relays_dirty) {   /* the relays go out a tick before the key-up */
@@ -861,22 +983,27 @@ void tun_tick(tun_t *t, const tun_in_t *in, tun_out_t *out)
         else if (t->phase_ms >= TUN_PREP_MAX_MS) end_abort(t, TUN_RES_UNKEYED);
         break;
     case P_SETTLE:
+        if (in->staged && in->power_moving && !t->fin) { t->phase_ms = 0; break; }
         if (t->phase_ms >= t->cfg.settle_ms) {
-            t->phase = P_DWELL; t->phase_ms = 0; t->fwd_sum = t->rev_sum = 0; t->n_read = 0; t->dropped = 0;
+            t->phase = P_DWELL; t->phase_ms = 0; t->fwd_sum = t->rev_sum = 0; t->n_read = 0;
+            t->dropped = in->staged; out->restart = in->staged;   /* tune-wire: the average starts here, so its first result counts */
         }
         break;
     case P_DWELL:
+        if (t->fin) { fin_dwell(t, in); break; }
+        if (in->staged && in->power_moving) { t->phase = P_SETTLE; t->phase_ms = 0; break; }
         /* The first reading may average samples from before the settle's end: dropped.  The
          * dwell ends with one counted reading at least, or unread after TUN_READ_WAIT_MS more. */
         if (in->reading) {
-            if (t->dropped) { t->fwd_sum += in->fwd_w; t->rev_sum += in->rev_w; t->n_read++; }
+            if (t->dropped) { t->fwd_sum += in->fwd_w; t->rev_sum += in->rev_w; t->n_read++; t->s_swr = in->swr_x100; }
             t->dropped = 1;
         }
         if (t->phase_ms >= t->cfg.dwell_ms + (t->n_read ? 0u : TUN_READ_WAIT_MS)) {
-            uint16_t s = t->n_read ? tun_swr_x100(t->fwd_sum / t->n_read, t->rev_sum / t->n_read)
+            const float least = in->staged ? TUN_STAGE_MIN_W : TUN_MIN_CALC_W;
+            uint16_t s = in->staged && t->n_read ? t->s_swr : t->n_read ? tun_swr_x100(t->fwd_sum / t->n_read, t->rev_sum / t->n_read)
                                    : TUN_SWR_INF;
             /* a reading: forward power at least TUN_MIN_CALC_W; all reflected (s INF) is still one (review of #83, round 3) */
-            const _Bool read = t->n_read && t->fwd_sum >= TUN_MIN_CALC_W * t->n_read;
+            const _Bool read = t->n_read && t->fwd_sum >= least * t->n_read;
             float rho = read ? t->rev_sum / t->fwd_sum : 2.0f;
             t->reads++;
             t->last_rho = rho;
@@ -905,6 +1032,13 @@ void tun_tick(tun_t *t, const tun_in_t *in, tun_out_t *out)
                                 * else bypass when it's good enough for the search in use, else the search */
                 t->trying = 0;
                 const uint16_t acc = tun_accept_x100(&t->cfg);
+                if (in->staged && !in->low_only && s <= TUN_FIN_SWR && rho < t->byp_rho) {   /* tune-wire: judged at the finishing power */
+                    t->n_tie = 0; t->fin_try = 1; t->best_swr = TUN_SWR_INF; t->best_rho = 2.0f;
+                    tie_add(t, t->try_m.side, (uint8_t)index_of(t->l_sort, 1u << t->lay->n_l, t->try_m.l_mask),
+                            (uint8_t)index_of(t->c_sort, 1u << t->lay->n_c, t->try_m.c_mask));
+                    (void)fin_begin(t);
+                    break;
+                }
                 if (s <= acc && rho < t->byp_rho) {
                     t->phase = P_IDLE; t->kept = 1; note_clear(t); t->try_open = 0;
                     t->state = TUN_MATCHED; t->result = TUN_RES_MATCHED; t->failed = 0;
@@ -914,7 +1048,7 @@ void tun_tick(tun_t *t, const tun_in_t *in, tun_out_t *out)
                 /* rejected: noted now, so a tune that ends any way after this keeps it (review of #83, round 2);
                  * a match that gave no reading (no forward power) isn't rejected; one that reflects all is */
                 if (read) { t->try_open = 0; note_bypassed(t); }
-                if (t->byp_swr <= (t->cfg.search == TUN_SEARCH_STOCK ? acc : TUN_GOOD_X100)
+                if (t->byp_swr <= (t->cfg.search == TUN_SEARCH_STOCK ? aim_x100(t) : TUN_GOOD_X100)
                     || t->reads >= t->cfg.step_limit) {
                     end_search(t, t->reads >= t->cfg.step_limit ? TUN_RES_STEPS : TUN_RES_NO_MATCH);
                 } else {
@@ -924,19 +1058,23 @@ void tun_tick(tun_t *t, const tun_in_t *in, tun_out_t *out)
             }
             if (t->sk_byp) { t->byp_read = 1; t->byp_rho = rho; t->byp_swr = s; }
             else if (rho < t->best_rho) {
+                t->best_fin = 0;
                 t->best_rho = rho; t->best_swr = s; t->best_side = t->side; t->best_li = t->li; t->best_ci = t->ci; }
             if (t->sk_byp) { }
             else if (t->stage == ST_COARSE && rho < t->cs_rho[t->side]) {
                 t->cs_rho[t->side] = rho; t->cs_li[t->side] = t->li; t->cs_ci[t->side] = t->ci; }
             else if (t->stage != ST_COARSE && rho < t->run_rho) {
                 t->run_rho = rho; t->run_side = t->side; t->run_li = t->li; t->run_ci = t->ci; }
+            if (in->staged && read && !t->sk_byp && t->rev_sum <= 0.0f) tie_add(t, t->side, t->li, t->ci);
             if (!t->n_read) end_abort(t, TUN_RES_NO_READING);   /* any dwell unread: no carrier for nothing (reviews of PR #68) */
-            else if (t->sk_byp && s <= tun_accept_x100(&t->cfg)) end_search(t, TUN_RES_NO_MATCH);   /* bypass is good */
-            else if (t->best_swr <= (t->stage == ST_STOCK ? tun_accept_x100(&t->cfg) : TUN_GOOD_X100))
-                end_search(t, TUN_RES_NO_MATCH);   /* the stock's: the first reading within its limit */
-            else if (t->reads >= t->cfg.step_limit) end_search(t, TUN_RES_STEPS);
+            else if (t->sk_byp && s <= (rho <= 0.0f ? tun_accept_x100(&t->cfg) : aim_x100(t))) end_search(t, TUN_RES_NO_MATCH);   /* bypass is good:
+                 * own-tuner: nothing reflected shows, and s is only the most it can be (2.4 at 1 W), is good too */
+            else if (t->best_swr <= (t->stage == ST_STOCK ? aim_x100(t) : TUN_GOOD_X100))
+                end_or_finish(t, in, TUN_RES_NO_MATCH);   /* the stock's: the first reading within its limit */
+            else if (t->n_tie >= TUN_TIES) end_or_finish(t, in, TUN_RES_NO_MATCH);
+            else if (t->reads >= t->cfg.step_limit) end_or_finish(t, in, TUN_RES_STEPS);
             else if (next_cand(t)) { set_cand(t); rekey(t); }
-            else end_search(t, TUN_RES_NO_MATCH);
+            else end_or_finish(t, in, TUN_RES_NO_MATCH);
         }
         break;
     default: break;
@@ -1091,6 +1229,41 @@ const char *tun_end_text(tun_result_t r, int bypassed, char *buf, unsigned n)
     const int lower = len > 1 && s[0] >= 'A' && s[0] <= 'Z' && s[1] >= 'a' && s[1] <= 'z';   /* not "PTT" or "TX" */
     snprintf(buf, n, "Bypassed: %c%.*s", lower ? s[0] - 'A' + 'a' : s[0], (int)(len ? len - 1 : 0), s + 1);
     return buf;
+}
+
+/* own-tuner: a search's end in words, with the SWR it reached. An end that is no search's: tun_end_text's */
+const char *tun_said_text(const tun_t *t, char *buf, unsigned n)
+{
+    const uint16_t s = t->result == TUN_RES_MATCHED ? t->best_swr : t->byp_swr;
+    const unsigned d = (s + 9u) / 10u;     /* up, never said lower */
+    char swr[24] = "";
+    if (t->got_reading && s <= TUN_ACCEPT_MAX && !t->kept && (t->byp_read || t->result == TUN_RES_MATCHED))
+        snprintf(swr, sizeof swr, "SWR %u.%u", d / 10u, d % 10u);
+    switch (t->result) {
+    case TUN_RES_MATCHED:
+        if (!swr[0]) break;
+        snprintf(buf, n, "%s: %s", t->over ? "Best found" : "Matched", swr);
+        return buf;
+    case TUN_RES_BYPASS_OK:
+        if (s > TUN_AIM_X100 && t->byp_rho > 0.0f) {      /* searched, and nothing was better */
+            snprintf(buf, n, "Nothing better, tuner out: %s", swr);
+            return buf;
+        }
+        snprintf(buf, n, "Good without tuner%s%s", swr[0] ? ": " : "", swr);
+        return buf;
+    case TUN_RES_NO_MATCH:
+    case TUN_RES_STEPS:
+    case TUN_RES_TIME:
+        snprintf(buf, n, "%s, tuner out%s%s", t->result == TUN_RES_TIME ? "Time up" : "Nothing better", swr[0] ? ": " : "", swr);
+        return buf;
+    case TUN_RES_LOW_POWER:
+    case TUN_RES_NO_READING:
+        snprintf(buf, n, "Too little power to read SWR");
+        return buf;
+    default:
+        break;
+    }
+    return tun_end_text((tun_result_t)t->result, t->state == TUN_BYPASSED, buf, n);
 }
 
 /* ---- the relay planner ------------------------------------------------------ */

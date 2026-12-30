@@ -233,7 +233,7 @@ static void test_set(void)
         }
         CHECK(n == 0 || s.row == n - 1, "group %u: the knob stops at the last row", g);
     }
-    CHECK(seen == ST_ROWS - 9u, "every row but 523 and 540 (decoders-mode), 410 and the 3 Goertzel row (decoders-own), 173 CW offset (fix-130-2), SAM on Mode (mode-rows), FM on Mode (fm-recall), AM on Mode (am-fm-always), 75 Freq. calibration (freqcal-hide) on a page: %u", seen);
+    CHECK(seen == ST_ROWS - 11u, "every row but 523 and 540 (decoders-mode), 410 and the 3 Goertzel row (decoders-own), 173 CW offset (fix-130-2), SAM on Mode (mode-rows), FM on Mode (fm-recall), AM on Mode (am-fm-always), 75 Freq. calibration (freqcal-hide) on a page: %u", seen);
     {   /* settings-time: with the clock from GPS the Time rows leave group 7's page, the rest kept */
         uint16_t ix[ST_ROWS], all[ST_ROWS]; unsigned hid = 0;
         ua_clock = 0; ua_init(&s); s.group = 6;
@@ -911,7 +911,7 @@ static void test_hop(void)
     h.ch = 6; h.hz = 145150000u; h.pattern = 1; h.rate = 8;
     ua_hop_rows(&h, r);
     CHECK(!strcmp(r[0].value, "On") && !strcmp(r[5].value, "Slot 1, id 1A2B"), "hop: on %s, key %s", r[0].value, r[5].value);
-    CHECK(!strcmp(r[3].value, "8 hops/s, 125 ms each") && !strcmp(r[4].value, "Stock"), "hop: rate %s pattern %s", r[3].value, r[4].value);
+    CHECK(!strcmp(r[3].value, "8 hops/s, 125 ms each") && !strcmp(r[4].value, "In order"), "hop: rate %s pattern %s", r[3].value, r[4].value);
     CHECK(!strcmp(r[6].value, "Synced") && !strcmp(r[7].value, "GPS pulse (GPS only)") && !strcmp(r[8].value, "Ch 7: 145.150 MHz"), "hop: synced %s, %s, %s", r[6].value, r[7].value, r[8].value);
     h.src = UA_HSRC_APP; h.time = 0; h.sync = UA_HS_HOLD;
     ua_hop_rows(&h, r);
@@ -946,7 +946,7 @@ static void test_hop(void)
     CHECK(ua_hop_channels(&h) == 1000 && !strcmp(r[1].value, "7.000-7.999 MHz") && !strcmp(r[2].value, "1000, 1 kHz apart"), "hop: HF %s, %s", r[1].value, r[2].value);
     h.set = 1; h.mem_first = 5; h.mem_last = 12;
     ua_hop_rows(&h, r);
-    CHECK(ua_hop_channels(&h) == 8 && !strcmp(r[1].value, "Memories 5-12") && !strcmp(r[2].value, "8"), "hop: memories %s, %s", r[1].value, r[2].value);
+    CHECK(ua_hop_channels(&h) == 8 && !strcmp(r[1].value, "Stored channels 5-12") && !strcmp(r[2].value, "8"), "hop: memories %s, %s", r[1].value, r[2].value);
     h.mem_last = 4;
     CHECK(ua_hop_channels(&h) == 0, "hop: last below first");
     h.rate = 0;

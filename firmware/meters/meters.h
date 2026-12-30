@@ -139,6 +139,11 @@ void meters_curve_live(const meters_board_t *b);
 /* Battery in 10 mV from the average count; cal is the VOLTMETER calibration
  * (id 178, 100 = x1.000, 0-200). */
 uint32_t meters_battery_10mv(const meters_board_t *b, uint32_t avg_count, uint16_t cal);
+/* The unit's factory value with the user's own correction on top, about 0.1 % a step. The TX protection and the low
+ * voltage cut-off go by the corrected reading, so it is held to 3 %: 0.4 V at 13.8 V. Each cut-off then still comes within
+ * 3 % of its voltage, whatever is set (test_usercal). */
+#define METERS_USER_CAL_MAX 30
+uint16_t meters_user_cal(uint16_t cal, int32_t user);
 
 /* PA temperature from the NTC's average count. Returns false (unknown) when the
  * reading is at either end of the scale or the result is outside the row's range. */
@@ -214,6 +219,29 @@ bool meters_fwd_none(const meters_board_t *b, float fwd_count);
 float meters_real_w(const meters_board_t *b, uint8_t sensor_null, float count);
 /* tx-guards: the reflected detector shows power (METERS_REV_FAULT_W, before the coupling factor), whatever forward reads */
 bool meters_rev_seen(const meters_board_t *b, uint8_t sensor_null, float rev_count);
+
+/* tune-stages: forward, reflected and SWR from the two detectors' average counts alone, for a tune at about 1 W: both
+ * counts less their own rest count, read just before the key-up, through the one curve; no trim, null, coupling or
+ * scale. The SWR trip and everything shown keep meters_power's reading: this is not theirs.
+ * Its curve row is exact, model id and board variant both, with no any-variant row and no falling back to the
+ * PMR-171's as meters_board does: a radio nobody has measured answers METERS_RAW_NOT_READ. */
+typedef enum {
+    METERS_RAW_NOT_READ = 0,   /* no curve row, a failed read, or a rest count outside the row's: nothing known */
+    METERS_RAW_NO_FWD,         /* read, and forward shows nothing: fwd_w 0, no SWR */
+    METERS_RAW_UNDER,          /* reflected shows nothing: rev_w 0, and the SWR is somewhere from 1.0 up to swr_x100 */
+    METERS_RAW_SWR,            /* swr_x100 is the SWR, METERS_RAW_SWR_MAX with reflected at or over forward */
+} meters_raw_kind_t;
+#define METERS_RAW_SWR_MAX  9900u
+typedef struct {
+    uint8_t  kind;             /* meters_raw_kind_t */
+    uint16_t swr_x100;         /* rounded up; 0 with no SWR */
+    float    fwd_w, rev_w;
+} meters_raw_t;
+/* METERS_RAW_UNDER's bound falls as forward rises: 2.8 at 0.7 W, 2.4 at 1 W, 2.0 at 1.5 W, 1.5 at 5 W. So "under 2"
+ * (tune-safe-design.md part 3) is true from about 1.5 W only: show and judge the bound, never a fixed 2, never 1.0. */
+bool meters_raw_known(uint8_t model, uint8_t variant);
+void meters_raw_swr(uint8_t model, uint8_t variant, float fwd_count, float rev_count, float fwd_rest, float rev_rest,
+                    meters_raw_t *r);
 
 /* Thresholds: answers only. */
 bool meters_low_battery(uint32_t battery_10mv, uint8_t low_power_config); /* bit 7 on, bits 0-6 + 30 in 0.1 V */

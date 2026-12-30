@@ -32,7 +32,8 @@ static double complex zin(double hz, double complex z, int side, double l_nh, do
 {
     double w = 2 * 3.14159265358979 * hz;
     double complex jl = I * w * l_nh * 1e-9, yc = I * w * c_pf * 1e-12;
-    if (side == 0) return 1.0 / (1.0 / z + yc) + jl;
+    if (side == 0) return z + jl;                           /* own-tuner: 0x8, no capacitors in */
+    if (side == 2) return 1.0 / (1.0 / z + yc) + jl;
     return 1.0 / (1.0 / (z + jl) + yc);
 }
 static double swr_of(double complex zi)
@@ -84,7 +85,7 @@ static double stock_run(const sim_t *s, double limit, int *reads)
 {
     double best = 1e9;
     *reads = 0;
-    for (uint8_t side = L->n_sides; side-- > 0;) {
+    for (uint8_t side = L->first; side < L->n_sides; side++) {
         double sb = 1e9; uint8_t lm = 0, cm = 0;
         for (uint8_t i = 0; i < L->n_l; i++) {
             double v = swr_of(zin(s->hz, s->z, side, L->l_nh[i], 0)); (*reads)++;
@@ -115,7 +116,7 @@ static int stock_model(const sim_t *s, unsigned lim_x100, int *reads, uint8_t *s
         sim_read(s, L->bypass ^ L->invert, &f, &rv); (*reads)++;
         if (tun_swr_x100(f, rv) <= lim_x100) return 2;
     }
-    for (uint8_t side = L->n_sides; side-- > 0;) {
+    for (uint8_t side = L->first; side < L->n_sides; side++) {
         float sb = 3.0f; uint8_t lm = 1, cm = 0;
         for (unsigned i = 0; i < (unsigned)(L->n_l + L->n_c); i++) {
             uint8_t tl = i < L->n_l ? (uint8_t)(1u << i) : lm;
@@ -1160,7 +1161,7 @@ int main(void)
         for (uint8_t i = 0; i < L->n_c; i++) if (!(used & (1u << i)) && (b < 0 || L->c_pf[i] >= L->c_pf[b])) b = i;
         cap_order[k] = (uint8_t)b; used |= (uint8_t)(1u << b);
     }
-    const int s_total = L->n_sides * (L->n_l + L->n_c), s_per = L->n_l + L->n_c;
+    const int s_total = (L->n_sides - L->first) * (L->n_l + L->n_c), s_per = L->n_l + L->n_c;
     {   /* stock-gaps: the first set after bypass has the stock's relays 2 and 3 in; the sides keep the index a stored match holds */
         static const uint16_t sq1[] = { 900, 120 };
         sim_t s1 = { 14.2e6, 50.0, 1.0f };
@@ -1168,7 +1169,7 @@ int main(void)
         setup(&T, &pc, &cstock); tun_start(&T, 14200000u); run(&T, &s1, 0, 0, TXPR_OK, &pc);
         seq = NULL;
         CHECK(T.reads == 2 && T.result == TUN_RES_MATCHED && (T.relays & 0xFu) == 0xCu && (*bm(tun_band(14200000u))).side == 1u
-              && L->side[0] == 0x8u && L->side[1] == 0xCu, "the stock's side first: %05x after %u", (unsigned)T.relays, T.reads);
+              && L->first == 1u && L->side[0] == 0x8u && L->side[1] == 0xCu && L->side[2] == 0u, "the stock's side first: %05x after %u", (unsigned)T.relays, T.reads);
     }
     {
         int early = 0, on = 0;
@@ -1179,7 +1180,8 @@ int main(void)
                 CHECK(tun_start(&T, (uint32_t)s.hz) == TUN_RES_NONE, "stock start %g", s.hz);
                 run(&T, &s, 0, 0, TXPR_OK, &pc);
                 int mr; uint8_t msd = 0, mlm = 0, mcm = 0, band = tun_band((uint32_t)s.hz);
-                int stop = stock_model(&s, tun_accept_x100(&cstock), &mr, &msd, &mlm, &mcm);
+                const uint16_t slim = tun_accept_x100(&cstock) < TUN_AIM_X100 ? tun_accept_x100(&cstock) : TUN_AIM_X100;   /* own-tuner: it aims under 2 */
+                int stop = stock_model(&s, slim, &mr, &msd, &mlm, &mcm);
                 CHECK(T.reads == mr, "stock %.1f MHz %g%+gj: %u readings, the model %d", s.hz / 1e6, loads[k][0], loads[k][1], T.reads, mr);
                 if (stop == 2) {
                     early++;
@@ -1188,12 +1190,18 @@ int main(void)
                           "stock %.1f MHz %g%+gj: bypass within the limit, kept, result %d", s.hz / 1e6, loads[k][0], loads[k][1], T.result);
                 } else if (stop) {
                     early++;
-                    CHECK(T.result == TUN_RES_MATCHED && T.state == TUN_MATCHED && T.best_swr <= 315 && !T.failed
+                    CHECK(T.result == TUN_RES_MATCHED && T.state == TUN_MATCHED && T.best_swr <= slim && !T.over && !T.failed
                           && T.relays == tun_pattern(L, msd, mlm, mcm) && (*bm(band)).stored && (*bm(band)).side == msd
                           && (*bm(band)).l_mask == mlm && (*bm(band)).c_mask == mcm,
                           "stock %.1f MHz %g%+gj: stops on the model's set, result %d swr %u", s.hz / 1e6, loads[k][0], loads[k][1], T.result, T.best_swr);
                 } else {
                     on++;
+                    if (T.state == TUN_MATCHED)   /* own-tuner: the best set stays, within the limit or clearly better than bypass */
+                        CHECK(mr == s_total + 1 && T.best_swr > slim && T.best_swr < T.byp_swr && T.over == (T.best_swr > 315)
+                              && (!T.over || T.best_swr * 10u <= T.byp_swr * 9u), "stock: the best kept, %u, bypass %u", T.best_swr, T.byp_swr);
+                    else if (T.byp_swr <= 315)    /* own-tuner: over 2, and nothing better: bypass is still within the limit */
+                        CHECK(mr == s_total + 1 && T.result == TUN_RES_BYPASS_OK && T.state == TUN_BYPASSED, "stock: bypass %u stays, result %d", T.byp_swr, T.result);
+                    else
                     CHECK(mr == s_total + 1 && T.result == TUN_RES_NO_MATCH && T.state == TUN_BYPASSED && T.failed
                           && !tun_decode(L, T.relays, &sd, &lm, &cm) && !(*bm(band)).stored,
                           "stock %.1f MHz %g%+gj: searched on, bypassed, result %d", s.hz / 1e6, loads[k][0], loads[k][1], T.result);
@@ -1214,7 +1222,7 @@ int main(void)
                 seq = sq; seq_n = (unsigned)s_total + 1u;
                 setup(&T, &pc, &cstock); tun_start(&T, 14200000u); run(&T, &s0, 0, 0, TXPR_OK, &pc);
                 seq = NULL;
-                int j = k % s_per; uint8_t wl, wc = 0, wsd = (uint8_t)(L->n_sides - 1 - k / s_per), b = tun_band(14200000u);
+                int j = k % s_per; uint8_t wl, wc = 0, wsd = (uint8_t)(L->first + k / s_per), b = tun_band(14200000u);
                 if (j < L->n_l) wl = (uint8_t)(1u << j);
                 else {
                     int m = j - L->n_l;
@@ -1245,9 +1253,9 @@ int main(void)
             seq = two; seq_n = 2;
             setup(&T, &pc, &ce); tun_start(&T, 7100000u); run(&T, &s0, 0, 0, TXPR_OK, &pc);
             seq = NULL;
-            int want_reads = e[i].reads < 0 ? s_total + 1 : e[i].reads;
-            CHECK((T.result == TUN_RES_MATCHED) == e[i].kept && (T.state == TUN_MATCHED) == e[i].kept
-                  && (e[i].kept || !tun_decode(L, T.relays, &sd, &lm, &cm)) && (want_reads == 0 || T.reads == want_reads),
+            int want_reads = e[i].reads < 0 || (e[i].kept && ce.search == TUN_SEARCH_STOCK && T.best_swr > TUN_AIM_X100) ? s_total + 1 : e[i].reads;   /* own-tuner: searched on */
+            CHECK((T.result == TUN_RES_MATCHED && !T.over) == e[i].kept && (T.state == TUN_MATCHED && !T.over) == e[i].kept
+                  && (e[i].kept || T.over || !tun_decode(L, T.relays, &sd, &lm, &cm)) && (want_reads == 0 || T.reads == want_reads),
                   "%s, limit %u, every reading %u: result %d, %u readings", e[i].search ? "ours" : "stock", e[i].acc, e[i].at, T.result, T.reads);
         }
     }
@@ -1265,7 +1273,7 @@ int main(void)
             seq = two[i]; seq_n = 2;
             setup(&T, &pc, &ct); tun_start(&T, 7100000u); run(&T, &s0, 0, 0, TXPR_OK, &pc);
             seq = NULL;
-            CHECK((T.result == TUN_RES_MATCHED) == (i == 1) && (T.state == TUN_MATCHED) == (i == 1),
+            CHECK((T.result == TUN_RES_MATCHED && !T.over) == (i == 1) && (T.over ? T.slot == -1 : T.state == TUN_MATCHED),   /* over the trip's cap: not stored */
                   "stock, limit 3, trip 3, every set at %u: result %d", two[i][1], T.result);
         }
     }

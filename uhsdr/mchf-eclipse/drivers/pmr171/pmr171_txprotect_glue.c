@@ -308,6 +308,7 @@ const char *Pmr171TxProtect_Tick(uint32_t ms)
         .swr_tune = Pmr171Tuner_SwrHeld() != 0 || Pmr171SwrSweep_Raised() != 0,
         // tune-outside: the carrier for an outside tuner: the trip over 10 for its first 3 s only
         .tune_out = ts.tune != 0 && Pmr171Tuner_OutCarrier() != 0,
+        .tune_low = Pmr171Tuner_OutCarrier() == 2,   // tune-wire
         // fix-133-4: a key-up not the tune's (the tuner's keyed is TX and ts.tune) gets the normal limits; meter-reads:
         // failing power reads lift the tune's watchdog hold through tune_other, and keep the tune's counts
         .tune_other = (keyed && !ts.tune) || Pmr171Meters_PwrFailing(),

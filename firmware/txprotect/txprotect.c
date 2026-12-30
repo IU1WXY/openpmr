@@ -341,7 +341,7 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
     const _Bool tune_plain = in->tune && in->lowest_step && !in->swr_tune && !in->tune_out && b && b->swr_tune_hold_ms;
     /* tune-outside: this key-up's own time, so the raised trip ends at 3 s whatever else ends the carrier */
     p->out_ms = keyed ? sat_add(p->out_ms, in->dt_ms > pre ? in->dt_ms - pre : 0u) : 0u;
-    const _Bool out_hold = in->tune_out && !in->swr_tune && p->out_ms <= TXPR_OUT_HOLD_MS;
+    const _Bool out_hold = in->tune_out && !in->swr_tune && p->out_ms <= (in->tune_low ? TXPR_OUT_LOW_MS : TXPR_OUT_HOLD_MS);
 
     const _Bool swr_ok = in->swr_threshold >= TXPR_SWR_MIN && in->swr_threshold <= TXPR_SWR_MAX;
     const _Bool tot_ok = txpr_tot_ok(in->tot_s);

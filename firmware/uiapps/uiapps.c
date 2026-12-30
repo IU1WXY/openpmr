@@ -774,7 +774,7 @@ unsigned ua_hop_rows(const ua_hop_t *h, ua_about_row_t *o)
     i++;
     o[i].label = "Hop set";
     if (h->set)
-        snprintf(o[i].value, UA_ABOUT_VALUE, "Memories %u-%u", h->mem_first, h->mem_last);
+        snprintf(o[i].value, UA_ABOUT_VALUE, "Stored channels %u-%u", h->mem_first, h->mem_last);
     else
     {
         hop_mhz(a, sizeof a, h->start_hz);
@@ -795,13 +795,13 @@ unsigned ua_hop_rows(const ua_hop_t *h, ua_about_row_t *o)
         snprintf(o[i].value, UA_ABOUT_VALUE, "-");
     i++;
     o[i].label = "Pattern";
-    snprintf(o[i].value, UA_ABOUT_VALUE, "%s", h->pattern ? "Stock" : "Keyed");
+    snprintf(o[i].value, UA_ABOUT_VALUE, "%s", h->pattern ? "In order" : "Keyed");
     i++;
     o[i].label = "Key";
     if (h->key_ok)
         snprintf(o[i].value, UA_ABOUT_VALUE, "Slot %u, id %04X", h->key_slot, h->key_id);
     else
-        snprintf(o[i].value, UA_ABOUT_VALUE, "Slot %u: no key", h->key_slot);
+        snprintf(o[i].value, UA_ABOUT_VALUE, h->pattern ? "Slot %u: no key, none needed" : "Slot %u: no key", h->key_slot);
     i++;
     o[i].label = "Sync";
     snprintf(o[i].value, UA_ABOUT_VALUE, "%s", h->sync < 4u ? sync[h->sync] : "?");

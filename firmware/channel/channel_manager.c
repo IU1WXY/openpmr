@@ -87,6 +87,8 @@ int chan_write_wire(uint16_t idx, const uint8_t p[32])
         return -1;                     /* refused, never written over the last channel */
     chan_record_t *r = fetch(idx);
 
+    if (r->rx_hz == 0 || r->rx_hz == 0xFFFFFFFFu)
+        r->flags &= ~CHAN_FLAG_LEVELS;   /* a new channel: no levels of the one that was here */
     r->rx_mode = p[2];
     r->tx_mode = p[3];
     r->rx_hz   = rd_be32(&p[4]);

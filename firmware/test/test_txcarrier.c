@@ -1027,6 +1027,11 @@ int main(void)
         in.fm_hi_hz = 30000000u;
         in.pa36_fm_hi = 0xFF90;
         CHECK(!txc_fm_hi(&in) && txc_bk_hz(&in) == 73500000u, "PMR-171 FM 28.5 2.5 kHz taken as direct");
+        for (int32_t u = -570; u <= 570; u += 380) {   /* the user's own correction moves the chip by as much, on either way up */
+            in.user_hz = u;
+            CHECK(txc_bk_hz(&in) == (uint32_t)(73500000 + u), "a correction of %d Hz: %u", (int)u, (unsigned)txc_bk_hz(&in));
+        }
+        in.user_hz = 0;
         const want_t t285[] = HF_TAIL(73500000u, 2);
         key_if("PMR-171 FM 28.5 2.5 kHz", &in, 73500000u, t285, sizeof t285 / sizeof t285[0]);
         in = base(29600000u, TXC_FM);
@@ -1062,6 +1067,11 @@ int main(void)
         in.pa36_fm_hi = 0xFFBA;   /* made up */
         in.bw43_fm_hi = 0x1234;   /* made up */
         CHECK(txc_fm_hi(&in) && txc_bk_hz(&in) == 29600000u, "FM 29.6 not FM from 28 MHz");
+        for (int32_t u = -570; u <= 570; u += 380) {   /* the user's own correction moves the chip by as much, on either way up */
+            in.user_hz = u;
+            CHECK(txc_bk_hz(&in) == (uint32_t)(29600000 + u), "a correction of %d Hz: %u", (int)u, (unsigned)txc_bk_hz(&in));
+        }
+        in.user_hz = 0;
         CHECK(txc_key(&in, &s) == TXC_MAY && s.si.n == 0, "FM 29.6 refused or Si5351 listed");
         expect("FM 29.6", &s, 0, t, sizeof t / sizeof t[0]);
         round_trip("FM 29.6", &in);

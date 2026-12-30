@@ -119,6 +119,8 @@ uint8_t pmr171_model_ask;   /* owner-asks: RFP_ASK_* */
 uint8_t pmr171_dst, pmr171_clock_secs = 1;   // EEPROM_PMR171_DST, _CLOCK_SECS: SET (pmr171_uiapps_glue.c)
 int32_t pmr171_tz;   // EEPROM_PMR171_TZ: SET (pmr171_uiapps_glue.c) // EEPROM_PMR171_KEY_LABELS to _CLOCK_SRC: SET (pmr171_uiapps_glue.c)
 uint16_t pmr171_first_tx; // EEPROM_PMR171_FIRST_TX: ABOUT's first transmission (firmware/uiapps ua_first_tx_stamp)
+#include "pmr171_usercal.h"
+#include "pmr171_rxsql_glue.h"
 uint16_t pmr171_burst_time = FM_TONE_BURST_DURATION; // EEPROM_PMR171_BURST_TIME: the FM tone burst's length, 10 ms units (the stock's L-Time)
 uint8_t pmr171_rs232 = PMR171_RS232_STOCK; // EEPROM_PMR171_RS232: the RS-232 CAT link, on at the stock baud by default
 #endif
@@ -455,6 +457,7 @@ const ConfigEntryDescriptor ConfigEntryInfo[] =
     { ConfigEntry_UInt8, EEPROM_PMR171_FAN_TEMP, &pmr171_fan_temp, LIGHTS_FAN_TEMP_DEFAULT, LIGHTS_FAN_TEMP_MIN, LIGHTS_FAN_TEMP_MAX},
     { ConfigEntry_UInt8, EEPROM_PMR171_FAN_AUTO, &pmr171_fan_auto, LIGHTS_FAN_AUTO_DEFAULT, 0, 1},
     { ConfigEntry_UInt8, EEPROM_PMR171_BAND_PULL, &pmr171_band_pull, BANDPULL_DEFAULT, 0, 1},
+    { ConfigEntry_UInt8, EEPROM_PMR171_CHAN_LEVELS, &pmr171_chan_levels, PMR171_CHAN_LEVELS_DEFAULT, 0, 1},
     { ConfigEntry_UInt8, EEPROM_PMR171_VOX_EN, &pmr171_vox_en, VOX_ENABLE_DEFAULT, 0, 1},
     { ConfigEntry_UInt8, EEPROM_PMR171_VOX_THRESHOLD, &pmr171_vox_threshold, VOX_THRESHOLD_DEFAULT, 0, VOX_THRESHOLD_MAX},
     { ConfigEntry_UInt8, EEPROM_PMR171_FT8, &pmr171_ft8_mode, FT8_MODE_DEFAULT, 0, FT8_MODE_MAX},
@@ -613,6 +616,13 @@ const ConfigEntryDescriptor ConfigEntryInfo[] =
     { ConfigEntry_UInt8, EEPROM_PMR171_GPS_CLOCK, &pmr171_gps_clock, PMR171_GPS_CLOCK_DEFAULT, 0, 1},
     { ConfigEntry_UInt8, EEPROM_PMR171_GPS_GRID, &pmr171_gps_grid, PMR171_GPS_GRID_DEFAULT, 0, 1},
     { ConfigEntry_UInt16, EEPROM_PMR171_FIRST_TX, &pmr171_first_tx, 0, 0, 0xFFFF},
+#ifdef PMR171_CAT
+    { ConfigEntry_UInt8, EEPROM_PMR171_RXSQL, &pmr171_rxsql, 0, 0, PMR171_RXSQL_MAX},
+#endif
+    { ConfigEntry_Int32_16, EEPROM_PMR171_USER_RX_FREQ, &pmr171_user_rx_freq, 0, -SPIPLL_USER_MAX, SPIPLL_USER_MAX},
+    { ConfigEntry_Int32_16, EEPROM_PMR171_USER_TX_FREQ, &pmr171_user_tx_freq, 0, -SPIPLL_USER_MAX, SPIPLL_USER_MAX},
+    { ConfigEntry_Int32_16, EEPROM_PMR171_USER_VOLT, &pmr171_user_volt, 0, -PMR171_USER_VOLT_MAX, PMR171_USER_VOLT_MAX},
+    { ConfigEntry_Int32_16, EEPROM_PMR171_USER_DBM, &pmr171_user_dbm, 0, -PMR171_USER_DBM_MAX, PMR171_USER_DBM_MAX},
     { ConfigEntry_UInt16, EEPROM_PMR171_BURST_TIME, &pmr171_burst_time, FM_TONE_BURST_DURATION, PMR171_BURST_TIME_MIN, PMR171_BURST_TIME_MAX},
     { ConfigEntry_UInt8, EEPROM_PMR171_GPS_OUT, &pmr171_gps_out, PMR171_GPS_OUT_DEFAULT, 0, 1},
     { ConfigEntry_UInt8, EEPROM_PMR171_APRS_INT, &pmr171_aprs_int, APRS_INT_DEFAULT, 0, APRS_INT_MAX},
@@ -754,6 +764,7 @@ const ConfigEntryDescriptor ConfigEntryInfo[] =
     { ConfigEntry_UInt8, EEPROM_PMR171_PWR_BY, &pmr171_pwr_by, 0, 0, 1},   /* watts-screen: watts first */
     { ConfigEntry_UInt8, EEPROM_PMR171_PWR_PCT, &pmr171_pwr_pct, 0, 0, 1},   /* watts-power: off, CAT's percent is the stock's step */
     { ConfigEntry_UInt8, EEPROM_PMR171_TUNE_HOLD, &pmr171_tune_hold, 0, 0, 1},   /* tune-outside: a held TUNE works the radio's own tuner */
+    { ConfigEntry_UInt8, EEPROM_PMR171_OUT_NEEDS, &pmr171_out_needs, 1, 0, 2},   /* tune-wire: "Outside tuner needs", 0 1 W, 1 2.5 W, 2 5 W */
     { ConfigEntry_UInt8, EEPROM_PMR171_SPUR_TX, &pmr171_spur_tx, 0, 0, 1},   /* spur-guard: off, no TX on 10 m or 6 m */
     { ConfigEntry_UInt16, EEPROM_PMR171_PWR_W, &pmr171_pwr_store, 0, 0, PMR171_PWR_W_STORE_MAX},   /* pwr-watts: 0 steps (off), else 10-500 (0.1 W); watts-power: or bit 15 and 1-200 */
     { ConfigEntry_UInt16, EEPROM_PMR171_SB_KEEP + 0, &pmr171_sb_keep[0], 0, 0, 0xffff},   /* sb-poweroff: each mode's last sideband */
@@ -1636,6 +1647,7 @@ static uint16_t UiConfiguration_WriteOwn(const ConfigEntryDescriptor* ced_ptr)
     uint8_t u8;
     uint16_t u16;
     uint32_t u32;
+    int32_t own_lv;
     ConfigEntryDescriptor d = *ced_ptr;
     switch (ced_ptr->id)
     {
@@ -1650,7 +1662,9 @@ static uint16_t UiConfiguration_WriteOwn(const ConfigEntryDescriptor* ced_ptr)
             | (save_own.vb ? VFO_MEM_MODE_VFO_B : 0u);   // recall-keyed-14: the VFO in use before the channel
         d.val_ptr = &u32;
         break;
-    default: break;
+    default:   // M16: a channel's own levels in effect: the radio's. The low bytes of a word serve every width of row
+        if (Pmr171ChanUi_OwnLevel(ced_ptr->val_ptr, &own_lv)) { d.val_ptr = &own_lv; }
+        break;
     }
     return UiConfiguration_WriteConfigEntryData(&d);
 }

@@ -207,6 +207,14 @@ static void t_chan(void)
     CHECK(chan_set(21, &fl, &b, buf2) == OPE_OK && (ROM[21].flags & CHAN_FLAG_TX_OFF) && !(ROM[21].flags & CHAN_FLAG_SKIP));
     fl.flags = 0;
     CHECK(chan_set(21, &fl, &b, buf2) == OPE_OK && !(ROM[21].flags & CHAN_FLAG_TX_OFF));
+    /* M16: an edit keeps the levels saved with a channel; a new one where an emptied one left its mark has none */
+    const chan_record_t was21 = ROM[21];
+    ROM[21].flags |= CHAN_FLAG_LEVELS; chan_init(&BE);
+    CHECK(chan_set(21, &fl, &b, buf2) == OPE_OK && (ROM[21].flags & CHAN_FLAG_LEVELS));
+    ROM[21].rx_hz = 0; chan_init(&BE);
+    struct oproto_chan nw = { .have = OPROTO_TAG_BIT(OPT_RX_HZ) | OPROTO_TAG_BIT(OPT_MODE), .rx_hz = 145500000u, .mode = 5 };
+    CHECK(chan_set(21, &nw, &b, buf2) == OPE_OK && ROM[21].rx_hz == 145500000u && !(ROM[21].flags & CHAN_FLAG_LEVELS));
+    ROM[21] = was21; chan_init(&BE);                 /* as it was, for the rows below */
     /* offset alone moves TX; a new channel from RX alone is simplex FM */
     struct oproto_chan o = { .have = OPROTO_TAG_BIT(OPT_OFFSET_HZ), .offset_hz = 600000 };
     CHECK(chan_set(21, &o, &b, buf2) == OPE_OK && ROM[21].tx_hz == 147540000 && got(&b).offset_hz == 600000);

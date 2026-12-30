@@ -10,6 +10,7 @@
 #endif
 #include "pmr171_rfpath_glue.h"
 #include "pmr171_meters_glue.h"
+#include "pmr171_usercal.h"
 #include "pmr171_txprotect_glue.h"
 #include "pmr171_swrsweep_glue.h"
 #include "pmr171_tuner_glue.h"
@@ -70,12 +71,14 @@ uint16_t Pmr171Meters_Read(uint8_t adc, uint8_t ch)
 }
 
 /* cat-cal-fields: the supply the TX protection checks takes the saved calibration, never one a program set over CAT */
+int32_t pmr171_user_volt;
+_Static_assert(PMR171_USER_VOLT_MAX == METERS_USER_CAL_MAX, "the correction's range");
 static uint16_t volt_cal_saved(void)
 {
 #ifdef PMR171_CAT
-    return Pmr171Cat_VoltCalSaved();
+    return meters_user_cal(Pmr171Cat_VoltCalSaved(), pmr171_user_volt);
 #else
-    return (uint16_t)ts.voltmeter_calibrate;
+    return meters_user_cal((uint16_t)ts.voltmeter_calibrate, pmr171_user_volt);
 #endif
 }
 
@@ -119,7 +122,7 @@ int Pmr171Meters_Tick(uint32_t ms)
     rxvolts_tick(&rx_volts, ms, ts.txrx_mode == TRX_MODE_RX, avg ? m->battery_10mv : 0u);
     if (!avg)
         return false;
-    const uint32_t shown = meters_battery_10mv(m->b, m->bat_avg, (uint16_t)ts.voltmeter_calibrate);
+    const uint32_t shown = meters_battery_10mv(m->b, m->bat_avg, meters_user_cal((uint16_t)ts.voltmeter_calibrate, pmr171_user_volt));
     bool changed = pwmt.voltage != shown;
     pwmt.voltage = shown;
     return changed;
@@ -159,6 +162,29 @@ static const meters_vu_t *vu_row(uint32_t hz)
     }
     /* vu-70-side: 70 cm's row goes by the path of the sound a key-up now has, or the one going out */
     return Pmr171TxCarrier_VuIf(hz) ? meters_vu_if(pmr171_rfpath_model, v.a, hz) : meters_vu_band(pmr171_rfpath_model, v.a, hz);
+}
+
+/* tune-wire: a tune's power from the raw counts (meters_raw_swr) */
+static float raw_rest_f = -1.0f, raw_rest_r = -1.0f;    /* the last result in receive; under 0: none yet */
+int Pmr171Meters_RawKnown(void)
+{
+    rfp_variant_t v;
+    return Pmr171RfPath_GetVariant(&v) && meters_raw_known(pmr171_rfpath_model, v.a);
+}
+int Pmr171Meters_RawRest(float *fwd, float *rev)
+{
+    *fwd = raw_rest_f;
+    *rev = raw_rest_r;
+    return raw_rest_f >= 0.0f && raw_rest_r >= 0.0f;
+}
+void Pmr171Meters_RawNow(float fwd_rest, float rev_rest, meters_raw_t *r);
+void Pmr171Meters_RawNow(float fwd_rest, float rev_rest, meters_raw_t *r)
+{
+    const meters_power_t *p = &Pmr171Meters_State()->pwr;
+    rfp_variant_t v;
+    *r = (meters_raw_t){ .kind = METERS_RAW_NOT_READ };
+    if (Pmr171RfPath_GetVariant(&v))
+        meters_raw_swr(pmr171_rfpath_model, v.a, p->fwd_count, p->rev_count, fwd_rest, rev_rest, r);
 }
 
 int Pmr171Meters_VuKnown(uint32_t hz)
@@ -267,8 +293,11 @@ int Pmr171Meters_UpdatePowerAndVSWR(void)
             .carrier_off = ts.dmod_mode == DEMOD_CW && !Pmr171TxCarrier_CwSignal(),   /* cw-meter: break-in time */
         };
         meters_txlast_reading(&pmr171_txlast, &m->pwr, &d);
-    } else
+    } else {
         meters_txlast_idle(&pmr171_txlast, &m->pwr);   /* txlast-raw: the detectors' rest counts */
+        raw_rest_f = m->pwr.fwd_count;                  /* tune-wire */
+        raw_rest_r = m->pwr.rev_count;
+    }
     /* the meter shows the trimmed SWR (the stock's rule, which only lowers it; its
      * gate flag ts+0x143 is not traced); the trip keeps the untrimmed one, the larger */
     /* with a tuner, the band trim applies only matched, in TX (tun_trim_applies) */

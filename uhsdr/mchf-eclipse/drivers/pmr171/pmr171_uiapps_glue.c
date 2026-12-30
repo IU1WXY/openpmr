@@ -11,6 +11,9 @@
 #include "ui_lcd_hy28.h"
 #include "radio_management.h"
 #include "pmr171_rfpath_glue.h"   /* pmr171_rfpath_model */
+#include "pmr171_usercal.h"
+#include "pmr171_rxsql_glue.h"
+#include "pmr171_pll_glue.h"
 #include "ui_configuration.h"
 #include "pmr171_mainview_glue.h"
 #include "pmr171_uikeys_glue.h"
@@ -430,6 +433,7 @@ static int32_t row_get(void *ctx, unsigned row)
     case ST_R_EDGE_SSB_LO: case ST_R_EDGE_SSB_HI: case ST_R_EDGE_CW_LO: case ST_R_EDGE_CW_HI:
                          return pmr171_rx_edge[row - ST_R_EDGE_SSB_LO];
     case ST_R_BAND_PULL: return pmr171_band_pull;
+    case ST_R_CHAN_LEVELS: return pmr171_chan_levels;
     case ST_R_OOB_KEEP:  return (ts.flags2 & FLAGS2_FREQ_MEM_LIMIT_RELAX) ? 1 : 0;
     case ST_R_RX_MODEL:  return pmr171_rfpath_model > 7 ? 8 : pmr171_rfpath_model;   /* 8: not set */
     case ST_R_LINKED:    return pmr171_linked_view;
@@ -539,6 +543,7 @@ static int32_t row_get(void *ctx, unsigned row)
     case ST_R_TUNER_STEPS: return pmr171_tuner_steps;
     case ST_R_TUNER_SEARCH: return pmr171_tuner_search;
     case ST_R_TUNE_HOLD: return pmr171_tune_hold;
+    case ST_R_OUT_NEEDS: return pmr171_out_needs;
     case ST_R_PWR_PCT: return pmr171_pwr_pct;
     case ST_R_PWR_BY: return pmr171_pwr_by;
     /* menu-out-fix-5: the last ROW_NEXT fields; a bit field's row reads its own bits */
@@ -585,6 +590,11 @@ static int32_t row_get(void *ctx, unsigned row)
     case ST_R_FREQ_CAL:  return ts.freq_cal;
     case ST_R_DBM_CAL:   return ts.dbm_constant;
     case ST_R_VOLT_CAL:  return (int32_t)ts.voltmeter_calibrate;
+    case ST_R_USER_RXF:  return pmr171_user_rx_freq;
+    case ST_R_USER_TXF:  return pmr171_user_tx_freq;
+    case ST_R_USER_VOLT: return pmr171_user_volt;
+    case ST_R_USER_DBM:  return pmr171_user_dbm;
+    case ST_R_RX_SQL:    return pmr171_rxsql;
     case ST_R_IQ_MODE:   return ts.iq_freq_mode;
     case ST_R_RX_CODEC:  return ts.rf_codec_gain;
     case ST_R_TX_MUTE:   return ts.txrx_switch_audio_muting_timing;
@@ -765,6 +775,7 @@ static int row_set(void *ctx, unsigned row, int32_t v)
         Pmr171Afx_SetEdges(AudioFilter_GetFilterModeFromDemodMode(ts.dmod_mode) == FILTER_MODE_CW);
         break;
     case ST_R_BAND_PULL: pmr171_band_pull = (uint8_t)v; break;   /* read at a band change or recall */
+    case ST_R_CHAN_LEVELS: pmr171_chan_levels = (uint8_t)v; break;   /* taken by channel mode's next look */
     case ST_R_OOB_KEEP:  /* UHSDR's flag, read when the settings are saved and loaded */
         if (v) ts.flags2 |= FLAGS2_FREQ_MEM_LIMIT_RELAX; else ts.flags2 &= ~FLAGS2_FREQ_MEM_LIMIT_RELAX;
         break;
@@ -829,6 +840,11 @@ static int row_set(void *ctx, unsigned row, int32_t v)
         break;
     case ST_R_DBM_CAL:   ts.dbm_constant = v; Pmr171Cat_CalDrop(&ts.dbm_constant); break;
     case ST_R_VOLT_CAL:  ts.voltmeter_calibrate = (uint32_t)v; Pmr171Cat_CalDrop(&ts.voltmeter_calibrate); break;
+    case ST_R_USER_RXF:  pmr171_user_rx_freq = v; Pmr171Pll_Again(); break;
+    case ST_R_USER_TXF:  pmr171_user_tx_freq = v; break;   /* a TX row, read at the next key-up */
+    case ST_R_USER_VOLT: pmr171_user_volt = v; break;      /* read at each supply reading */
+    case ST_R_USER_DBM:  pmr171_user_dbm = v; break;
+    case ST_R_RX_SQL:    pmr171_rxsql = (uint8_t)v; break; /* read each block */
     case ST_R_IQ_MODE:   /* a TX row; off is not offered in AM, SAM, FM and CW (fix-130-3: CW's carrier needs the shift) */
         if (v == FREQ_IQ_CONV_MODE_OFF && (ts.dmod_mode == DEMOD_AM || ts.dmod_mode == DEMOD_SAM || ts.dmod_mode == DEMOD_FM || ts.dmod_mode == DEMOD_CW)) v = FREQ_IQ_CONV_P6KHZ;
         ts.iq_freq_mode = v;
@@ -1080,6 +1096,7 @@ static int row_set(void *ctx, unsigned row, int32_t v)
     case ST_R_TUNER_STEPS: pmr171_tuner_steps = (uint8_t)v; break;
     case ST_R_TUNER_SEARCH: pmr171_tuner_search = (uint8_t)v; break;
     case ST_R_TUNE_HOLD: pmr171_tune_hold = v != 0; break;
+    case ST_R_OUT_NEEDS: pmr171_out_needs = (uint8_t)v; break;
     case ST_R_PWR_PCT: pmr171_pwr_pct = v != 0; break;   /* watts-power */
     case ST_R_PWR_BY: pmr171_pwr_by = v != 0; break;     /* watts-screen: the screens and the knob, no drive */
     /* menu-out-fix-5: each bit field or half of a pair changes only its own bits */
@@ -1741,7 +1758,7 @@ static void hop_body(void)
         const int y = HP_TOP + (int)i * HP_RH, base = mid(y, HP_RH, F11);
         const int lx = text(6, base, r[i].label, dim, bg, F11, 0);
         /* amber: a refused start, a missing key, and hopping with no sync */
-        const bool warn = (i == 0 && !hop_in.on && hop_in.note) || (i == 5 && !hop_in.key_ok)
+        const bool warn = (i == 0 && !hop_in.on && hop_in.note) || (i == 5 && !hop_in.key_ok && !hop_in.pattern)
                        || (i == 6 && hop_in.running && hop_in.sync != UA_HS_SYNCED);
         text(W - 6, base, fit(r[i].value, F11, W - 6 - lx - 10, v, sizeof v), warn ? amb : fg, bg, F11, 2);
         rect(6, y + HP_RH - 1, W - 12, 1, faint);

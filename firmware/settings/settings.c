@@ -15,6 +15,7 @@ static const st_opt_t o_lsbusb[] ST_BANK2 = { "off", "on", "on, USB on 60m", "" 
 static const st_opt_t o_iqmode[] ST_BANK2 = { "off", "+6 kHz", "-6 kHz", "+12 kHz", "-12 kHz", "" };   /* UHSDR's RX/TX freq xlate */
 static const st_opt_t o_apps[] ST_BANK2 = { "all", "used ones first", "" };
 static const st_opt_t o_offon[] ST_BANK2 = { "off", "on", "" };
+static const st_opt_t o_oneeds[] ST_BANK2 = { "1 W", "2.5 W", "5 W", "" };   /* tune-wire */
 static const st_opt_t o_thold[] ST_BANK2 = { "Radio's tuner", "Outside tuner", "" };   /* tune-outside */
 static const st_opt_t o_tsearch[] ST_BANK2 = { "stock", "long", "" };   /* tuner-stock-search: TUN_SEARCH_STOCK, _LONG */
 static const st_opt_t o_calib[] ST_BANK2 = { "not imported", "imported", "" };   /* settings-g11: PMR171_CALIB_IMPORTED */
@@ -68,15 +69,15 @@ static const st_opt_t o_meter[] ST_BANK2 = { "S units", "dBm", "supply volts", "
 static const st_opt_t o_aprs_path[] ST_BANK2 = { "none", "WIDE1-1", "WIDE1-1,WIDE2-1", "" };   /* APRS_PATH_MAX 2 */
 static const st_opt_t o_aprs_sym[] ST_BANK2 = { "car", "house", "walker", "bicycle", "truck", "boat", "" };   /* APRS_SYM_MAX 5 */
 static const st_opt_t o_crypt_rx[] ST_BANK2 = { "clear and sealed", "sealed only", "" };   /* settings-g7-10 */
-static const st_opt_t o_hop_set[] ST_BANK2 = { "a range", "memories", "" };
-static const st_opt_t o_hop_pat[] ST_BANK2 = { "keyed", "stock order", "" };
+static const st_opt_t o_hop_set[] ST_BANK2 = { "a range", "stored channels", "" };
+static const st_opt_t o_hop_pat[] ST_BANK2 = { "keyed", "in order", "" };
 static const st_opt_t o_hop_time[] ST_BANK2 = { "auto", "GPS only", "bursts only", "" };
 static const st_opt_t o_usbsdr[] ST_BANK2 = { "receive audio", "I/Q for SDR", "" };   /* PMR171_USB_SDR_* */
 static const st_opt_t o_rs232[] ST_BANK2 = { "off", "stock baud", "4800", "9600", "19200", "38400", "57600", "115200", "" };   /* PMR171_RS232_* */
 static const st_opt_t o_swr[] ST_BANK2 = { "off", "1.5", "1.6", "1.7", "1.8", "1.9", "2.0", "2.1", "2.2", "2.3", "2.4", "2.5", "2.6", "2.7", "2.8", "2.9", "3.0", "3.1", "3.2", "3.3", "3.4", "3.5", "3.6", "3.7", "3.8", "3.9", "4.0", "4.1", "4.2", "4.3", "4.4", "4.5", "4.6", "4.7", "4.8", "4.9", "5.0", "5.1", "5.2", "5.3", "5.4", "5.5", "5.6", "5.7", "5.8", "5.9", "6.0", "6.1", "6.2", "6.3", "6.4", "6.5", "6.6", "6.7", "6.8", "6.9", "7.0", "7.1", "7.2", "7.3", "7.4", "7.5", "7.6", "7.7", "7.8", "7.9", "8.0", "" };   /* SWR x10 from 14 (off); 15 on: o_swr + 1 */
 static const st_opt_t o_preamp[] ST_BANK2 = { "A", "B", "" };   /* RXP_AB_* */
 static const st_opt_t o_open[] ST_BANK2 = { "press the knob", "" };
-static const st_opt_t o_keyer[] ST_BANK2 = { "iambic B", "iambic A", "straight key", "ultimatic", "" };   /* CW_KEYER_MODE_* */
+static const st_opt_t o_keyer[] ST_BANK2 = { "iambic B", "iambic A", "straight key", "ultimatic", "bug", "" };   /* CW_KEYER_MODE_* */
 static const st_opt_t o_tones[] ST_BANK2 = { "off", "67.0 Hz", "69.3 Hz", "71.9 Hz", "74.4 Hz", "77.0 Hz", "79.7 Hz", "82.5 Hz", "85.4 Hz", "88.5 Hz", "91.5 Hz", "94.8 Hz", "97.4 Hz", "100.0 Hz", "103.5 Hz", "107.2 Hz", "110.9 Hz", "114.8 Hz", "118.8 Hz", "123.0 Hz", "127.3 Hz", "131.8 Hz", "136.5 Hz", "141.3 Hz", "146.2 Hz", "150.0 Hz", "151.4 Hz", "156.7 Hz", "159.8 Hz", "162.2 Hz", "165.5 Hz", "167.9 Hz", "171.3 Hz", "173.8 Hz", "177.3 Hz", "179.9 Hz", "183.5 Hz", "186.2 Hz", "189.9 Hz", "192.8 Hz", "196.6 Hz", "199.5 Hz", "203.5 Hz", "206.5 Hz", "210.7 Hz", "213.8 Hz", "218.1 Hz", "221.3 Hz", "225.7 Hz", "229.1 Hz", "233.6 Hz", "237.1 Hz", "241.8 Hz", "245.5 Hz", "250.3 Hz", "254.1 Hz", "no tone", "" };   /* fm_subaudible_tone_table.h, 0 off */
 static const st_opt_t o_fmdev[] ST_BANK2 = { "2.5 kHz", "5 kHz", "" };
 static const st_opt_t o_burst[] ST_BANK2 = { "off", "1750 Hz", "2135 Hz", "" };   /* fm_tone_burst_freq */
@@ -267,6 +268,8 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     { 659, 3, ST_NUM, 0, A, 1, 200, 2000, 50, "CW edge high", " Hz", "", NULL, NULL, "The receive passband's high edge in CW on the Custom filter path." },
     { 505, 3, ST_ONOFF, 0, A, 1, 0, 1, 1, "Band pull", "", "", o_offon, NULL,
       "On: a band change or channel recall outside the band goes to band start + 3 kHz. Off keeps it." },
+    { 510, 3, ST_ONOFF, 0, A, 1, 0, 1, 1, "Channel levels", "", "", o_offon, NULL,
+      "A channel comes up with the volume, squelch, gains and tone saved with it. The VFO keeps its own." },
     { ST_KEY_NONE + 3, 3, ST_ONOFF, 0, A, 1, 0, 1, 1, "Keep out-of-band", "", "", o_offon, NULL,
       "On: a frequency outside the bands is saved and restored with the settings." },
     { 434, 3, ST_LIST, ST_F_TX, A, 1, 0, 8, 1, "RX filter model", "", "", o_rxmodel, NULL,
@@ -305,8 +308,8 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     { ST_KEY_NONE + 1, 4, ST_ACTION, 0, A, 1, 0, 0, 1, "CW keyer", "", "", o_open, NULL,
       "Speed, keyer, pitch and break-in. Also: MODE twice, turn to CW, press the right arrow." },
     { 13, 4, ST_NUM, 0, A, 1, 5, 48, 1, "CW speed", " wpm", "", NULL, NULL, "The keyer's speed in words a minute." },
-    { 14, 4, ST_LIST, 0, A, 1, 0, 3, 1, "Keyer mode", "", "", o_keyer, NULL,
-      "Iambic A or B, or ultimatic, for a paddle; straight key for a hand key or a keyer of its own." },
+    { 14, 4, ST_LIST, 0, A, 1, 0, 4, 1, "Keyer mode", "", "", o_keyer, NULL,
+      "Iambic, ultimatic, or bug (dahs as long as held) for a paddle; straight for a hand key or an outside keyer." },
     { 388, 4, ST_NUM, 0, A, 1, 50, 150, 1, "Keyer weight", " %", "", NULL, NULL,
       "A dit's length against the space after it: 100 is even, more makes the dits heavier." },
     { 80, 4, ST_NUM, ST_F_TX, A, 1, 400, 2000, 10, "CW pitch", " Hz", "", NULL, NULL,   /* the PMR-171's CW_SIDETONE_FREQ_MAX */
@@ -320,6 +323,8 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "The CW decoder takes a signal above this as a dit or dah. Lower hears weaker signals." },
     { 304, 4, ST_NUM, 0, A, 1, 0, 20, 1, "FM squelch", "", "open", NULL, NULL,
       "How strong an FM signal must be to be heard; open lets everything through. The FM panel sets it too." },
+    { 534, 4, ST_NUM, 0, A, 1, 0, 20, 1, "Squelch, not FM", "", "off", NULL, NULL,
+      "Quiet until something stands this far over the band's noise. Decoders and the computer hear it all." },
     { ST_KEY_NONE + 4, 4, ST_LIST, ST_F_TX, A, 1, 0, 1, 1, "FM deviation", "", "", o_fmdev, NULL,
       "Narrow (2.5 kHz) or wide (5 kHz) FM, sent and received." },
     { 302, 4, ST_LIST, ST_F_TX, A, 1, 0, 56, 1, "FM TX tone", "", "", o_tones, NULL, "The CTCSS tone sent under your FM signal, or off." },
@@ -468,7 +473,9 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     { 568, 8, ST_LIST, ST_F_TX, A, 1, 15, 80, 1, "Tuner accepts SWR", "", "", o_swr + 1, NULL,
       "The highest SWR a tune keeps as a match (5 % more with the stock search)." },
     { 1013, 8, ST_LIST, ST_F_TX, A, 1, 0, 1, 1, "Hold TUNE", "", "", o_thold, NULL,
-      "Outside tuner: with Tuner off, a held TUNE sends about 7 W, 3 s at most, never over the power set." },
+      "Outside tuner: with Tuner off, a held TUNE sends about 1 W, more as the SWR falls, 10 s at most." },
+    { 502, 8, ST_LIST, ST_F_TX, A, 1, 0, 2, 1, "Outside tuner W", "", "", o_oneeds, NULL,
+      "About the power given when 1 W starts nothing. 5 W only up to 13.8 V, 2.5 W up to 15 V." },
     { 877, 8, ST_LIST, ST_F_TX, A, 1, 0, 1, 1, "Tuner search", "", "", o_tsearch, NULL,
       "Stock stops at the first SWR within 5 % of the accepted SWR. Long searches on towards 1.2." },
     { 569, 8, ST_NUM, ST_F_TX, A, 1, 2, 40, 1, "Tuner time limit", " s", "", NULL, NULL,
@@ -494,23 +501,23 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     { 623, 9, ST_NUM, 0, A, 1, 0, 255, 1, "Target id", "", "all", NULL, NULL,
       "The id sealed data goes to, 1 to 255, or all." },
     { 624, 9, ST_ONOFF, 0, A, 1, 0, 1, 1, "Hop", "", "", o_offon, NULL,
-      "Receive hopping on the key slot's key. If the hop can't start, it stays off and says why." },
+      "Receive hopping, keyed or in order. If the hop can't start, it stays off and says why." },
     { 625, 9, ST_LIST, 0, A, 1, 0, 1, 1, "Hop set", "", "", o_hop_set, NULL,
-      "What the hop covers: a range of frequencies, or a run of memories." },
+      "What the hop covers: a range of frequencies, or your stored channels, all on one band." },
     { 626, 9, ST_NUM, 0, A, 1, 0, 999999, 1, "Hop start", " kHz", "dial", NULL, NULL,
       "The range's first frequency, in steps of the hop step. Dial starts at the dial's frequency." },
     { 628, 9, ST_NUM, 0, A, 1, 0, 999999, 1, "Hop end", " kHz", "auto", NULL, NULL,
       "The range's last frequency. Auto ends 19 steps above the start." },
     { 630, 9, ST_NUM, 0, A, 1, 1, 1000, 1, "Hop step", " kHz", "", NULL, NULL,
       "The range's step, 1 to 1000 kHz." },
-    { 631, 9, ST_NUM, 0, A, 1, 1, 1000, 1, "Hop first memory", "", "", NULL, NULL,
-      "The first memory a memory hop uses." },
-    { 632, 9, ST_NUM, 0, A, 1, 1, 1000, 1, "Hop last memory", "", "", NULL, NULL,
-      "The last memory a memory hop uses." },
+    { 631, 9, ST_NUM, 0, A, 1, 1, 1000, 1, "Hop first channel", "", "", NULL, NULL,
+      "The first stored channel of the hop. None from here to the last may be empty." },
+    { 632, 9, ST_NUM, 0, A, 1, 1, 1000, 1, "Hop last channel", "", "", NULL, NULL,
+      "The last stored channel of the hop." },
     { 633, 9, ST_NUM, 0, A, 1, 1, 50, 1, "Hop rate", "/s", "", NULL, NULL,
       "Hops a second: 1, 2, 4, 5, 8, 10, 20, 25, 40 or 50." },
     { 634, 9, ST_LIST, 0, A, 1, 0, 1, 1, "Hop pattern", "", "", o_hop_pat, NULL,
-      "The order of the hops: from the key, or the stock firmware's order." },
+      "The order of the hops: from the key, or one after the other as the stock, with no key." },
     { 635, 9, ST_LIST, 0, A, 1, 0, 2, 1, "Hop time", "", "", o_hop_time, NULL,
       "What keeps the hop in time: auto, GPS only, or the bursts only." },
     { 636, 9, ST_NUM, 0, A, 1, 5, 300, 5, "Hop hold", " s", "", NULL, NULL,
@@ -561,10 +568,18 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "Tracks the satellite shown above, on the dial's frequency." },
     { 75, 10, ST_NUM, ST_F_TX, ST_M_NONE, 1, -1499, 1499, 1, "Freq. calibration", "", "", NULL, NULL,
       "The oscillator correction in tenths of a ppm. Zero-beat a known signal and adjust to match." },   /* menu-out-fix; freqcal-hide: hidden, nothing applies it yet (development/hidden-settings.md) */
-    { 379, 10, ST_NUM, 0, A, 1, -100, 100, 1, "dBm calibration", " dB", "", NULL, NULL,
+    { 379, 10, ST_NUM, 0, ST_M_NONE, 1, -100, 100, 1, "dBm calibration", " dB", "", NULL, NULL,
       "An offset in dB added to the dBm and dBm/Hz readings." },   /* menu-out-fix */
-    { 178, 10, ST_NUM, 0, A, 1, 0, 200, 1, "Voltmeter cal.", "", "", NULL, NULL,
+    { 178, 10, ST_NUM, 0, ST_M_NONE, 1, 0, 200, 1, "Voltmeter cal.", "", "", NULL, NULL,
       "Adjusts the supply voltage shown. 100 is no correction." },   /* menu-out-fix */
+    { 535, 10, ST_NUM, 0, A, 1, -200, 200, 1, "RX freq., 0.1 ppm", "", "factory", NULL, NULL,
+      "At zero beat with a known station: (shown - true) / true, in tenths of a ppm. 0: the factory's." },
+    { 536, 10, ST_NUM, ST_F_TX, A, 1, -200, 200, 1, "TX freq., 0.1 ppm", "", "factory", NULL, NULL,
+      "The same for transmit, by a counter: (set - measured) / measured. Steps of 10 Hz. 0: the factory's." },
+    { 537, 10, ST_NUM, 0, A, 1, -30, 30, 1, "Supply, 0.1 %", "", "factory", NULL, NULL,
+      "Set it until the voltage shown matches a good meter's. The cut-offs go by it too. 0: the factory's." },
+    { 538, 10, ST_NUM, 0, A, 1, -30, 30, 1, "S-meter correction", " dB", "factory", NULL, NULL,
+      "Added to the S-meter and the dBm reading. 0 is the factory's." },
     { 174, 10, ST_LIST, ST_F_TX, A, 1, 0, 4, 1, "Freq. translation", "", "", o_iqmode, NULL,
       "The LO sits 6 or 12 kHz off the receive frequency. AM, FM and CW turn it on at -12 kHz." },   /* menu-out-fix; am-fm-translation */
     { 9, 10, ST_NUM, ST_F_HIOFF, A, 1, 0, 9, 1, "RX codec gain", "", "auto", NULL, NULL,

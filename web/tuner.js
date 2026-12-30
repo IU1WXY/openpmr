@@ -29,10 +29,10 @@
   const endText = e => (e === 0 ? 'none' : ENDS[e] || 'reason ' + e);
   const bandText = b => (b < BANDS.length ? BANDS[b] : 'none');
   const swrText = x => (x ? (x / 100).toFixed(2) : '-');
-  // the line a tune's end gets. End 0 after a tune is the full 3 s of the carrier for an outside tuner (Hold TUNE), which
+  // the line a tune's end gets. End 0 after a tune is the end of the carrier for an outside tuner (Hold TUNE), which
   // the radio doesn't call matched or not: its last SWR is said. 0 none read, 0xFFFF as much reflected as sent
   const doneText = f => (f.end !== 0 ? 'The tune ended: ' + endText(f.end) + '.'
-    : 'The carrier ended after 3 s: ' + (!f.swr_x100 ? 'SWR not read.' : f.swr_x100 > 1000 ? 'SWR over 10.' : 'SWR ' + (f.swr_x100 / 100).toFixed(1) + '.'));
+    : 'The carrier ended: ' + (!f.swr_x100 ? 'SWR not read.' : f.swr_x100 > 1000 ? 'SWR over 10.' : 'SWR ' + (f.swr_x100 / 100).toFixed(1) + '.'));
 
   // The T from TUNER_STATE frames and the on setting, frame by frame: failed holds from a tune's failed end until a
   // match, a band change, the tuner switched off, or a later tune's own end.

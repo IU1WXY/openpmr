@@ -68,6 +68,7 @@ Not settings: the firmware keeps them itself. Each has no row on purpose (menu-o
 - `DSP_NOTCH_DECOR_BUFLEN`, `DSP_NOTCH_FFT_NUMTAPS`: the notch buffer and taps; the store's range is one value each (128, 64), so there is nothing to choose.
 - `BAND_REGION`: UHSDR's band-edge set; it follows our region setting (`Pmr171TxPolicy_BandFollow`, menu-out-fix-4), so a second control would let the two disagree.
 - `PMR171_FM_PRESET_9`, `PMR171_FM_PRESET_10`: broadcast FM presets 9 and 10 (keys 9 and 0), stored by a long press on the RADIO screen, as presets 1-8 are; presets are set from that screen, not from Settings.
+- `PMR171_FIRST_TX` (509): the day of the first transmission, stamped once by the radio and shown in ABOUT; nothing to set.
 - `PMR171_HVOL_MARK` (818): 1 once the handset volume drives the handset; a store without it loads the handset volume once as 64 (dead-settings-2).
 - `PMR171_APP_USE_0`, `PMR171_APP_USE_1`, `PMR171_APP_USE_2`, `PMR171_APP_USE_3`, `PMR171_APP_USE_4`, `PMR171_APP_USE_5`, `PMR171_APP_USE_6`, `PMR171_APP_USE_7` (819-825, 991; 991 is KEYER's, keyer-ui-2): the apps' use counts behind Apps shown's "used ones first", two 8-bit counts a word, counted each time an app opens from the apps screen (dead-settings-3).
 
@@ -129,3 +130,7 @@ Settings › System's "Freq. calibration" (id 75, UHSDR's frequency calibration,
 ## FreeDV's rows and mode, removed (freedv-out, 28 Dec 2026)
 - "FreeDV mode" (key 0x1000 + 6), "FreeDV squelch" (store id 562) and "FreeDV SNR squelch" (key 0x1000 + 7), with the FreeDV panel on MODE hold and UHSDR's own FreeDV menu rows. FreeDV is out of the firmware (@picocryptfan, 27 Dec 2026: "You can remove freedv as it will never be on the radio"); its stations use RADE, planned for the companion app. The two keys and the store id are never used again.
 - "Mode" choice 9 was FreeDV: it keeps its number, is named "-", is stepped over and is refused when set. A radio left in FreeDV starts in plain LSB or USB, the side it had.
+
+## Voltmeter and dBm calibration rows, replaced (30 Dec 2026)
+- "Voltmeter cal." (id 178) and "dBm calibration" (379) changed our copy of the unit's factory values, with no way back to them, and the first could move the supply reading 10 %, past where the cut-offs protect. Settings › System now has the user's own corrections on top (ids 535 to 538), 0 being the factory's, the supply's held to 3 %.
+- The two ids stay in the store, hidden by `ST_M_NONE`, and hold the factory's values. A value changed there before becomes a correction at the next start (`user_cal_move`, `pmr171_eepromcal_glue.c`). CAT's calibration commands read and set them until power-off, as before.

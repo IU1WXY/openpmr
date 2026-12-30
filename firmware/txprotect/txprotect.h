@@ -95,6 +95,7 @@
  * meter) and a dead forward detector read the same, so the words name both. No setting, as the SWR trip has none */
 #define TXPR_NOPWR_MS     500u
 #define TXPR_NOPWR_N      5u
+#define TXPR_OUT_LOW_MS   10000u /* tune-wire: the same, while the stages hold its watts down (tunestage.c, out_ms) */
 #define TXPR_OUT_HOLD_MS  3000u  /* tune-outside (the owner, 24 Dec 2026, Q148): the outside tuner's carrier, at most */
 #define TXPR_TUNE_FLOOR_W 0.25f  /* fix-133-5: during a tune, a result under this shown forward power (shown_w, the
                                   * tuner's TUN_MIN_CALC_W on the stock's own watts, fwd_x1_w, no meter scale; fix-133-8)
@@ -211,6 +212,7 @@ typedef struct {
     _Bool    swr_tune;       /* a tune runs (tun_swr_trip_held): the SWR trip only over the board's swr_tune_max,
                               * its count kept across the tune's key-ups; no SWR watchdog, as in the scan;
                               * the watt trip's count and the TX timer kept across them too (fix-133-watt) */
+    _Bool    tune_low;       /* tune-wire: with tune_out: for TXPR_OUT_LOW_MS, its power by stages */
     _Bool    tune_out;       /* tune-outside: the carrier for an outside tuner: for this key-up's first TXPR_OUT_HOLD_MS the
                               * SWR trip acts over swr_tune_max; then over the user's setting, whoever failed to unkey.
                               * Everything else, the SWR watchdog too, as in any key-up */

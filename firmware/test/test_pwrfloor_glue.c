@@ -45,6 +45,8 @@ static struct { uint8_t digital_mode, alc_tx_postfilt_gain_var, tx_audio_source,
                 const BandInfo *band;
                 float32_t tx_power_factor; } ts;
 static rfp_board_t pmr171_board;
+static uint8_t sg_on, sg_step;     /* tune-wire: a tune by stages, and its step */
+static _Bool sg_known(uint32_t hz) { (void)hz; return 0; }
 static uint8_t pmr171_rfpath_model;
 static uint16_t pmr171_pwr_w, pmr171_pwr_store;
 static uint8_t pmr171_pwr_built;
