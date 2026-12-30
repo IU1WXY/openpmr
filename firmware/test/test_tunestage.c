@@ -445,6 +445,14 @@ static void test_outside(void)
     to_b(B40, 0, TSG_NEED_7W, 1300); tab7(9);
     for (unsigned i = 0; i < 60; i++) wres(1, 1.0f, i % 2 ? 229 : 205);
     CHECK(o.dw == 70, "2.05 to 2.29: %u asked after 3 s", o.dw);
+    /* nor do the steps go up, on a band with no watts table, while the SWR moves */
+    to_b(B40, 0, TSG_NEED_7W, 1300);
+    for (n = 0; n < 40 && o.stage != TSG_MORE; n++) res(0.75f, 900);
+    const uint8_t at = o.step;
+    for (unsigned i = 0; i < 40; i++) res(0.75f, i % 2 ? 250 : 900);
+    CHECK(o.stage == TSG_MORE && o.step <= at + 1u, "steps from %u to %u while the tuner worked", at, o.step);
+    for (unsigned i = 0; i < 24; i++) res(0.75f, 900);
+    CHECK(o.step > at + 1u, "and up again after it: %u from %u", o.step, at);
     /* a match isn't done while the tuner still works inside it (the last five results of the moving part are still already) */
     to_b(B40, 0, TSG_NEED_7W, 1300); tab7(9);
     wres(12, 1.0f, 900);
@@ -452,6 +460,10 @@ static void test_outside(void)
     CHECK(o.stage == TSG_MATCH, "stage %u in a moving match", o.stage);
     for (n = 0; n < 60 && o.key; n++) wres(1, 1.0f, 110);
     CHECK(o.end == TSG_END_MATCHED && (n + 5) * MS >= 600 && n * MS <= 1500, "still: end %u after %u ms", o.end, n * MS);
+    /* and cut off at 10 s while it still works inside a match, it isn't tuned */
+    to_b(B40, 0, TSG_NEED_7W, 1300); tab7(9);
+    for (n = 0; n < 300 && o.key; n++) wres(1, 1.0f, (n / 5) % 2 ? 110 : 190);
+    CHECK(n > 150 && o.end == TSG_END_TIME && t.tries == 1, "cut off in a moving match: end %u after %u ms", o.end, n * MS);
     /* over the drain's 30 V sum by the power read, whatever was asked for: down on that one result, on every band and supply */
     for (uint8_t b2 = 0; b2 < TUN_BANDS; b2++) for (uint16_t v = 1200; v <= 1500; v += 50) for (unsigned m = 0; m < 2; m++) {
         go(b2, 0, TSG_NEED_7W, v);

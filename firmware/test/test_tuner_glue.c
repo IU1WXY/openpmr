@@ -53,6 +53,8 @@ int Pmr171Meters_RawKnown(void) { return raw_known; }
 int Pmr171Meters_RawRest(float *f, float *r) { *f = *r = 60.0f; return raw_rest; }
 void Pmr171Meters_RawNow(float fr, float rr, meters_raw_t *r) { meters_raw_swr(METERS_PMR171, 2, raw_f, raw_r, fr, rr, r); }
 float Pmr171Meters_RxVolts(void) { return rx_volts; }
+static uint32_t tx_10mv;     /* the supply read while keyed */
+uint32_t Pmr171Meters_Supply10mv(void) { return tx_10mv; }
 void Pmr171Meters_PwrRestart(void) { restarts++; }
 static int split;
 static uint32_t rx_dial, tx_dial;           /* the RX VFO's and the TX VFO's dial */
@@ -754,6 +756,7 @@ static double s_gamma(void)
     const double g = cabs((z - 50.0) / (z + 50.0));
     return g < 0.9999 ? g : 0.9999;
 }
+static unsigned s_top; static _Bool s_stuck;      /* the highest step keyed; a meter that stands at 0.3 W */
 static unsigned s_st, s_mixed;     /* the step before; steps changed with the meter's average going on */
 static void s_pass(double g)
 {
@@ -773,6 +776,8 @@ static void s_pass(double g)
         s_keyed += 10;
         if (w > s_most) s_most = w;
         raw_f = (float)(60.0 + (n > 0 ? n : 0)); raw_r = (float)(60.0 + (m > 0 ? m : 0));
+        if (!dws && st <= 30u && st > s_top) s_top = st;
+        if (s_stuck) { raw_f = 156.0f; raw_r = 100.0f; }
         if (++s_avg >= 5u) { s_avg = 0; Pmr171Tuner_Reading(0.3f, 0.1f); }
     }
     const char *const t = Pmr171Tuner_Tick(now_ms);
@@ -867,12 +872,27 @@ static void t_stages_watts(void)
     }
     OCHECK(keyups == 1u && worked > 1500u && stops == 0u && s_most >= 5.0 && said && !strncmp(said, "Tuned: ", 7), "the tuner at 5 W: worked %u ms, %u stops, %.1f W, %s", worked, stops, s_most, said ? said : "nothing");
     s_wait(31000);
+    /* a meter that stands still: no step over 2.5 W by the table, and it ends */
+    s_idle(); ts.power_level = MY; w_gives = 70; s_stuck = 1; s_top = 0; o_hold(); for (unsigned i = 0; i < 1200u; i++) s_pass(0.4);
+    OCHECK(keyups == 1u && !o_up() && s_top >= 10u && s_top <= 12u, "a meter that stands still: step %u, %.1f W, %s", s_top, s_most, said ? said : "nothing");
+    s_stuck = 0; s_wait(31000);
     /* let go at 2.0 or under is a match, over it a try: three, then the rest */
     s_idle(); w_gives = 70;
     for (unsigned k = 0; k < 4u; k++) { o_hold(); for (unsigned i = 0; i < 200u; i++) s_pass(k < 1u ? 0.3 : 0.42); tune_down = 0; for (unsigned i = 0; i < 5u; i++) s_pass(k < 1u ? 0.3 : 0.42); s_wait(2100); }
     o_hold(); for (unsigned i = 0; i < 50u; i++) s_pass(0.8);
     OCHECK(keyups == 4u && said && strstr(said, "3 tries"), "let go: %u key-ups, said %s", keyups, said ? said : "nothing");
     s_wait(31000);
+    /* the supply rises in the middle: less at once, over 15 V the end; one that sags changes nothing */
+    for (unsigned k = 0; k < 3u; k++) {
+        s_idle(); ts.power_level = MY; w_gives = 70; tx_10mv = 1260; o_hold();
+        for (unsigned i = 0; i < 600u && w_air < 65u; i++) s_pass(0.8);
+        OCHECK(w_air == 65u && o_up(), "supply %u: %u", k, w_air);
+        tx_10mv = k == 0u ? 1470u : k == 1u ? 1510u : 1200u;
+        for (unsigned i = 0; i < 30u; i++) s_pass(0.8);
+        OCHECK(k == 0u ? o_up() && w_air >= 40u && w_air <= 53u : k == 1u ? !o_up() && said && strstr(said, "supply") : o_up() && w_air == 65u, "the supply at %u: %u asked, %s", (unsigned)tx_10mv, w_air, said ? said : "nothing");
+        tx_10mv = 0; tune_down = 0; for (unsigned i = 0; i < 5u; i++) s_pass(0.8);
+        s_wait(31000);
+    }
     /* a protection takes the level, or the carrier, while it is in watts */
     for (unsigned k = 0; k < 2u; k++) {
         s_idle(); ts.power_level = MY; w_gives = 70; w_moves = w_ends = 0; o_hold();

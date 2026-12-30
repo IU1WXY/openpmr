@@ -626,7 +626,7 @@ static void run(tsg_t *t, const tsg_in_t *in)
     if (t->no_read_ms >= w->no_read_ms) { end(t, none); return; }
     if ((t->stage == TSG_MATCH || t->low) && t->top && !in->searching && !t->moving_ms && t->hold_ms >= w->hold_ms) { end(t, TSG_END_MATCHED); return; }
     if (t->keyed_ms >= (t->own ? w->own_ms : w->out_ms) || (t->own && t->stage == TSG_MATCH && t->stage_ms >= w->match_ms)) {
-        end(t, !t->own && t->stage == TSG_MATCH && t->top ? TSG_END_MATCHED : TSG_END_TIME);
+        end(t, !t->own && t->stage == TSG_MATCH && t->top && !t->moving_ms ? TSG_END_MATCHED : TSG_END_TIME);   /* still moving: the tuner isn't done */
         return;
     }
     if (!t->own && (t->stage == TSG_SEARCH || t->stage == TSG_MORE))
