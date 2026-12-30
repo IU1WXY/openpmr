@@ -215,6 +215,7 @@ static void streams_off(void) {}
 static void link_keys_off(void) {}
 static void Pmr171Sstv_SessionEnd(int port) { (void)port; }
 static void Pmr171WsprTx_LinkGone(int port) { (void)port; }   /* its own test: wsprsend.h */
+static void runs_gone(int port) { (void)port; }   /* its own test: test_send_glue.c */
 static void Pmr171Aprs_KissClosed(int port) { (void)port; }
 static void Pmr171Menu_SetCancel(void) {}
 static int opctl_lines(struct opctl *c, struct oproto_link *l, uint32_t count) { (void)l; c->lines = count; closes++; return 0; }

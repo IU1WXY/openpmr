@@ -13,6 +13,7 @@
 #include "pmr171_wsprtx_glue.h"
 #include "pmr171_gps_glue.h"
 #include "pmr171_oproto_glue.h"
+#include "pmr171_keyer_glue.h"
 #include "pmr171_pttstop_glue.h"
 #include "pmr171_fwupdate_glue.h"
 #include "pmr171_chan_glue.h"      /* store-v3-2: Pmr171Chan_IsChs2, HELLO_ACK bit 30 */
@@ -776,6 +777,19 @@ static void panel_poll(uint32_t now)
     }
 }
 
+/* link-stops: the FT8, JS8 or KEYER clip a port's client started, by a message or by a KEY on the panel's screen, ends with
+ * its session or its control, as its WSPR beacon does: asked here too, as a new session may be in control before their next tick */
+static void runs_gone(int port)
+{
+#ifdef PMR171_RX_ONLY
+    (void)port;
+#else
+    Pmr171Ft8_LinkGone(port);
+    Pmr171Js8_LinkGone(port);
+    Pmr171Keyer_LinkGone(port);
+#endif
+}
+
 /* A key for opctl; the panel says so when the operator took control back. */
 static bool key_in(uint8_t key, uint32_t press_ms, bool hold, uint32_t now)
 {
@@ -792,6 +806,7 @@ static bool key_in(uint8_t key, uint32_t press_ms, bool hold, uint32_t now)
         run(tx);
         if (was == OPA_CONTROL && P->ctl.access == OPA_LISTEN) {
             Pmr171WsprTx_LinkGone(i);
+            runs_gone(i);
             notice = true;
             notice_ms = now;
             notice_port = P;
@@ -1704,6 +1719,7 @@ static void vox_stop(const struct oproto_msg *m)
         && !oproto_needs_control(m)) {
         Pmr171Vox_TxOffCmd();
         Pmr171WsprTx_Stop();          /* wspr-send-2: "stop sending", whichever mode's */
+        Pmr171Keyer_LinkStop();       /* link-stops: a KEYER clip, or its loop between two sends */
         if (t != OP_PTT)
             RadioManagement_TailStop();   /* the app's Stop sends these too, after its PTT off: off now */
     }
@@ -1768,6 +1784,7 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
         P->ft8_on = false;
         Pmr171Sstv_SessionEnd((int)(P - ports));   /* the last session's armed picture goes */
         Pmr171WsprTx_LinkGone((int)(P - ports));   /* and its WSPR beacon */
+        runs_gone((int)(P - ports));
         Pmr171LinkDiag_Clear();             /* encoder-first: the dial counters start over */
         link_keys_hello(P, P->ctl.access == OPA_CONTROL);   /* its own held key only */
         Pmr171Menu_PushReset();
@@ -1800,13 +1817,16 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
             usbq_bye(&opq, &opq_io);
         Pmr171Sstv_SessionEnd((int)(P - ports));
         Pmr171WsprTx_LinkGone((int)(P - ports));
+        runs_gone((int)(P - ports));
         streams_off();
         ctl_msg(l, seq, m, now);
         break;
     case OP_CONTROL:
         ctl_msg(l, seq, m, now);
-        if (P->ctl.access != OPA_CONTROL)
+        if (P->ctl.access != OPA_CONTROL) {
             Pmr171WsprTx_LinkGone((int)(P - ports));   /* given back, though it may ask again in this pass */
+            runs_gone((int)(P - ports));
+        }
         if (P->ctl.access == OPA_CONTROL) {
             ft8_push_state();
             tuner_push_here();
@@ -2502,6 +2522,7 @@ static void port_closed(struct op_port *p, uint32_t count)
     p->ft8_on = false;
     Pmr171Sstv_SessionEnd((int)(p - ports));   /* an armed picture goes with its session */
     Pmr171WsprTx_LinkGone((int)(p - ports));
+    runs_gone((int)(p - ports));
     kiss_port_close(&kp[p - ports]);       /* no KISS out until it sends KISS again */
     Pmr171Aprs_KissClosed((int)(p - ports));   /* its queued KISS frame dropped, its KISS send ended */
     if (set_port == p) {

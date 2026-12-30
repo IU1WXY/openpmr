@@ -51,8 +51,9 @@ static void links(void)
     fclose(f);
     CHECK(n > 1000u && n < sizeof t - 1u);
     for (unsigned i = 0; i < sizeof at / sizeof at[0]; i++) {
-        const char *s = strstr(t, at[i][0]), *e = s ? strstr(s + strlen(at[i][0]), at[i][1]) : NULL, *g = s ? strstr(s, "Pmr171WsprTx_LinkGone(") : NULL;
+        const char *s = strstr(t, at[i][0]), *e = s ? strstr(s + strlen(at[i][0]), at[i][1]) : NULL, *g = s ? strstr(s, "Pmr171WsprTx_LinkGone(") : NULL, *r = s ? strstr(s, "runs_gone(") : NULL;
         CHECK(e != NULL && g != NULL && g < e);
+        CHECK(e != NULL && r != NULL && r < e);      /* link-stops: and its FT8, JS8 and KEYER runs */
         if (!e || !g || g >= e) printf("  not at %s\n", at[i][0]);
     }
 }

@@ -14,6 +14,7 @@
 #include <stdio.h>
 #include <string.h>
 #ifndef PMR171_RX_ONLY
+static void Pmr171Keyer_LinkStop(void) { }   /* its own tests: test_keyer_glue.c, test_pttend.c */
 static void Pmr171WsprTx_Stop(void) { }   /* its own tests: test_pttstop_glue.c, test_pttend.c */
 #endif
 volatile unsigned char pmr171_own_src;   /* own-source: uhsdr_board.h, RadioManagement_SwitchTxRx sets it */
