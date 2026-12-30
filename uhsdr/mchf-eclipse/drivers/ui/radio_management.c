@@ -355,6 +355,7 @@ static const power_level_desc_t pmr171_step_levels[PMR171_POWER_STEPS] =
 #undef PS_
 static const pa_power_levels_info_t pmr171_step_levelsInfo = { .levels = pmr171_step_levels, .count = PMR171_POWER_STEPS };
 static __IO bool radioManagement_SwitchTxRx_running; // band-drive: for RadioManagement_SetPowerLevel; defined below
+static bool pmr171_tune_moves;     /* tune-out-two: inside RadioManagement_TuneMove */
 static uint8_t pmr171_step_now;   /* the step in effect from the last RadioManagement_SetPowerLevel, 0 none */
 static uint8_t pmr171_cap_now;    /* review-66 finding 1: a lower step asked for with it, 0 none (Pmr171EepromCal_TxFactor) */
 
@@ -829,7 +830,7 @@ bool RadioManagement_SetPowerLevel(const BandInfo* band, power_level_t power_lev
      * factor above the one in use: held as the cap (a caller's own, if lower, stands), so it's never written higher;
      * a raised level gets what a key-up there would get */
     const float32_t pf_cap_held = pmr171_pf_cap;
-    if (ts.txrx_mode == TRX_MODE_TX && radioManagement_SwitchTxRx_running == false && power_level >= ts.power_level
+    if (ts.txrx_mode == TRX_MODE_TX && radioManagement_SwitchTxRx_running == false && !pmr171_tune_moves && power_level >= ts.power_level
             && (pmr171_pf_cap < 0 || ts.tx_power_factor < pmr171_pf_cap))
     {
         pmr171_pf_cap = ts.tx_power_factor;
@@ -934,6 +935,18 @@ bool RadioManagement_SetPowerLevel(const BandInfo* band, power_level_t power_lev
 }
 
 #ifdef PMR171_BOARD
+/* tune-out-two: the keyed carrier for an outside tuner to the watts just set for it (Pmr171EepromCal_OutStart), up as well as
+ * down, at the user's level: it gets what a key-up there would, a held level and every cap in it. Only the tuner glue calls
+ * it, whose stages keep the watts (firmware/tuner/tunestage.h). Main loop only */
+void RadioManagement_TuneMove(const BandInfo* band, power_level_t power_level)
+{
+    if (ts.txrx_mode != TRX_MODE_TX || !RadioManagement_Tuning())
+        return;
+    pmr171_tune_moves = true;
+    (void)RadioManagement_SetPowerLevel(band, power_level);
+    pmr171_tune_moves = false;
+}
+
 /* window-guard: on 17 and 12 m, and on 10 m over 29.0 MHz, a steady carrier starts at a drive window's lower edge (firmware/wattset/drivewin.h). When the
  * supply read in this key-up clears the window, what the guard took off comes back, 2 % of drive a read; when it falls again,
  * the edge, at once and to the unkey */

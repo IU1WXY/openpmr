@@ -2170,7 +2170,7 @@ static void ui_scene(const char* s)
                 int k = 0;
                 size_t from = rec_len;
                 Pmr171UiApps_Key(UK_TURN, false, 8); Pmr171UiApps_Key(UK_ENC, false, 0); steps(5);
-                for (; k < 40 && !drawn(from, "About the power", NULL); k++) { from = rec_len; Pmr171UiApps_Key(UK_TURN, false, 1); steps(5); }
+                for (; k < 40 && !drawn(from, "The most the carrier", NULL); k++) { from = rec_len; Pmr171UiApps_Key(UK_TURN, false, 1); steps(5); }
                 if (k == 40) { (void)drawn(from, NULL, s); fprintf(stderr, "setout: Outside tuner W not found in Radio\n"); host_exit(2); }
                 steps(20);
             }
