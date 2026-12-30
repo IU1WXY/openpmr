@@ -343,8 +343,9 @@ pub enum Level {
 /// their word). This one constant opens it, for a device that may tune; `every_type_is_refused_but_the_list` reads it.
 pub const REMOTE_MAY_SEND: bool = false;
 
-/// The two settings rows a paired device may set, with their largest value: Volume and FM squelch (web/settings-table.js).
-pub const REMOTE_ROWS: &[(u16, i32)] = &[(4154, 30), (16688, 20)];
+/// The settings rows a paired device may set, with their largest value: Volume, FM squelch and the squelch of every other
+/// mode (web/settings-table.js).
+pub const REMOTE_ROWS: &[(u16, i32)] = &[(4154, 30), (16688, 20), (16918, 20)];
 
 /// STATE_SET from a paired device: the receive frequency, the mode, the filter and who sets them (`by`), at their exact
 /// length. Not the TX frequency, the watts or the power step.

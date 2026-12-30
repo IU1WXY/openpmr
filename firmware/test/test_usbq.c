@@ -47,6 +47,7 @@ static volatile uint8_t  rx_buf[PMR171_RX_SIZE];
 static volatile uint32_t rx_head, rx_tail;
 static volatile bool pmr_open;
 static volatile uint8_t ft817_port;
+static void cat_from(enum cat_iface port) { (void)port; }   /* its own test: test_gpsout.c */
 int Pmr171Oproto_UsbQueued(void);
 int Pmr171Oproto_UsbReceive(const uint8_t *buf, uint32_t len);
 static uint32_t tick;
@@ -1466,6 +1467,30 @@ static void review_6(void)
     CHECK(cat_ptt_active && cat_driver.cat_ptt_active, "a stop on USB leaves the other ports' CAT key-ups (%d, %d)", cat_ptt_active, cat_driver.cat_ptt_active);
 }
 
+/* link-clock-2: a KISS frame in two packets, the first stamped d ms after the pass read its now: the pass must not take the
+ * frame for idle, or the second packet's data is read as the CAT's, and a PTT off among it ends the transmission */
+static void newer(uint32_t t, uint32_t d, const char *at)
+{
+    uint8_t f[80];
+    memset(f, 'A', sizeof f);
+    f[0] = KISS_FEND;
+    f[1] = 0;
+    memcpy(f + USBQ_PKT + 2, ptt_off, sizeof ptt_off);
+    f[sizeof f - 1] = KISS_FEND;
+    beside_open(t);
+    host(ptt_on, sizeof ptt_on, t += 2);
+    loop1(t += 2);
+    CHECK(keyed_any(), "%s: the CAT program transmits", at);
+    const int n = kiss_n;
+    t += 10;
+    host(f, USBQ_PKT, t + d);
+    usb_pass(t);
+    CHECK(opq.open, "%s: %u ms newer: the frame is still open", at, (unsigned)d);
+    host(f + USBQ_PKT, sizeof f - USBQ_PKT, t += d + 1);
+    loop1(t += 2);
+    CHECK(keyed_any() && kiss_n == n + 1, "%s: %u ms newer: its data ends no transmission", at, (unsigned)d);
+}
+
 int main(int argc, char **argv)
 {
     struct oproto_msg m = { .type = OP_HELLO };
@@ -1482,6 +1507,10 @@ int main(int argc, char **argv)
     CHECK(hn > 0 && bn > 0 && pn > 0 && stk_n == 9 && stk_pn == 8, "frames built");
     set_up();
     behind_ours();
+    for (uint32_t d = 0; d < 4; d++) {
+        newer(1000u, d, "t=1000");
+        newer(0xFFFFFFFFu - 14u, d, "t~2^32");
+    }
     look_ahead();
     review_6();
     fends(1000);

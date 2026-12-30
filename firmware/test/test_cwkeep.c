@@ -24,7 +24,7 @@ typedef float float32_t;
 enum { TRX_MODE_RX, TRX_MODE_TX };
 enum { DEMOD_USB, DEMOD_CW = 2 };
 enum { TXSW_BY_OTHER, TXSW_BY_LINE, TXSW_BY_CAT, TXSW_BY_VOX, TXSW_BY_PADDLE };
-enum { CW_KEYER_MODE_IAM_B, CW_KEYER_MODE_IAM_A, CW_KEYER_MODE_STRAIGHT, CW_KEYER_MODE_ULTIMATE };
+enum { CW_KEYER_MODE_IAM_B, CW_KEYER_MODE_IAM_A, CW_KEYER_MODE_STRAIGHT, CW_KEYER_MODE_ULTIMATE, CW_KEYER_MODE_BUG };
 enum { TX_DISABLE_RXMODE = 1, PSK_MOD_OFF, PSK_MOD_INACTIVE, PSK_MOD_PREAMBLE, PSK_MOD_ACTIVE, PSK_MOD_POSTAMBLE, CW, RTTY, BPSK };
 static struct {
     uint8_t txrx_mode, dmod_mode, cw_keyer_mode, cw_rx_delay, cw_keyer_speed, cw_keyer_weight, cw_paddle_reverse;
@@ -70,6 +70,7 @@ static bool Pmr171PttStop_Drops(void) { return false; }
 static bool Pmr171PttStop_ProgramWaits(void) { return false; }
 static bool Pmr171PttStop_Carrier(void) { return false; }
 static bool Pmr171PttStop_Press(void) { return false; }
+static bool Pmr171PttStop_PadWakes(void) { return false; }   /* its own test: test_pttstop_glue.c */
 static bool Pmr171PttStop_Taken(void) { return false; }
 static bool Pmr171Oproto_PttActive(void) { return false; }
 static bool Pmr171Bt_PttActive(void) { return false; }
@@ -828,6 +829,70 @@ static void keyed(int l, int wpm, int n, int more)
     CHECK(fabs((double)(tx_dn - last_c) * 2 / 3 - (8 * 40 + 1200.0 / wpm - 6 - S_ms - MUTE_MS - 6 + U_ms)) < 14 && ps.port_state == 0 && ps.cw_state == CW_IDLE);
     later(1);
 }
+/* The bug: dits by the keyer, a dah as long as its paddle is down. want: each element's length in ms, its edges in it; gap:
+ * the gap after it, 0 a dit's, -1 not looked at */
+typedef struct { double ms, gap; } want_t;
+static void bug_sent(const want_t *w, int n, int wpm, const char *txt)
+{
+    by_time(); t0 = now(); run((nE ? E[nE - 1].t : 0) + 3000);
+    CHECK(nair == n && keyups == 1 && ts.txrx_mode == TRX_MODE_RX && !keep.on && ps.cw_state == CW_IDLE && ps.hand[0].n == 0 && ps.port_state == 0);
+    for (int i = 0; i < n && i < nair; i++) {
+        CHECK(fabs((double)(air[i].b - air[i].a) * 2 / 3 - w[i].ms) < 4);
+        if (i && w[i - 1].gap >= 0) CHECK(fabs((double)(air[i].a - air[i - 1].b) * 2 / 3 - (w[i - 1].gap > 0 ? w[i - 1].gap : 1200.0 / wpm - 6)) < 4);
+    }
+    CHECK(txt == NULL || strcmp(sent, txt) == 0);
+}
+static void bug(void)
+{
+    static const uint8_t W[] = { 12, 20, 30 };
+    for (int w = 0; w < 3; w++) for (int rev = 0; rev < 2; rev++) {
+        const int wpm = W[w];
+        const double u = 1200.0 / wpm, dit = u + 6;
+        const int I = rev ? 1 : 2, A = rev ? 2 : 1;   /* the dit's line and the dah's */
+#define BUG(...) snprintf(what, sizeof what, __VA_ARGS__), ready(CW_KEYER_MODE_BUG, wpm, 8), ts.cw_paddle_reverse = (uint8_t)rev
+        static const double H[] = { 15, 40, 100, 180, 333, 700, 2500 };
+        for (int h = 0; h < 7; h++) {
+            BUG("bug: a dah held %.0f ms, %d wpm", H[h], wpm);
+            hold(A, 0, H[h]);
+            bug_sent((want_t[]){ { H[h] + 6, -1 } }, 1, wpm, H[h] < 2 * dit ? "E " : "T ");
+        }
+        BUG("bug: dits held, %d wpm", wpm);
+        hold(I, 0, 3.5 * 2 * u);
+        bug_sent((want_t[]){ { dit, 0 }, { dit, 0 }, { dit, 0 }, { dit, 0 } }, 4, wpm, "H ");
+        /* a dah pressed anywhere in the second dit or its gap, the dit's paddle let go or not: whole, after the gap */
+        for (double at = 2 * u + 4; at < 4 * u - 8; at += u / 3) for (int on = 0; on < 2; on++) for (int h = 0; h < 3; h++) {
+            const double len = (double[]){ 0.6, 3, 7 }[h] * u;
+            BUG("bug: a dah of %.0f ms at %.0f ms, over a dit, %d wpm, dits %s", len, at, wpm, on ? "still held" : "let go");
+            hold(I, 0, on && at + len > 4 * u + 20 ? at + len - 10 : 2 * u + 2); hold(A, at, at + len);
+            bug_sent((want_t[]){ { dit, 0 }, { dit, 0 }, { len + 6, -1 } }, 3, wpm, NULL);
+        }
+        BUG("bug: a dah over a dit, then a dit tapped before the air has sent the dah, %d wpm", wpm);
+        hold(I, 0, u / 2); hold(A, 0.3 * u, 2.8 * u); hold(I, 3.4 * u, 3.7 * u);   /* the dah goes out from 2 u to 4.5 u */
+        bug_sent((want_t[]){ { dit, 0 }, { 2.5 * u + 6, 0 }, { dit, -1 } }, 3, wpm, "R ");
+        BUG("bug: two dahs, the second pressed before the air has sent the first, %d wpm", wpm);
+        hold(I, 0, u / 2); hold(A, 0.3 * u, 3.3 * u); hold(A, 4.3 * u, 7.3 * u);
+        bug_sent((want_t[]){ { dit, 0 }, { 3 * u + 6, 0 }, { 3 * u + 6, -1 } }, 3, wpm, "W ");
+        BUG("bug: dahs, a hand's gap of 1.7 dits inside a letter, of 3 between two, %d wpm", wpm);
+        hold(A, 0, 3 * u); hold(A, 4.7 * u, 8 * u); hold(A, 11 * u, 13.8 * u);
+        bug_sent((want_t[]){ { 3 * u + 6, 1.7 * u - 6 }, { 3.3 * u + 6, 3 * u - 6 }, { 2.8 * u + 6, -1 } }, 3, wpm, "MT ");
+        BUG("bug: a contact that bounces, %d wpm", wpm);
+        for (int k = 0; k < 3; k++) { hold(A, 1.5 * k, 1.5 * k + 0.8); hold(A, 200 + 1.5 * k, 200 + 1.5 * k + 0.8); }
+        hold(A, 4.5, 199.5);
+        bug_sent((want_t[]){ { 206, -1 } }, 1, wpm, NULL);
+        for (int d = 200; d < 900; d += 93) {
+            BUG("bug: a stop %d ms into a held dah, %d wpm", d, wpm);
+            hold(A, 0, 1500); t0 = now(); stop_at = t0 + d; hook = stop_hook; run(3000); hook = NULL; stop_at = 1e18;
+            CHECK(nair <= 1 && !stuck() && !keep.on && ps.hand[0].n == 0);
+            later(1);
+        }
+        /* someone else's stop in a dah's closing edge, the paddle up already, and a dit that asks for TX before receive is back */
+        for (int d = 0; d < 40; d++) for (int g = 1; g < 24; g += 4) {
+            BUG("bug: a stop %d ms after a dah of 400, a dit %d ms after that, %d wpm", d, g, wpm);
+            hold(A, 0, 400); hold(I, 400 + d + g, 412 + d + g); t0 = now(); stop_at = t0 + 400 + d; hook = stop_hook; run(3000); hook = NULL; stop_at = 1e18;
+            CHECK(!stuck() && ps.cw_state == CW_IDLE);
+        }
+    }
+}
 static void gaps(void)
 {
     static const uint8_t W[] = { 12, 20, 30 };
@@ -936,6 +1001,7 @@ int main(int c, char **v)
     while_it_waits();
     words();
     gaps();
+    bug();
     printf("cw keep: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }

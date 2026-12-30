@@ -11,6 +11,7 @@
 #include "pmr171_amlin_glue.h"
 #include "pmr171_pll_glue.h"     /* sweep-fix-2: Pmr171Pll_DelayUs */
 #include "pmr171_txcarrier_glue.h"
+#include "pmr171_usercal.h"
 #include "rfpath.h"
 #include "txswitch.h"
 #include "fm_subaudible_tone_table.h"
@@ -173,6 +174,8 @@ static int plan_itu(void)
     return plan == EEPROMCAL_PLAN_ITU1 || plan == EEPROMCAL_PLAN_ITU2 || plan == EEPROMCAL_PLAN_ITU3;
 }
 
+int32_t pmr171_user_tx_freq;
+
 /* Our settings as the stock's inputs. Defaults where ours has no counterpart: the TX IF
  * at the stock's reset value; FM from 28 MHz's PA and bandwidth words not known. */
 static int txc_fill(txc_in_t *in, uint32_t hz)
@@ -216,7 +219,24 @@ static int txc_fill(txc_in_t *in, uint32_t hz)
     in->iq_path = txc_iq_path(v.a, v.b);
     in->si_offset_hz = txc_si_offset(ts.iq_freq_mode, in->mode, RadioManagement_IsTxAtZeroIF(ts.dmod_mode, ts.digital_mode), in->iq_path);
     /* tx-review-4 finding 4: the BK4819's calibration c, ts+0x5dc = stock id 546 */
+    in->user_hz = spipll_user_hz(hz, pmr171_user_tx_freq);
     return Pmr171EepromCal_BkCal(&in->bk_cal) == 0;
+}
+
+/* The stock writes expander 7 bits 11-12 at every pass of its frequency set, receive and a mode change included
+ * (0x080473ac): both high in FM from the direct-FM edge up, else one. Never while keyed: the key-up's own then. */
+void Pmr171TxCarrier_RxCode(uint32_t hz)
+{
+    txc_in_t in;
+    rfp_variant_t v;
+    if (txc_keyed || !Pmr171RfPath_GetVariant(&v))
+    {
+        return;
+    }
+    txc_path_in(&in, hz);
+    in.code_swap = v.a == 2 || v.a == 3;
+    const txsw_op_t o = { TXSW_OP_EXP, 7, 11, 2, txc_exp7_bits(&in) };
+    (void)Pmr171TxSwitch_Other(&o);
 }
 
 /* tune-fm28 (#133 review): set over RadioManagement_Tune's key-up, before ts.tune is set from its return: the
@@ -373,9 +393,6 @@ static int txc_once(const txc_op_t *o, int keyed)
         return Pmr171Si5351_Write(txc_seq.si.w[o->a].reg, txc_seq.si.w[o->a].val, txc_seq.si.w[o->a].len) != 0;
     case TXC_OP_BK:
         return Pmr171Bk_WriteKeyed(o->a, o->v, keyed) != 0;
-    case TXC_OP_WAIT:
-        HAL_Delay(o->v);
-        return 0;
     case TXC_OP_WAIT_US:
         Pmr171Pll_DelayUs(o->v);
         return 0;

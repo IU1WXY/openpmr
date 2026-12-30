@@ -15,6 +15,7 @@
 #include <math.h>
 #include <unistd.h>
 #include <sys/wait.h>
+static _Bool Pmr171WsprTx_Sending(void) { return 0; }
 static void Pmr171WsprTx_Stop(void) { }   /* its own test: test_pttstop_glue.c */
 #include "uhsdr_board.h"
 #define __IO volatile
@@ -22,6 +23,7 @@ static void Pmr171WsprTx_Stop(void) { }   /* its own test: test_pttstop_glue.c *
 #define CW_KEYER_MODE_IAM_A 1
 #define CW_KEYER_MODE_STRAIGHT 2
 #define CW_KEYER_MODE_ULTIMATE 3
+#define CW_KEYER_MODE_BUG 4
 #define PMR171_BOARD 1
 #define PMR171_CAT 1
 #ifdef CS_KEEP

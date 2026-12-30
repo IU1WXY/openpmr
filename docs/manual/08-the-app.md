@@ -50,7 +50,7 @@ The radio's screen, larger, with its keys around it.
 - Tune the frequency digit by digit: pick a digit, then use the wheel, a drag or the arrow keys. Typing a number opens the frequency box (7.074 is MHz, 7074 is kHz). A/B, A=B, Split, RIT and XIT are there too.
 - The S-meter shows S units and dBm, and forward power and SWR while keyed. A click or tap on the spectrum tunes. <!-- TX -->
 - The spectrum and waterfall: drag sideways to tune. Two fingers, the mouse wheel or the + and - keys zoom, from 48 kHz wide down to 3; 0 goes back to how it started. Tuning needs control, zooming doesn't. Over the USB cable the picture is fine enough to show a voice's separate harmonics. Over Bluetooth, with older firmware, on a device linked to a radio at home and while the radio transmits it is coarser. When a few thousandths of a second are lost on the way, the app fills them from what came before and after. <!-- TX -->
-- Receive: Volume, RF gain, Squelch and Preamp (B holds RF gain to 48), then DSP and Scan. Changing anything needs control.
+- Receive: Volume, RF gain, Squelch and Preamp (B holds RF gain to 48), then DSP and Scan. DSP has the radio's own DSP panel: NR with its type and strength, NB with its level and time, the notches with their frequency and width, and TONE. The radio runs no NR, notch or TONE in FM. If the radio's firmware is too old for a control, it is greyed out and a line says so. Changing anything needs control.
 - Listen plays the radio's receive audio on your computer.
 - Tune and Stop in the tuner section do what holding TUNE on the radio does, so Tune transmits unless a stored match fits. <!-- TX -->
 

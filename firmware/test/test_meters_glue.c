@@ -9,6 +9,7 @@
 #include <string.h>
 #define PMR171_CAT 1   /* the meters glue alone: Pmr171Cat_VoltCalSaved */
 #include MTRG_SRC
+txsw_cal_t pmr171_txcal;          /* full-power: the power range the shown watts' curve goes by */
 #undef PMR171_CAT
 #include TXPRG_SRC
 
@@ -108,6 +109,9 @@ static int vu_if;    /* vu-70-side: 70 cm by the IF path */
 int Pmr171TxCarrier_VuIf(uint32_t hz) { (void)hz; return vu_if; }
 int Pmr171TxCarrier_LeftTick(uint32_t now) { (void)now; return left; }
 float Pmr171EepromCal_CarrierW(uint32_t hz) { (void)hz; return table_w; }
+static uint8_t dw_step;         /* the step 4 W is on this band, 0 none known */
+static uint16_t dw_asked;
+uint8_t Pmr171EepromCal_DwStep(uint32_t hz, uint16_t dw) { (void)hz; dw_asked = dw; return dw_step; }
 static uint32_t win_reads, win_v;      /* window-guard: each keyed supply read, never one in receive */
 void RadioManagement_WindowDrive(uint32_t v10mv) { win_reads++; win_v = v10mv; }
 int Pmr171TxCarrier_CwSignal(void) { return 1; }   /* cw-meter: the carrier on, so no break-in time */
@@ -386,6 +390,23 @@ static void t_volt_cal(void)
     CHECK(supply_run(580, 200u, &v) == TXPR_LOW_VOLTAGE, "5.8 V at a saved calibration of 0: allowed");
     volt_saved = 100;
     CHECK(supply_run(1380, 100, &v) == TXPR_OK, "13.8 V: refused");
+    /* the user's own correction, at both ends and far past them: shown and protected by alike, and each supply cut-off still
+     * comes within 4 % of its voltage, no sooner */
+    const txpr_board_t *b = txpr_board(TXPR_PMR171, TXPR_ANY_VARIANT);
+    static const int32_t user[] = { -METERS_USER_CAL_MAX, METERS_USER_CAL_MAX, -5000, 5000 };
+    for (unsigned k = 0; k < 4u; k++) {
+        pmr171_user_volt = user[k];
+        CHECK(supply_run(1380, 100, &v) == TXPR_OK, "13.8 V, correction %d: refused", (int)user[k]);
+        CHECK(user[k] > 0 ? v > 1415u && v < 1430u : v > 1330u && v < 1345u, "13.8 V, correction %d: %u shown", (int)user[k], (unsigned)v);
+        CHECK(Pmr171Meters_Supply10mv() + 2u >= v && Pmr171Meters_Supply10mv() <= v + 2u, "correction %d: %u shown, %u protected by", (int)user[k], (unsigned)v, (unsigned)Pmr171Meters_Supply10mv());
+        CHECK(supply_run((uint16_t)(b->bat_low_on_10mv * 96u / 100u), 100, &v) == TXPR_LOW_VOLTAGE, "4 %% under the low limit, correction %d: allowed", (int)user[k]);
+        CHECK(supply_run(1380, 100, &v) == TXPR_OK, "13.8 V again, correction %d: refused", (int)user[k]);
+        CHECK(supply_run((uint16_t)(b->bat_low_on_10mv * 104u / 100u), 100, &v) == TXPR_OK, "4 %% over the low limit, correction %d: refused", (int)user[k]);
+        CHECK(supply_run((uint16_t)(b->bat_high_on_10mv[0] * 104u / 100u), 100, &v) == TXPR_HIGH_VOLTAGE, "4 %% over the high limit, correction %d: allowed", (int)user[k]);
+        CHECK(supply_run(1380, 100, &v) == TXPR_OK, "13.8 V after it, correction %d: refused", (int)user[k]);
+        CHECK(supply_run((uint16_t)(b->bat_high_on_10mv[0] * 96u / 100u), 100, &v) == TXPR_OK, "4 %% under the high limit, correction %d: refused", (int)user[k]);
+    }
+    pmr171_user_volt = 0;
 }
 
 /* watts-power: the volts a key-up's drive is worked out with: read in receive only, the highest of the last 10 s of it */
@@ -676,6 +697,10 @@ static void t_long_note(void)
     CHECK(long_run(TXPR_POWER_STEPS - 11u, 11, 0, TXPR_LONG_TX_TEXT) == n, "step 11: the note with the cap");
     CHECK(long_run(TXPR_POWER_STEPS - 10u, 10, 0, NULL) == 0, "step 10: nothing is lowered, no note");
     CHECK(long_run(TXPR_POWER_STEPS - 5u, 5, 1, TXPR_LONG_TX_TEXT) == n, "in watts: the note, whatever the step kept beside them");
+    dw_step = 7;
+    CHECK(long_run(TXPR_POWER_STEPS - 20u, 20, 0, TXPR_LONG_TX_W_TEXT) == n && set_level == TXPR_POWER_STEPS - 7u && dw_asked == 40u, "a band whose watts are known: 4 W, step 7 there, level %u", set_level);
+    CHECK(Pmr171TxProtect_DutyAhead(7100000u, 1000u) == 7u, "the step ahead is the band's too");
+    dw_step = 0;
     by_chip = 1;
     CHECK(long_run(TXPR_POWER_STEPS - 20u, 20, 0, TXPR_LONG_TX_CHIP_TEXT) == n, "FM by the BK4819: no step named");
     by_chip = 0;
@@ -890,6 +915,40 @@ static void t_swr_rest(void)
     dial_hz = was, ts.txrx_mode = mode;
 }
 
+/* stock-gaps: Low voltage cutoff counts in receive only, never while switching off or with an update's question up, and by
+ * the checks' supply, not the shown one CAT 0x63 can move */
+static void t_lowv(void)
+{
+    const uint32_t v = Pmr171Meters_State()->battery_10mv;
+    const uint8_t rx = ts.txrx_mode;
+    const uint32_t shown = pwmt.voltage;
+    ts.low_power_config = 0x80 | 70;
+    ts.txrx_mode = TRX_MODE_RX;
+    pwmt.voltage = 999u;
+    Pmr171Meters_State()->battery_10mv = 1200u;
+    CHECK(Pmr171Meters_LowVoltLeft(1000u, 0, 0u) == -1, "the shown supply low, the real one good: not counting");
+    Pmr171Meters_State()->battery_10mv = 999u;
+    CHECK(Pmr171Meters_LowVoltLeft(1000u, 0, 0u) == 60 && Pmr171Meters_LowVoltLeft(31000u, 0, 0u) == 30, "counting in receive");
+    CHECK(Pmr171Meters_LowVoltLeft(31000u, 1, 0u) == -1 && Pmr171Meters_LowVoltLeft(32000u, 0, 0u) == 30, "an update's question holds it");
+    ts.txrx_mode = TRX_MODE_TX;
+    CHECK(Pmr171Meters_LowVoltLeft(90000u, 0, 0u) == -1 && Pmr171Meters_LowVoltLeft(99000u, 0, 0u) == -1, "never while transmitting");
+    ts.txrx_mode = TRX_MODE_RX;
+    CHECK(Pmr171Meters_LowVoltLeft(100000u, 0, 0u) == 30 && Pmr171Meters_LowVoltLeft(130000u, 0, 0u) == 0, "60 s of receive in all: off");
+    CHECK(Pmr171Meters_LowVoltLeft(130000u, 0, 129000u) == 9, "a key at 129 s: 10 s from there");
+    ts.powering_down = 1;
+    CHECK(Pmr171Meters_LowVoltLeft(160001u, 0, 0u) == -1, "asked once");
+    ts.powering_down = 0;
+    /* a level over the supply, written over a link while it runs */
+    Pmr171Meters_State()->battery_10mv = 1380u;
+    CHECK(Pmr171Meters_LowVoltLeft(170000u, 0, 0u) == -1, "a good supply");
+    ts.low_power_config = 0x80 | 126;
+    CHECK(Pmr171Meters_LowVoltLeft(171000u, 0, 0u) == -1 && Pmr171Meters_LowVoltLeft(300000u, 0, 0u) == -1, "15.6 V written at 13.8 V: the radio stays on");
+    ts.low_power_config = 0;
+    ts.txrx_mode = rx;
+    pwmt.voltage = shown;
+    Pmr171Meters_State()->battery_10mv = v;
+}
+
 int main(void)
 {
     CHECK(TUN_OUT_MIN_W == METERS_SWR_FWD_MIN_W, "the outside tuner's carrier reads its SWR from the meter's own floor up");
@@ -898,6 +957,7 @@ int main(void)
     ts.power_level = 20;
     ts.tx_power_factor = 1.0f;
     good_adc1();
+    t_lowv();
     t_startup_row();
     t_key();
     t_restart();

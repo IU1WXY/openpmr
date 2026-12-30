@@ -13,6 +13,8 @@ static int keyer_stops;
 void Pmr171Keyer_LinkStop(void) { keyer_stops++; }   /* link-stops */
 void Pmr171WsprTx_Stop(void);
 int wspr_stops;
+_Bool Pmr171WsprTx_Sending(void);
+_Bool Pmr171WsprTx_Sending(void) { return 0; }
 void Pmr171WsprTx_Stop(void) { wspr_stops++; }   /* wspr-send-2: a program's stop ends a beacon */
 #include "oproto.h"
 #include "opctl.h"
