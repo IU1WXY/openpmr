@@ -194,7 +194,7 @@ Most keys do what they did. These don't:
 1. Pick the band, the mode and the frequency. Set the volume with AF.
 2. RF opens RF gain, IF gain, AGC, squelch and preamp. Turn the gains up for weak signals and down when strong ones distort or the noise is loud. More gain brings more noise with it. Guohetec advises keeping RF gain at 50 or less.
 3. BW narrows the filter to shut out neighbours. Press it, then turn the knob.
-4. NR turns noise reduction on. DSP has its strength, the noise blanker and the notches.
+4. NR turns noise reduction on. DSP has its strength, the noise blanker and the notches. The spectral type weakens steady tones as much as noise, so it is for voice, not CW. The CW, RTTY, PSK, FT8, JS8, NAVTEX and DSC decoders listen ahead of it and of the blanker, so you can leave either on.
 5. Hold BW to set how much spectrum you see.
 
 The S-meter isn't checked against a known signal.

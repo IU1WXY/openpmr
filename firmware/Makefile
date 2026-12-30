@@ -2963,6 +2963,25 @@ build/test_gpsout: test/test_gpsout.c test/glue_cut.awk $(GPSO_SRC) | build
 	awk -f test/glue_cut.awk -v re='^int Pmr171Cat_GpsLine[(]|^static void cat_from[(]|^static int ft817_put[(]|^static void rs232_byte[(]|^int Pmr171Cat_BtFeed[(]' $(GPSO_SRC) > build/gpsout_fn.c
 	$(CC) $(CFLAGS) -DGPSO_FN='"$(abspath build/gpsout_fn.c)"' -Icat test/test_gpsout.c -o $@
 
+# text-ahead-of-nr: the receive sound from the AGC to the speaker, UHSDR's own code cut out of audio_driver.c and audio_nr.c
+# with its AGC, blanker and both noise reductions: what the CW, RTTY and PSK decoders hear, and what the speaker does.
+# build/test_textnr FILE.f32 cw|rtty|psk [SECONDS]: a recording (12 kHz floats) the same way
+TXNR_A = $(dir $(NB_SRC))../audio
+TXNR_T = $(if $(wildcard $(NB_SRC)),build/test_textnr)
+test: run-textnr
+.PHONY: run-textnr
+run-textnr: $(TXNR_T)
+	$(if $(TXNR_T),timeout 300 ./build/test_textnr,@echo "text decoders ahead of NR: skipped, no $(NB_SRC)")
+build/test_textnr: test/test_textnr.c $(wildcard test/textnr_stub/*.h) test/nb_stub/arm_math.h test/glue_cut.awk test/test_textrx.c $(TEXTRX) decrx/textrx.h $(RTTY_SEND) $(NB_SRC) $(LMSNR_SRC) $(TXNR_A)/audio_driver.c $(TXNR_A)/audio_nr.c $(TXNR_A)/audio_nr.h $(TXNR_A)/audio_agc.c $(TXNR_A)/audio_agc.h | build build/test_textrx
+	mkdir -p build/textnr
+	cp $(TXNR_A)/audio_agc.c $(TXNR_A)/audio_agc.h $(TXNR_A)/audio_nr.h $(NB_SRC) $(LMSNR_SRC) $(dir $(NB_SRC))pmr171_nb.h $(dir $(NB_SRC))pmr171_lmsnr.h build/textnr/
+	(awk '/^typedef struct NoiseReduction/{p=1} /^\/\*const float32_t SQRT_van_hann/{exit} p{print}' $(TXNR_A)/audio_nr.c; grep '^const float32_t SQRT_von_Hann_256\[256\]' $(TXNR_A)/audio_nr.c; \
+	 awk -f test/glue_cut.awk -v re='^(int|int8_t|int32_t|void) NR_(in|out)_(buffer_|has_)|^static void AudioNr_RunNoiseReduction[(].*[)]$$|^void AudioNr_HandleNoiseReduction[(]|^void spectral_noise_reduction_3 ' $(TXNR_A)/audio_nr.c) > build/textnr/nr_fns.c
+	(awk '/^static float32_t NR_(decimate|interpolate)_coeffs /{p=1} p{print} p&&/};/{p=0}' $(TXNR_A)/audio_driver.c; \
+	 awk -f test/glue_cut.awk -v re='^static void (AudioDriver_RxProcessor_(Rtty|Bpsk)|AudioDriver_RxProcessorNoiseReduction|RxProcessor_DemodAudioPostprocessing)[(]' $(TXNR_A)/audio_driver.c) > build/textnr/driver_fns.c
+	$(CC) $(CFLAGS) -O2 -Wno-unused-function -Wno-unused-variable -Wno-unused-parameter -Wno-sign-compare -Wno-comment -Wno-double-promotion -Itest/textnr_stub -Ibuild/textnr -Idecrx -DRTTY_SEND_BITS='"$(abspath build/rtty_send_bits.c)"' -DOLD_PSK='"$(OLD_PSK)"' \
+	  test/test_textnr.c build/textnr/audio_agc.c build/textnr/pmr171_nb.c build/textnr/pmr171_lmsnr.c $(TEXTRX) -o $@ -lm
+
 # stock-chan-gps: the levels saved with a channel (M16), and the radio's two GPS parts at the glue's own tick
 CHLV_SRC = $(dir $(OPG_SRC))pmr171_chanui_glue.c
 CHLV_T = $(if $(wildcard $(CHLV_SRC)),build/test_chanlevels build/test_gpsmod)
