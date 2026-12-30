@@ -57,7 +57,7 @@ Names, ranges and defaults below are from the firmware. Where a default says "fa
 
 | Setting | Values | Default |
 |---|---|---|
-| Key beep; beep pitch | off, 1-20; 200-3000 Hz in 25 | 10; 1000 Hz |
+| Key beep; beep pitch | off, 1-20; 200-3000 Hz in 25 | 10; 1500 Hz |
 | Volume limit; handset volume | 8-30; 50-80 in 2 | 30; 64 |
 | Line out level | 1-80 | 73 |
 | RX bass, treble | -20 to 20 dB | 2, 0 |

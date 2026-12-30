@@ -99,6 +99,7 @@
 
 ### Keys
 
+- The radio now clicks when you press a key, as the stock firmware does: Settings › Sound › Key beep, off or 1 to 20, 10 as it comes. Before, the setting was there and no key made a sound. You hear a new value as you turn to it. The click comes from the speaker only, follows the volume, and never plays while sending, in the app's sound or over USB. Beep pitch now comes as 1500 Hz, the stock's, where it was 1000 Hz; a pitch your radio has stored stays. Tested on a computer, not yet heard on a radio.
 - A long press now counts after 1 second of holding a key. Before, it took 1.5 seconds. Tested on a computer.
 
 ## 1.0-beta1-test.16 - 2026-12-26
