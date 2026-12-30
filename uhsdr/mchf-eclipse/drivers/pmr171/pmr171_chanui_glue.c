@@ -15,6 +15,9 @@
 #include "ui_driver.h"
 #include "ui_configuration.h"
 #include "ui_lcd_hy28.h"
+#include "audio_agc.h"
+#include "codec.h"
+#include "pmr171_cat_glue.h"        /* Pmr171Cat_RxSet, pmr171_rfg, pmr171_ab, pmr171_hvol */
 #include "fm_subaudible_tone_table.h"
 #include "pmr171_tune_glue.h"
 #include "pmr171_chanui_glue.h"
@@ -32,10 +35,7 @@
 #include "chanui.h"
 #include "worldchan.h"
 #include "pmr171_txcarrier_glue.h"  /* Pmr171TxCarrier_NarrowFmByChip */
-#include "pmr171_cat_glue.h"        /* Pmr171Cat_RxSet, pmr171_rfg, pmr171_ab, pmr171_hvol */
 #include "rxpanel.h"
-#include "audio_agc.h"
-#include "codec.h"
 #include "scan.h"
 
 /* watts-screen: the channel editor's power, by the knob's stops on the channel's own band and mode */
