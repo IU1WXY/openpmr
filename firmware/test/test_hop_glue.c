@@ -112,6 +112,7 @@ static void t_changed(void)
     pmr171_hop_on = 1; Pmr171Hop_Changed();
     CHECK(running && pmr171_hop_on && !note && set.n == 3 && set.hz[1] == 145000000u && rdv == 0 && kid == 0 && !have_key);
     CHECK(hop_index(&hop, 30) == 0 && hop_index(&hop, 31) == 1 && hop_index(&hop, 32) == 2 && lo_off == 12000);
+    CHECK(clk.no_key == 1);                                         /* nobody sends a burst: no dwell is kept for one */
     /* no key: a burst is never taken, whatever tag it has */
     static const uint8_t zero[32];
     run.clk = &clk; run.ch = rdv; tick = T0; fn = hs_burst_build(zero, 0, 4000000u, HOP_DEF_RATE, HS_SRC_GPS, "VE1ABC", fr, sizeof fr);
@@ -120,7 +121,7 @@ static void t_changed(void)
     pmr171_hop_pattern = HOP_PAT_KEYED; Pmr171Hop_Changed();
     CHECK(!running && !pmr171_hop_on && note && !strcmp(note, "No hop key"));
     key_there = 1; pmr171_hop_on = 1; Pmr171Hop_Changed();
-    CHECK(running && have_key && kid == 0x1234 && !note);
+    CHECK(running && have_key && kid == 0x1234 && !note && clk.no_key == 0);
     pmr171_hop_mem_last = 4; Pmr171Hop_Changed();
     CHECK(!running && !pmr171_hop_on && note && !strcmp(note, "channel 4 is empty"));
     chan_rx[3] = 7100000u; pmr171_hop_on = 1; Pmr171Hop_Changed();
