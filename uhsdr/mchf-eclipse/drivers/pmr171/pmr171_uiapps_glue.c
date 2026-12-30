@@ -756,6 +756,8 @@ static int row_set(void *ctx, unsigned row, int32_t v)
     case ST_R_BEEP:      /* the beep flag follows the volume, as UHSDR's menu sets it */
         ts.beep_loudness = (uint8_t)v;
         if (v) ts.flags2 |= FLAGS2_KEY_BEEP_ENABLE; else ts.flags2 &= ~FLAGS2_KEY_BEEP_ENABLE;
+        AudioManagement_KeyBeepPrepare();   /* heard at once at the new strength, as the stock; nothing at 0 */
+        AudioManagement_KeyBeep();
         break;
     case ST_R_STEP:      Pmr171UiKeys_SetStep((unsigned)v); break;
     /* group 4, as UHSDR's menu set them (settings-move-3) */

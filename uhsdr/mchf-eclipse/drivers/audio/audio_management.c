@@ -10,6 +10,7 @@
 #include "radio_management.h"
 #ifdef PMR171_BOARD
 #include "../pmr171/pmr171_afx.h"
+#include "../pmr171/pmr171_keyclick_glue.h"
 #endif
 
 /**
@@ -440,8 +441,12 @@ void AudioManagement_KeyBeep()
 {
     if((ts.flags2 & FLAGS2_KEY_BEEP_ENABLE) && (ads.beep.step > 0))      // is beep enabled and frequency non-zero?
     {
+#if defined(PMR171_BOARD) && defined(PMR171_CAT)
+        Pmr171KeyClick_Ask();       // PMR-171: played by pmr171_keyclick_glue.c, with soft edges, on the speaker only
+#else
         ads.beep.acc = 0; // force reset of accumulator to start at zero to minimize "click" caused by an abrupt voltage transition at startup
         ts.beep_timing = BEEP_DURATION * (IQ_INTERRUPT_FREQ / 100);       // set duration of beep and activate it
+#endif
     }
 }
 
