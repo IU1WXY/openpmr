@@ -13,7 +13,7 @@ Branch `full-power`, from `stock-day`. State: items 1, 2 and 4 are written, **no
 - Unchanged: the trip at the limit, and the step-down to the **lowest** step from 5 degrees under it. So at a limit of 40 a PA at 35 C still goes to the lowest step. The brief names three points only; a limit of 50 or more avoids it.
 
 ## 4. The shown watts on power range 0
-- `(0.452 + 0.002268 x (count - 62))^2` W, fitted to the 16 Dec wattmeter table and the 30 Dec counts. The 16 Dec counts weren't kept: they are worked back from its forward watts. At the steps read on both days the counts agree within 10 %.
+- `(0.452 + 0.002268 x (count - 62))^2` W, fitted to the 16 Dec wattmeter table and the 30 Dec counts. The 16 Dec counts weren't kept: they are worked back from its forward watts. At the steps read on both days the counts agree within 11 %.
 - Error from 1 W up, against the curve used until now (range 1's):
 
 | Band | Readings | New | From 5 W up | Until now |
@@ -23,7 +23,7 @@ Branch `full-power`, from `stock-day`. State: items 1, 2 and 4 are written, **no
 | 20 m | 17 | -9 to +15 % | -4 to +15 % | -27 to -6 % |
 | 17 m | 17 | -3 to +8 % | -3 to +7 % | -21 to -10 % |
 
-- 69 readings, 4.2 % rms. The +15 % is one reading, 20 m step 14 on 30 Dec against 5.4 W on 16 Dec. Not read on the other bands. The scale stays the user's trim on top.
+- 69 readings, 4.2 % rms. The +15 % is one reading, 20 m step 14 on 30 Dec against 5.4 W on 16 Dec. 160 m is left out: its counts can't be worked back without a reading there. The other bands weren't read. The scale stays the user's trim on top.
 - What reads what: SWR, the SWR trip, the sweep and the tuner: the stock's watts, unchanged. The watt limit: the larger of the stock's line and range 1's curve, unchanged to the digit (`limit_w`); by the new curve 25 W on 80 m would trip the 25 W default at a power the stock gives. The screen, CAT, the app and FM's power loop with power in watts (`loop_fit_w`): the new curve. The sweep's own watt guard (`meters_real_w`): the new curve too, so it acts sooner.
 - The curve goes by the power range setting. Whether the range or the radio makes the difference is not known: a radio moved to the other range may read wrong.
 
