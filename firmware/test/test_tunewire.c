@@ -279,8 +279,13 @@ static void test_finish(void)
     r = tune(14.34e6, 12.5, &cfg, 1, 0, 1);          /* a miss: the nearest match, tried, no search, no finish */
     CHECK(T.state == TUN_MATCHED && T.kept && T.reads == 2 && first > 4 && r.most <= 2.21, "a stored match near: kept %u in %u readings", T.kept, T.reads);
     /* a limit of 1.5 and 0.7 W, which can only show "under 1.54": the finish reads it with up to 2.5 W, a stored match's too */
-    cfg.accept_x100 = 150; cfg.search = TUN_SEARCH_FIT; less = 0.9;
     const double complex one = 50.0 - I * 2 * 3.14159265358979 * 14.2e6 * L->l_nh[2] * 1e-9;     /* the third coil alone makes it 50 ohm */
+    cfg.search = TUN_SEARCH_FIT;
+    const double complex far = 50.0 - I * 2 * 3.14159265358979 * 14.2e6 * L->l_nh[4] * 1e-9;     /* over 2 by itself */
+    (void)tune(14.2e6, far, &cfg, 1, 0, 0);
+    r = tune(14.34e6, far, &cfg, 1, 0, 1);
+    CHECK(T.state == TUN_MATCHED && T.kept && T.last_rho <= 0.0f && T.reads == 2 && r.most <= 1.0, "a stored match that shows nothing at 0.8 W is kept as it is: kept %u in %u readings, %.2f W", T.kept, T.reads, r.most);
+    cfg.accept_x100 = 150; less = 0.9;
     r = tune(14.2e6, one, &cfg, 1, 0, 0);
     CHECK(T.state == TUN_MATCHED && T.best_fin && r.most > 1.2 && r.most <= 2.5, "a limit of 1.5 at 0.7 W is finished: %d, %.2f W", T.result, r.most);
     r = tune(14.34e6, one, &cfg, 1, 0, 1);
