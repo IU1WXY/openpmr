@@ -1,7 +1,7 @@
 # own-tuner: the radio's own tuner finds a match on a real antenna (30 Dec 2026)
 
-Branch `own-tuner`, onto `stock-day`. No radio, no probe, no firmware build. **Not compiled and no test run yet**: compiling was held off while the radio was measured (`radio-quiet-done` missing at 04:24 UTC). See Next.
-Marks: **R** read in the stock's code, **F** read in ours or in a record, **S** a sum or an inference of mine, **?** not known.
+Branch `own-tuner`, onto `stock-day`. No radio, no probe, no firmware build. Tests below, on 1b9d58e62.
+Marks: **R** read in the stock's code, **F** read in ours or in a record, **S** a sum or an inference of mine, **T** run in a host test, **?** not known.
 
 ## Why it never matched
 1. **Too little power** (F). The search of 30 Dec keyed step 12 in CW: 0.20 to 0.245 W forward on the stock's scale, under the 0.25 W it needed. Ten sets were thrown away, then "too little power".
@@ -15,6 +15,7 @@ Marks: **R** read in the stock's code, **F** read in ours or in a record, **S** 
 | 4 | The stock search stops at SWR 2.0, or at the user's limit when that is lower. A bypass over that is searched too | 9f0008d9e |
 | 4 | Nothing within the user's limit: the best set stays when its SWR is 90 % of the bypass's or less, and 8.0 at most. It is stored only under the SWR trip's cap, as a recall asks | 9f0008d9e |
 | 5 | The end says why, with the SWR (below) | 9f0008d9e |
+| 4 | A bypass with nothing reflected showing is good up to the user's limit: at 1 W the meter can't show under about 2.4 | cac5fca34 |
 | docs | The four configurations in `hardware-reference.md`; the changelog | 320307a06 |
 
 **What #471 changes for the owner** (F, `tune-wire.md`): about 1 W during the search, 2.2 W at most, then up to 5 W for the best sets, where it was 3 to 5 W all along. A tune takes about 1 s keyed per match with the stock search, twice what it was. TUNE held for an outside tuner sends 1 W, then the watts chosen, 10 s at most. After three tries without a match it waits 30 s.
@@ -23,7 +24,7 @@ Marks: **R** read in the stock's code, **F** read in ours or in a record, **S** 
 - The stages judge raw counts, not the stock's scale (F). The search holds from 0.7 W by the counts, and takes a reading from 0.2 W. Tonight's lowest reading, 0.17 W on the stock's scale, was 508 counts and 1.67 W on the radio's own meter: well over both.
 - So the stock's 0.1 W needs no change here (S). The stock searches only when the bypass reads over 0.1 W forward, and calls an SWR 10 under 0.05 W (R, `0x0805d8f2`, `0x0805d0c4`).
 - It starts at step 5 on every band and goes up until it reads (F). On 80, 20 and 17 m no search had been recorded by 04:24 UTC, so whether it reads there is ?.
-- `test_played` in `test_tunewire.c` plays the ten sets' ratios, rounded, with made-up ones for the sets never reached: five endings. Not run.
+- `test_played` in `test_tunewire.c` plays the ten sets' ratios, rounded, with made-up ones for the sets never reached: five endings, all as wanted (T).
 
 ## Item 3: the relays against the stock's code
 | What | Stock (R) | Ours |
@@ -54,7 +55,13 @@ It touches transmit. No power, time limit, trip or protection is changed by this
 ## Made out of date
 `docs/manual/04-settings.md` and `05-transmitting.md`: what "Tuner accepts SWR" means, and the end words. `tune-wire-bench.md`: rows 1, 2, 5, 6 and 7 go on our own radio with this branch.
 
+## Tests
+On 1b9d58e62: `test_tuner` 0 failed, `test_tunewire` 0 of 4908, `test_tunestage` 0 of 3753609, `test_tuner_glue` 0 of 12863, `test_tuneoff` 0 of 4486. ARM syntax: 0 errors.
+- Made-up antennas (T, `test_tunewire`), stock search: at a limit of 3.0, 57 of 57 that matched with the old power still do, 67 of 120 at random; keyed 2.95 s per match, where it stops at 3.0 no more. At 1.5, 43 of 49 and 64 of 120.
+- **Expectations changed on purpose** (item 4, 5): the stock search's stop is 2.0, not 3.0, so it reads on (`test_tuner`); a set over the limit may stay when it is better than the bypass (`test_tuner`, `test_tunewire`); a 2:1 antenna is searched, 1.5:1 is left alone (`test_tunewire`); "Matched" now has its SWR (`test_tuner_glue`). The made-up tuner has no capacitors at 0x8.
+- Not run: panelsim's tune scenes, the full suite, a firmware build.
+
 ## Next
-1. Once compiling is allowed: `test_tuner`, `test_tunewire`, `test_tunestage`, `test_tuner_glue`, `test_tuneoff`, then `armsyn.sh ~/Work/pmr171-wt/own-tuner`. Expect tests that pin "no match: bypassed", the stock search's stop at 3.0, or the sides' order to need a look: each is a change on purpose or a fault, judged one by one.
+1. The merge check, with the panel's tune scenes.
 2. The queue's `fw` build, then the run above on 40 m, then 80, 20 and 17 m.
 3. An idea, not built: single relay flips from the best set when both sides end over 2.
