@@ -208,6 +208,15 @@ bool meters_rev_seen(const meters_board_t *b, uint8_t sensor_null, float rev_cou
 
 /* Thresholds: answers only. */
 bool meters_low_battery(uint32_t battery_10mv, uint8_t low_power_config); /* bit 7 on, bits 0-6 + 30 in 0.1 V */
+/* The low voltage cutoff, as the stock's (0x08056728): seconds left of the 60 before the radio goes off, 0 off now,
+ * -1 not counting. It counts only while may (in receive, nothing in hand) and the supply is known (not 0) and under the
+ * level; anything else starts the 60 s again. Ours, not the stock's: so does a key or a knob (touched_ms, its tick) while the
+ * supply is over METERS_LOWV_HOLD_10MV, so that a radio in use, or one with the level set over its supply, can be set right. */
+#define METERS_LOWV_MS 60000u
+#define METERS_LOWV_HOLD_10MV 550u    /* the restart without saving is at 5.5 V: a key doesn't hold the radio on down to it */
+typedef struct { uint32_t since; bool on; } meters_lowv_t;
+int meters_lowv_left(meters_lowv_t *s, uint32_t ms, uint32_t battery_10mv, uint8_t low_power_config, bool may,
+                     uint32_t touched_ms);
 /* The PA temperature limit: firmware/txprotect, from the PA TEMP LIMIT setting (pa-temp-limit). */
 /* threshold: the SWR protection setting (off at 1 or below); *count counts reads in
  * a row above it. True once count passes the row's swr_trip_count. */

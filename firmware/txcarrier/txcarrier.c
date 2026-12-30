@@ -832,10 +832,15 @@ uint8_t txc_exp7_code(const txc_in_t *in)
 }
 
 /* bit 11 takes the code's high bit, bit 12 its low bit (0x080473ac-0x080473c2) */
-static void exp7_code(const txc_in_t *in, txc_seq_t *s)
+uint16_t txc_exp7_bits(const txc_in_t *in)
 {
     const uint8_t c = txc_exp7_code(in);
-    op(s, TXC_OP_EXP, 7, 11, 2, (uint16_t)(((c >> 1) & 1u) | ((c & 1u) << 1)));
+    return (uint16_t)(((c >> 1) & 1u) | ((c & 1u) << 1));
+}
+
+static void exp7_code(const txc_in_t *in, txc_seq_t *s)
+{
+    op(s, TXC_OP_EXP, 7, 11, 2, txc_exp7_bits(in));
 }
 
 int txc_if_ok(uint32_t tx_if_hz)
@@ -934,7 +939,7 @@ static uint16_t if_pa36(const txc_in_t *in)
 }
 
 /* The stock's transmit-on, 0x0805f4ec, after its PA write: at a key-up and at every frequency set while keyed */
-static void transmit_on(const txc_in_t *in, txc_seq_t *s, txc_kind_t wait, uint16_t off)
+static void transmit_on(const txc_in_t *in, txc_seq_t *s)
 {
     const int fm_hi = txc_fm_hi(in);
     bk(s, 0x37, 0x1D0F);
@@ -951,7 +956,7 @@ static void transmit_on(const txc_in_t *in, txc_seq_t *s, txc_kind_t wait, uint1
         bk(s, 0x40, 0x0000);
         bk(s, 0x43, 0x0050);
     }
-    op(s, wait, 0, 0, 0, off);
+    op(s, TXC_OP_WAIT_US, 0, 0, 0, fm_hi ? TXC_WAIT_FM_HI_US : TXC_WAIT_US);
     bk(s, 0x30, fm_hi ? 0xC1FEu : 0xC0FAu);
 }
 
@@ -993,7 +998,7 @@ txc_refuse_t txc_key(const txc_in_t *in, txc_seq_t *s)
     bk(s, 0x38, lo);
     bk(s, 0x39, hi);
     bk(s, 0x36, fm_hi ? (uint16_t)in->pa36_fm_hi : if_pa36(in));
-    transmit_on(in, s, TXC_OP_WAIT, fm_hi ? TXC_WAIT_FM_HI_MS : TXC_WAIT_MS);
+    transmit_on(in, s);
     if (!fm_hi)
     {
         op(s, TXC_OP_EXP, 0, 2, 1, 1);
@@ -1082,6 +1087,6 @@ txc_refuse_t txc_retune(const txc_in_t *in, txc_seq_t *s)
     }
     bk(s, 0x38, lo);
     bk(s, 0x39, hi);
-    transmit_on(in, s, TXC_OP_WAIT_US, txc_fm_hi(in) ? TXC_MOVE_OFF_FM_US : TXC_MOVE_OFF_US);
+    transmit_on(in, s);
     return TXC_MAY;
 }

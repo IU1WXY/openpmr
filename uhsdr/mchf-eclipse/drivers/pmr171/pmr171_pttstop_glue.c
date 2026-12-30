@@ -38,6 +38,8 @@
 #include "pmr171_pttstop_glue.h"
 #include "pmr171_wsprtx_glue.h"
 
+volatile uint8_t pmr171_cat_asleep;
+
 #if defined(PMR171_RX_ONLY) || !defined(PMR171_CAT)   /* no automatic sender in these images */
 _Bool Pmr171PttStop_Press(void) { return 0; }
 _Bool Pmr171PttStop_PressSince(uint32_t up) { (void)up; return 0; }
@@ -140,18 +142,18 @@ static _Bool pressed_as(_Bool stops)
 
 _Bool Pmr171PttStop_Press(void)
 {
-    return pressed_as(sending() || tail != TAIL_NONE || (sent && HAL_GetTick() - sent_ms < PTTSTOP_AFTER_MS));
+    return pressed_as(pmr171_cat_asleep || sending() || tail != TAIL_NONE || (sent && HAL_GetTick() - sent_ms < PTTSTOP_AFTER_MS));
 }
 
 _Bool Pmr171PttStop_PressSince(uint32_t up)      /* the main loop, as the tick is */
 {
-    return pressed_as(sending() || tail != TAIL_NONE
+    return pressed_as(pmr171_cat_asleep || sending() || tail != TAIL_NONE
                      || (sent && ((int32_t)(up - off_ms) <= 0 || (int32_t)(up - sent_ms) < (int32_t)PTTSTOP_AFTER_MS)));
 }
 
 _Bool Pmr171PttStop_Taken(void) { return taken != 0; }
 _Bool Pmr171PttStop_Tail(void) { return tail != TAIL_NONE; }
-_Bool Pmr171PttStop_Drops(void) { return taken != 0 && !link_tx(); }
+_Bool Pmr171PttStop_Drops(void) { return (taken || pmr171_cat_asleep) && !link_tx(); }
 const char *Pmr171PttStop_Note(void) { return taken ? "stopped: let go, then press to talk" : 0; }
 
 void Pmr171PttStop_TuneKeyUp(_Bool on) { tune_keyup = on; }
@@ -218,6 +220,8 @@ void Pmr171PttStop_Tick(uint32_t ms)
     if (prog_off && !carrier_due())
         prog_off = 0;
     program_tick(ms);
+    if (pmr171_cat_asleep && (taken || Pmr171PttPin_Held(PTTPIN_LINE_DAH) || Pmr171PttPin_Held(PTTPIN_LINE_DIT)))
+        pmr171_cat_asleep = 0;
     const _Bool on = sending();
     if (on) {
         sent_ms = ms;

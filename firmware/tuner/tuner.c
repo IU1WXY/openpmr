@@ -592,6 +592,10 @@ static void stock_cand(tun_t *t, uint8_t lm, uint8_t cm)
     t->ci = (uint8_t)index_of(t->c_sort, 1u << t->lay->n_c, cm);
 }
 
+/* The stock searches with both configuration relays in (0xC, V3.7.2 0x0805d1dc) and nothing else: that side, the
+ * layout's last, first; then the rest down. side[] keeps its order: a stored match holds an index into it. */
+static uint8_t stock_first(const tun_t *t) { return (uint8_t)(t->lay->n_sides - 1u); }
+
 static void stock_side(tun_t *t, uint8_t sd)
 {
     t->side = sd; t->sk_pass = 0; t->sk_i = 0; t->sk_lm = 1; t->sk_cm = 0; t->sk_try = 0;
@@ -616,7 +620,7 @@ static _Bool stock_next(tun_t *t)
         stock_cand(t, t->sk_lm, t->sk_try);
         return 1;
     }
-    if (t->side + 1u < t->lay->n_sides) { stock_side(t, (uint8_t)(t->side + 1u)); return 1; }
+    if (t->side > 0u) { stock_side(t, (uint8_t)(t->side - 1u)); return 1; }
     return 0;
 }
 
@@ -783,7 +787,7 @@ tun_result_t tun_start(tun_t *t, uint32_t hz)
     t->started = 0; t->ridge = 0; t->run_rho = 2.0f;
     for (uint8_t i = 0; i < TUN_SIDES_MAX; i++) { t->cs_li[i] = t->cs_ci[i] = 0; t->cs_rho[i] = 2.0f; }
     t->sk_byp = 0; t->byp_read = 0; t->byp_swr = TUN_SWR_INF; t->byp_rho = 2.0f;
-    if (t->cfg.search == TUN_SEARCH_STOCK) { t->stage = ST_STOCK; stock_side(t, 0); t->sk_byp = 1; }
+    if (t->cfg.search == TUN_SEARCH_STOCK) { t->stage = ST_STOCK; stock_side(t, stock_first(t)); t->sk_byp = 1; }
     if (t->trying) {   /* #38: bypass is read first, then the tried match */
         t->sk_byp = 0; t->trying = TUN_TRY_BYP;
         set_relays(t, t->lay->bypass ^ t->lay->invert);
@@ -798,7 +802,7 @@ static void search_from_start(tun_t *t)
     t->trying = 0;
     t->stage = ST_COARSE; t->side = 0; t->grid = 0; t->li = 0; t->ci = 0;
     t->best_side = 0; t->best_li = 0; t->best_ci = 0; t->best_swr = TUN_SWR_INF; t->best_rho = 2.0f;
-    if (t->cfg.search == TUN_SEARCH_STOCK) { t->stage = ST_STOCK; stock_side(t, 0); t->sk_byp = !t->byp_read; }
+    if (t->cfg.search == TUN_SEARCH_STOCK) { t->stage = ST_STOCK; stock_side(t, stock_first(t)); t->sk_byp = !t->byp_read; }
     if (t->sk_byp) set_relays(t, t->lay->bypass ^ t->lay->invert); else set_cand(t);
 }
 

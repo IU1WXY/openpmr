@@ -220,6 +220,8 @@ uint8_t Pmr171EepromCal_CouplingFactor(uint32_t tx_hz);   /* stock-cpl: the mete
 int Pmr171EepromCal_CouplingHeld(uint32_t freq_hz);   /* tx-vu-2: 1 when the chip gave the frequency's coupling factor at start-up (none from 60 MHz) */
 int Pmr171EepromCal_BkCal(int32_t *c);  /* 0: the BK4819 calibration (id 546, 0.1 ppm) loaded, in range */
 int Pmr171EepromCal_FmPaLevel(uint8_t band); /* txc-fm-digi: the band's FM PA level 0-7 (ids 521-523, 532-544), -1 not held */
+int Pmr171EepromCal_IqTrim(void);       /* the unit's transmit I/Q trim (id 583), -127 to 128; 0 none, or not loaded */
+extern volatile uint8_t pmr171_iq_trim_on; /* 1: a trim is in use, never which */
 int Pmr171EepromCal_TxIf(uint32_t *hz); /* 0: the TX IF (ids 74, 73, Hz) loaded, 45-200 MHz (txif-import) */
 
 #endif

@@ -70,6 +70,14 @@ static uint8_t pmr171_bk_cal_ok;
 static uint32_t pmr171_tx_if_raw;
 static uint32_t pmr171_tx_if_hz;
 static uint8_t pmr171_tx_if_st = EEPROMCAL_BADARG;
+/* The unit's I/Q trim (stock id 583), loaded with the TX inputs; whether one is in use, for a look over the link or SWD */
+static int16_t pmr171_iq_trim;
+volatile uint8_t pmr171_iq_trim_on;
+
+int Pmr171EepromCal_IqTrim(void)
+{
+    return pmr171_iq_trim;
+}
 /* txc-fm-digi: the BK4819 PA level by band for FM from 28 MHz (stock ids 521-523, 532-544), read with the TX inputs */
 static uint8_t pmr171_fm_pa_lvl[EEPROMCAL_FM_PA_SLOTS] = {
     0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };
@@ -1449,6 +1457,10 @@ void __attribute__((noinline)) Pmr171EepromCal_LoadTx(void)
     pmr171_tx_if_raw = 0;
     pmr171_tx_if_st = (uint8_t)eepromcal_tx_if(pmr171_eepromcal_img, got, &pmr171_tx_if_raw, &pmr171_tx_if_hz); /* txif-import */
     (void)eepromcal_fm_pa_levels(pmr171_eepromcal_img, got, pmr171_fm_pa_lvl);   /* txc-fm-digi: all unset unless read */
+    int16_t iq = 0;
+    (void)eepromcal_iq_trim(pmr171_eepromcal_img, got, &iq);
+    pmr171_iq_trim = st == EEPROMCAL_OK && t.ok ? iq : 0;   /* an image that fails its check, or a model not traced: no trim */
+    pmr171_iq_trim_on = pmr171_iq_trim != 0;
     memset(pmr171_hfp_blk, 0, sizeof pmr171_hfp_blk);
     if (st == EEPROMCAL_OK && t.ok)
     {
@@ -1658,7 +1670,7 @@ int Pmr171EepromCal_VuFactor(uint32_t hz, uint8_t step, float *pf)
 #include "pmr171_devpeek_glue.h"
 /* PEEK never reads these: this unit's calibration, and what is worked out from it */
 DPK_NO(pmr171_eepromcal_img); DPK_NO(pmr171_txcal); DPK_NO(pmr171_hfp); DPK_NO(pmr171_hfp_blk);
-DPK_NO(pmr171_bk_cal); DPK_NO(pmr171_tx_if_raw); DPK_NO(pmr171_tx_if_hz); DPK_NO(pmr171_fm_pa_lvl);
+DPK_NO(pmr171_bk_cal); DPK_NO(pmr171_iq_trim); DPK_NO(pmr171_tx_if_raw); DPK_NO(pmr171_tx_if_hz); DPK_NO(pmr171_fm_pa_lvl);
 DPK_NO(pmr171_cpl_raw); DPK_NO(pmr171_txcal_check); DPK_NO(pmr171_txcal_check40); DPK_NO(pmr171_pwr_last);
 DPK_NO(pmr171_pwr_last_set); DPK_NO(win);
 #endif

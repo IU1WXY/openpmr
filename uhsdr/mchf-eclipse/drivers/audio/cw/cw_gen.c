@@ -128,7 +128,7 @@ static void   CwGen_ResetBufferSending();
 static void   CwGen_BreakOver(void);
 
 #ifdef PMR171_BOARD
-/* cw-key-memory: TX comes up some 0.16 s after the press that asks for it (TXC_WAIT_MS 150, the TX mute 10, the main loop's
+/* cw-key-memory: TX comes up a little after the press that asks for it (the TX mute 10 ms, the switching, the main loop's
  * look), and longer while a tuner relay settles; what was keyed meanwhile never went out. So from that press on the keyer runs with
  * the hand, in receive too, and each audio block's envelope is written down here; once TX is up the air reads it back, the
  * whole over late by the same number of blocks. TX goes off when the hand's break timer has run out and the last element has

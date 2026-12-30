@@ -890,6 +890,35 @@ static void t_swr_rest(void)
     dial_hz = was, ts.txrx_mode = mode;
 }
 
+/* stock-gaps: Low voltage cutoff counts in receive only, never while switching off or with an update's question up, and by
+ * the checks' supply, not the shown one CAT 0x63 can move */
+static void t_lowv(void)
+{
+    const uint32_t v = Pmr171Meters_State()->battery_10mv;
+    const uint8_t rx = ts.txrx_mode;
+    const uint32_t shown = pwmt.voltage;
+    ts.low_power_config = 0x80 | 70;
+    ts.txrx_mode = TRX_MODE_RX;
+    pwmt.voltage = 999u;
+    Pmr171Meters_State()->battery_10mv = 1200u;
+    CHECK(Pmr171Meters_LowVoltLeft(1000u, 0, 0u) == -1, "the shown supply low, the real one good: not counting");
+    Pmr171Meters_State()->battery_10mv = 999u;
+    CHECK(Pmr171Meters_LowVoltLeft(1000u, 0, 0u) == 60 && Pmr171Meters_LowVoltLeft(31000u, 0, 0u) == 30, "counting in receive");
+    CHECK(Pmr171Meters_LowVoltLeft(31000u, 1, 0u) == -1 && Pmr171Meters_LowVoltLeft(32000u, 0, 0u) == 60, "an update's question starts it again");
+    ts.txrx_mode = TRX_MODE_TX;
+    CHECK(Pmr171Meters_LowVoltLeft(90000u, 0, 0u) == -1 && Pmr171Meters_LowVoltLeft(99000u, 0, 0u) == -1, "never while transmitting");
+    ts.txrx_mode = TRX_MODE_RX;
+    CHECK(Pmr171Meters_LowVoltLeft(100000u, 0, 0u) == 60 && Pmr171Meters_LowVoltLeft(160000u, 0, 0u) == 0, "60 s after the unkey: off");
+    CHECK(Pmr171Meters_LowVoltLeft(160000u, 0, 159000u) == 59, "a key at 159 s: 60 s from there");
+    ts.powering_down = 1;
+    CHECK(Pmr171Meters_LowVoltLeft(160001u, 0, 0u) == -1, "asked once");
+    ts.powering_down = 0;
+    ts.low_power_config = 0;
+    ts.txrx_mode = rx;
+    pwmt.voltage = shown;
+    Pmr171Meters_State()->battery_10mv = v;
+}
+
 int main(void)
 {
     CHECK(TUN_OUT_MIN_W == METERS_SWR_FWD_MIN_W, "the outside tuner's carrier reads its SWR from the meter's own floor up");
@@ -898,6 +927,7 @@ int main(void)
     ts.power_level = 20;
     ts.tx_power_factor = 1.0f;
     good_adc1();
+    t_lowv();
     t_startup_row();
     t_key();
     t_restart();

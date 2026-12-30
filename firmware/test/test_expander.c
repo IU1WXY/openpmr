@@ -686,8 +686,39 @@ static void test_exp2_band(void)
     CHECK(rfp_exp2_rx(14074000u, NULL, &(uint16_t){0}, &(uint16_t){0}) == RFP_BAD_VARIANT);
 }
 
+/* stock-gaps: the radio's start with the front end off, and on once */
+static void test_front(void)
+{
+    expander_t ex;
+    sim_reset(1);
+    CHECK(expander_start_front_off(&ex, &bus) == 0 && ex.started == 0xFF && ex.front_off && glitches == 0);
+    CHECK(r16(&devs[0], 2) == 0x0000 && r16(&devs[2], 2) == 0x2040);   /* the stock's 0, and 0 0 1 on bits 11-13 */
+    for (unsigned n = 0; n < EXPANDER_COUNT; n++)
+        CHECK(r16(&devs[n], 2) == (expander_startup[n].output ^ expander_front[n]) && !(expander_front[n] & expander_startup[n].tx_side));
+    CHECK(expander_set_bit(&ex, 0, 5, 1) == EXP_OK && r16(&devs[0], 2) == 0x0020);   /* the panel's reset leaves it off */
+    devs[2].nack = 1;                                        /* a write lost: the rest is on, the next tune tries again */
+    expander_front_on(&ex);
+    CHECK(ex.front_off && r16(&devs[0], 2) == 0x4020 && r16(&devs[2], 2) == 0x2040);
+    ex.fm_audio = 1;                                         /* broadcast FM holds bit 14: nothing moved */
+    expander_front_on(&ex);
+    CHECK(ex.front_off && r16(&devs[2], 2) == 0x2040);
+    ex.fm_audio = 0;
+    expander_front_on(&ex);
+    CHECK(!ex.front_off && r16(&devs[0], 2) == 0x4020 && r16(&devs[2], 2) == 0x1840);
+    const long h = hooks;
+    expander_front_on(&ex);
+    CHECK(hooks == h);                                       /* once a start */
+    CHECK(expander_start(&ex, &bus) == 0 && !ex.front_off && r16(&devs[0], 2) == 0x4000);   /* the rescue screen: as before */
+    sim_reset(1);
+    devs[2].nack = -1;                                       /* a row that never started is not waited for */
+    CHECK(expander_start_front_off(&ex, &bus) == 1u << 2);
+    expander_front_on(&ex);
+    CHECK(!ex.front_off && r16(&devs[0], 2) == 0x4000);
+}
+
 int main(void)
 {
+    test_front();
     test_models_catch();
     test_refusal();
     test_eeprom_read();

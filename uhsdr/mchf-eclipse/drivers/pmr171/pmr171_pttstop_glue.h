@@ -22,6 +22,8 @@ void  Pmr171PttStop_OtherKey(void);  /* the press to come is another key's than 
 _Bool Pmr171PttStop_Taken(void);     /* such a press, until the PTT is let go, every send has ended and TX is off */
 _Bool Pmr171PttStop_Tail(void);      /* a send has ended and the TX it leaves up is not off yet: a CW break, a closing tone */
 const char *Pmr171PttStop_Note(void);   /* for the screen as long as that lasts, else NULL */
+extern volatile uint8_t pmr171_cat_asleep;   /* CAT 0x0C's sleep: the screen dark, the speaker off, only a link's or CAT's TX keys;
+                                        a PTT press or a paddle wakes and keys nothing, any other key wakes (UiDriver_LcdBlankingStartTimer) */
 _Bool Pmr171PttStop_Drops(void);     /* the PTT handler: a TX request now is the stopped send's (or VOX's): dropped */
 void  Pmr171PttStop_TuneKeyUp(_Bool on);   /* RadioManagement_Tune, round its key-up: a press then stops the carrier */
 void  Pmr171PttStop_Program(void);   /* a program's PTT, CAT's or a link's, before its TX request: it stops a carrier */

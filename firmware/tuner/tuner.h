@@ -16,9 +16,10 @@
  * stock measures before it searches, and kept unless a set reads lower.
  * It stops at the first reading
  * at or under the accept limit plus the stock's 5 % margin, at most
- * 1 + n_sides x (n_l + n_c) readings.  Which sides the stock tries and in which
- * order it reads its capacitor table are not known: every side here, in the
- * layout's order, capacitors by the layout's values.
+ * 1 + n_sides x (n_l + n_c) readings.  The stock searches one side only, the
+ * layout's last (docs/reports/stock-cmp-c.md): that one first here, then the
+ * others.  In which order it reads its capacitor table is not known: by the
+ * layout's values here.
  *
  * Ours (TUN_SEARCH_LONG): coarse then fine.  Coarse: a grid of TUN_COARSE_N inductance levels by
  * TUN_COARSE_N capacitance levels (none, then geometric) on each side.  Fine: a

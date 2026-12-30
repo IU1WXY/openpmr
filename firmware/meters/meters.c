@@ -376,6 +376,23 @@ bool meters_low_battery(uint32_t battery_10mv, uint8_t low_power_config)
     return battery_10mv < ((low_power_config & 0x7fu) + 30u) * 10u;
 }
 
+int meters_lowv_left(meters_lowv_t *s, uint32_t ms, uint32_t battery_10mv, uint8_t low_power_config, bool may,
+                     uint32_t touched_ms)
+{
+    if (!may || battery_10mv == 0 || !meters_low_battery(battery_10mv, low_power_config)) {
+        s->on = false;
+        return -1;
+    }
+    if (!s->on) {
+        s->on = true;
+        s->since = ms;
+    }
+    if (battery_10mv > METERS_LOWV_HOLD_10MV && ms - touched_ms < ms - s->since)
+        s->since = touched_ms;
+    const uint32_t t = ms - s->since;
+    return t >= METERS_LOWV_MS ? 0 : (int)((METERS_LOWV_MS - t + 999u) / 1000u);
+}
+
 bool meters_swr_trip(const meters_board_t *b, float swr, uint8_t threshold, uint8_t *count)
 {
     if (threshold <= 1 || !(swr > threshold)) {

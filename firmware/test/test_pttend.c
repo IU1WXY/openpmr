@@ -453,7 +453,14 @@ static void refused_held(void)
     CHECK(tx_offs == 0 && !ts.tx_stop_req, "left behind"); key(CAT, true); ms(300); CHECK(ts.txrx_mode == TRX_MODE_TX && unkeys == 1, "the next over ended");
 }
 
-static void power(void)             /* CAT's power off after its PTT off: once, in receive */
+/* the main loop's power-off (Low voltage cutoff asks for it; CAT 0x0C did until stock-gaps, by these two lines) */
+static void ask_off(void)
+{
+    if (ts.txrx_mode == TRX_MODE_RX || RadioManagement_LettingGo())
+        UiDriver_PowerOffRequest();
+}
+
+static void power(void)             /* a power-off asked for after a PTT off: once, in receive */
 {
     static const int at[] = { 0, 1, 12, 60 };
     for (unsigned i = 0; i < sizeof at / sizeof at[0]; i++) {
@@ -462,14 +469,14 @@ static void power(void)             /* CAT's power off after its PTT off: once, 
         ms(at[i]);
         CHECK(at[i] || ts.txrx_mode == TRX_MODE_TX, "TX already off");
         const uint32_t asked = now_ms;
-        glue_power_off();
+        ask_off();
         ms(200);
         CHECK(offs_n == 1 && unkeys == 1 && offs_ms - asked <= LIMIT, "%d power-offs, %u ms after it was asked", offs_n, offs_ms - asked);
     }
-    NAME("CAT's power off in receive"); rest(); glue_power_off(); ms(2); CHECK(offs_n == 1, "%d power-offs", offs_n);
-    NAME("CAT's power off while keyed"); rest(); key(CAT, true); ms(700); glue_power_off(); ms(50); key(CAT, false); ms(700);
+    NAME("CAT's power off in receive"); rest(); ask_off(); ms(2); CHECK(offs_n == 1, "%d power-offs", offs_n);
+    NAME("CAT's power off while keyed"); rest(); key(CAT, true); ms(700); ask_off(); ms(50); key(CAT, false); ms(700);
     CHECK(offs_n == 0 && ts.txrx_mode == TRX_MODE_RX, "%d power-offs", offs_n);
-    NAME("CAT's power off, then a key-up"); rest(); key(CAT, true); glue_power_off(); RadioManagement_HandlePttOnOff(); ms(700); key(CAT, false); ms(700);
+    NAME("CAT's power off, then a key-up"); rest(); key(CAT, true); ask_off(); RadioManagement_HandlePttOnOff(); ms(700); key(CAT, false); ms(700);
     CHECK(offs_n == 0, "asked in receive, done after a later over");
 }
 

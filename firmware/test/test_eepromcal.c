@@ -1217,6 +1217,21 @@ int main(void)
         CHECK(eepromcal_tx_if(img, sizeof img - 1u, &raw, &hz) == EEPROMCAL_SHORT);
         CHECK(eepromcal_tx_if(img, sizeof img, &raw, NULL) == EEPROMCAL_BADARG);
     }
+    {   /* stock-gaps: the transmit I/Q trim, id 583, 16 bits signed; made-up values */
+        static const struct { uint16_t raw; int16_t t; int ok; } c[] = { { 0, 0, 1 }, { 40, 40, 1 }, { 128, 128, 1 }, { 0xFF81, -127, 1 },
+            { 0xFF80, 0, 1 }, { 129, 0, 0 }, { 0xFF7F, 0, 0 }, { 0xFFFF, 0, 0 }, { 0x8000, 0, 0 } };
+        int16_t t;
+        memset(img, 0, sizeof img);
+        for (unsigned i = 0; i < sizeof c / sizeof c[0]; i++)
+        {
+            put(583, c[i].raw);
+            t = 77;
+            CHECK((eepromcal_iq_trim(img, sizeof img, &t) == EEPROMCAL_OK) == c[i].ok && t == c[i].t);
+        }
+        put(583, 40);
+        t = 77;
+        CHECK(eepromcal_iq_trim(img, sizeof img - 1u, &t) == EEPROMCAL_SHORT && t == 0 && eepromcal_iq_trim(img, sizeof img, NULL) == EEPROMCAL_BADARG);
+    }
     {   /* txc-fm-digi: the FM PA levels, ids 521-523 then 532-544; made-up values */
         uint8_t lvl[EEPROMCAL_FM_PA_SLOTS];
         memset(img, 0xFF, sizeof img);

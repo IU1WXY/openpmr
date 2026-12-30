@@ -35,6 +35,8 @@ int Pmr171Si5351_Write(uint8_t reg, const uint8_t *val, size_t len)
 }
 
 int Pmr171Si5351_Ready(void) { return ready_rc; }
+static int wait_at;
+void Pmr171Pll_DelayUs(uint32_t us) { wait_at = us == 100u ? nlog : -1; }
 
 static void check(int ok, const char *what, double v)
 {
@@ -89,6 +91,8 @@ int main(void)
     check(no == 0 && nn == 0, "absent: no write", nn);
     check(oo == NULL && on == NULL, "absent: osc NULL", 0);
     check(Si5351a_IsPresent() == false && Pmr171Osc_IsPresent() == false, "absent: not present", 0);
+    Pmr171Osc_RxAgain();
+    check(nlog == 0, "absent: no write before a tune", nlog);
 
     /* answering: the receive-state writes in the same order, after the two, and nothing of the TX clock but off */
     ready_rc = 0;
@@ -146,6 +150,25 @@ int main(void)
     no = start(0, wo, &oo);
     nn = start(1, wn, &on);
     check(start_writes(wo, no, wn, nn), "second start-up: the start-up writes", nn);
+
+    /* stock-gaps: before a receive tune, the stock's four: register 3, 100 us, PLL B, CLK1's divider and its control
+     * byte, each as the start wrote it, no PLL reset; 26 bytes with the address and register ones, 9 bits of 10 us each */
+    static const struct { uint8_t reg; size_t len; } again[4] = { { 3, 1 }, { 34, 8 }, { 50, 8 }, { 17, 1 } };
+    size_t bytes = 0;
+    nlog = 0;
+    wait_at = 0;
+    Pmr171Osc_RxAgain();
+    check(nlog == 4 && wait_at == 1, "before a tune: four writes, the wait after the first", nlog);
+    for (int i = 0; i < 4; i++) {
+        int found = 0;
+        bytes += wlog[i].len + 2u;
+        check(wlog[i].reg == again[i].reg && wlog[i].len == again[i].len, "before a tune: the stock's order", i);
+        for (int j = 0; j < nn; j++)
+            if (wn[j].reg <= wlog[i].reg && wn[j].reg + wn[j].len >= wlog[i].reg + wlog[i].len
+                && memcmp(wn[j].val + (wlog[i].reg - wn[j].reg), wlog[i].val, wlog[i].len) == 0) found = 1;
+        check(found, "before a tune: the start's own values", wlog[i].reg);
+    }
+    check(wlog[0].val[0] == 0xFC && bytes == 26u, "before a tune: register 3 and the byte count", (double)bytes);
 
     printf("osc-own: %s (%d failures)\n", fails ? "FAIL" : "ok", fails);
     return fails != 0;

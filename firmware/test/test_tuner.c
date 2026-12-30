@@ -76,13 +76,13 @@ static double brute(const sim_t *s)
 /* The stock's order as traced: on each side, each inductor alone (no
  * capacitor), keep the best; then each capacitor added in turn, kept when
  * better; stop at the first reading at or under the limit.  Returns the best
- * SWR, *reads the readings used.  Which sides the stock tries: not traced;
- * both here, in the layout's order. */
+ * SWR, *reads the readings used.  The stock's own side, the layout's last,
+ * first, then the other. */
 static double stock_run(const sim_t *s, double limit, int *reads)
 {
     double best = 1e9;
     *reads = 0;
-    for (uint8_t side = 0; side < L->n_sides; side++) {
+    for (uint8_t side = L->n_sides; side-- > 0;) {
         double sb = 1e9; uint8_t lm = 0, cm = 0;
         for (uint8_t i = 0; i < L->n_l; i++) {
             double v = swr_of(zin(s->hz, s->z, side, L->l_nh[i], 0)); (*reads)++;
@@ -113,7 +113,7 @@ static int stock_model(const sim_t *s, unsigned lim_x100, int *reads, uint8_t *s
         sim_read(s, L->bypass ^ L->invert, &f, &rv); (*reads)++;
         if (tun_swr_x100(f, rv) <= lim_x100) return 2;
     }
-    for (uint8_t side = 0; side < L->n_sides; side++) {
+    for (uint8_t side = L->n_sides; side-- > 0;) {
         float sb = 3.0f; uint8_t lm = 1, cm = 0;
         for (unsigned i = 0; i < (unsigned)(L->n_l + L->n_c); i++) {
             uint8_t tl = i < L->n_l ? (uint8_t)(1u << i) : lm;
@@ -1155,6 +1155,15 @@ int main(void)
         cap_order[k] = (uint8_t)b; used |= (uint8_t)(1u << b);
     }
     const int s_total = L->n_sides * (L->n_l + L->n_c), s_per = L->n_l + L->n_c;
+    {   /* stock-gaps: the first set after bypass has the stock's relays 2 and 3 in; the sides keep the index a stored match holds */
+        static const uint16_t sq1[] = { 900, 120 };
+        sim_t s1 = { 14.2e6, 50.0, 1.0f };
+        seq = sq1; seq_n = 2u;
+        setup(&T, &pc, &cstock); tun_start(&T, 14200000u); run(&T, &s1, 0, 0, TXPR_OK, &pc);
+        seq = NULL;
+        CHECK(T.reads == 2 && T.result == TUN_RES_MATCHED && (T.relays & 0xFu) == 0xCu && (*bm(tun_band(14200000u))).side == 1u
+              && L->side[0] == 0x8u && L->side[1] == 0xCu, "the stock's side first: %05x after %u", (unsigned)T.relays, T.reads);
+    }
     {
         int early = 0, on = 0;
         for (size_t f = 0; f < sizeof freqs / sizeof freqs[0]; f++)
@@ -1199,7 +1208,7 @@ int main(void)
                 seq = sq; seq_n = (unsigned)s_total + 1u;
                 setup(&T, &pc, &cstock); tun_start(&T, 14200000u); run(&T, &s0, 0, 0, TXPR_OK, &pc);
                 seq = NULL;
-                int j = k % s_per; uint8_t wl, wc = 0, wsd = (uint8_t)(k / s_per), b = tun_band(14200000u);
+                int j = k % s_per; uint8_t wl, wc = 0, wsd = (uint8_t)(L->n_sides - 1 - k / s_per), b = tun_band(14200000u);
                 if (j < L->n_l) wl = (uint8_t)(1u << j);
                 else {
                     int m = j - L->n_l;
