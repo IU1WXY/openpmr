@@ -162,7 +162,7 @@
     ['tot-timer', [437]], ['tune power level', [313]], ['mic/line select', [5]], ['mic input gain', [78]],
     ['line input gain', [79]], ['tx compressor', [655]], ['tx eq bass', [364]], ['tx eq treble', [365]],
     ['tx eq 500hz', [652]], ['tx eq 1khz', [653]], ['tx eq 2khz', [654]], ['vox_en', [506]], ['vox_threshold', [507]],
-    ['agc wdsp mode', [375]], ['agc wdsp threshold', [376]], ['rx nb setting', [76]], ['dsp nb time', [565]], ['dsp nr strength', [161]], ['dsp nr type', [563]], ['dsp lms gain', [564]], ['dsp notch width', [648]],
+    ['agc wdsp mode', [375]], ['agc wdsp threshold', [376]], ['rx nb setting', [76]], ['dsp nb time', [565]], ['dsp nr strength', [161]], ['dsp nr type', [563]], ['dsp lms gain', [564]], ['dsp notch width', [648]], ['dsp nb', [0x1000 + 65]], ['dsp notch freq', [356]],
     ['rx edge low', [656]], ['rx edge high', [657]], ['cw edge low', [658]], ['cw edge high', [659]], ['band-pull', [505]],
     ['cw keyer speed', [13]], ['cw keyer mode', [14]], ['cw keyer weight', [388]], ['cw side/offset freq', [80]],
     ['cw sidetone gain', [15]], ['cw paddle reverse', [88]], ['cw tx->rx delay', [89]],
@@ -411,7 +411,7 @@
       const i = this.match(s);
       if (i && (i.item === s.item || low(this.path(i)) === low(s.label))) return s;
       const a = V1.get(String(s.label).split(' / ').pop().toLowerCase());
-      return a ? { ...s, item: 0x4000 + a[0], value: a[1] ? a[1](s.value) : s.value } : s;
+      return a ? { ...s, item: a[0] < 0x1000 ? 0x4000 + a[0] : a[0], value: a[1] ? a[1](s.value) : s.value } : s;
     }
     plan(list) {
       const preamp = list.some(s0 => { const s = this.alias(s0), i = this.match(s); return !!i && i.item === PREAMP && !!i.value && Number(s.value) !== i.value.value; });   // the file changes it

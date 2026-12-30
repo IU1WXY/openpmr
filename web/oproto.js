@@ -1090,13 +1090,38 @@
     if (!s.menuRead) s.menuRead = menuRead(s).catch(() => []);
     return s.menuRead;
   }
-  async function menuItem(s, label) {
-    const want = String(label).trim().toUpperCase();
-    const i = (await menuItems(s)).find(m => m.kind !== 0 && String(m.label || '').trim().toUpperCase() === want);
-    return i ? i.item : null;
+  // app-noise: the settings rows the app's pages read and set, each [id, label, was]: the id (0x4000 + the row's store id, or
+  // 0x1000 + n for one with none) and label of firmware/settings/settings.c, and what UHSDR's menu called it on a radio
+  // from before the table. A page finds its row by the id; the words are the last way. web/test/rows.test.js holds each
+  // against the radio's own table, so a renamed or renumbered row can't pass.
+  const ROWS = {
+    dsp_mode: [0x1000 + 66, 'DSP mode'], nb: [0x1000 + 65, 'NB', 'DSP NB'], nb_level: [0x4000 + 76, 'NB level', 'RX NB Setting'],
+    nb_time: [0x4000 + 565, 'NB time', 'DSP NB Time'], nr_strength: [0x4000 + 161, 'NR strength', 'DSP NR Strength'],
+    nr_type: [0x4000 + 563, 'NR type', 'DSP NR Type'], lms_gain: [0x4000 + 564, 'LMS gain', 'DSP LMS Gain'],
+    notch_hz: [0x4000 + 356, 'Notch frequency', 'DSP Notch Freq'], notch_width: [0x4000 + 648, 'Notch width', 'DSP Notch Width'],
+    olivia_pair: [0x4000 + 667, 'Olivia pair'], olivia_centre: [0x4000 + 668, 'Olivia centre'], tx_timer: [0x4000 + 437, 'TX timer', 'TOT-TIMER'],
+    tuner_on: [0x4000 + 566, 'Antenna tuner', 'TUNER'], tuner_accept: [0x4000 + 568, 'Tuner accepts SWR', 'VSWR-TUNER'],
+    wefax_lpm: [0x4000 + 660, 'WeFax lines/min', 'WEFAX LPM'], wefax_ioc: [0x4000 + 661, 'WeFax IOC'],
+    ft8_station: [0x4000 + 525, 'FT8 station'], mode: [MODE_ROW, 'Mode'],
+  };
+  // UHSDR's menu entry DECODER, on a radio from before the Mode row picked the decoder; the table has no such row
+  const OLD_DECODER = 'DECODER';
+  const byWords = (items, label) => items.find(m => m.kind !== 0 && String(m.label || '').trim().toLowerCase() === label.toLowerCase()) || null;
+  function rowOf(items, key) {
+    const [id, label, was] = ROWS[key];
+    return items.find(m => m.kind !== 0 && m.item === id) || byWords(items, label) || (was ? byWords(items, was) : null);
   }
+  // { name: menu item } for a page's names, { name: key of ROWS }; one this radio lacks is left out
+  function rowsOf(items, names) {
+    const out = {};
+    for (const k in names) { const i = rowOf(items, names[k]); if (i) out[k] = i; }
+    return out;
+  }
+  const rowLabels = names => Object.fromEntries(Object.entries(names).map(([k, key]) => [k, ROWS[key][1]]));
+  async function rowItem(s, key) { const i = rowOf(await menuItems(s), key); return i ? i.item : null; }
+  async function oldDecoder(s) { const i = byWords(await menuItems(s), OLD_DECODER); return i ? i.item : null; }
 
-  const api = { SweepOp: Sweep, menuRead, menuItems, menuItem, SYNC0, SYNC1, HEADER, PAYLOAD_MAX, CLIENT_MIN, NAME_MAX, IDLE_MS, PTT_REPEAT_MS, PTT_TIMEOUT_MS,
+  const api = { SweepOp: Sweep, menuRead, menuItems, ROWS, OLD_DECODER, rowOf, rowsOf, rowLabels, rowItem, oldDecoder, SYNC0, SYNC1, HEADER, PAYLOAD_MAX, CLIENT_MIN, NAME_MAX, IDLE_MS, PTT_REPEAT_MS, PTT_TIMEOUT_MS,
     helloText, SRC_POINTS, POINTS_MIN, RATE_MAX, MODE_MAX, VERSION, PONG_COUNTS, T, NAMES, Err, Stream, Link, Access, Cap, Cap2, By, MODES, MODE_ROW, RADIO_MODES,
     ACCESS_REASONS, PTT_REASONS, txCheckText, FT8_TEXT_MAX, FT8_DAY_MS, FT8_LAST, FT8_MODES, FT8_OLIVIA, FT8_CLOCKS, FT8_KINDS, FT8_STATION_MAX, Ft8Send, FT8_RUNS, FT8_STEPS, FT8_STOPS,
     JS8_SUBS, JS8_MODES, JS8_TABLES, JS8_FRAME_MAX, JS8_CALL_MAX, JS8_GRID_MAX, JS8_TEXT_MAX, JS8_OFFSET_MAX, JS8_NO_CMD, Js8Flag, JS8_ROW_LOST, Js8Table,
