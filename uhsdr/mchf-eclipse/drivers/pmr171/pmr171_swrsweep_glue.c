@@ -161,9 +161,9 @@ const char *Pmr171SwrSweep_Start(uint32_t lo, uint32_t hi, _Bool live)
     static char said[48];   /* 37 characters fit the line */
     const unsigned w = Pmr171Tuner_SweepWatts(c.lo_hz, top);
     if (w)
-        snprintf(said, sizeof said, live ? "Up to %u W, SWR trip 10: MENU stops" : "Up to %u W: MENU stops", w);
+        snprintf(said, sizeof said, live ? "Up to %u W, SWR trip 10: MENU stops" : "About %u W: MENU stops", w);
     else
-        snprintf(said, sizeof said, live ? "To step %u, SWR trip 10: MENU stops" : "To step %u: MENU stops", (unsigned)top);
+        snprintf(said, sizeof said, live ? "To step %u, SWR trip 10: MENU stops" : "About step %u: MENU stops", (unsigned)top);
     return said;
 }
 

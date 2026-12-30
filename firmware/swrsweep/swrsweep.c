@@ -374,10 +374,14 @@ void sws_tick(sws_t *s, const sws_in_t *in, sws_out_t *o)
         /* sweep-power: too little forward power for an SWR: this point again a step up, settled and averaged afresh. A
          * reading that failed (NaN) isn't a low one. sweep-fix: at the first point only, then the power stays */
         const float fwd = s->fwd_sum / s->n_read, rev = s->rev_sum / s->n_read;
-        /* sweep-low: too much forward or reflected, at any point: this point again a step down, which stays */
+        /* sweep-low: too much forward or reflected, at any point: this point again a step down, which stays; far too much
+         * (a load that came good after the climb): half the steps past the table's at once, not one in 90 ms */
         if (s->rise != 0u && s->most_w > s->cfg.over_w)
         {
-            s->rise--;
+            if (s->most_w > SWS_FAR_X * s->cfg.over_w && s->rise > s->cfg.rise_max)
+                s->rise = (uint8_t)((s->rise + s->cfg.rise_max) / 2u);
+            else
+                s->rise--;
             s->fell = 1;
             again(s, o);
             return;

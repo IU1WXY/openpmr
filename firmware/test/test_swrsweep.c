@@ -1000,7 +1000,7 @@ static low_out_t low_run(low_t q)
         if (!sws_running(&r.s)) break;
         if (o.rise > rise) r.ups++, r.up_after_down += r.downs != 0u;
         if (o.rise < rise) r.downs++;
-        CHECK(o.rise <= rise + 1u && o.rise + 1u >= rise, "a step at a time");
+        CHECK(o.rise <= rise + 1u && (o.rise + 1u >= rise || o.rise >= c.rise_max), "a step at a time up; down past the table's by more at most");
         rise = o.rise;
         if (rise + 1u > r.top) r.top = rise + 1u;
     }
@@ -1040,6 +1040,10 @@ static void test_low(void)
     /* more power further on in the band: down there too, in the table's steps as well, the points before it kept */
     r = low_run((low_t){ .at12 = 4.5f, .up = 1.4f, .swr = 1.5f, .hump = 12u, .hump_x = 1.5f, .table = 11, .most = 11 });
     CHECK(r.downs == 1u && r.up_after_down == 0u && r.unread == 0u && r.s.stop == SWS_STOP_DONE, "a hump: %u down, %u unread", r.downs, r.unread);
+    /* a first point that takes a tenth, the rest in tune: from step 25 down in a few goes, not one by one */
+    r = low_run((low_t){ .at12 = 0.4f, .up = 1.15f, .swr = 1.5f, .hump = 1u, .hump_x = 9.0f, .table = 10, .most = 24 });
+    CHECK(r.top == 25u && r.downs >= 2u && r.downs <= 6u && r.up_after_down == 0u && r.unread <= 1u && r.s.stop == SWS_STOP_DONE,
+          "far too much: %u goes down, step %u, %.1f W, %u unread", r.downs, r.s.rise + 1u, (double)r.most, r.unread);
     /* under a Watt protection of 3 W: past the table only while a step more can't pass it */
     r = low_run((low_t){ .at12 = 0.7f, .up = 1.9f, .swr = 1.2f, .table = 10, .most = 24, .more = 1.5f, .over = 3.0f });
     CHECK(r.over == 0u && r.downs == 0u && r.most > 1.5f, "3 W: %.1f W at most", (double)r.most);

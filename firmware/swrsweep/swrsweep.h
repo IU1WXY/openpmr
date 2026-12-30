@@ -60,6 +60,7 @@
  * about 7 W, and over SWS_OVER_W the power goes a step down again.  3.5 W is the stock's 0.25 W, where the climb ends anyway */
 #define SWS_MORE_W      3.5f
 #define SWS_OVER_W      6.0f
+#define SWS_FAR_X       1.5f   /* this many times over_w: more than one step's worth too much */
 #define SWS_FLAT_SWR    180u   /* sws_flat: the lowest point at least this; a good load never reads it */
 #define SWS_FLAT_PCT    6u     /*           the five parts' means this near each other */
 #define SWS_FLAT_WIDTH  50u    /*           the range at least 1/50 of its frequency */
