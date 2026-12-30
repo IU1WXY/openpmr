@@ -1,6 +1,6 @@
 # key-click: the stock's key click, in ours too
 
-Base bb0c37ced, code 2c983a871. Read from the stock V3.7.2 image without running it (`tools/stock-ana.sh`); nothing was heard on a radio.
+Base bb0c37ced, code e7b99afb6. Read from the stock V3.7.2 image without running it (`tools/stock-ana.sh`); nothing was heard on a radio.
 
 ## The stock
 - **Which presses.** One place handles every key taken (`0x08057038`), and it plays the beep (`0x08034c74`) before the key acts, whatever the key does there, nothing included. A short press counts as the key is let go, a hold once at its long time while still held. That covers the panel's keys, the knob's press, POWER, the hand mic's keys (they join the same key map) and a USB keyboard's or mouse's. The knob's turns and the PTT don't pass it: no click. It has no double press and no repeats there. A dialog that reads the keys in a loop of its own (`0x08056378`) is silent.
@@ -20,7 +20,7 @@ Base bb0c37ced, code 2c983a871. Read from the stock V3.7.2 image without running
 - The Koch and CW practice tones play at the key beep's strength, so a new value now reaches them at once too.
 
 ## Tests
-`test_keyclick` (new) and `test_kbdask` (the real key scan); counts, broken copies and flash cost are in the pull request.
+On e7b99afb6: `test_keyclick` (new) 99 checks, `test_kbdask` (the real key scan) 121, none failed. The flash cost is not known until the build; it and later runs go in the pull request.
 
 ## What a radio must show
 1. Key beep 10: one click for each key, tapped and held, from the speaker; none at 0 or while sending. 2. No pop at 20. 3. With FM's squelch closed it is still heard. 4. None in the app's sound or a USB recording.
