@@ -135,6 +135,8 @@ unsigned mv_txpower_milli(unsigned mw, unsigned full_w);
  * "none worked out") or under 1. out holds 16. */
 #define MV_TX_CHARS 15
 const char *mv_tx_text(float watts, float swr, char *out);
+/* vu-try: the same on 2 m and 70 cm, where both are a guide: "~4.8 W SWR ~1.3", whole watts from 10; as long */
+const char *mv_tx_text_guide(float watts, float swr, char *out);
 
 /* Key labels: pairs of key and what it does, as the mockup's BAR. */
 typedef struct { const char *key, *what; } mv_key_t;

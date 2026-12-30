@@ -131,7 +131,7 @@ enum ua_act {
     , UA_A_MUSIC     /* MUSIC: arg mu_pack(mu_key(...)); the glue applies it (musicapp.h) */
     , UA_A_KEYER     /* KEYER: arg ka_pack(ka_key(...)), every key: the glue applies it with ka_step (keyerapp.h) */
     , UA_A_ACT       /* settings-g11: SET's other action rows, arg the table row: the glue does it (a replacing one asks once more) */
-    , UA_A_RESETSTORE  /* store-v2-fix-4: SET's Reset store row (only while the store is closed): the glue asks for the confirm */
+    , UA_A_VULAST, UA_A_RESETSTORE  /* store-v2-fix-4: SET's Reset store row (only while the store is closed): the glue asks for the confirm */
 };
 /* A-CALL: the fields the knob changes: the mode, COUNT, DELAY, then each slot's enable */
 enum { UA_ACL_R_MODE = 0, UA_ACL_R_COUNT, UA_ACL_R_DELAY, UA_ACL_R_ON1, UA_ACL_ROWS = UA_ACL_R_ON1 + 8 };
@@ -198,8 +198,9 @@ typedef struct {
     uint32_t uid[3];        /* the MCU's 96-bit unique id, word 0 first */
     uint8_t cal;            /* ua_cal */
     uint16_t first_tx;      /* ua_first_tx_stamp's, 0: none recorded */
+    uint8_t vu_last;        /* vu-try: 1: a key-up on 2 m or 70 cm since the start, its page behind the last row */
 } ua_about_t;
-#define UA_ABOUT_ROWS   11u
+#define UA_ABOUT_ROWS   12u
 #define UA_ABOUT_SHOWN  8u   /* the rows the body holds below its title */
 #define UA_ABOUT_VALUE  40u
 /* A picked value too long for its place scrolls sideways: a pause at its start, then one character each
@@ -214,6 +215,19 @@ typedef struct { const char *label; char value[UA_ABOUT_VALUE]; } ua_about_row_t
 #define UA_ABOUT_LICENCE "GPL-3.0-or-later; based on UHSDR"
 /* The rows, in order (UA_ABOUT_ROWS of them): their count. Runs of spaces become one. */
 unsigned ua_about_rows(const ua_about_t *in, ua_about_row_t *out);
+/* vu-try: the last key-up on 2 m or 70 cm, one line a figure, in words for whoever tries it: the page behind About's last row */
+typedef struct ua_vul {
+    uint32_t hz, ms;
+    uint16_t fwd, rev;      /* the meter's counts once settled, 0 and 0: none read */
+    float w, swr;           /* what those say; NaN: not known */
+    uint16_t supply, supply_lo;     /* 0.01 V, the mean and the lowest; 0 not read */
+    int16_t temp_c;         /* the hottest; UA_VUL_NO_TEMP not known */
+    uint8_t why;            /* txprotect's reason, 0: no protection ended it */
+} ua_vul_t;
+#define UA_VUL_NO_TEMP (-32768)
+#define UA_VUL_ROWS 9u
+extern const char ua_vul_title[], ua_vul_foot[];
+unsigned ua_vul_rows(const ua_vul_t *v, const char *release, ua_about_row_t *out);
 /* stock-small M21: the day of the first transmission, kept in 16 bits. The stock stamps the day TX-EN is first turned on
  * and takes the clock as it stands; ours transmits from the start, so it is the first key-up, and a clock never set (before
  * 2026, or no date at all) is kept as "not known", never as a made-up day. Never 0. */

@@ -5,6 +5,7 @@
 #include "musicapp.h"
 #include "keyerapp.h"
 #include "uiapps.h"
+#include "txprotect.h"   /* vu-try: why a key-up ended */
 #include "uikeys.h"
 #include <stdio.h>
 #include <string.h>
@@ -608,7 +609,7 @@ static ua_out_t about_key(ua_state_t *s, unsigned key, int is_long, int arg)
         return out(moved ? UA_A_DRAW : UA_A_NONE, 0);
     }
     case UK_ENC: case UK_MENU:
-        return is_long ? back_to_apps(s) : none(s);
+        return is_long ? back_to_apps(s) : s->about_sel == UA_ABOUT_ROWS - 1u ? out(UA_A_VULAST, 0) : none(s);
     default:
         return none(s);
     }
@@ -954,7 +955,37 @@ unsigned ua_about_rows(const ua_about_t *in, ua_about_row_t *o)
     about_put(&o[8], "First transmission", first);
     about_put(&o[9], "Source code", UA_ABOUT_URL);
     about_put(&o[10], "Licence", UA_ABOUT_LICENCE);
+    about_put(&o[11], "Last V/UHF transmission", in->vu_last ? "press to see it" : "none yet");
     return UA_ABOUT_ROWS;
+}
+
+const char ua_vul_title[] = "Last V/UHF transmission";
+const char ua_vul_foot[] = "Photograph this for us. Any key: back";
+unsigned ua_vul_rows(const ua_vul_t *v, const char *release, ua_about_row_t *o)
+{
+    static const char *const why[] = { [0] = "the key, let go", [TXPR_VSWR_HIGH] = "SWR too high", [TXPR_TOT] = "TX timer", [TXPR_HIGH_TEMP] = "PA too hot",
+        [TXPR_LOW_VOLTAGE] = "supply too low", [TXPR_HIGH_VOLTAGE] = "supply too high", [TXPR_NO_TEMP] = "PA heat not read", [TXPR_NO_SWR] = "SWR not read",
+        [TXPR_WATT_HIGH] = "too much power", [TXPR_NO_POWER] = "no power read", [TXPR_VU_LOW] = "too little power" };
+    char t[UA_ABOUT_VALUE];
+    snprintf(t, sizeof t, "%lu.%03lu MHz", (unsigned long)(v->hz / 1000000u), (unsigned long)(v->hz / 1000u % 1000u));
+    about_put(&o[0], "Frequency", t);
+    snprintf(t, sizeof t, "%lu.%lu s", (unsigned long)(v->ms / 1000u), (unsigned long)(v->ms / 100u % 10u));
+    about_put(&o[1], "Time on the air", t);
+    if (v->w >= 0.0f) snprintf(t, sizeof t, "about %.1f W", v->w < 99.0f ? (double)v->w : 99.0);
+    about_put(&o[2], "Power (a guide)", v->w >= 0.0f ? t : "not read");
+    if (v->swr >= 1.0f && v->swr < 9.95f) snprintf(t, sizeof t, "about %.1f", (double)v->swr);
+    else snprintf(t, sizeof t, "%s", v->swr >= 1.0f ? "10 or more" : "not read");
+    about_put(&o[3], "SWR (a guide)", t);
+    if (v->fwd | v->rev) snprintf(t, sizeof t, "%u out, %u back", v->fwd, v->rev);
+    about_put(&o[4], "Meter's raw counts", v->fwd | v->rev ? t : "not read");
+    if (v->supply && v->supply_lo) snprintf(t, sizeof t, "%u.%u V, lowest %u.%u V", v->supply / 100u, v->supply / 10u % 10u, v->supply_lo / 100u, v->supply_lo / 10u % 10u);
+    about_put(&o[5], "Supply", v->supply && v->supply_lo ? t : "not read");
+    snprintf(t, sizeof t, "%d C at most", v->temp_c);
+    about_put(&o[6], "PA heat", v->temp_c == UA_VUL_NO_TEMP ? "not read" : t);
+    snprintf(t, sizeof t, "a protection, %u", v->why);
+    about_put(&o[7], "Ended by", v->why < sizeof why / sizeof why[0] && why[v->why] ? why[v->why] : t);
+    about_put(&o[8], "Firmware", release);
+    return UA_VUL_ROWS;
 }
 
 /* KEYER: keyerapp.h's keys; MENU or the press held goes back; every other key goes to the glue, which stops a run */

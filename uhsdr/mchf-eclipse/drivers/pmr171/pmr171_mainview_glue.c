@@ -533,7 +533,7 @@ void Pmr171MainView_TxInfo(float watts, float swr)
     if (m == NULL || ts.Layout != &layout) { return; }
     const uint32_t ms = HAL_GetTick();
     char t[16];
-    mv_tx_text(watts, swr, t);
+    (void)(RadioManagement_GetTXDialFrequency() >= 100000000u ? mv_tx_text_guide : mv_tx_text)(watts, swr, t);     /* vu-try: "~": a guide there */
     if (strcmp(t, tx_last) == 0 || (tx_last[0] != 0 && ms - tx_last_ms < TX_TEXT_MS)) { return; }
     /* always MV_TX_CHARS wide: drawn over in place, no clear; 8 px in, clear of split's "TX B" frequency */
     Pmr171Font_Print(m->step_x + 8, text_top(m->vfo.y, m->vfo.h, 15, MV_F_VFOB), t, C(fg), Black, MV_F_VFOB);

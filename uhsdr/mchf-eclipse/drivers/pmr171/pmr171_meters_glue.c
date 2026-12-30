@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * PMR-171 board: the meters' ADC reads (pmr171_meters_glue.h).
  */
+#include <math.h>
 #include "uhsdr_board.h"
 #include "adc.h"
 #include "ui_driver.h"
@@ -17,6 +18,7 @@
 #include "pmr171_txcarrier_glue.h"
 #include "pmr171_eepromcal_glue.h"
 #include "meters.h"
+#include "uiapps.h"   /* vu-try: ua_vul_t */
 #include "rfpath.h"   /* vu-drive: rfp_variant_t */
 #include "eepromcal.h"
 #include "rxvolts.h"
@@ -321,9 +323,38 @@ int Pmr171Meters_UpdatePowerAndVSWR(void)
     return true;
 }
 
+/* vu-try: the last key-up on 2 m or 70 cm, kept while HF is used: what a tester photographs (About).  The watts and SWR are the settled
+ * counts' (the key-up's last 8 results), not the peaks: 2 m reads high at first */
+static const meters_vu_t *vul_row;     /* the key-up's meter row, NULL on HF */
+static ua_vul_t vul;
+static void vul_take(void)
+{
+    const meters_txlast_t *r = &pmr171_txlast;
+    const int read = (r->info >> 8 & 0xFFu) != 0u;
+    meters_power_t p = { .fwd_w = NAN, .swr = NAN };
+    vul = (ua_vul_t){ .hz = r->tx_hz, .ms = r->keyed_ms, .fwd = (uint16_t)r->steady, .rev = (uint16_t)(r->steady >> 16), .supply = (uint16_t)(r->supply >> 16),
+                      .supply_lo = (uint16_t)r->supply_lo, .temp_c = (int16_t)(uint16_t)(r->temp_kp >> 16), .why = (uint8_t)(r->flags >> 8) };
+    if (read)
+    {
+        meters_power_vu(vul_row, 10.0f, (float)vul.fwd, (float)vul.rev, &p);
+    }
+    vul.w = p.fwd_w;
+    vul.swr = p.swr;
+}
+const ua_vul_t *Pmr171Meters_VuLast(void) { return vul.hz != 0u ? &vul : NULL; }
+
 void Pmr171Meters_TxLastKey(int keyed, uint32_t ms, uint32_t hz, int temp_known, int16_t temp_c)
 {
+    const int was = (pmr171_txlast.flags & METERS_TXL_KEYED) != 0u;
+    if (keyed && !was)
+    {
+        vul_row = vu_row(hz);
+    }
     meters_txlast_key(&pmr171_txlast, keyed != 0, ms, hz, temp_known ? temp_c : (int16_t)METERS_TXL_TEMP_NONE);
+    if (!keyed && was && vul_row != NULL)
+    {
+        vul_take();
+    }
 }
 
 void Pmr171Meters_TxLastTrip(uint8_t reason, int watt, int swr, int heat)

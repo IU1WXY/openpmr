@@ -15,6 +15,7 @@ static uint8_t own_send;   /* one of the radio's own digital sends has asked for
 static uint8_t Pmr171Ft8_OwnKeyUp(void) { return own_send; }
 #include "txpolicy.h"
 #include "txprotect.h"
+#include "vu_open.h"
 #define PMR171_BOARD 1
 #define PMR171_CAT 1
 
@@ -187,7 +188,8 @@ static void set(uint8_t mode, bool wide)
     split = on_b = false; xit = radioManagement_xit_on_air = 0;
     notes = drops = keyups = 0; noted = 0; keyed_hz = 0;
 }
-/* one key-up at hz: 1 keyed, 0 refused as TXR_SPUR, -1 anything else */
+/* one key-up at hz: 1 keyed, 0 refused as want_why, -1 anything else */
+static uint8_t want_why = TXR_SPUR;
 static int key_by(void (*ask)(void), uint32_t hz)
 {
     df.tune_new = hz;
@@ -195,7 +197,7 @@ static int key_by(void (*ask)(void), uint32_t hz)
     pass();
     const bool tx = ts.txrx_mode == TRX_MODE_TX;
     const int r = tx && keyups == 1 && notes == 0 ? 1
-                : !tx && keyups == 0 && notes == 1 && noted == TXR_SPUR && drops > 0 && !ts.ptt_req ? 0 : -1;
+                : !tx && keyups == 0 && notes == 1 && noted == want_why && drops > 0 && !ts.ptt_req ? 0 : -1;
     ts.txrx_mode = TRX_MODE_RX;
     notes = drops = keyups = 0;
     return r;
@@ -220,7 +222,10 @@ int main(void)
                 set(md[m].mode, md[m].wide);
                 pmr171_spur_tx = (uint8_t)on;
                 const int want = edge[i].in == 2 ? 0 : on || !edge[i].in;
+                /* vu-try: 2 m's narrow FM is stopped by setting 638 alone, off as it ships, and says so (87) */
+                want_why = edge[i].in == 2 && md[m].mode == DEMOD_FM && !md[m].wide && (PMR171_VU_OPEN & VU_2M_FM) ? TXR_VU_OFF : TXR_SPUR;
                 const int got = key_by(by_line, edge[i].hz);
+                want_why = TXR_SPUR;
                 CHECK(got == want, "%s at %lu Hz, row %s: %d, want %d", md[m].nm, (unsigned long)edge[i].hz, on ? "on" : "off", got, want);
             }
     pmr171_spur_tx = 0;

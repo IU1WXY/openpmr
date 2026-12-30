@@ -951,3 +951,11 @@ uint16_t pmr171_meter_scale = 100;   /* tx-meter */
 /* usb-kbd: no USB keyboard in a scene; the usbkbd run has the real one (kbd.c) */
 #include "pmr171_usbkbd_glue.h"
 const char *Pmr171UsbKbd_Poll(void) { return NULL; }
+
+/* vu-try: a V/UHF key-up to show on About's last page, one a protection ended, so every line has its longest words */
+const struct ua_vul *Pmr171Meters_VuLast(void)
+{
+    static const ua_vul_t v = { .hz = 446000000u, .ms = 12400u, .fwd = 1234u, .rev = 1023u, .w = 14.8f, .swr = 12.3f,
+                                .supply = 1382u, .supply_lo = 1294u, .temp_c = 41, .why = 1u };
+    return &v;
+}

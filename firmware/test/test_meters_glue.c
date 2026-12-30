@@ -5,9 +5,11 @@
  * call, Pmr171Meters_PwrRestart, the scan hold lifted while reads fail, and the
  * start-up temperature row with a failed read retried.
  */
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 #define PMR171_CAT 1   /* the meters glue alone: Pmr171Cat_VoltCalSaved */
+#include "vu_bench.h"
 #include MTRG_SRC
 txsw_cal_t pmr171_txcal;          /* full-power: the power range the shown watts' curve goes by */
 #undef PMR171_CAT
@@ -744,14 +746,50 @@ static void t_vu_rows(void)
             CHECK(m->trip_fwd_w > 10.2f && m->trip_fwd_w < 10.8f && swrm.fwd_pwr == m->pwr.fwd_w && swrm.fwd_pwr > 10.42f && swrm.fwd_pwr < 10.46f && swrm.vswr == 1.0f, "watts %f, limit %f", (double)swrm.fwd_pwr, (double)m->trip_fwd_w);
         } else
             CHECK(m->trip_fwd_w != m->trip_fwd_w && pmr171_txlast.swr_x100 > 200u, "case %u: %f W, SWR %u", c, (double)m->trip_fwd_w, (unsigned)pmr171_txlast.swr_x100);
-        /* vu-try: reflected on both bands is taken on trust as forward's line (vu_open.h, VU_TRUST), so this board's rows are known; setting 638 is what shuts them */
-        CHECK(Pmr171Meters_VuKnown(146520000u) == (c == 0) && Pmr171Meters_VuKnown(446000000u) == (c == 0) && !Pmr171Meters_VuKnown(222000000u), "case %u: the meter known on another board, or off both bands", c);
+        /* a band's meter is known, on this board alone, where the file has a number for reflected.  vu-try: 2 m's by the BK4819's own FM is taken on trust
+         * as forward's line (vu_open.h, VU_TRUST); setting 638 is what shuts the band then.  This test is built with 70 cm's old number, none */
+        CHECK(Pmr171Meters_VuKnown(146520000u) == (c == 0 && VU2M_CHIP_REV_LINE > 0.0f) && Pmr171Meters_VuKnown(446000000u) == (c == 0 && VU70_CHIP_REV_LINE > 0.0f)
+              && !Pmr171Meters_VuKnown(222000000u), "case %u: a key-up allowed with reflected not measured", c);
         meters_txlast_key(&pmr171_txlast, false, 3000, dial_hz, 25);
     }
     board.a = 2, board_known = 1, pmr171_rfpath_model = METERS_PMR171, dial_hz = was, ts.txrx_mode = mode, pmr171_meter_scale = scale;
     set_pwr(60, 60);
     (void)updates(2 * METERS_PWR_SAMPLES);
     meters_init(m, METERS_PMR171, METERS_ANY_VARIANT);
+}
+
+/* vu-try: the last key-up on 2 m or 70 cm, as About's page has it: the settled counts, not the peak; HF leaves it as it was */
+static void t_vu_last(void)
+{
+    const uint32_t was = dial_hz;
+    const uint8_t mode = ts.txrx_mode;
+    board.a = 2, board_known = 1, pmr171_rfpath_model = METERS_PMR171;
+    static const uint32_t hz[] = { 14200000u, 146520000u, 7100000u, 446000000u };
+    for (unsigned i = 0; i < 4u; i++) {
+        dial_hz = hz[i];
+        ts.txrx_mode = TRX_MODE_RX;
+        set_pwr(60, 62);
+        (void)updates((METERS_VU_REST_TAIL + METERS_VU_REST_RUN + 1u) * METERS_PWR_SAMPLES);
+        ts.txrx_mode = TRX_MODE_TX;
+        Pmr171Meters_TxLastKey(1, 1000u, hz[i], 1, 25);
+        set_pwr(396, 100);                              /* the early peak */
+        (void)updates(3u * METERS_PWR_SAMPLES);
+        set_pwr(230, 75);
+        (void)updates(12u * METERS_PWR_SAMPLES);
+        if (i == 3u) Pmr171Meters_TxLastTrip(TXPR_VSWR_HIGH, 0, 1, 0);
+        Pmr171Meters_TxLastKey(1, 4200u, hz[i], 1, 31);
+        ts.txrx_mode = TRX_MODE_RX;
+        Pmr171Meters_TxLastKey(0, 4210u, hz[i], 1, 30);
+        const ua_vul_t *v = Pmr171Meters_VuLast();
+        if (i == 0u) { CHECK(v == NULL || v->hz > 100000000u, "HF is no V/UHF key-up"); continue; }
+        const float want = meters_vu_fwd_w(meters_vu_band(METERS_PMR171, 2u, hz[i < 3u ? 1 : 3]), 230.0f);
+        CHECK(v != NULL && v->hz == hz[i < 3u ? 1 : 3] && v->ms == 3200u && v->fwd == 230u && v->rev == 75u && v->temp_c == 31 && v->why == (i < 3u ? 0u : (unsigned)TXPR_VSWR_HIGH), "key-up %u: %u Hz", i, v ? (unsigned)v->hz : 0u);
+        CHECK(v != NULL && want > 2.5f && fabsf(v->w - want) < 0.05f && v->swr > 1.5f && v->swr < 2.2f, "key-up %u: %.2f W, SWR %.2f", i, v ? (double)v->w : 0.0, v ? (double)v->swr : 0.0);
+    }
+    dial_hz = was, ts.txrx_mode = mode;
+    set_pwr(60, 60);
+    (void)updates(2 * METERS_PWR_SAMPLES);
+    meters_init(Pmr171Meters_State(), METERS_PMR171, METERS_ANY_VARIANT);
 }
 
 /* vu-join: 146.520 MHz as the bench read it: about 15 W from the first result, 10.4 W once settled.  The first
@@ -976,6 +1014,7 @@ int main(void)
     t_rx_volts();
     t_send_limit();
     t_long_note();
+    t_vu_last();
     t_vu_rows();
     t_vu_settle();
     t_swr_rest();
