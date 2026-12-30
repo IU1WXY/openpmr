@@ -218,7 +218,7 @@ A program can work this receiver by the stock's CAT commands: 0x02 with 0 (or 0x
 | FAN-EN-TEMP, FAN-AUTO | Radio › Fan on at, Fan follows temp |
 | HOUR, MINUTE, SECOND | Position and time › Time, with Clock set by hand |
 | DBM_EN | Display › Signal in dBm |
-| EX_SQL (squelch in every mode) | None. Squelch is for FM |
+| EX_SQL (squelch in every mode) | Modes › Squelch, not FM |
 | GPS_TRANS (passes GPS data to the computer) | Position and time › GPS to computer |
 | FW-VERSION; ABOUT | The ABOUT tile |
 | ABOUT › CALLSIGN | Modes › FT8 station |
@@ -248,9 +248,11 @@ Some of UHSDR's and the stock's settings are left out on purpose. Each is listed
 
 ## Squelch outside FM
 
-Settings › Modes › **Squelch, not FM** quiets the speaker and the headphones until something stands out of the band's noise. It learns the noise by itself, so one setting does on a quiet band and a noisy one: start at 6, turn it down if weak stations are cut, up if noise opens it. After a change of band, mode or filter it listens for half a second first. It stays open for most of a second after the last word. When the noise gets louder it closes again within about two seconds; a steady carrier keeps it open.
+Settings › Modes › **Squelch, not FM** quiets the speaker and the headphones until something stands out of the band's noise. It learns the noise by itself, so one setting does on a quiet band and a noisy one: start at 6, turn it down if weak stations are cut, up if noise opens it. After a change of band, mode or filter it listens for half a second first. It stays open for most of a second after the last word. When the noise gets louder it closes again within about three seconds; a steady carrier keeps it open. A signal that sounds like noise itself, as some wide data modes do, is taken for noise: turn the squelch off for those.
 
 Only the speaker and the headphones go quiet. The decoders, the app and the sound sent to a computer over USB hear everything. FM has a squelch of its own, **FM squelch**.
+
+**Squelch** on the RF and IF panel, the app's Squelch and a CAT program's squelch command set the one of the mode you are in, so FM keeps its own. While the squelch is shut, FM's or this one, the top line shows **SQL** in amber where the AGC word is.
 
 ## Your own corrections
 

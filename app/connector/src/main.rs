@@ -43,7 +43,8 @@ const HOME: &str = "My radio at home";
 /// The radio's modes (STATE's coding) by the names Hamlib gives them. CW reverse reads as CW (docs/protocol.md §5).
 const MODES: [&str; 8] = ["LSB", "USB", "CW", "CW", "AM", "FM", "PKTLSB", "PKTUSB"];
 /// The settings rows shown as controls: `hub::REMOTE_ROWS`.
-const CONTROLS: [(&str, &str, u16); 2] = [("volume", "Volume", 4154), ("squelch", "FM squelch", 16688)];
+const CONTROLS: [(&str, &str, u16); 3] =
+    [("volume", "Volume", 4154), ("squelch", "FM squelch", 16688), ("squelch-not-fm", "Squelch, not FM", 16918)];
 /// TEXT's sources (docs/protocol.md §4), for `by`. 7 is the radio's own notices, which nobody sent.
 const SOURCES: [&str; 9] = ["", "CW", "RTTY", "PSK", "FT8", "FT4", "APRS", "", "Olivia"];
 

@@ -734,6 +734,9 @@ int32_t pmr171_user_rx_freq, pmr171_user_tx_freq, pmr171_user_volt, pmr171_user_
 uint8_t pmr171_rxsql;
 void Pmr171Pll_Again(void);
 void Pmr171Pll_Again(void) {}
+bool sim_sql_shut;   /* the sqlshut scene */
+bool Pmr171RxSql_Shut(void);
+bool Pmr171RxSql_Shut(void) { return sim_sql_shut; }
 uint32_t Pmr171RfPath_AppliedHz(void);
 uint32_t Pmr171RfPath_AppliedHz(void) { return df.tune_new; } /* the TX signal's, as the key-up check asks */
 void Pmr171RfPath_NoteSignal(uint32_t hz);

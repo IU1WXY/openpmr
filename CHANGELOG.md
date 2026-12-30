@@ -35,6 +35,10 @@
 
 ### Receive and power
 
+- Squelch in every mode: "Squelch, not FM" in Settings, Modes, quiets the speaker in SSB, CW, AM and the data modes until something stands out of the band's noise, which it learns by itself. It is off to start. The decoders, the app and the sound over USB hear everything. Tested on a computer.
+- Squelch on the RF and IF panel, in the app and by CAT now sets the squelch of the mode you are in, and FM keeps its own. The top line shows SQL while the squelch is shut. Tested on a computer.
+- You can correct the receive and transmit frequency, the supply reading and the S-meter yourself in Settings, System. Each goes on top of the factory's values, which are never written, and "factory" puts them back. The supply correction is held to 3%, since the voltage cut-offs go by it. A voltmeter or dBm calibration you changed before becomes such a correction at the next start. Tested on a computer. <!-- TX -->
+- Keyer mode "bug": automatic dits, and dahs as long as you hold the paddle, in transmit and in practice. Tested on a computer. <!-- TX -->
 - The receive chips are now started and tuned in the stock firmware's order, and the clock chip is written again at each tune. After each transmission the whole receive setting is sent again. Before, a setting lost on the way could last until you turned the dial. Tested on a computer.
 - Low voltage cutoff now switches the radio off after a minute of receive under the level you set, as the stock firmware does. The last 30 seconds show it on the screen, and any key or knob starts the minute again. It is off until you set it. Tested on a computer.
 - CAT 0x33 now sets USB audio or USB I/Q, and CAT 0x1D now reaches 2200 m, 630 m and 4 m where your region has them. Tested on a computer.

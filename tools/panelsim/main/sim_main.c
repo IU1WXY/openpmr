@@ -166,6 +166,7 @@ static const char* stream_path;
 static bool sim_true(void) { return true; }
 static int startup_stop;   /* the startup scene: stop at the start-up screen's hold */
 static void dump(void);
+extern bool sim_sql_shut;   /* stubs.c: the squelch outside FM, or FM's, is shut */
 extern int sim_hop;       /* stubs.c: the hfss scenes' hopping state */
 void sim_aprs_heard(void);   /* stubs.c: a station the list has not shown */
 extern int sim_aprs;      /* stubs.c: the aprs scenes' stations and messages */
@@ -2272,6 +2273,7 @@ int main(int argc, char** argv)
     const int batgreen = strcmp(scene, "batgreen") == 0, batyellow = strcmp(scene, "batyellow") == 0;   /* battery-colour */
     const int fm = strcmp(scene, "fm") == 0, split = strcmp(scene, "split") == 0;
     strong = strcmp(scene, "strong") == 0;
+    sim_sql_shut = strcmp(scene, "sqlshut") == 0;   /* "SQL" over the AGC word, nothing beside it moved */
     const int prompt = !strcmp(scene, "promptup") ? 1 : !strcmp(scene, "promptgone") ? 2 : 0;
     const int spec_only = strcmp(scene, "spec") == 0, wf_only = strcmp(scene, "wf") == 0;   /* the display choices */
     const int txpwr = strcmp(scene, "txpwr") == 0;   /* menu-out-fix-6: as main, after the power check */

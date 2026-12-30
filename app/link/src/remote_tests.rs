@@ -501,7 +501,7 @@ fn of_ptt_only_off_goes_through() {
     assert_eq!(remote_rule(true, Level::Listen, t::PTT, &[1]), Some((ERR_LINK_REFUSED, why::LISTENER)));
 }
 
-/// The two rows are Volume and FM squelch in the settings table, and no other row is taken, by value, step or text.
+/// The rows are Volume and the two squelches in the settings table, and no other row is taken, by value, step or text.
 #[test]
 fn only_the_volume_and_the_squelch_are_set() {
     let table = include_str!("../../../web/settings-table.js");
@@ -512,7 +512,7 @@ fn only_the_volume_and_the_squelch_are_set() {
         rows += 1;
         let ours = REMOTE_ROWS.iter().find(|r| r.0 == id);
         if let Some((_, max)) = ours {
-            assert!(["\"Volume\"", "\"FM squelch\""].contains(name), "{id}: {name}");
+            assert!(["\"Volume\"", "\"FM squelch\"", "\"Squelch, not FM\""].contains(name), "{id}: {name}");
             assert!(l.contains(&format!("{name},0,{max},")), "{l}");
         }
         for ty in [t::SET_VALUE, t::SET_STEP, 0x89] {
