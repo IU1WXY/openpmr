@@ -755,7 +755,7 @@ uint16_t    UiConfiguration_ReadInUse(uint16_t id, uint16_t* value);   // later-
 #define PMR171_DIAL_KEEP_IDS                        48
 #define EEPROM_PMR171_DST                           874     // PMR-171 small-fixes: daylight time, 0 off (default), 1 on: the clock shown one hour more
 #define EEPROM_PMR171_CLOCK_SECS                    875     // PMR-171 small-fixes: the clock's seconds, 0 off, 1 shown (default, as before)
-#define EEPROM_PMR171_TUNER_SEARCH                  877     // PMR-171 tuner: search, 0 the stock's (default), 1 ours (long)
+#define EEPROM_PMR171_TUNER_SEARCH                  877     // PMR-171 tuner: search, 0 the stock's, 1 ours (long), 2 ours (quick: from a few readings, the default)
 #define EEPROM_PMR171_PA_TEMP_LIMIT                 878     // PMR-171 pa-temp-limit: PA TEMP LIMIT, degC, 40-70, default 70; 877 is tuner-stock-search's
 #define EEPROM_PMR171_PA_THROTTLE                   637     // PMR-171 full-power: PA THROTTLE FROM, degC, 40-65, 66 off, default 50
 #define EEPROM_PMR171_TUNER_MEM                     879     // PMR-171 tuner memory: 1 once 571-618 hold the 24-match form

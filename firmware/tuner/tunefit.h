@@ -30,7 +30,7 @@
 #define TFIT_ALL_BACK  0.95f    /* from this reflection up a reading says only "at least this" */
 
 /* where a side's capacitors are */
-enum { TFIT_SWR = 0, TFIT_UNDER, TFIT_BACK };       /* tfit_read_t.kind: a size, "at most", "at least" */
+enum { TFIT_SWR = 0, TFIT_UNDER, TFIT_BACK, TFIT_NONE };   /* tfit_read_t.kind: a size, "at most", "at least", not read */
 enum { TFIT_C_UNKNOWN = 0, TFIT_C_RADIO, TFIT_C_ANTENNA };
 
 /* a model's network, from its layout row */
@@ -54,6 +54,7 @@ typedef struct { float u, v, part[TFIT_PARTS], cost; } tfit_load_t;   /* the loa
 typedef struct {
     float       w;                       /* 2 pi f */
     uint8_t     n, n_load;
+    uint8_t     well;                    /* a set with the network in read well: not every one comes all back */
     uint8_t     good, avoid, open;       /* coils: in a set that read well; in one that all came back where the likely loads say it
                                           * can't have; and of those the one that must be it, the set's others being good */
     tfit_read_t r[TFIT_READS];
@@ -66,6 +67,8 @@ void     tfit_start(tfit_t *f, uint32_t hz);
 /* swr_x100: the reading's SWR, or with under the most it can be; fwd_w: how well the meter reads there; fin: read at the
  * finishing power. A set read again takes the place of its reading before. */
 void     tfit_add(tfit_t *f, uint8_t side, uint8_t lm, uint8_t cm, uint16_t swr_x100, _Bool under, float fwd_w, _Bool fin);
+/* a set that gave no reading: it says nothing, and isn't asked for again */
+void     tfit_none(tfit_t *f, uint8_t side, uint8_t lm, uint8_t cm);
 void     tfit_drop(tfit_t *f, uint8_t coils);          /* a coil is left out: its readings go */
 void     tfit_solve(tfit_t *f, const tfit_bank_t *b);  /* the loads, from every reading so far */
 _Bool    tfit_fits(const tfit_t *f);                   /* the likeliest load explains the readings */

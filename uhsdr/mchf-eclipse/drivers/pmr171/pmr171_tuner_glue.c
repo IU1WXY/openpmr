@@ -79,7 +79,7 @@ uint8_t pmr171_tuner_auto = PMR171_TUNER_AUTO_DEFAULT;
 uint8_t pmr171_tuner_accept = TUN_ACCEPT_DEFAULT / 10u;
 uint8_t pmr171_tuner_time = TUN_TIME_DEFAULT_MS / 1000u;
 uint8_t pmr171_tuner_steps = TUN_STEPS_DEFAULT / 10u;
-uint8_t pmr171_tuner_search = TUN_SEARCH_STOCK;
+uint8_t pmr171_tuner_search = TUN_SEARCH_FIT;
 uint8_t pmr171_tune_hold;
 uint8_t pmr171_out_needs = 3;
 
@@ -402,7 +402,7 @@ static void cfg_now(tun_cfg_t *c)
     c->auto_x100 = pmr171_tuner_auto <= PMR171_TUNER_AUTO_OFF ? TUN_AUTO_OFF : (uint16_t)(pmr171_tuner_auto * 10u);
     c->time_limit_ms = (uint16_t)(pmr171_tuner_time * 1000u);
     c->step_limit = (uint16_t)(pmr171_tuner_steps * 10u);
-    c->search = pmr171_tuner_search ? TUN_SEARCH_LONG : TUN_SEARCH_STOCK;
+    c->search = pmr171_tuner_search <= TUN_SEARCH_FIT ? pmr171_tuner_search : TUN_SEARCH_FIT;
     if (tun_cfg_check(c) != TUN_RES_NONE)
         tun_cfg_default(c);
     const uint8_t th = ts.vswr_protection_threshold;   /* no match kept over the SWR trip; out of range: the lowest */

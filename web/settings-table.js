@@ -208,7 +208,7 @@
     [16952,53257,1,3,"Tuner accepts SWR",15,80,1,1,"","",["1.5","1.6","1.7","1.8","1.9","2.0","2.1","2.2","2.3","2.4","2.5","2.6","2.7","2.8","2.9","3.0","3.1","3.2","3.3","3.4","3.5","3.6","3.7","3.8","3.9","4.0","4.1","4.2","4.3","4.4","4.5","4.6","4.7","4.8","4.9","5.0","5.1","5.2","5.3","5.4","5.5","5.6","5.7","5.8","5.9","6.0","6.1","6.2","6.3","6.4","6.5","6.6","6.7","6.8","6.9","7.0","7.1","7.2","7.3","7.4","7.5","7.6","7.7","7.8","7.9","8.0"],"The highest SWR a tune keeps as a match (5 % more with the stock search).",0],
     [17397,53257,1,3,"Hold TUNE",0,1,1,1,"","",["Radio's tuner","Outside tuner"],"Outside tuner: with Tuner off, a held TUNE sends about 1 W, then more until it starts, 10 s at most.",0],
     [16886,53257,1,3,"Outside tuner W",0,3,1,1,"","",["1 W","2.5 W","5 W","7 W"],"The most the carrier may use. It starts at about 1 W and goes up until your tuner starts.",0],
-    [17261,53257,1,3,"Tuner search",0,1,1,1,"","",["stock","long"],"Stock stops at the first SWR within 5 % of the accepted SWR. Long searches on towards 1.2.",0],
+    [17261,53257,1,3,"Tuner search",0,2,1,1,"","",["stock","long","quick"],"Quick works out your antenna from a few readings. Stock tries one part at a time. Long tries many sets.",0],
     [16953,53257,2,3,"Tuner time limit",2,40,1,1," s","",null,"The longest a tune runs before it gives up.",0],
     [16954,53257,2,3,"Tuner readings",2,100,1,10,"","",null,"The most SWR readings a tune takes before it gives up.",0],
     [16955,53257,4,3,"Tuner state",0,0,1,1,"","none",null,"What the tuner is doing now: bypassed, a band's match, or no tuner.",0],

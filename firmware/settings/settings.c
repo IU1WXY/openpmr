@@ -17,7 +17,7 @@ static const st_opt_t o_apps[] ST_BANK2 = { "all", "used ones first", "" };
 static const st_opt_t o_offon[] ST_BANK2 = { "off", "on", "" };
 static const st_opt_t o_oneeds[] ST_BANK2 = { "1 W", "2.5 W", "5 W", "7 W", "" };   /* tune-wire */
 static const st_opt_t o_thold[] ST_BANK2 = { "Radio's tuner", "Outside tuner", "" };   /* tune-outside */
-static const st_opt_t o_tsearch[] ST_BANK2 = { "stock", "long", "" };   /* tuner-stock-search: TUN_SEARCH_STOCK, _LONG */
+static const st_opt_t o_tsearch[] ST_BANK2 = { "stock", "long", "quick", "" };   /* TUN_SEARCH_STOCK, _LONG, _FIT */
 static const st_opt_t o_calib[] ST_BANK2 = { "not imported", "imported", "" };   /* settings-g11: PMR171_CALIB_IMPORTED */
 static const st_opt_t o_bkin[] ST_BANK2 = { "semi", "" };   /* UHSDR's keying: sends at once, back after the TX to RX delay */
 const char st_text_chars[] ST_BANK2 = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/-";
@@ -482,8 +482,8 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "Outside tuner: with Tuner off, a held TUNE sends about 1 W, then more until it starts, 10 s at most." },
     { 502, 8, ST_LIST, ST_F_TX, A, 1, 0, 3, 1, "Outside tuner W", "", "", o_oneeds, NULL,
       "The most the carrier may use. It starts at about 1 W and goes up until your tuner starts." },
-    { 877, 8, ST_LIST, ST_F_TX, A, 1, 0, 1, 1, "Tuner search", "", "", o_tsearch, NULL,
-      "Stock stops at the first SWR within 5 % of the accepted SWR. Long searches on towards 1.2." },
+    { 877, 8, ST_LIST, ST_F_TX, A, 1, 0, 2, 1, "Tuner search", "", "", o_tsearch, NULL,
+      "Quick works out your antenna from a few readings. Stock tries one part at a time. Long tries many sets." },
     { 569, 8, ST_NUM, ST_F_TX, A, 1, 2, 40, 1, "Tuner time limit", " s", "", NULL, NULL,
       "The longest a tune runs before it gives up." },
     { 570, 8, ST_NUM, ST_F_TX, A, 10, 2, 100, 1, "Tuner readings", "", "", NULL, NULL,

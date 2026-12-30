@@ -58,6 +58,9 @@ static double brute(double hz, double complex z)
 /* the counts a power gives: the bench curve turned round, nothing under its foot */
 static float count(double w) { const double n = (sqrt(w) - 0.343) / 0.002125; return (float)(REST + (n > 0 ? n : 0)); }
 
+/* the made-up readings below are played to the stock's search, set by set in its order (tuner-fit: no longer the default) */
+static void stock_cfg(tun_cfg_t *c) { tun_cfg_default(c); c->search = TUN_SEARCH_STOCK; }
+
 static txp_result_t yes(void *c, uint32_t hz) { (void)c; (void)hz; return TXP_OK; }
 
 /* the relays this tune has read; watts over 2.2 into any other are counted (review of 28 Dec 2026, item 3) */
@@ -251,7 +254,7 @@ static void over10(const char *name, const double *w20, uint8_t band, uint8_t ne
 static void test_finish(void)
 {
     tun_cfg_t cfg;
-    tun_cfg_default(&cfg);
+    stock_cfg(&cfg);
     watts_of(owner20);
     /* own-tuner-2: about 1 W can't show an SWR under some 2.4 to 2.8, so a bypass where nothing shows is read once more at the finishing power */
     run_t r = tune(14.2e6, 75, &cfg, 1, 0, 0);
@@ -316,7 +319,7 @@ static void fed(const tun_cfg_t *cfg, uint32_t hz, _Bool fresh, _Bool low, uint1
 static void test_room(void)
 {
     tun_cfg_t cfg;
-    tun_cfg_default(&cfg);
+    stock_cfg(&cfg);
     cfg.accept_x100 = 150; cfg.search = TUN_SEARCH_LONG;
     fed(&cfg, 14200000u, 1, 0, 250, 161, 0.0f);
     CHECK(T.state == TUN_BYPASSED, "1.61 at a limit of 1.5: result %d", T.result);
@@ -402,7 +405,7 @@ static void test_drain(void)
     static const struct { double hz, full; const char *name; } band[] = { { 1.85e6, 11.3, "160 m" }, { 3.6e6, 14.3, "80 m" }, { 7.1e6, 18.5, "40 m" }, { 14.2e6, 15.0, "20 m" }, { 18.1e6, 17.6, "17 m" } };
     static const uint16_t v[] = { 1100, 1320, 1380, 1470, 1500, 1501, 1600, 1680 };
     tun_cfg_t cfg;
-    tun_cfg_default(&cfg);
+    stock_cfg(&cfg);
     for (unsigned i = 0; i < N(v); i++) for (unsigned b = 0; b < N(band); b++) {
         double most = 0;
         supply = v[i];
@@ -423,7 +426,7 @@ static void test_drain(void)
 static void test_bypfin(void)
 {
     tun_cfg_t cfg;
-    tun_cfg_default(&cfg);
+    stock_cfg(&cfg);
     s_fin = 0.10f;
     play(&cfg, 14200000u, 1, s_bypfin);
     CHECK(T.result == TUN_RES_BYPASS_OK && n_po == 2 && po[1][3] && says("Good without tuner: SWR 2.0"), "bypass good with power: %d, %u readings", T.result, n_po);
@@ -444,7 +447,7 @@ static rd_t s_byplost(_Bool net, uint8_t sd, uint8_t lm, uint8_t cm)
 static void test_byplost(void)
 {
     tun_cfg_t cfg;
-    tun_cfg_default(&cfg);
+    stock_cfg(&cfg);
     p_climb = 1;
     play(&cfg, 14200000u, 1, s_byplost);
     p_climb = 0;
@@ -472,7 +475,7 @@ static rd_t s_one(_Bool net, uint8_t sd, uint8_t lm, uint8_t cm)
 static void test_kept(void)
 {
     tun_cfg_t cfg;
-    tun_cfg_default(&cfg);
+    stock_cfg(&cfg);
     cfg.accept_x100 = 200; cfg.trip_x100 = 300;
     play(&cfg, 7100000u, 1, s_later);
     CHECK(T.state == TUN_MATCHED && !T.over && T.best_swr == 205 && in_set(1, 2, 0) && says("Matched: SWR 2.1"), "a later finish that is worse: result %d, SWR %u, over %d", T.result, T.best_swr, T.over);
@@ -503,7 +506,7 @@ static rd_t s_later2(_Bool net, uint8_t sd, uint8_t lm, uint8_t cm)
 static void test_uncaught(void)
 {
     tun_cfg_t cfg;
-    tun_cfg_default(&cfg);
+    stock_cfg(&cfg);
     cfg.accept_x100 = 300; cfg.trip_x100 = 300;
     s_five = 0.04f;                                  /* a finish is judged by the aim under 2, not by the user's limit: 2.5 isn't the end */
     play(&cfg, 7100000u, 1, s_later2);
@@ -540,7 +543,7 @@ static void test_open(void)
     watts_of(owner20);
     /* a radio whose coils all read well: the same sets, in the same order, as without the look for open ones */
     for (unsigned s = 0; s < 2u; s++) for (unsigned i = 0; i < (s ? 60u : 300u); i++) {
-        tun_cfg_default(&cfg);
+        stock_cfg(&cfg);
         cfg.search = s ? TUN_SEARCH_LONG : TUN_SEARCH_STOCK;
         q = q * 1664525u + 1013904223u; const double re = 5.0 * pow(10.0, 2.0 * ((q >> 16) % 1000u) / 1000.0);
         q = q * 1664525u + 1013904223u; const double im = ((int)((q >> 16) % 601u) - 300);
@@ -558,7 +561,7 @@ static void test_open(void)
     for (unsigned s = 0; s < 2u; s++) for (unsigned k = 0; k < 9u; k++) for (unsigned i = 0; i < 6u; i++) {
         static const double zr[6] = { 120, 18, 90, 30, 150, 25 }, zi[6] = { 40, 20, -60, -40, 0, 45 };
         const double f = freqs[i % 3u];
-        tun_cfg_default(&cfg);
+        stock_cfg(&cfg);
         cfg.search = s ? TUN_SEARCH_LONG : TUN_SEARCH_STOCK; cfg.time_limit_ms = 40000;
         dead = k == 8u ? 3u : (uint8_t)(1u << k);
         n_dead = 0;
@@ -577,7 +580,7 @@ static void test_open(void)
     CHECK(may > 30u, "the small coils: %u tunes", may);
     printf("open coils: found in %u of %u, %u single readings asked for in %u tunes\n", found, may, asks, n);
     /* the page's words */
-    tun_cfg_default(&cfg); cfg.accept_x100 = 200;
+    stock_cfg(&cfg); cfg.accept_x100 = 200;
     play(&cfg, 7100000u, 1, s_coil1);
     CHECK(T.l_out == 3u && n_po == 1u + 8u + 8u + 6u + 8u, "the two smallest coils: %02x, %u readings", T.l_out, n_po);
     CHECK(tun_coils_text(&T, b, sizeof b) && !strcmp(b, "Coils 160, 200 nH not used: they read open in the last tune. The next tune tries them again."), "the page: %s", b);
@@ -630,7 +633,7 @@ static void test_open(void)
 static void test_words(void)
 {
     tun_cfg_t cfg;
-    tun_cfg_default(&cfg);
+    stock_cfg(&cfg);
     cfg.trip_x100 = 300;
     s_best = 0.65f; s_byp = 0.7f;
     play(&cfg, 21200000u, 1, s_one);
@@ -664,7 +667,7 @@ static void test_played(void)
         { 0.05f, 0.10f, 300, "Good without tuner: SWR 2.0", 0, 0 },
     };
     for (unsigned k = 0; k < sizeof c / sizeof c[0]; k++) {
-        tun_cfg_t cfg; tun_cfg_default(&cfg); cfg.accept_x100 = c[k].accept;
+        tun_cfg_t cfg; stock_cfg(&cfg); cfg.accept_x100 = c[k].accept;
         tun_port_t port = { yes, NULL, NULL };
         tun_init(&T, L, &cfg, &port);
         CHECK(tun_start(&T, 7100000u) == TUN_RES_NONE, "played %u: start", k);
@@ -772,7 +775,7 @@ static void test_ends(void)
         { TSG_END_TIME, TUN_RES_TIME }, { TSG_END_TOO_MUCH, TUN_RES_POWER }, { TSG_END_SUPPLY, TUN_RES_POWER }, { TSG_END_UNKEYED, TUN_RES_UNKEYED } };
     for (size_t i = 0; i < N(m); i++) CHECK(tun_stage_result(m[i].e) == m[i].r, "end %u", m[i].e);
     tun_cfg_t cfg;
-    tun_cfg_default(&cfg);
+    stock_cfg(&cfg);
     for (unsigned s = 0; s < N(watt); s++) watt[s] = 0.001;     /* nothing for the meter to see */
     const run_t r = tune(14.2e6, 12.5, &cfg, 1, 0, 0);
     CHECK(T.result == TUN_RES_LOW_POWER && T.state == TUN_BYPASSED && G.tries == 1 && r.keyed_ms < 1500, "no power read: %d after %u ms, %u tries", T.result, r.keyed_ms, G.tries);
@@ -787,9 +790,13 @@ int main(void)
     test_loads(TUN_SEARCH_STOCK, 300);
     test_loads(TUN_SEARCH_LONG, 300);
     test_loads(TUN_SEARCH_STOCK, 150);
+    test_loads(TUN_SEARCH_FIT, 300);
+    test_loads(TUN_SEARCH_FIT, 150);
     CHECK(n_unread == 0, "over 2.2 W into sets not read before for %u ms", n_unread * 10u);
     many(300, TUN_SEARCH_STOCK, 120, 100);
     many(150, TUN_SEARCH_STOCK, 120, 90);
+    many(300, TUN_SEARCH_FIT, 300, 98);      /* 277, and 280 with an exact meter at 5 W; the stock's way 67 of 120 */
+    many(150, TUN_SEARCH_FIT, 300, 98);
     many(150, TUN_SEARCH_LONG, 120, 65);         /* 52 of 72: the rest run into the 20 s, which no key-up takes a part of here (60 of 76 with 40 s) */
     over10("20 m in steps", owner20, 5, TSG_NEED_2W5, 0, 500, 1.4);
     over10("20 m in steps", owner20, 5, TSG_NEED_7W, 0, 500, 3.8);

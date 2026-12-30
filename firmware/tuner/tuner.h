@@ -107,6 +107,8 @@
 #define TUN_FIT_FINS        4u      /* its sets read at the finishing power, at most */
 #define TUN_FIT_HONE        3u      /* sets more, at most, to know the antenna better: where no match is foreseen, and on a band without the finishing power,
                                      * since no reading there shows the match */
+#define TUN_FIT_FLOOR     240u      /* without the stages' raw counts a low SWR at under TUN_FIT_FLOOR_W may be the reflected meter's own foot: at most this */
+#define TUN_FIT_FLOOR_W   1.0f
 #define TUN_FIT_LESS        0.03f   /* it goes on while a set is foreseen to reflect this much less than the best one read */
 #define TUN_STOCK_MARGIN_PCT 105u   /* the stock keeps a match up to 5 % over VSWR-TUNER */
 #define TUN_TRIP_CAP_PCT      95u   /* a match at most 95 % of the SWR trip: the trip takes the larger of two readings */

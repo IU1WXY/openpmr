@@ -700,7 +700,7 @@ static _Bool fit_leave(tun_t *t, uint8_t out)
 /* no load explains the readings, or no match by TUN_FIT_SETS: the long search, from the best set so far */
 static _Bool fit_long(tun_t *t)
 {
-    (void)fit_leave(t, t->fit.avoid);
+    if (t->fit.well) (void)fit_leave(t, t->fit.avoid);
     t->fit_sure = 0; t->n_tie = 0;
     t->coarse_rho = t->best_rho; t->coarse_side = t->best_side;
     if (t->best_swr <= t->cfg.accept_x100) { begin_at(t, t->best_side, t->best_li, t->best_ci, t->best_rho, 4); return next_cand(t); }
@@ -1298,11 +1298,16 @@ void tun_tick(tun_t *t, const tun_in_t *in, tun_out_t *out)
                 t->trying = 0; end_abort(t, TUN_RES_LOW_POWER); break;
             }
             t->fit_low = in->staged && in->low_only;
-            if (t->fit_now && read) {      /* tuner-fit: every reading counts, the tried match's too */
+            if (t->fit_now && t->n_read) {      /* tuner-fit: every reading counts, the tried match's too */
                 const _Bool byp = t->sk_byp || t->trying == TUN_TRY_BYP;
                 const uint8_t sd = byp ? TFIT_BYPASS : t->trying ? t->try_m.side : t->side;
                 const uint8_t lm = byp ? 0u : t->trying ? t->try_m.l_mask : t->l_sort[t->li], cm = byp ? 0u : t->trying ? t->try_m.c_mask : t->c_sort[t->ci];
-                if (byp || t->lay->net.c_at[sd] != TFIT_C_UNKNOWN) tfit_add(&t->fit, sd, lm, cm, s, t->rev_sum <= 0.0f, t->fwd_sum / t->n_read, 0);
+                if (byp || t->lay->net.c_at[sd] != TFIT_C_UNKNOWN) {
+                    const float w = t->fwd_sum / t->n_read;
+                    const _Bool foot = !in->staged && w < TUN_FIT_FLOOR_W && s < TUN_FIT_FLOOR;
+                    if (read) tfit_add(&t->fit, sd, lm, cm, foot ? TUN_FIT_FLOOR : s, foot || t->rev_sum <= 0.0f, w, 0);
+                    else tfit_none(&t->fit, sd, lm, cm);
+                }
             }
             if (t->trying == TUN_TRY_BYP) {   /* bypass read: now the tried match */
                 t->byp_read = 1; t->byp_rho = rho; t->byp_swr = s;

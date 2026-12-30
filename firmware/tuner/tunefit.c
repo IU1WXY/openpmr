@@ -85,7 +85,19 @@ void tfit_add(tfit_t *f, uint8_t side, uint8_t lm, uint8_t cm, uint16_t swr_x100
     *r = (tfit_read_t){ side, lm, cm, under ? TFIT_UNDER : g >= TFIT_ALL_BACK ? TFIT_BACK : TFIT_SWR, fin, swr_x100, g < TFIT_ALL_BACK ? g : TFIT_ALL_BACK, 0 };
     r->sd = sqrtf(SD_READ * SD_READ + SD_COUNT * SD_COUNT / (fwd_w > 0.05f ? fwd_w : 0.05f));
     if (i == f->n) f->n++;
-    if (side < TFIT_SIDES && r->kind != TFIT_BACK) f->good |= lm;
+    if (side < TFIT_SIDES && r->kind != TFIT_BACK) { f->good |= lm; f->well = 1; }
+}
+
+static _Bool was_read(const tfit_t *f, uint8_t side, uint8_t lm, uint8_t cm)
+{
+    if (!lm && !cm) return 1;       /* nothing in: the bypass */
+    for (unsigned i = 0; i < f->n; i++) if (f->r[i].side == side && f->r[i].lm == lm && f->r[i].cm == cm) return 1;
+    return 0;
+}
+
+void tfit_none(tfit_t *f, uint8_t side, uint8_t lm, uint8_t cm)
+{
+    if (f->n < TFIT_READS && !was_read(f, side, lm, cm)) f->r[f->n++] = (tfit_read_t){ side, lm, cm, TFIT_NONE, 0, 0, 1.0f, 1.0f };
 }
 
 void tfit_drop(tfit_t *f, uint8_t coils)
@@ -98,6 +110,7 @@ void tfit_drop(tfit_t *f, uint8_t coils)
 /* a reading against what is foreseen, in reflection: 0 where the reading allows it */
 static float miss(const tfit_read_t *r, float g)
 {
+    if (r->kind == TFIT_NONE) return 0.0f;
     if (r->kind == TFIT_UNDER) return g > r->g ? g - r->g : 0.0f;
     if (r->kind == TFIT_BACK) return g < r->g ? g - r->g : 0.0f;
     return g - r->g;
@@ -212,7 +225,7 @@ static void find_open(tfit_t *f, const tfit_bank_t *b)
             all &= cant;
         }
         if (first) f->avoid |= may;
-        if (all && !(may & (may - 1u)) && f->n > 3u) f->open |= may;
+        if (all && !(may & (may - 1u)) && f->n > 3u && f->well) f->open |= may;
     }
 }
 
@@ -227,6 +240,7 @@ void tfit_solve(tfit_t *f, const tfit_bank_t *b)
     /* the size of the load's own reflection: the bypass's reading, or all that it allows */
     float lo = 0.1f, hi = EDGE - 0.03f;
     for (unsigned i = 0; i < f->n; i++) if (f->r[i].side >= TFIT_SIDES) {
+        if (f->r[i].kind == TFIT_NONE) continue;
         if (f->r[i].kind == TFIT_UNDER) hi = f->r[i].g; else if (f->r[i].kind == TFIT_BACK) lo = f->r[i].g; else lo = hi = f->r[i].g;
         if (lo > hi) lo = hi;
     }
@@ -295,18 +309,11 @@ int tfit_pick(const tfit_t *f, const tfit_bank_t *b, float *g)
     *g = 1.0f;
     for (unsigned i = 0; i < f->n; i++) {
         const tfit_read_t *r = &f->r[i];
-        if (r->side >= TFIT_SIDES) continue;
+        if (r->side >= TFIT_SIDES || r->kind == TFIT_NONE) continue;
         const float v = r->kind == TFIT_UNDER ? fminf(r->g, tfit_foresee(f, b, r->side, r->lm, r->cm)) : r->g;
         if (v < *g) { *g = v; at = (int)i; }
     }
     return at;
-}
-
-static _Bool was_read(const tfit_t *f, uint8_t side, uint8_t lm, uint8_t cm)
-{
-    if (!lm && !cm) return 1;       /* nothing in: the bypass */
-    for (unsigned i = 0; i < f->n; i++) if (f->r[i].side == side && f->r[i].lm == lm && f->r[i].cm == cm) return 1;
-    return 0;
 }
 
 /* The set for one load. For each coil set the capacitance that cancels what is left, and on the other side for each capacitor
