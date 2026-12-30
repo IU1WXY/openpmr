@@ -25,7 +25,7 @@ static void quiet(uint32_t ms)
 static tsg_in_t in_of(float fwd, unsigned swr_x100)
 {
     const float g = ((float)swr_x100 - 100.0f) / ((float)swr_x100 + 100.0f);
-    tsg_in_t in = { .dt_ms = MS, .keyed = 1, .reading = 1, .step = o.step };
+    tsg_in_t in = { .dt_ms = MS, .keyed = 1, .reading = 1, .step = o.step, .dw = o.dw };
     in.r = (meters_raw_t){ .kind = METERS_RAW_SWR, .swr_x100 = (uint16_t)swr_x100, .fwd_w = fwd, .rev_w = fwd * g * g };
     return in;
 }
@@ -238,7 +238,7 @@ static void test_missing(void)
 static void test_search(void)
 {
     /* SWR 3 or under, 3 results in a row */
-    to_b(B40, 0, TSG_NEED_2W5, 1300);
+    to_b(B40, 1, 0, 1300);
     res(0.9f, 300); res(0.9f, 300); res(0.9f, 301); res(0.9f, 300); res(0.9f, 300);
     CHECK(o.stage == TSG_SEARCH, "a match on 2 in a row");
     missed(1);
@@ -248,7 +248,7 @@ static void test_search(void)
     CHECK(o.stage == TSG_MATCH && o.step == 7, "3 in a row at 3.0: stage %u step %u", o.stage, o.step);
     /* nothing reflected showing is judged by its bound */
     for (unsigned k = 0; k < 2; k++) {
-        to_b(B40, 0, TSG_NEED_2W5, 1300);
+        to_b(B40, 1, 0, 1300);
         for (unsigned i = 0; i < 3; i++) {
             tsg_in_t in = in_of(0.9f, 100);
             in.r = (meters_raw_t){ .kind = METERS_RAW_UNDER, .swr_x100 = k ? 301 : 300, .fwd_w = 0.9f };
@@ -281,60 +281,99 @@ static void test_search(void)
     CHECK(o.step == 7, "up on one low reading: step %u", o.step);
     res(0.8f, 900);
     CHECK(o.step == 8, "0.8 W twice: step %u", o.step);
-    /* 1.5 s with no match: C, for an outside tuner that needs it only */
+    /* 0.6 s with no match: C, for an outside tuner that may have it only */
     for (unsigned k = 0; k < 4; k++) {
         const _Bool own = k == 1;
         to_b(B40, own, k == 2 ? TSG_NEED_1W : TSG_NEED_2W5, k == 3 ? 1501 : 1500);
         const uint32_t from = t.stage_ms;
         unsigned n = 0;
         while (n < 100 && o.stage == TSG_SEARCH) { res(0.9f, 900); n++; }
-        if (k == 0) CHECK(o.stage == TSG_MORE && from + n * MS == 1500, "C after %u ms", (unsigned)(from + n * MS));
+        if (k == 0) CHECK(o.stage == TSG_MORE && from + n * MS == 600, "C after %u ms", (unsigned)(from + n * MS));
         else CHECK(o.stage == TSG_SEARCH && o.step == 7, "case %u: stage %u, end %u", k, o.stage, o.end);
     }
 }
 
+static uint8_t at_lvl(uint8_t l) { return t.lvl == l && t.stage == TSG_MORE; }
+/* n results, forward k times the watts asked for (a table in use) */
+static void wres(unsigned n, float k, unsigned swr_x100) { for (unsigned i = 0; i < n && o.key; i++) res(o.dw ? o.dw / 10.0f * k : 0.9f, swr_x100); }
+static uint16_t tab7(uint16_t at7) { uint16_t v[TSG_STEPS + 1] = { 0 }; v[7] = at7; tsg_watts(&t, t.need, v); return at7; }
+
 static void test_more(void)
 {
-    /* up to 13.8 V: the step nearest to 2.5 W, or to 5 W for the user who chose it */
+    /* in steps: a step that does what the row says it does still fits C's power, the most it does the 30 V sum */
     to_c(TSG_NEED_2W5, 1300);
+    CHECK(at_lvl(1), "C starts at power %u", t.lvl);
     res(0.83f, 900); res(0.83f, 900);
     CHECK(o.step == 8, "0.83 W under 2.5: step %u", o.step);
-    for (unsigned i = 0; i < 6; i++) res(1.7f, 900);
-    CHECK(o.step == 8, "1.7 W, 3.4 W from the next: step %u", o.step);
-    res(1.5f, 900); res(1.5f, 900);
-    CHECK(o.step == 9, "1.5 W, 3.15 W at most from the next: step %u", o.step);
-    res(3.39f, 900);
-    CHECK(o.step == 9, "3.39 W in C: step %u", o.step);
-    res(3.41f, 900);
-    CHECK(o.step == 8 && o.stage == TSG_MORE, "3.41 W in C: step %u", o.step);
-    /* over 13.8 V: up only when the most one step can give still fits 2.5 W */
-    to_c(TSG_NEED_2W5, 1381);
-    res(0.8f, 900); res(0.8f, 900); res(0.8f, 900);
-    CHECK(o.step == 8, "0.8 W at 13.81 V: step %u", o.step);
-    for (unsigned i = 0; i < 6; i++) res(1.25f, 900);
-    CHECK(o.step == 8, "1.25 W at 13.81 V: step %u", o.step);
-    res(2.51f, 900);
-    CHECK(o.step == 7 && o.stage == TSG_MORE, "2.51 W at 13.81 V: step %u", o.step);
-    to_c(TSG_NEED_5W, 1380);
-    for (unsigned i = 0; i < 2; i++) res(2.3f, 900);
-    CHECK(o.step == 8, "2.3 W under 5: step %u", o.step);
-    for (unsigned i = 0; i < 6; i++) res(4.9f, 900);
-    CHECK(o.step == 8 && o.stage == TSG_MORE, "4.9 W under 5: step %u", o.step);
-    for (unsigned k = 0; k < 2; k++) {            /* Watt protection, asked before the step up: 2.1 x 1.5 W is 3.15 W */
-        to_c(TSG_NEED_5W, 1300);
-        tsg_unit(&t, NULL, k ? 3.2f : 3.0f);
-        const unsigned from = o.step;
-        for (unsigned i = 0; i < 2; i++) res(1.5f, 900);
-        CHECK(o.stage == TSG_MORE && o.step == from + k, "Watt protection %s W in C, 1.5 W read: step %u from %u", k ? "3.2" : "3.0", o.step, from);
+    for (unsigned i = 0; i < 6; i++) res(1.2f, 900);
+    CHECK(o.step == 8, "1.2 W, 2.52 W from the next: step %u", o.step);
+    res(1.18f, 900); res(1.18f, 900); res(1.18f, 900);
+    CHECK(o.step == 9, "1.18 W, 2.48 W from the next: step %u", o.step);
+    res(2.67f, 900);
+    CHECK(o.step == 9, "2.67 W in C: step %u", o.step);
+    res(2.7f, 900);
+    CHECK(o.step == 8 && o.stage == TSG_MORE, "2.7 W in C: step %u", o.step);
+    /* the powers in turn, 0.6 s at each, no further than the user lets it; no less time over 13.8 V */
+    static const uint8_t needs[] = { TSG_NEED_2W5, TSG_NEED_5W, TSG_NEED_7W };
+    for (unsigned k = 0; k < 3; k++) for (unsigned tab = 0; tab < 2; tab++) {
+        to_b(B40, 0, needs[k], 1500);
+        if (tab) tab7(9);
+        unsigned at[4] = { 0 };
+        for (unsigned i = 0; i < 400 && o.key; i++) { if (o.stage == TSG_MORE) at[t.lvl]++; res(o.dw ? o.dw / 10.0f : 0.9f + (float)o.step * 0.01f, 900); }
+        CHECK(at[1] && (at[2] != 0) == (k > 0) && (at[3] != 0) == (k > 1), "%.1f W set, table %u: %u, %u, %u results at C's powers", needs[k] / 10.0, tab, at[1], at[2], at[3]);
+        CHECK(k == 0 || (at[1] >= 11 && at[1] <= 13), "2.5 W for %u ms", at[1] * MS);
+        CHECK(at[k + 1] >= 100, "the most for %u ms", at[k + 1] * MS);
+        ENDED(TSG_END_TIME, "no match");
     }
-    to_c(TSG_NEED_5W, 1381);                      /* over 13.8 V the 5 W choice is 2.5 */
-    for (unsigned i = 0; i < 6; i++) res(2.3f, 900);
-    CHECK(o.step == 7, "5 W chosen at 13.81 V: step %u", o.step);
-    /* the supply can rise in the middle of it */
-    to_c(TSG_NEED_5W, 1300);
-    res(2.3f, 900); res(2.3f, 900);
+    /* in watts: asked for as they are, held to the sum, to Watt protection and to what the radio lets it have */
+    static const struct { uint8_t band; uint16_t supply; uint16_t most; float watt, k; uint16_t lo, hi; } w[] = {
+        { B40, 1300, 70, 0, 1.0f, 70, 70 }, { B40, 1300, 70, 0, 0.35f, 70, 70 }, { B80, 1320, 70, 0, 1.0f, 60, 61 }, { B80, 1470, 70, 0, 1.0f, 49, 51 },
+        { B160, 1380, 70, 0, 1.0f, 44, 45 }, { B160, 1380, 70, 0, 1.3f, 32, 35 }, { B160, 1500, 70, 0, 1.0f, 38, 39 }, { B40, 1300, 33, 0, 1.0f, 33, 33 },
+        { B40, 1300, 70, 4.0f, 1.0f, 39, 40 }, { B40, 1300, 70, 4.0f, 1.25f, 30, 32 }, { B40, 1300, 70, 0, 1.6f, 49, 51 }, { B40, 1300, 12, 0, 1.0f, 12, 12 }, { B40, 1300, 9, 0, 1.0f, 0, 0 } };
+    for (unsigned k = 0; k < sizeof w / sizeof w[0]; k++) {
+        to_b(w[k].band, 0, TSG_NEED_7W, w[k].supply);
+        uint16_t v[TSG_STEPS + 1] = { 0 };
+        v[7] = 9;
+        tsg_watts(&t, w[k].most, v);
+        tsg_unit(&t, NULL, w[k].watt);
+        const float d = tsg_drain_w(t.row, w[k].band, w[k].supply);
+        uint16_t most = 0, last = 0;
+        unsigned over = 0, changes = 0;
+        for (unsigned i = 0; i < 400 && o.key; i++) {
+            const uint16_t was = o.dw;
+            const float f = o.dw ? o.dw / 10.0f * w[k].k : 0.9f;
+            over += f > d * 1.001f || (w[k].watt > 0 && f > w[k].watt * 1.001f);
+            res(f, 900);
+            if (o.key && o.dw) last = o.dw;
+            if (o.dw > most) most = o.dw;
+            changes += o.key && o.dw != was;
+        }
+        CHECK(last >= w[k].lo && last <= w[k].hi && most <= w[k].most, "case %u: %.1f W asked at the end, %.1f at most", k, last / 10.0, most / 10.0);
+        CHECK(over <= (w[k].k > 1.0f), "case %u: over the sum or Watt protection for %u results", k, over);
+        CHECK(changes <= 6, "case %u: %u changes of the power", k, changes);
+    }
+    /* too little to read an SWR, 0.35 of what is asked: it goes on up (20 m, 30 Dec 2026) */
+    to_b(B20, 0, TSG_NEED_7W, 1307);
+    tab7(9);
+    unsigned n = 0, seen = 0;
+    for (; n < 80 && o.key; n++) {
+        tsg_in_t in = in_of(o.dw ? o.dw * 0.035f : 0.68f, 0);
+        in.r.kind = in.r.fwd_w < 0.7f ? METERS_RAW_UNDER : METERS_RAW_SWR;
+        in.r.swr_x100 = in.r.kind == METERS_RAW_UNDER ? 290 : 235;
+        tsg_tick(&t, &in, &o);
+        if (o.dw == 64) seen++;
+    }
+    CHECK(seen > 20, "0.68 W read: up to %.1f W asked in %u ms", o.dw / 10.0, n * MS);
+    /* one missed reading or one only raises nothing */
+    to_b(B40, 0, TSG_NEED_7W, 1300); tab7(9);
+    for (unsigned i = 0; i < 100; i++) { if (i % 2) missed(1); else res(0.9f, 900); CHECK(o.dw == 0, "up on readings apart"); }
+    /* over 15 V none of it; the supply can rise in the middle of it */
+    to_b(B40, 0, TSG_NEED_7W, 1501); tab7(9);
+    for (unsigned i = 0; i < 150; i++) { res(0.9f, 900); CHECK(o.stage == TSG_SEARCH && !o.dw, "C over 15 V"); }
+    to_c(TSG_NEED_7W, 1300);
+    res(0.83f, 900); res(0.83f, 900);
     CHECK(o.step == 8, "step %u", o.step);
-    tsg_in_t in = in_of(2.4f, 900);
+    tsg_in_t in = in_of(1.2f, 900);
     in.supply_10mv = 1501;
     tsg_tick(&t, &in, &o);
     CHECK(o.stage == TSG_SEARCH && o.step <= 7, "over 15 V in C: stage %u step %u", o.stage, o.step);
@@ -344,24 +383,124 @@ static void test_more(void)
     in.supply_10mv = 1681;
     tsg_tick(&t, &in, &o);
     ENDED(TSG_END_SUPPLY, "over 16.8 V while keyed");
-    /* a match, and 5 s without one */
-    to_c(TSG_NEED_2W5, 1300);
-    res(1.5f, 250); res(1.5f, 250);
-    CHECK(o.stage == TSG_MORE, "D on 2 results");
-    res(1.5f, 250);
-    CHECK(o.stage == TSG_MATCH, "a match in C: stage %u", o.stage);
-    to_c(TSG_NEED_2W5, 1300);
+    /* a protection holds less than the watts asked for */
+    to_b(B40, 0, TSG_NEED_7W, 1300); tab7(9);
+    wres(20, 1.0f, 900);
+    CHECK(o.dw, "no watts asked for");
+    for (n = 0; n < 20 && o.key; n++) { tsg_in_t h = in_of(1.0f, 900); h.dw = 10; tsg_tick(&t, &h, &o); }
+    CHECK(o.end == TSG_END_HELD && n * MS == 200, "held at 1 W: end %u after %u ms", o.end, n * MS);
+}
+
+/* an outside tuner's match, while it works and when it is done (30 Dec 2026) */
+static void test_outside(void)
+{
+    char b[64];
+    /* 2.0 is one and 2.01 isn't, in B and C; the power stays, and it ends by itself */
+    for (unsigned c = 0; c < 2; c++) for (unsigned k = 0; k < 2; k++) {
+        to_b(B40, 0, TSG_NEED_7W, 1300); tab7(9);
+        if (c) wres(12, 1.0f, 900);
+        CHECK(c == 0 || at_lvl(1), "stage %u", o.stage);
+        const uint16_t dw = o.dw;
+        unsigned n = 0;
+        for (; n < 200 && o.key && o.dw == dw; n++) wres(1, 1.0f, k ? 201 : 200);
+        if (k) CHECK(o.key && o.dw > dw && o.stage == TSG_MORE, "2.01: stage %u, end %u", o.stage, o.end);
+        else CHECK(o.end == TSG_END_MATCHED && n * MS >= 600 && n * MS <= 900 && t.last.swr_x100 == 200, "2.00: end %u after %u ms", o.end, n * MS);
+    }
+    /* nothing reflected showing: a bound over 2.0 asks for more power; with none left it is a match up to 3 */
+    for (unsigned k = 0; k < 3; k++) {
+        to_b(B40, 0, k ? TSG_NEED_1W : TSG_NEED_7W, 1300); tab7(9);
+        unsigned n = 0;
+        for (; n < 220 && o.key; n++) {
+            tsg_in_t in = in_of(o.dw ? o.dw / 10.0f : 0.9f, 100);
+            in.r.kind = METERS_RAW_UNDER;
+            in.r.swr_x100 = k == 2 ? 301 : o.dw ? 180 : 240;
+            tsg_tick(&t, &in, &o);
+        }
+        if (k == 0) CHECK(o.end == TSG_END_MATCHED && t.last.fwd_w == 2.5f, "under 2.4 at 0.9 W: end %u at %.1f W", o.end, t.last.fwd_w);
+        if (k == 1) CHECK(o.end == TSG_END_MATCHED && !strcmp(tsg_text(b, sizeof b, &t, 0), "Tuned: 0.9 W, SWR under 2.4"), "1 W set: %u, %s", o.end, tsg_text(b, sizeof b, &t, 0));
+        if (k == 2) CHECK(o.end == TSG_END_TIME && n * MS > 9000, "under 3.01: end %u", o.end);
+    }
+    /* lost over 2.2, on two results, and it goes on at the same power; 1.95 and 2.05 don't take turns */
+    static const struct { uint16_t swr; uint8_t end; } lost[] = { { 205, TSG_END_MATCHED }, { 220, TSG_END_MATCHED }, { 221, TSG_END_NONE } };
+    for (unsigned k = 0; k < 3; k++) {
+        to_b(B40, 0, TSG_NEED_7W, 1300); tab7(9);
+        wres(12, 1.0f, 900);
+        const uint16_t dw = o.dw;
+        wres(3, 1.0f, 195);
+        CHECK(o.stage == TSG_MATCH && dw && o.dw == dw, "stage %u at %u", o.stage, o.dw);
+        unsigned turns = 0;
+        for (unsigned i = 0; i < 24 && o.key; i++) { const uint8_t was = o.stage; wres(1, 1.0f, k ? lost[k].swr : i & 1 ? 195 : 205); turns += o.key && o.stage != was; if (k == 2 && i == 1) CHECK(at_lvl(1) && o.dw == dw, "lost: stage %u, %u for %u", o.stage, o.dw, dw); }
+        CHECK(o.end == lost[k].end && turns == (k == 2), "%u after a match: end %u, %u changes of the stage", lost[k].swr, o.end, turns);
+    }
+    /* while the SWR moves the power stays, and no "no better" or match is said; still for 0.7 s, it goes on */
+    static const uint16_t work[] = { 600, 240, 1200, 180, 350, 150, 500, 260 };
+    to_b(B40, 0, TSG_NEED_7W, 1300); tab7(9);
+    wres(12, 1.0f, 235);
+    const uint16_t dw = o.dw;
+    for (unsigned i = 0; i < 80; i++) { wres(1, 1.0f, work[i % 8]); CHECK(o.key && o.dw == dw, "the power went from %u to %u, end %u, while the tuner worked", dw, o.dw, o.end); }
     unsigned n = 0;
-    while (n < 300 && o.key) { res(1.5f, 900); n++; }
-    CHECK(n * MS == 5000, "C lasted %u ms", n * MS);
-    ENDED(TSG_END_TIME, "5 s in C");
+    while (n < 100 && o.dw == dw) { wres(1, 1.0f, 500); n++; }
+    CHECK(o.dw > dw && n * MS >= 600 && n * MS <= 800, "up again %u ms after it stopped", n * MS);
+    /* a steady antenna's own scatter is no movement */
+    to_b(B40, 0, TSG_NEED_7W, 1300); tab7(9);
+    for (unsigned i = 0; i < 60; i++) wres(1, 1.0f, i % 2 ? 229 : 205);
+    CHECK(o.dw == 70, "2.05 to 2.29: %u asked after 3 s", o.dw);
+    /* nor do the steps go up, on a band with no watts table, while the SWR moves */
+    to_b(B40, 0, TSG_NEED_7W, 1300);
+    for (n = 0; n < 40 && o.stage != TSG_MORE; n++) res(0.75f, 900);
+    const uint8_t at = o.step;
+    for (unsigned i = 0; i < 40; i++) res(0.75f, i % 2 ? 250 : 900);
+    CHECK(o.stage == TSG_MORE && o.step <= at + 1u, "steps from %u to %u while the tuner worked", at, o.step);
+    for (unsigned i = 0; i < 24; i++) res(0.75f, 900);
+    CHECK(o.step > at + 1u, "and up again after it: %u from %u", o.step, at);
+    /* a match isn't done while the tuner still works inside it (the last five results of the moving part are still already) */
+    to_b(B40, 0, TSG_NEED_7W, 1300); tab7(9);
+    wres(12, 1.0f, 900);
+    for (unsigned i = 0; i < 60; i++) { wres(1, 1.0f, (i / 5) % 2 ? 110 : 190); CHECK(o.key, "done after %u ms while the SWR went from 1.1 to 1.9: end %u", i * MS, o.end); }
+    CHECK(o.stage == TSG_MATCH, "stage %u in a moving match", o.stage);
+    for (n = 0; n < 60 && o.key; n++) wres(1, 1.0f, 110);
+    CHECK(o.end == TSG_END_MATCHED && (n + 5) * MS >= 600 && n * MS <= 1500, "still: end %u after %u ms", o.end, n * MS);
+    /* and cut off at 10 s while it still works inside a match, it isn't tuned */
+    to_b(B40, 0, TSG_NEED_7W, 1300); tab7(9);
+    for (n = 0; n < 300 && o.key; n++) wres(1, 1.0f, (n / 5) % 2 ? 110 : 190);
+    CHECK(n > 150 && o.end == TSG_END_TIME && t.tries == 1, "cut off in a moving match: end %u after %u ms", o.end, n * MS);
+    /* over the drain's 30 V sum by the power read, whatever was asked for: down on that one result, on every band and supply */
+    for (uint8_t b2 = 0; b2 < TUN_BANDS; b2++) for (uint16_t v = 1200; v <= 1500; v += 50) for (unsigned m = 0; m < 2; m++) {
+        go(b2, 0, TSG_NEED_7W, v);
+        if (!t.row->full_dw[b2])
+            continue;
+        low(); low(); res(0.3f, 900); res(0.3f, 900); res(0.9f, 900); res(0.9f, 900); tab7(9);
+        wres(60, 1.0f, 900);
+        if (m) wres(4, 1.0f, 150);
+        const float d = tsg_drain_w(t.row, b2, v);
+        const uint16_t was = o.dw;
+        CHECK(was && o.key && o.stage == (m ? TSG_MATCH : TSG_MORE), "band %u, %u: stage %u", b2, v, o.stage);
+        CHECK(tsg_limit_w(&t) <= d, "band %u, %u: limit %.2f W over %.2f", b2, v, tsg_limit_w(&t), d);
+        res(d * 1.02f, m ? 150 : 900);
+        CHECK(o.dw < was, "band %u, %u: %.2f W read over %.2f, still %u asked", b2, v, d * 1.02f, d, o.dw);
+    }
+    /* no more to use: 3 s, then 3 or under ends it, and not as a match */
+    for (unsigned k = 0; k < 4; k++) {
+        const uint8_t band = k == 1 ? B60 : B40;
+        go(band, 0, k == 2 ? TSG_NEED_1W : TSG_NEED_7W, k == 3 ? 1550 : 1300);
+        low(); low(); res(0.3f, 900); res(0.3f, 900); res(0.9f, 235); res(0.9f, 235);
+        if (k == 0) tab7(9);
+        unsigned top = 0;
+        for (n = 0; n < 220 && o.key; n++) { wres(1, 1.0f, 235); top += k ? o.key : o.dw == 70; }
+        const char *const want = k == 0 ? "No better: 7.0 W, SWR 2.4" : k == 1 ? "No better: 0.9 W, SWR 2.4 (about 1 W here)" : "No better: 0.9 W, SWR 2.4";
+        CHECK(o.end == TSG_END_NEAR && top * MS >= 3000 && top * MS <= 3800 && !strcmp(tsg_text(b, sizeof b, &t, 0), want), "case %u: end %u, %u ms, %s", k, o.end, top * MS, tsg_text(b, sizeof b, &t, 0));
+        CHECK(t.tries == 1 && !tsg_good(&t), "case %u: no better counted as a match", k);
+    }
+    /* let go on a match, or not */
+    to_b(B40, 0, TSG_NEED_7W, 1300); res(0.9f, 200); CHECK(tsg_good(&t), "2.0"); res(0.9f, 205); CHECK(!tsg_good(&t), "2.05"); low(); CHECK(!tsg_good(&t), "no forward");
+    to_b(B40, 1, 0, 1300); res(0.9f, 150); CHECK(!tsg_good(&t), "the radio's own");
 }
 
 /* review of 28 Dec 2026: an SWR over 10 goes to C after 0.3 s, a failed finish leaves D, a wrong table and a held step */
 static void test_review(void)
 {
     static const struct { _Bool own; uint8_t need; uint16_t supply, swr; unsigned ms; } far[] = {
-        { 0, TSG_NEED_2W5, 1300, 1100, 300 }, { 0, TSG_NEED_5W, 1500, 1100, 300 }, { 0, TSG_NEED_2W5, 1300, 1000, 1500 },
+        { 0, TSG_NEED_2W5, 1300, 1100, 300 }, { 0, TSG_NEED_5W, 1500, 1100, 300 }, { 0, TSG_NEED_7W, 1300, 1000, 600 },
         { 1, 0, 1300, 1100, 0 }, { 0, TSG_NEED_1W, 1300, 1100, 0 }, { 0, TSG_NEED_2W5, 1501, 1100, 0 } };
     for (unsigned k = 0; k < sizeof far / sizeof far[0]; k++) {
         to_b(B40, far[k].own, far[k].need, far[k].supply);
@@ -372,7 +511,7 @@ static void test_review(void)
         else CHECK(o.stage == TSG_SEARCH && o.step == 7, "SWR over 10, case %u: stage %u", k, o.stage);
     }
     to_b(B40, 0, TSG_NEED_2W5, 1300);               /* two in a row, not one */
-    for (unsigned i = 0; i < 20; i++) { res(0.9f, i % 2 ? 1100 : 800); CHECK(o.stage == TSG_SEARCH, "C on one result over 10"); }
+    for (unsigned i = 0; i < 10; i++) { res(0.9f, i % 2 ? 1100 : 800); CHECK(o.stage == TSG_SEARCH, "C on one result over 10"); }
 
     for (unsigned s = 0; s < 2; s++) {
         to_d(B40, 1, 1300);
@@ -389,9 +528,9 @@ static void test_review(void)
     own[7] = 39; own[8] = 40;
     tsg_unit(&t, own, 0);
     for (unsigned i = 0; i < 40 && o.stage == TSG_SEARCH; i++) res(0.9f, 900);
-    t.step = o.step = 7; t.n_at = 0;                 /* the step the table is wrong at */
+    t.step = o.step = 7; t.n_at = 0; t.lvl = 3; t.need = TSG_NEED_7W;   /* the step the table is wrong at, at C's highest power */
     for (unsigned i = 0; i < 6; i++) res(3.9f, 900);
-    CHECK(o.stage == TSG_MORE && o.step == 7, "a wrong table: 3.9 W, up to step %u, 7.4 W by the row", o.step);
+    CHECK(o.stage == TSG_MORE && o.step == 7, "a wrong table: 3.9 W, stage %u, up to step %u, 7.4 W by the row", o.stage, o.step);
 
     to_b(B40, 0, TSG_NEED_2W5, 1300);                /* the radio holds a lower step */
     unsigned n = 0;
@@ -403,8 +542,8 @@ static void test_review(void)
 
 static void test_match(void)
 {
-    /* up a step at a time to the last that fits, held 0.5 s */
-    to_d(B40, 0, 1300);
+    /* the radio's own. Up a step at a time to the last that fits, held 0.5 s */
+    to_d(B40, 1, 1300);
     res(0.9f, 200);
     CHECK(o.step == 8, "D: step %u", o.step);
     res(1.8f, 180);
@@ -418,7 +557,7 @@ static void test_match(void)
     CHECK(o.last.swr_x100 == 160 && o.last.fwd_w == 3.2f, "the last reading: %u at %.1f W", o.last.swr_x100, o.last.fwd_w);
     /* a result missed, or with no forward, breaks the hold: it starts again */
     for (unsigned k = 0; k < 3; k++) {
-        to_d(B40, 0, 1300);
+        to_d(B40, 1, 1300);
         for (unsigned i = 0; i < 9; i++) res(3.0f, 160);
         CHECK(o.key && o.stage == TSG_MATCH, "case %u: ended early", k);
         if (k == 0) missed(1);
@@ -428,19 +567,19 @@ static void test_match(void)
         CHECK(n == 12 && o.end == TSG_END_MATCHED && o.last.swr_x100 == 160, "case %u: %u results after it, end %u, SWR %u", k, n, o.end, o.last.swr_x100);
     }
     /* over 5 W: down, still in D */
-    to_d(B40, 0, 1300);
+    to_d(B40, 1, 1300);
     res(5.1f, 200);
     CHECK(o.stage == TSG_MATCH && o.step == 6, "5.1 W: stage %u step %u", o.stage, o.step);
     /* over 15 V: 2.5 W */
-    to_d(B40, 0, 1501);
+    to_d(B40, 1, 1501);
     for (unsigned i = 0; i < 4; i++) res(1.3f, 200);
     CHECK(o.step == 7 && o.stage == TSG_MATCH, "1.3 W over 15 V: step %u", o.step);
-    to_d(B40, 0, 1500);
+    to_d(B40, 1, 1500);
     for (unsigned i = 0; i < 1; i++) res(1.3f, 200);
     CHECK(o.step == 8, "1.3 W at 15 V: step %u", o.step);
     /* the match lost: back to B's step at the second result, 0.1 s; one bad result only takes the hold back */
     for (unsigned k = 0; k < 3; k++) {
-        to_d(B40, 0, 1300);
+        to_d(B40, 1, 1300);
         res(0.9f, 200); res(1.8f, 200); res(1.8f, 200);
         CHECK(o.step == 9, "step %u", o.step);
         tsg_in_t in = in_of(3.0f, 301);
@@ -453,7 +592,7 @@ static void test_match(void)
         tsg_tick(&t, &in, &o);
         CHECK(o.stage == TSG_SEARCH && o.step == 7, "case %u, 2 bad results: stage %u step %u, want B's 7", k, o.stage, o.step);
     }
-    to_d(B40, 0, 1300);
+    to_d(B40, 1, 1300);
     res(0.9f, 200);
     for (unsigned i = 0; i < 40 && o.key; i++) {   /* every fourth result bad: never held 0.5 s, never back */
         res(3.0f, i % 4u == 3u ? 310 : 200);
@@ -462,12 +601,12 @@ static void test_match(void)
     for (unsigned i = 0; i < 40 && o.key; i++) res(3.0f, i % 4u == 3u ? 310 : 200);
     ENDED(TSG_END_TIME, "3 s in D with no match held");
     /* the lowest of D's limits: what reaches 30 V on 160 m with everything back */
-    to_d(B160, 0, 1380);
+    to_d(B160, 1, 1380);
     const float l = tsg_limit_w(&t);
     CHECK(l > 4.4f && l < 4.5f, "160 m at 13.8 V: %.2f W", l);
     res(l + 0.01f, 200);
     CHECK(o.step == 6, "over it: step %u", o.step);
-    to_d(B12, 0, 1500);
+    to_d(B12, 1, 1500);
     CHECK(tsg_limit_w(&t) == 5.0f, "12 m at 15 V: %.2f W", tsg_limit_w(&t));
 }
 
@@ -630,29 +769,33 @@ static float count(double w, float rest)
     return (float)(c > 4095.0 ? 4095.0 : c < 0.0 ? 0.0 : c);
 }
 
-/* What C gives by the owner's steps, with no match: the step nearest to 2.5 or 5 W, the 30 V sum on 160 m apart */
-static void test_nearest(void)
+/* What C ends at with no match, 7 W set: by the owner's steps, and in watts by the 30 V sum on every band */
+static void test_reach(void)
 {
-    /* the last row: 5 W with the radio's own table. 80 m stays at 3.6 W: 1.9 times that is over the 6.2 W that reach 30 V there */
-    static const double want[3][5] = { { 2.6, 2.4, 2.4, 2.6, 2.6 }, { 3.7, 3.6, 4.0, 3.9, 4.5 }, { 3.7, 3.6, 4.9, 3.9, 4.5 } };
-    for (unsigned k = 0; k < 2; k++) for (unsigned b = 0; b < 5; b++) for (unsigned tab = 0; tab < 2; tab++) {
-        double w[26] = { 0 }, most = 0;
-        uint16_t own[TSG_STEPS + 1] = { 0 };
-        for (unsigned s = 5; s <= 25; s++) { w[s] = 0.72 * owner[b].w[s - 5]; own[s] = (uint16_t)(w[s] * 10 + 0.5); }
-        CHECK(go(owner[b].band, 0, k ? TSG_NEED_5W : TSG_NEED_2W5, 1300) == TSG_END_NONE, "nearest: not started");
-        tsg_unit(&t, tab ? own : NULL, 0);
-        double last = 0;
-        for (unsigned i = 0; i < 300 && o.key; i++) {
-            const double p = w[o.step];
-            if (o.stage == TSG_MORE) { last = p; if (p > most) most = p; }
-            res((float)p, 900);
+    for (unsigned b = 0; b < 5; b++) {
+        double w[26] = { 0 }, last = 0;
+        for (unsigned s = 5; s <= 25; s++) w[s] = 0.72 * owner[b].w[s - 5];
+        CHECK(go(owner[b].band, 0, TSG_NEED_7W, 1300) == TSG_END_NONE, "reach: not started");
+        for (unsigned i = 0; i < 300 && o.key; i++) { const double p = w[o.step]; if (o.stage == TSG_MORE) last = p; res((float)p, 900); }
+        CHECK(last >= 3.5 && last <= 7.0, "in steps, band %u: %.2f W", owner[b].band, last);
+        printf("%s%.1f W%s", b ? ", " : "in steps, 7 W set, 160 80 40 20 17 m at 13.0 V: ", last, b == 4 ? "\n" : "");
+    }
+    static const uint16_t vs[] = { 1200, 1320, 1380, 1470, 1500, 1501 };
+    const tsg_row_t *const r = tsg_row(METERS_PMR171, 2);
+    for (unsigned v = 0; v < sizeof vs / sizeof vs[0]; v++) {
+        printf("in watts at %.2f V:", vs[v] / 100.0);
+        for (uint8_t b = 0; b < TUN_BANDS; b++) {
+            const uint16_t dw = tsg_most_dw(r, b, TSG_NEED_7W, vs[v]);
+            const double sum = drain(vs[v] / 100.0, dw / 10.0, 1.0, full12[b] > 0 ? full12[b] : 11.32);
+            printf(" %.1f W (%.1f V)", dw / 10.0, sum);
+            CHECK(sum <= 29.0 && (dw != 0) == (r->full_dw[b] && vs[v] <= 1500) && dw <= 70, "band %u at %u: %u", b, vs[v], dw);
+            CHECK(tsg_most_dw(r, b, TSG_NEED_1W, vs[v]) == 0 && tsg_most_dw(r, b, TSG_NEED_2W5, vs[v]) <= 25, "band %u: over the user's most", b);
         }
-        CHECK(fabs(last - want[k + (k && tab)][b]) < 0.06 && most <= last + 1e-9, "C at %s W, band %u, table %u: %.2f W, %.2f W at most", k ? "5" : "2.5", owner[b].band, tab, last, most);
-        if (!tab) printf("%s%.1f W%s", b ? ", " : k ? "C at 5 W, 160 80 40 20 17 m: " : "C at 2.5 W, 160 80 40 20 17 m: ", last, b == 4 ? "\n" : "");
+        printf("\n");
     }
 }
 
-static unsigned ends[TSG_END_BUSY + 1], stages[TSG_MATCH + 1];
+static unsigned ends[TSG_END_BUSY + 1], stages[TSG_MATCH + 1], in_watts;
 
 /* jumps: forward too goes up or down up to 3 times as the load changes, more than any record shows; the drain sum is not
  * asked of that one, only that B is under 2.2 W again at the next result */
@@ -662,7 +805,7 @@ static void random_run(_Bool jumps)
     unsigned band;
     radio(w, &band);
     const _Bool own = rnd() < 0.4;
-    static const uint8_t needs[3] = { TSG_NEED_1W, TSG_NEED_2W5, TSG_NEED_5W };
+    static const uint8_t needs[4] = { TSG_NEED_1W, TSG_NEED_2W5, TSG_NEED_5W, TSG_NEED_7W };
     const double supply = rnd() < 0.3 ? 13.8 : between(11.0, 16.8);
     const double good = rnd();                       /* how often a new load is a match */
     const _Bool dead = rnd() < 0.05;                 /* power the sensor can't see */
@@ -672,14 +815,23 @@ static void random_run(_Bool jumps)
     tsg_init(&t, METERS_PMR171, 2);
     memset(&o, 0, sizeof o);
     const uint16_t s10 = (uint16_t)ceil(supply * 100.0 - 1e-6);
-    if (tsg_start(&t, (uint8_t)band, own, needs[(unsigned)(rnd() * 3)], (uint8_t)between(8, 25.99), s10) != TSG_END_NONE) {
+    if (tsg_start(&t, (uint8_t)band, own, needs[(unsigned)(rnd() * 4)], (uint8_t)between(8, 25.99), s10) != TSG_END_NONE) {
         CHECK(0, "a random tune not started: band %u, %.2f V", band, supply);
         return;
+    }
+    /* a watts table: what it says is off by one factor, its steps' too */
+    const _Bool table = !own && rnd() < 0.5;
+    const double err = between(0.4, 1.5);
+    if (table) {
+        uint16_t v[TSG_STEPS + 1] = { 0 };
+        for (unsigned s = 1; s <= 25; s++) v[s] = (uint16_t)(w[s] / err * 10.0);
+        tsg_watts(&t, (uint16_t)between(8, 70.99), v);
     }
     quiet(0);
     double gamma = 0.9, load = 1.0;
     unsigned hold = 0, over = 0, bad = 0, wait = 0, unkeyed = 0;
     uint8_t in_effect = o.step, asked = o.step;
+    uint16_t dw_in = 0, dw_asked = 0;
     float last_fwd = -1.0f;
     unsigned known = 0;                              /* results in a row at the step in use */
     for (unsigned i = 0; i < 1000 && o.key; i++) {
@@ -698,26 +850,27 @@ static void random_run(_Bool jumps)
             known = 0;
             continue;
         }
-        if (o.step != asked) { asked = o.step; wait = lag; }
-        if (wait) wait--; else in_effect = asked;
-        const double p = w[in_effect] * load;
+        if (o.step != asked || o.dw != dw_asked) { asked = o.step; dw_asked = o.dw; wait = lag; }
+        if (wait) wait--; else { in_effect = asked; dw_in = dw_asked; }
+        const double p = (dw_in ? dw_in / 10.0 * err : w[in_effect]) * load;
         if (!jumps && !dead) {
             const double v = drain(supply, p, gamma, full12[band]);
             CHECK(v <= 30.0, "%.1f V on the drain: stage %u step %u band %u, %.2f W, reflected %.2f, supply %.2f V", v, o.stage, in_effect, band, p, gamma, supply);
         }
         if (dead) CHECK(in_effect <= 10, "step %u with no power read", in_effect);
-        tsg_in_t in = { .dt_ms = MS, .keyed = 1, .step = in_effect, .reading = rnd() >= miss };
+        tsg_in_t in = { .dt_ms = MS, .keyed = 1, .step = in_effect, .dw = dw_in, .reading = rnd() >= miss };
         meters_raw_swr(METERS_PMR171, 2, count(dead ? 0.0 : p, rf), count(dead ? 0.0 : p * gamma * gamma, rr), rf, rr, &in.r);
         if (rnd() < miss * 0.2) in.r = (meters_raw_t){ .kind = METERS_RAW_NOT_READ };
         if (own) in.searching = rnd() < 0.5;
         const uint8_t before = o.step, stage = o.stage;
-        const _Bool is = in.reading && in.r.kind != METERS_RAW_NOT_READ && in.step == before;
+        const uint16_t dw_before = o.dw;
+        const _Bool is = in.reading && in.r.kind != METERS_RAW_NOT_READ && in.step == before && in.dw == dw_before;
         if (is) known++; else if (in.reading && in.step == before) known = 0;
         if (is) last_fwd = in.r.fwd_w;
         if (stage == TSG_SEARCH && in.reading && in.r.fwd_w > 2.2f) over++; else if (in.reading || stage != TSG_SEARCH) over = 0;
         if (lag == 0) CHECK(over <= 1, "B over 2.2 W for %u results: %.2f W at step %u", over, in.r.fwd_w, in_effect);
         /* D never takes a third bad result, with a relay gap between them or not */
-        if (stage != TSG_MATCH) bad = 0;
+        if (stage != TSG_MATCH || !own) bad = 0;
         else if (is && in.r.fwd_w >= 0.2f) bad = in.r.swr_x100 > 300u || in.r.rev_w > 1.25f ? bad + 1u : 0u;
         CHECK(bad <= 2, "%u bad results in D", bad);
         tsg_tick(&t, &in, &o);
@@ -727,11 +880,16 @@ static void random_run(_Bool jumps)
             CHECK(is && known >= 2, "up from step %u on %u readings", before, known);
             CHECK(last_fwd >= 0.2f || before < (band == B160 ? 6 : band == B80 ? 8 : 10), "past the blind step with %.2f W read, band %u, step %u", last_fwd, band, before);
         }
-        if (o.step != before) known = 0;
+        if (o.dw > dw_before) {
+            CHECK(known >= 2 && last_fwd >= 0.2f, "up to %.1f W on %u readings, %.2f W read", o.dw / 10.0, known, last_fwd);
+            CHECK(o.dw <= t.most_dw && o.dw <= t.need, "%.1f W asked for, %.1f allowed, %.1f set", o.dw / 10.0, t.most_dw / 10.0, t.need / 10.0);
+            in_watts++;
+        }
+        if (o.step != before || o.dw != dw_before) known = 0;
     }
     CHECK(!o.key, "a tune that never ended");
     ends[o.end]++;
-    if (o.end == TSG_END_MATCHED) CHECK(o.last.swr_x100 && o.last.swr_x100 <= 300u, "a match at SWR %u", o.last.swr_x100);
+    if (o.end == TSG_END_MATCHED) CHECK(o.last.swr_x100 && o.last.swr_x100 <= (own || o.last.kind == METERS_RAW_UNDER ? 300u : 220u), "a match at SWR %u", o.last.swr_x100);
 }
 
 int main(void)
@@ -742,13 +900,14 @@ int main(void)
     test_search();
     test_more();
     test_review();
-    test_nearest();
+    test_outside();
+    test_reach();
     test_match();
     test_ends();
     test_pauses();
     for (unsigned i = 0; i < 20000; i++) random_run(i % 4u == 3u);
     CHECK(ends[TSG_END_MATCHED] > 1000 && ends[TSG_END_TIME] > 1000 && ends[TSG_END_NO_POWER] > 100 && ends[TSG_END_NO_READING] > 100
-          && stages[TSG_MORE] > 10000 && stages[TSG_MATCH] > 10000, "the random runs miss a part: matched %u, time %u, no power %u, no reading %u, C %u, D %u",
+          && ends[TSG_END_NEAR] > 100 && in_watts > 2000 && stages[TSG_MORE] > 10000 && stages[TSG_MATCH] > 10000, "the random runs miss a part: matched %u, time %u, no power %u, no reading %u, C %u, D %u",
           ends[TSG_END_MATCHED], ends[TSG_END_TIME], ends[TSG_END_NO_POWER], ends[TSG_END_NO_READING], stages[TSG_MORE], stages[TSG_MATCH]);
     printf("tune stages: %d checks, %d failed\n", checks, fails);
     return fails != 0;

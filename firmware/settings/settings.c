@@ -15,7 +15,7 @@ static const st_opt_t o_lsbusb[] ST_BANK2 = { "off", "on", "on, USB on 60m", "" 
 static const st_opt_t o_iqmode[] ST_BANK2 = { "off", "+6 kHz", "-6 kHz", "+12 kHz", "-12 kHz", "" };   /* UHSDR's RX/TX freq xlate */
 static const st_opt_t o_apps[] ST_BANK2 = { "all", "used ones first", "" };
 static const st_opt_t o_offon[] ST_BANK2 = { "off", "on", "" };
-static const st_opt_t o_oneeds[] ST_BANK2 = { "1 W", "2.5 W", "5 W", "" };   /* tune-wire */
+static const st_opt_t o_oneeds[] ST_BANK2 = { "1 W", "2.5 W", "5 W", "7 W", "" };   /* tune-wire */
 static const st_opt_t o_thold[] ST_BANK2 = { "Radio's tuner", "Outside tuner", "" };   /* tune-outside */
 static const st_opt_t o_tsearch[] ST_BANK2 = { "stock", "long", "" };   /* tuner-stock-search: TUN_SEARCH_STOCK, _LONG */
 static const st_opt_t o_calib[] ST_BANK2 = { "not imported", "imported", "" };   /* settings-g11: PMR171_CALIB_IMPORTED */
@@ -479,9 +479,9 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     { 568, 8, ST_LIST, ST_F_TX, A, 1, 15, 80, 1, "Tuner accepts SWR", "", "", o_swr + 1, NULL,
       "The highest SWR a tune keeps as a match (5 % more with the stock search)." },
     { 1013, 8, ST_LIST, ST_F_TX, A, 1, 0, 1, 1, "Hold TUNE", "", "", o_thold, NULL,
-      "Outside tuner: with Tuner off, a held TUNE sends about 1 W, more as the SWR falls, 10 s at most." },
-    { 502, 8, ST_LIST, ST_F_TX, A, 1, 0, 2, 1, "Outside tuner W", "", "", o_oneeds, NULL,
-      "About the power given when 1 W starts nothing. 5 W only up to 13.8 V, 2.5 W up to 15 V." },
+      "Outside tuner: with Tuner off, a held TUNE sends about 1 W, then more until it starts, 10 s at most." },
+    { 502, 8, ST_LIST, ST_F_TX, A, 1, 0, 3, 1, "Outside tuner W", "", "", o_oneeds, NULL,
+      "The most the carrier may use. It starts at about 1 W and goes up until your tuner starts." },
     { 877, 8, ST_LIST, ST_F_TX, A, 1, 0, 1, 1, "Tuner search", "", "", o_tsearch, NULL,
       "Stock stops at the first SWR within 5 % of the accepted SWR. Long searches on towards 1.2." },
     { 569, 8, ST_NUM, ST_F_TX, A, 1, 2, 40, 1, "Tuner time limit", " s", "", NULL, NULL,

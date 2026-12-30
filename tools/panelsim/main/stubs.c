@@ -264,6 +264,7 @@ int Pmr171Meters_RawKnown(void) { return sim_tsg; }
 int Pmr171Meters_RawRest(float *fwd, float *rev) { *fwd = *rev = sim_tsg ? 62.0f : -1.0f; return sim_tsg; }
 void Pmr171Meters_RawNow(float fwd_rest, float rev_rest, void *r) { (void)fwd_rest; (void)rev_rest; if (sim_tsg) sim_tsg_raw(r); }
 float Pmr171Meters_RxVolts(void) { return sim_tsg ? 12.6f : 0.0f; }
+uint32_t Pmr171Meters_Supply10mv(void) { return 0u; }     /* the stages: not read while keyed */
 void Pmr171Meters_PwrRestart(void) { }   /* meter-reads: the sweep pass restarts the power average; no meter here */
 #include "pmr171_txprotect_glue.h"
 #include "pmr171_txrefuse_glue.h"

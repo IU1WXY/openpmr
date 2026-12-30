@@ -53,6 +53,8 @@ int Pmr171Meters_RawKnown(void) { return raw_known; }
 int Pmr171Meters_RawRest(float *f, float *r) { *f = *r = 60.0f; return raw_rest; }
 void Pmr171Meters_RawNow(float fr, float rr, meters_raw_t *r) { meters_raw_swr(METERS_PMR171, 2, raw_f, raw_r, fr, rr, r); }
 float Pmr171Meters_RxVolts(void) { return rx_volts; }
+static uint32_t tx_10mv;     /* the supply read while keyed */
+uint32_t Pmr171Meters_Supply10mv(void) { return tx_10mv; }
 void Pmr171Meters_PwrRestart(void) { restarts++; }
 static int split;
 static uint32_t rx_dial, tx_dial;           /* the RX VFO's and the TX VFO's dial */
@@ -75,7 +77,8 @@ static unsigned kup;                     /* the time a key-up holds the main loo
 static uint8_t tune_step_back = 0xFFu;   /* fix-333-4: a tune keyed outside the tuner glue: the user's step its off puts back */
 bool RadioManagement_Tune(bool on)                  /* SwitchTxRx: keyed on the TX VFO's dial (split) plus XIT */
 {
-    if (on && raw_known) ts.power_level = ts.tune_power_level;   /* tune-wire: as SwitchTxRx */
+    if (on && raw_known) { ts.power_temp = ts.power_level; ts.power_level = ts.tune_power_level; }   /* tune-wire: as SwitchTxRx */
+    if (!on && raw_known && ts.tune_power_level != PA_LEVEL_TUNE_KEEP_CURRENT) ts.power_level = ts.power_temp;
     if (on && refuse_n) { refuse_n--; refusals++; return false; }   /* refused: RX as it was */
     if (!on && unkey_late) { unkey_late--; return ts.txrx_mode == TRX_MODE_TX; }   /* off asked, TX still on: ts.tune stays,
                                                                      * as the real one returns (review-333-3 L3) */
@@ -315,12 +318,21 @@ static uint8_t w_held, w_no;
 static unsigned w_starts, w_ends, w_end_tx, w_back;
 uint16_t Pmr171EepromCal_OutGives(uint32_t f, uint16_t dw, uint8_t *held) { (void)f; *held = w_held; return w_gives < dw ? w_gives : dw; }
 int Pmr171EepromCal_OutStart(uint32_t f, uint16_t dw) { if (w_no || !w_gives) return 0; w_start_hz = (uint16_t)(f / 10000u); w_dw = dw; w_starts++; return 1; }
-void Pmr171EepromCal_OutEnd(void) { w_ends++; w_end_tx += ts.txrx_mode == TRX_MODE_TX; }
+static uint16_t w_air; static unsigned w_moves, w_wrong;    /* tune-out-two: the watts on the air; moves with the levels not the user's */
+static const double w20[31] = { 0, .001, .001, .001, .002, .007, .014, .03, .06, .14, .36, .79, 1.44, 2.6, 3.9, 6.6, 8.6, 10, 12, 13, 14, 14, 14, 15, 15, 16, 16, 16, 16, 16, 16 };
+uint16_t Pmr171EepromCal_StepWatts(uint32_t f, pwrtab_kind_t k, uint8_t st) { (void)f; (void)k; return w_gives && st < 31u ? (uint16_t)(w20[st] * 10 + 0.5) : 0u; }
+void Pmr171EepromCal_OutEnd(void) { w_air = 0; w_ends++; w_end_tx += ts.txrx_mode == TRX_MODE_TX; }
 void Pmr171TxProtect_RestoreNow(void) { w_back++; }
 #ifndef TUNEOFF
 static unsigned w_sets; static uint8_t w_level, s_held;     /* s_held: a level a protection holds, 0 none */
 const BandInfo *RadioManagement_GetBand(uint32_t f) { (void)f; return NULL; }
 bool RadioManagement_SetPowerLevel(const BandInfo *b, uint8_t lvl) { (void)b; w_sets++; w_level = lvl; if (raw_known) ts.power_level = lvl > s_held ? lvl : s_held; return true; }
+void RadioManagement_TuneMove(const BandInfo *b, uint8_t lvl)
+{
+    (void)b; w_moves++; w_air = w_dw;
+    w_wrong += ts.txrx_mode != TRX_MODE_TX || ts.tune_power_level != PA_LEVEL_TUNE_KEEP_CURRENT || (!s_held && lvl != ts.power_temp);
+    ts.power_level = lvl > s_held ? lvl : s_held;
+}
 #endif
 static void tick(void) { now_ms += 10u; (void)Pmr171Tuner_Tick(now_ms); }
 static void feed(float swr) { const float r = (swr - 1.0f) / (swr + 1.0f); Pmr171Tuner_Reading(1.0f, r * r); }
@@ -725,6 +737,7 @@ static unsigned seven_bad(const uint16_t *t, uint8_t watt, _Bool order)
 }
 /* tune-wire: both tuners by stages: a made-up radio (the owner's 20 m watts, x 0.72) and antenna */
 static double s_most;          /* watts */
+static double w_gain = 1;      /* of the watts asked for, what goes out */
 static unsigned s_avg, s_keyed, s_first;
 static int s_restarts;
 static unsigned s_floor;           /* keyed passes where the watts table's floor isn't the stage's step on the air */
@@ -743,13 +756,14 @@ static double s_gamma(void)
     const double g = cabs((z - 50.0) / (z + 50.0));
     return g < 0.9999 ? g : 0.9999;
 }
+static unsigned s_top; static _Bool s_stuck;      /* the highest step keyed; a meter that stands at 0.3 W */
 static unsigned s_st, s_mixed;     /* the step before; steps changed with the meter's average going on */
 static void s_pass(double g)
 {
-    static const double w20[31] = { 0, .001, .001, .001, .002, .007, .014, .03, .06, .14, .36, .79, 1.44, 2.6, 3.9, 6.6, 8.6, 10, 12, 13, 14, 14, 14, 15, 15, 16, 16, 16, 16, 16, 16 };
     now_ms += 10;
     const _Bool k = ts.txrx_mode == TRX_MODE_TX;
-    const unsigned now = k ? 30u - ts.power_level : 0u;
+    const _Bool dws = w_air != 0u && ts.tune_power_level == PA_LEVEL_TUNE_KEEP_CURRENT;
+    const unsigned now = !k ? 0u : dws ? 100u + w_air : 30u - ts.power_level;
     s_mixed += s_st && now && now != s_st && restarts == s_restarts;
     s_st = now;
     if (!k || restarts != s_restarts) s_avg = 0;
@@ -757,11 +771,13 @@ static void s_pass(double g)
     s_restarts = restarts;
     if (k) {
         const unsigned st = 30u - ts.power_level;
-        const double w = w20[st <= 30u ? st : 30u], n = (sqrt(w) - 0.343) / 0.002125, m = (sqrt(w) * g - 0.343) / 0.002125;
+        const double w = dws ? w_air / 10.0 * w_gain : w20[st <= 30u ? st : 30u], n = (sqrt(w) - 0.343) / 0.002125, m = (sqrt(w) * g - 0.343) / 0.002125;
         if (!s_keyed) s_first = st;
         s_keyed += 10;
         if (w > s_most) s_most = w;
         raw_f = (float)(60.0 + (n > 0 ? n : 0)); raw_r = (float)(60.0 + (m > 0 ? m : 0));
+        if (!dws && st <= 30u && st > s_top) s_top = st;
+        if (s_stuck) { raw_f = 156.0f; raw_r = 100.0f; }
         if (++s_avg >= 5u) { s_avg = 0; Pmr171Tuner_Reading(0.3f, 0.1f); }
     }
     const char *const t = Pmr171Tuner_Tick(now_ms);
@@ -770,7 +786,7 @@ static void s_pass(double g)
 }
 static void s_idle(void)
 {
-    o_idle(); raw_known = 1; raw_rest = 1; rx_volts = 13.0f; sg_init = 0; pmr171_out_needs = 1; o_dial(14200000u);
+    o_idle(); raw_known = 1; raw_rest = 1; rx_volts = 13.0f; sg_init = 0; pmr171_out_needs = 3; o_dial(14200000u);
     memset(out_table, 0, sizeof out_table);      /* no watts by step in the store */
     s_most = 0; s_keyed = s_first = 0; said = NULL; keyups = 0;
 }
@@ -818,6 +834,82 @@ static void t_stages_keyup(void)
     s_held = 0; held_level = 0; s_load = 0; kup = 0; s_wait(31000);
     OCHECK(s_floor == 0u, "the watts table's floor isn't the stage's step in %u passes", s_floor);
 }
+/* tune-out-two: the same with a watts table: a step, then 2.5, 5 and 7 W as asked for, while keyed */
+static void t_stages_watts(void)
+{
+    enum { MY = 17 };                               /* the user's own level */
+    s_mixed = 0;
+    static const struct { uint8_t needs, by; uint16_t gives; double gain, most; const char *up; } c[] = {
+        { 3, TUN_OUT_FULL, 70, 1.0, 6.5, "Outside tuner: 1 W, then up to 6.5 W" }, { 3, TUN_OUT_FULL, 70, 0.35, 2.3, NULL },
+        { 2, TUN_OUT_FULL, 50, 1.0, 5.0, "Outside tuner: 1 W, then up to 5.0 W" }, { 1, TUN_OUT_FULL, 25, 1.0, 2.5, NULL },
+        { 3, TUN_OUT_BY_POWER, 30, 1.0, 3.0, "Outside tuner: 1 W, then up to 3.0 W" }, { 3, TUN_OUT_BY_HEAT, 18, 1.0, 1.8, NULL },
+        { 0, TUN_OUT_FULL, 10, 1.0, 0.8, "Outside tuner: about 1 W" }, { 3, TUN_OUT_FULL, 33, 1.0, 6.5, NULL } };   /* the last: at a drive window's edge */
+    for (unsigned k = 0; k < sizeof c / sizeof c[0]; k++) {
+        s_idle(); ts.power_level = MY; pmr171_out_needs = c[k].needs; w_gives = c[k].gives; w_held = c[k].by; w_gain = c[k].gain;
+        const uint8_t user = ts.tune_power_level;
+        w_moves = w_wrong = w_ends = w_end_tx = 0;
+        o_hold();
+        OCHECK(!c[k].up || (said && !strcmp(said, c[k].up)), "watts %u: said %s", k, said ? said : "nothing");
+        for (unsigned i = 0; i < 1200u; i++) s_pass(0.4);
+        OCHECK(keyups == 1u && s_most <= c[k].most + 0.01 && s_most >= c[k].most * 0.95 && said && !strncmp(said, k == 6u ? "Tuned: 0.8 W, SWR under" : "No better: ", k == 6u ? 23u : 11u),
+               "watts %u: %u ms, %.2f W at most for %.1f: %s", k, s_keyed, s_most, c[k].most, said ? said : "nothing");
+        OCHECK(w_wrong == 0u && w_end_tx == 0u && w_ends == (w_moves != 0u) && ts.power_level == MY && ts.tune_power_level == user && (w_moves != 0u) == (k != 6u),
+               "watts %u: %u moves, %u wrong, ended %u times, %u keyed; level %u", k, w_moves, w_wrong, w_ends, w_end_tx, ts.power_level);
+        s_wait(31000);
+    }
+    /* the tuner of 30 Dec 2026: SWR 2.35, starts at 5 W */
+    s_idle(); ts.power_level = MY; w_gives = 70; w_held = TUN_OUT_FULL; w_gain = 1;
+    unsigned worked = 0, moves = 0, stops = 0;
+    static const double g[] = { 0.7, 0.4, 0.85, 0.3, 0.6, 0.2 };
+    o_hold();
+    for (unsigned i = 0; i < 1200u; i++) {
+        const _Bool on = ts.txrx_mode == TRX_MODE_TX && w_air >= 50u, busy = worked > 0u && worked < 1500u;
+        stops += busy && !on;
+        if (on && worked == 200u) moves = w_moves;
+        worked += on ? 10u : 0u;
+        s_pass(worked >= 1500u ? 0.13 : busy ? g[worked / 80u % 6u] : 0.403);
+        if (worked == 1500u && moves != w_moves) stops++;
+    }
+    OCHECK(keyups == 1u && worked > 1500u && stops == 0u && s_most >= 5.0 && said && !strncmp(said, "Tuned: ", 7), "the tuner at 5 W: worked %u ms, %u stops, %.1f W, %s", worked, stops, s_most, said ? said : "nothing");
+    s_wait(31000);
+    /* a meter that stands still: no step over 2.5 W by the table, and it ends */
+    s_idle(); ts.power_level = MY; w_gives = 70; s_stuck = 1; s_top = 0; o_hold(); for (unsigned i = 0; i < 1200u; i++) s_pass(0.4);
+    OCHECK(keyups == 1u && !o_up() && s_top >= 10u && s_top <= 12u, "a meter that stands still: step %u, %.1f W, %s", s_top, s_most, said ? said : "nothing");
+    s_stuck = 0; s_wait(31000);
+    /* let go at 2.0 or under is a match, over it a try: three, then the rest */
+    s_idle(); w_gives = 70;
+    for (unsigned k = 0; k < 4u; k++) { o_hold(); for (unsigned i = 0; i < 200u; i++) s_pass(k < 1u ? 0.3 : 0.42); tune_down = 0; for (unsigned i = 0; i < 5u; i++) s_pass(k < 1u ? 0.3 : 0.42); s_wait(2100); }
+    o_hold(); for (unsigned i = 0; i < 50u; i++) s_pass(0.8);
+    OCHECK(keyups == 4u && said && strstr(said, "3 tries"), "let go: %u key-ups, said %s", keyups, said ? said : "nothing");
+    s_wait(31000);
+    /* the supply rises in the middle: less at once, over 15 V the end; one that sags changes nothing */
+    for (unsigned k = 0; k < 3u; k++) {
+        s_idle(); ts.power_level = MY; w_gives = 70; tx_10mv = 1260; o_hold();
+        for (unsigned i = 0; i < 600u && w_air < 65u; i++) s_pass(0.8);
+        OCHECK(w_air == 65u && o_up(), "supply %u: %u", k, w_air);
+        tx_10mv = k == 0u ? 1470u : k == 1u ? 1510u : 1200u;
+        for (unsigned i = 0; i < 30u; i++) s_pass(0.8);
+        OCHECK(k == 0u ? o_up() && w_air >= 40u && w_air <= 53u : k == 1u ? !o_up() && said && strstr(said, "supply") : o_up() && w_air == 65u, "the supply at %u: %u asked, %s", (unsigned)tx_10mv, w_air, said ? said : "nothing");
+        tx_10mv = 0; tune_down = 0; for (unsigned i = 0; i < 5u; i++) s_pass(0.8);
+        s_wait(31000);
+    }
+    /* a protection takes the level, or the carrier, while it is in watts */
+    for (unsigned k = 0; k < 2u; k++) {
+        s_idle(); ts.power_level = MY; w_gives = 70; w_moves = w_ends = 0; o_hold();
+        for (unsigned i = 0; i < 400u && w_air < 50u; i++) s_pass(0.8);
+        OCHECK(w_air >= 50u && o_up(), "in watts: %u", w_air);
+        if (k == 0) { s_held = 19; held_level = 19; }      /* step 11, 0.8 W */
+        else { ts.txrx_mode = TRX_MODE_RX; ts.tune = 0; }
+        for (unsigned i = 0; i < 40u; i++) s_pass(0.8);
+        OCHECK(!o_up() && w_ends == 1u && ts.tune_power_level != PMR171_POWER_STEPS - 5u && (k ? ts.power_level == MY : said && strstr(said, "PA cooling") != NULL), "watts, protection %u: said %s, level %u", k, said ? said : "nothing", ts.power_level);
+        s_held = 0; held_level = 0; s_wait(31000);
+    }
+    /* the table that fails while keyed: nothing goes up, and it ends */
+    s_idle(); w_gives = 70; w_no = 1; o_hold(); for (unsigned i = 0; i < 1200u; i++) s_pass(0.4);
+    OCHECK(keyups == 1u && !o_up() && s_most <= 2.2 && w_moves <= 2u, "the table fails: %.1f W, %s", s_most, said ? said : "nothing");
+    w_no = 0; w_gives = 0; w_held = 0; w_gain = 1; s_wait(31000);
+    OCHECK(s_mixed == 0u, "watts: %u results of two powers", s_mixed);
+}
 static void t_stages(void)
 {
     s_idle();
@@ -825,13 +917,13 @@ static void t_stages(void)
     o_hold();
     unsigned worked = 0;
     int two = 0;
-    for (unsigned i = 0; i < 1200u; i++) { s_pass(worked > 1000u ? 0.1 : 0.8); worked += ts.txrx_mode == TRX_MODE_TX && 30u - ts.power_level >= 11u ? 10u : 0u; two |= Pmr171Tuner_OutCarrier() == 2; }
-    OCHECK(keyups == 1u && s_first == 5u && two && s_keyed > 1000u && s_keyed < 6000u && s_most > 2.5 && s_most <= 5.0 && said && !strncmp(said, "Tuned: ", 7),
+    for (unsigned i = 0; i < 1200u; i++) { s_pass(worked > 1000u ? 0.1 : 0.8); worked += ts.txrx_mode == TRX_MODE_TX && 30u - ts.power_level >= 13u ? 10u : 0u; two |= Pmr171Tuner_OutCarrier() == 2; }
+    OCHECK(keyups == 1u && s_first == 5u && two && s_keyed > 1000u && s_keyed < 6000u && s_most > 2.5 && s_most <= 7.0 && said && !strncmp(said, "Tuned: ", 7),
            "stages: %u key-ups from step %u, %u ms, %.1f W at most: %s", keyups, s_first, s_keyed, s_most, said ? said : "nothing");
     OCHECK(ts.txrx_mode != TRX_MODE_TX && ts.tune_power_level == user && !sg_on, "stages: the user's level back");
-    s_idle();                                       /* never a match: about 1 W, then 2.5 W; three, then the rest */
+    s_idle();                                       /* never a match: in steps to the highest that fits; three, then the rest */
     for (unsigned k = 0; k < 3u; k++) { o_hold(); for (unsigned i = 0; i < 1200u; i++) s_pass(0.8); s_wait(2100); }
-    OCHECK(keyups == 3u && s_most > 2.2 && s_most <= 3.4, "stages: %u tries with no match, %.1f W at most", keyups, s_most);
+    OCHECK(keyups == 3u && s_most > 3.5 && s_most <= 7.0, "stages: %u tries with no match, %.1f W at most", keyups, s_most);
     o_hold(); for (unsigned i = 0; i < 50u; i++) s_pass(0.8);
     OCHECK(keyups == 3u && said && strstr(said, "3 tries"), "stages: the fourth waits: %s", said ? said : "nothing");
     s_wait(31000); o_hold(); for (unsigned i = 0; i < 50u; i++) s_pass(0.8);
@@ -860,6 +952,7 @@ static void t_stages(void)
            "stages, own tuner: %u key-ups from step %u, %.1f W, result %d", keyups, s_first, s_most, tn.result);
     OCHECK(s_mixed == 0u, "stages: %u results of two steps", s_mixed);
     s_wait(100); t_stages_keyup();
+    t_stages_watts();
     raw_known = 0; pmr171_tuner_on = 0; rx_volts = 13.0f;
     o_idle();
 }

@@ -764,7 +764,7 @@ const ConfigEntryDescriptor ConfigEntryInfo[] =
     { ConfigEntry_UInt8, EEPROM_PMR171_PWR_BY, &pmr171_pwr_by, 0, 0, 1},   /* watts-screen: watts first */
     { ConfigEntry_UInt8, EEPROM_PMR171_PWR_PCT, &pmr171_pwr_pct, 0, 0, 1},   /* watts-power: off, CAT's percent is the stock's step */
     { ConfigEntry_UInt8, EEPROM_PMR171_TUNE_HOLD, &pmr171_tune_hold, 0, 0, 1},   /* tune-outside: a held TUNE works the radio's own tuner */
-    { ConfigEntry_UInt8, EEPROM_PMR171_OUT_NEEDS, &pmr171_out_needs, 1, 0, 2},   /* tune-wire: "Outside tuner needs", 0 1 W, 1 2.5 W, 2 5 W */
+    { ConfigEntry_UInt8, EEPROM_PMR171_OUT_NEEDS, &pmr171_out_needs, 3, 0, 3},   /* tune-wire: "Outside tuner W", 0 1 W, 1 2.5 W, 2 5 W, 3 7 W */
     { ConfigEntry_UInt8, EEPROM_PMR171_SPUR_TX, &pmr171_spur_tx, 0, 0, 1},   /* spur-guard: off, no TX on 10 m or 6 m */
     { ConfigEntry_UInt16, EEPROM_PMR171_PWR_W, &pmr171_pwr_store, 0, 0, PMR171_PWR_W_STORE_MAX},   /* pwr-watts: 0 steps (off), else 10-500 (0.1 W); watts-power: or bit 15 and 1-200 */
     { ConfigEntry_UInt16, EEPROM_PMR171_SB_KEEP + 0, &pmr171_sb_keep[0], 0, 0, 0xffff},   /* sb-poweroff: each mode's last sideband */

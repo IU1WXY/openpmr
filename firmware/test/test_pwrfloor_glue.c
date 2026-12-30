@@ -173,6 +173,8 @@ static dwin_key_t win;                                  /* window-guard */
 static uint8_t tones;                                   /* 1 FT8 and the like, 2 Olivia or SSTV, at 1500 Hz */
 static uint8_t Pmr171PttStop_SteadyTones(uint16_t *a, uint16_t *b) { *a = 1500; *b = 1600; return tones; }
 static float32_t pmr171_pf_cap;
+static bool pmr171_tune_moves;                          /* tune-out-two */
+void RadioManagement_TuneMove(const BandInfo* band, power_level_t power_level);
 void RadioManagement_WindowDrive(uint32_t v10mv);
 static uint8_t bias_pct;
 static uint8_t Pmr171TxSwitch_BiasPct(uint32_t hz) { (void)hz; return bias_pct; }

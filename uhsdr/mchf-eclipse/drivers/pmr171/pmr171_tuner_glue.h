@@ -30,7 +30,7 @@ const char *Pmr171Tuner_Key(int is_long);
 #define PMR171_TUNE_KEY_LINK 3
 extern uint8_t pmr171_tune_hold;       /* EEPROM_PMR171_TUNE_HOLD: 0 the radio's tuner, 1 an outside one, its own tuner off */
 const char *Pmr171Tuner_KeyFrom(int src);   /* a link's long press of TUNE: the tune is port src's (Pmr171Tuner_Stop) */
-extern uint8_t pmr171_out_needs;       /* EEPROM_PMR171_OUT_NEEDS, "Outside tuner needs": 0 1 W, 1 2.5 W (default), 2 5 W */
+extern uint8_t pmr171_out_needs;       /* EEPROM_PMR171_OUT_NEEDS, "Outside tuner needs": the most its carrier may use: 0 1 W, 1 2.5 W, 2 5 W, 3 7 W (default) */
 int         Pmr171Tuner_OutCarrier(void);   /* 1 while the outside tuner's carrier is keyed or being keyed, 2 with its power by stages (tune-wire) */
 void        Pmr171Tuner_OutTick1ms(void);   /* SysTick: that carrier off at 3 s, 10 s by stages */
 const char *Pmr171Tuner_CatKey(int is_long);   /* the same from CAT: a text only when the tune was refused by Watt protection or the outside tuner's wait, else NULL */
