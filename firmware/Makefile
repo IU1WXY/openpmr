@@ -2930,7 +2930,7 @@ run-chanlevels: $(CHLV_T)
 	$(if $(CHLV_T),timeout 60 ./build/test_chanlevels && timeout 120 ./build/test_gpsmod,@echo "channel levels, GPS part: skipped, no $(CHLV_SRC)")
 build/test_chanlevels: test/test_chanlevels.c test/glue_cut.awk $(CHLV_SRC) $(CUI) $(WCN) $(MMP) channel/channel_manager.c channel/channel_manager.h chanui/chanui.h $(OPR) rxpanel/rxpanel.c | build
 	awk -f test/glue_cut.awk -v re='^static int16_t lv_get[(]|^bool chanui_levels_now[(]|^static void lv_(set|apply)[(]|^int Pmr171ChanUi_OwnLevel[(]' $(CHLV_SRC) > build/chanlevels_fns.c
-	$(CC) $(CFLAGS) -DLV_FNS='"$(abspath build/chanlevels_fns.c)"' test/test_chanlevels.c $(CUI) $(WCN) $(MMP) channel/channel_manager.c $(OPR) rxpanel/rxpanel.c -o $@
+	$(CC) $(CFLAGS) -I$(dir $(CHLV_SRC)) -DLV_FNS='"$(abspath build/chanlevels_fns.c)"' test/test_chanlevels.c $(CUI) $(WCN) $(MMP) channel/channel_manager.c $(OPR) rxpanel/rxpanel.c -o $@
 build/test_gpsmod: test/test_gpsmod.c test/glue_cut.awk gps/gps.c gps/gps.h $(dir $(OPG_SRC))pmr171_gps_glue.c | build
 	awk -f test/glue_cut.awk -v re='^static void (port_start|port_stop|send_text)[(]|^void Pmr171Gps_Tick[(]' $(dir $(OPG_SRC))pmr171_gps_glue.c > build/gpsmod_fns.c
 	$(CC) $(CFLAGS) -DGPS_FNS='"$(abspath build/gpsmod_fns.c)"' gps/gps.c test/test_gpsmod.c -o $@ -lm

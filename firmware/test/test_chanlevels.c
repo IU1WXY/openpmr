@@ -8,6 +8,7 @@
 #include "channel_manager.h"
 #include "chanui.h"
 #include "rxpanel.h"
+#include "pmr171_chanui_glue.h"
 
 static int fails, checks;
 #define CHECK(c) do { checks++; if (!(c)) { printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)
@@ -24,7 +25,8 @@ static int fails, checks;
 static struct { struct { uint8_t value, max; } rx_gain[2]; uint8_t tx_gain[4], fm_sql_threshold, tx_audio_source, txrx_mode; int16_t tx_comp_level;
                 struct { int32_t bass_gain, treble_gain; } dsp; } ts;
 static struct { uint8_t mode; int thresh; } agc_wdsp_conf;
-static uint8_t pmr171_rfg, pmr171_ab, pmr171_hvol, pmr171_chan_levels;
+static uint8_t pmr171_rfg, pmr171_ab, pmr171_hvol;
+uint8_t pmr171_chan_levels = PMR171_CHAN_LEVELS_DEFAULT;
 static int n_set, n_mic, n_comp;
 static void Codec_SwitchMicTxRxMode(uint8_t m) { (void)m; n_mic++; }
 static void AudioManagement_CalcTxCompLevel(void) { n_comp++; }
@@ -83,7 +85,7 @@ int main(void)
     ts.rx_gain[RX_AUDIO_SPKR].max = 30;
     chan_init(&be);
     /* a save keeps them always, where and as the stock keeps them */
-    pmr171_chan_levels = 0;
+    CHECK(pmr171_chan_levels == 0);                  /* off until the user turns it on */
     radio(ONE); save(1);
     radio(TWO); save(2);
     radio(VFO);
