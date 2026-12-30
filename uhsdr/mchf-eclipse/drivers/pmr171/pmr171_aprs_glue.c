@@ -594,9 +594,10 @@ void Pmr171Aprs_Screen(aa_screen_t *v)
     my_call(me, sizeof me);
     Pmr171Ft8_StationGrid(sg);
     int32_t la = f.lat_e7, lo = f.lon_e7;
-    if (f.fix) v->fix = AA_FIX_GPS;
-    else if (stn_grid_mid(sg, &la, &lo)) v->fix = AA_FIX_GRID;
-    if (v->fix) { v->lat = la / 10; v->lon = lo / 10; }
+    v->fix = (uint8_t)aa_fix_of(f.fix != 0u, stn_grid_len(sg) != 0u, pmr171_aprs_from);
+    if (v->fix == AA_FIX_GRID) (void)stn_grid_mid(sg, &la, &lo);
+    v->lat = la / 10;
+    v->lon = lo / 10;
     v->wait = (uint8_t)aa_who_text(me, v->fix, v->lat, v->lon, sg, pmr171_aprs_from, v->who, sizeof v->who);
     v->rx_on = pmr171_decoder == DECRX_APRS;
 #ifndef PMR171_RX_ONLY

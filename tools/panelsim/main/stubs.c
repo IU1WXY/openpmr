@@ -835,6 +835,7 @@ void Pmr171Aprs_Screen(aa_screen_t *v)
     v->st = &sim_ast; v->now = 5000; v->rx_on = 1;
     /* "aprsnone": a beacon on with a grid of 4; "aprsgrid": a grid of 6 and no fix */
     const char *const g = sim_aprs == 2 ? "FN44aa" : "FN44";
+    v->fix = AA_FIX_GRID;
     if (sim_aprs) { v->fix = sim_aprs == 2 ? AA_FIX_GRID : AA_FIX_GPS; v->lat = 45000000; v->lon = -75000000; v->beacon_sent = 1; v->beacon_ago = 200; }
     v->beacon_min = 10;
     v->wait = (uint8_t)aa_who_text("N0CALL-9", v->fix, v->lat, v->lon, g, 1, v->who, sizeof v->who);

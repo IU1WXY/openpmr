@@ -72,8 +72,10 @@ int  aa_grid(int32_t lat, int32_t lon, char *out, size_t n);       /* 6-characte
 void aa_symbol_text(char table, char code, char *out, size_t n);   /* "car (/>)", or the two characters */
 
 /* the station list's row: the call, the distance and bearing (or "no position"/"no GPS fix"), the age, the comment */
-/* fix, in all of these: where we are. A grid's middle is "about" */
-enum { AA_FIX_NONE = 0, AA_FIX_GPS, AA_FIX_GRID };
+/* fix, in all of these: where we are, by the beacon's own "Position from" (from: 0 GPS only). A grid's middle gives "about"
+ * and whole km; NONE: neither a fix nor a grid, the user's to set; ONLY: no fix, and the grid is not to be used */
+enum { AA_FIX_NONE = 0, AA_FIX_GPS, AA_FIX_GRID, AA_FIX_ONLY };
+int aa_fix_of(int gps, int grid, unsigned from);
 typedef struct aa_row { char call[AA_CALL]; char where[24]; char age[8]; char comment[AA_COMMENT]; } aa_row_t;
 void aa_station_row(const aa_station_t *s, int fix, int32_t my_lat, int32_t my_lon, uint32_t now, aa_row_t *r);
 /* the detail's rows: label and value */

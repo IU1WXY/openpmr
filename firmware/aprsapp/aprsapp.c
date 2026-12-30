@@ -215,16 +215,27 @@ void aa_symbol_text(char table, char code, char *out, size_t n)
     snprintf(out, n, "%c%c", table ? table : '?', code ? code : '?');
 }
 
+int aa_fix_of(int gps, int grid, unsigned from)
+{
+    return gps ? AA_FIX_GPS : !from ? AA_FIX_ONLY : grid ? AA_FIX_GRID : AA_FIX_NONE;
+}
+static int placed(int fix) { return fix == AA_FIX_GPS || fix == AA_FIX_GRID; }
+static void way_text(uint32_t m, int fix, char *o, size_t n)     /* "12.3 km"; from a grid "about 12 km" */
+{
+    if (fix != AA_FIX_GRID) aa_dist_text(m, o, n);
+    else snprintf(o, n, "about %u km", m < 1500u ? 1u : (unsigned)((m + 500u) / 1000u));
+}
+
 void aa_station_row(const aa_station_t *s, int fix, int32_t my_lat, int32_t my_lon, uint32_t now, aa_row_t *r)
 {
     put(r->call, sizeof r->call, s->call);
     if (!s->has_pos) snprintf(r->where, sizeof r->where, "no position");
-    else if (!fix) snprintf(r->where, sizeof r->where, "no GPS fix");
+    else if (!placed(fix)) snprintf(r->where, sizeof r->where, fix == AA_FIX_ONLY ? "no GPS fix" : "set your grid");
     else {
-        uint32_t m; uint16_t d; char t[12];
+        uint32_t m; uint16_t d; char t[20];
         aa_dist_brg(my_lat, my_lon, s->lat, s->lon, &m, &d);
-        aa_dist_text(m, t, sizeof t);
-        snprintf(r->where, sizeof r->where, "%s%s %s", fix == AA_FIX_GRID ? "about " : "", t, aa_compass(d));
+        way_text(m, fix, t, sizeof t);
+        snprintf(r->where, sizeof r->where, "%s %s", t, aa_compass(d));
     }
     aa_age_text(now - s->heard, r->age, sizeof r->age);
     put(r->comment, sizeof r->comment, s->comment);
@@ -239,12 +250,12 @@ unsigned aa_detail_rows(const aa_station_t *s, int fix, int32_t my_lat, int32_t 
     if (s->has_pos) {
         aa_pos_text(s->lat, s->lon, o[1].value, n);
         aa_grid(s->lat, s->lon, o[2].value, n);
-        if (fix) {
-            uint32_t m; uint16_t d; char t[12];
+        if (placed(fix)) {
+            uint32_t m; uint16_t d; char t[20];
             aa_dist_brg(my_lat, my_lon, s->lat, s->lon, &m, &d);
-            aa_dist_text(m, t, sizeof t);
-            snprintf(o[3].value, n, "%s%s at %03u (%s)", fix == AA_FIX_GRID ? "about " : "", t, (unsigned)d, aa_compass(d));
-        } else snprintf(o[3].value, n, "no GPS fix here");
+            way_text(m, fix, t, sizeof t);
+            snprintf(o[3].value, n, "%s at %03u (%s)", t, (unsigned)d, aa_compass(d));
+        } else snprintf(o[3].value, n, fix == AA_FIX_ONLY ? "no GPS fix here" : "set your grid: Modes, Station");
         aa_symbol_text(s->table, s->code, o[5].value, n);
     } else {
         snprintf(o[1].value, n, "none heard");
