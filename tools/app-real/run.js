@@ -265,6 +265,8 @@ async function restoreSettings(file, expect) {
     must(!more.length, 'the page would set ' + more.length + ': ' + more.map(l => l.split(':')[0].split(' / ').pop()).slice(0, 6).join(', '));
     await press('#set-plan-cancel'); return 'nothing to set';
   }
+  if (!list.length && expect === 'any') { await press('#set-plan-cancel'); return 'nothing to set'; }
+  must(list.length, 'the page lists nothing to set');
   await press('#set-plan-go');
   const t = await said('#set-why', '/^Set \\d+/', 60000, 'the restore to end');
   return list.length + ' listed; ' + (/^Set \d+/.exec(t) || [''])[0].toLowerCase();
@@ -466,10 +468,16 @@ function finish(code) {
     if (BACK) {
       const files = fs.readdirSync(BACK).filter(d => d.startsWith('file-')).sort().map(d => path.join(BACK, d, fs.readdirSync(path.join(BACK, d))[0]));
       first.file = files.find(f => f.includes('settings-backup')); first.chanFile = files.find(f => f.includes('channels-backup'));
-      TEN.forEach(i => road.settings.add(i));
-      await readSettings(); await step('put back', 'settings', () => restoreSettings(first.file));
+      TEN.forEach(i => road.settings.add(i)); const from = first.file, chansFrom = first.chanFile;
+      if (PRETEND) await step('put back', 'the pretend radio changed first', async () => {   // so that there is something to put back
+        await firstReadings(); await firstChannels(); first.block.forEach(i => road.chans.add(i));
+        await fillTen(); await press('#ch-write'); await writePlan(ours()); await readSettings(); await changeTen(); return 'ten settings, ten channels';
+      });
+      first.file = from; first.chanFile = chansFrom;
+      await readSettings(); await step('put back', 'settings', () => restoreSettings(first.file, 'any'));
       await readChannels(); for (let i = 0; i < 1000; i++) road.chans.add(i);
       await step('put back', 'channels', restoreChannels);
+      if (PRETEND) { await step('put back', 'settings as at first', settingsAsFirst); await step('put back', 'channels as at first', channelsAsFirst); }
     } else if (await step('start', 'read and back up the settings, twice', firstReadings) && await step('start', 'read and back up the channels', firstChannels)) {
       first.block.forEach(i => road.chans.add(i)); TEN.forEach(i => road.settings.add(i));
       if (ROWS.includes('settings')) await rowSettings();
