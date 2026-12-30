@@ -470,6 +470,21 @@ static uint32_t keyup_hz(uint32_t dial)
     return Pmr171Tune_Clamp(txp_tx_hz(dial, Pmr171UiKeys_XitHz()));
 }
 
+/* full-power: STATE's held, worked out four times a second: STATE is filled at every pass of the main loop */
+static struct { uint32_t at, hz; uint8_t by; int8_t c; } held_was;
+static void fill_held(struct oproto_state *s)
+{
+    const uint32_t now = HAL_GetTick();
+    if (held_was.hz != s->tx_hz || now - held_was.at >= 250u)
+    {
+        held_was.at = now;
+        held_was.hz = s->tx_hz;
+        held_was.by = Pmr171EepromCal_HeldBy(s->tx_hz, &held_was.c);
+    }
+    s->held = held_was.by;
+    s->held_c = held_was.c;
+}
+
 static void fill_state(struct oproto_state *s)
 {
     memset(s, 0, sizeof *s);
@@ -488,6 +503,7 @@ static void fill_state(struct oproto_state *s)
     s->step_fm_top = RadioManagement_PowerStepTopIn(1);
     s->rit_hz = (int16_t)(ts.rit_value * 20);          /* vfo-keep: as RadioManagement adds it on receive */
     s->xit_hz = (int16_t)Pmr171UiKeys_XitHz();         /* vfo-keep: R/X's XIT, added at key-up */
+    fill_held(s);       /* full-power: why the power is under what is set; pushed when it changes */
 }
 
 static void send_state(int seq)

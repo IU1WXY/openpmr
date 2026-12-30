@@ -38,13 +38,20 @@
     if (!dw) return '';
     return dw < trip ? 'Under ' + w(trip) + ' W: no SWR trip' + (dw < tune ? ' or auto tune' : '') : dw < tune ? 'Under ' + w(tune) + ' W: no auto tune' : '';
   }
+  // full-power: why the power in use is under what is set (STATE's held), '' while nothing holds it
+  const HELD = ['', 'the PA is hot', 'a lot of sending in the last 5 minutes', 'Watt protection is set lower', 'stray signals at the power set', 'the supply voltage is low'];
+  function heldWhy(state) {
+    const by = state.held || 0, use = state.drive_dw || 0;
+    if (!by) return '';
+    return 'Held back' + (use ? ' to ' + wattsText(use) : '') + ': ' + (by === 1 && state.held_c ? 'the PA is at ' + state.held_c + ' °C' : HELD[by] || 'the radio gives no reason') + '.';
+  }
   // The power box of a radio that takes watts: what it holds and the line under it. byStep: the radio's row says steps.
   function wattsView(state, byStep, fm) {
     const dw = state.power_dw || 0, use = state.drive_dw || 0, top = state.top_dw || 0, step = state.power_step, about = !!(state.flags & STATE_ABOUT);
     const vu = state.tx_hz >= 118e6 && top > 0; // vu-watts: 2 m and 70 cm hold a figure of their own; an older radio sends no top there
     const set = byStep ? { label: 'Power step, 1-' + stepTop(state, fm), min: 1, max: stepTop(state, fm), step: 1, value: String(step), steps: true }
       : { label: 'Power, W', min: 0.1, max: (vu ? top : WATTS_MAX_DW) / 10, step: 0.5, value: dw ? String(dw / 10) : use ? String(use / 10) : '', steps: false };
-    set.note = dw && top && dw > top ? 'This band gives ' + (about ? 'about ' : '') + wattsText(top) + ' at most.'
+    set.note = heldWhy(state) ? heldWhy(state) : dw && top && dw > top ? 'This band gives ' + (about ? 'about ' : '') + wattsText(top) + ' at most.'
       : dw && byStep ? wattsText(dw) + ' is set; a step here takes its place.'
         : vu && dw && use > dw ? 'The least here is about ' + wattsText(use) + '.'
         : !dw ? 'Step ' + step + ' is set' + (use ? ', about ' + wattsText(use) + '.' : '.')
@@ -815,10 +822,10 @@
       const t = new Uint8Array(7), d = new DataView(t.buffer);
       t[0] = fields.power_step; d.setInt16(1, fields.rit_hz || 0, true); d.setInt16(3, fields.xit_hz || 0, true);
       t[5] = fields.step_top; t[6] = fields.step_fm_top || 0;
-      const lims = fields.trip_dw || fields.tune_dw;
+      const lims = fields.held || fields.trip_dw || fields.tune_dw, held = fields.held ? Uint8Array.of(fields.held, fields.held_c & 0xFF) : new Uint8Array(0);
       if (!fields.drive_dw && !fields.top_dw && !lims) return concat([out, t]);
       const w = new Uint8Array(lims ? 8 : 4), dw = new DataView(w.buffer); // watts-app: what the power gives, the band's most, and the two limits
-      ['drive_dw', 'top_dw', 'trip_dw', 'tune_dw'].slice(0, w.length / 2).forEach((k, i) => dw.setUint16(2 * i, fields[k] || 0, true)); return concat([out, t, w]);
+      ['drive_dw', 'top_dw', 'trip_dw', 'tune_dw'].slice(0, w.length / 2).forEach((k, i) => dw.setUint16(2 * i, fields[k] || 0, true)); return concat([out, t, w, held]);
     }
     if (type === T.STATE && fields.power_step) return concat([out, Uint8Array.of(fields.power_step)]); // 1.6: a radio in steps
     if (type === T.PONG && fields.too_big !== undefined) { // 1.2: the link's drop counts
@@ -914,6 +921,7 @@
       if (type === T.SPECTRUM && p.length > size + data.length) out.scale = p[size + data.length];
     }
     if (type === T.STATE && p.length >= size + 15) { out.trip_dw = dv.getUint16(size + 11, true); out.tune_dw = dv.getUint16(size + 13, true); } // watts-app: under these no SWR trip, no auto tune
+    if (type === T.STATE && p.length >= size + 17) { out.held = p[size + 15]; out.held_c = dv.getInt8(size + 16); } // full-power: why the power is under what is set
     if (type === T.STATE && p.length >= size + 11) { out.drive_dw = dv.getUint16(size + 7, true); out.top_dw = dv.getUint16(size + 9, true); } // watts-app: 0.1 W, by the radio's tables
     if (type === T.ACCESS && p.length > size) out.wait = p[size];   // from the app at home, to a paired device: the seconds until it may ask again
     if (type === T.STATE && p.length >= size + 7) { out.step_top = p[size + 5]; out.step_fm_top = p[size + 6]; } // steps-30-fix: after RIT and XIT

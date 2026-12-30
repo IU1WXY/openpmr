@@ -628,9 +628,17 @@ static int16_t pwr_shown(void)
 }
 
 static int16_t pwr_seen;    /* pwr_shown at the last load */
+static int16_t held_seen;   /* full-power: and what held it, with the PA's degrees */
+static int16_t held_shown(void)
+{
+    int8_t c;
+    const uint8_t by = Pmr171EepromCal_HeldBy(RadioManagement_GetTXDialFrequency(), &c);
+    return (int16_t)(by << 8 | (uint8_t)c);
+}
 static int16_t pwr_load(unsigned i)
 {
     pwr_seen = pwr_shown();
+    held_seen = held_shown();
     return uk_pwr_watts() ? pwr_seen : (int16_t)uk_row_step(&st, st.panel, i, RadioManagement_PowerStepShown(), 0);
 }
 
@@ -718,7 +726,13 @@ static void panel_row(const mv_colours_t* c, const uk_panel_t* p, int i, int y)
     char t[36];
     const char* label = p->row[i].label;
     if (p->row[i].src == UK_SRC_PWR)
+    {
         label = pwr_text(&p->row[i], st.val[st.panel][i], t, sizeof t - 2);
+        char hw[16];
+        const char* const held = Pmr171EepromCal_HeldWord(hw, sizeof hw);     /* full-power: "9W (20), hot 52C" */
+        const size_t l = strlen(t);
+        if (held != NULL) snprintf(t + l, sizeof t - 2 - l, ", %s", held);
+    }
     else if (p->row[i].src == UK_SRC_MENU)
         Pmr171Menu_ModeText(p->row[i].ctl, t, sizeof t - 2);   /* UHSDR's own words (SV, the tone in Hz) */
     else if (p->row[i].src == UK_SRC_SET && st_find(uk_set_key(p->row[i].ctl)) >= 0)   /* menus-fix: the Settings row's own words ("off", 1.5) */
@@ -1029,8 +1043,8 @@ static void pwr_poll(void)
     {
         if (p->row[i].src != UK_SRC_PWR)
             continue;
-        const int16_t was = pwr_seen, v = pwr_load((unsigned)i);
-        if (v != st.val[st.panel][i] || was != pwr_seen)
+        const int16_t was = pwr_seen, by = held_seen, v = pwr_load((unsigned)i);
+        if (v != st.val[st.panel][i] || was != pwr_seen || by != held_seen)
         {
             st.val[st.panel][i] = v;
             draw_panel(i);

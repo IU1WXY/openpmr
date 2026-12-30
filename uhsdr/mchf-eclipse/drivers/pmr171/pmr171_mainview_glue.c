@@ -341,21 +341,31 @@ void Pmr171MainView_Refresh(void)
     strip_add(&it, ts.filters_p ? mv_fmt_width(FilterInfo[ts.filters_p->id].width, w) : "", Pmr171UiKeys_BwOpen() ? C(amb) : C(fg));   /* bw-cycle part 2: amber while BW has it open */
     const bool nr = (ts.dsp.active & DSP_NR_ENABLE) != 0, nb = (ts.dsp.active & DSP_NB_ENABLE) != 0;
     static const char* const agc[] = { "AGC-vL", "AGC-L", "AGC-S", "AGC-M", "AGC-F", "AGC off" };
-    char pw[24];
+    char pw[40];
     const uint8_t unm = Pmr171EepromCal_PwrUnmeasuredStep();   /* fix-66-4 (Q2) */
     char pt[20];
     const bool watts = !unm && Pmr171UiKeys_PwrText(pt, sizeof pt) != NULL;   /* watts-screen: "PA 5W", "PA 15W MAX", "PA ~3W", "PA 5W (10)", "PA 5W, no TX" */
     if (watts) snprintf(pw, sizeof pw, "PA %s", pt);
     const char* pwt = watts ? pw : unm ? mv_fmt_unmeasured(unm, pw)
         : RadioManagement_PowerStepSet()   /* power-steps: the step, never watts */
-        ? mv_fmt_pstep(RadioManagement_PowerIsHigh(), Pmr171EepromCal_WindowStep(RadioManagement_PowerStep()), RadioManagement_PowerStepUse(RadioManagement_PowerStepSet()), pw)
+        ? mv_fmt_pstep(RadioManagement_PowerIsHigh(), Pmr171EepromCal_HeldStep(Pmr171EepromCal_WindowStep(RadioManagement_PowerStep())), RadioManagement_PowerStepUse(RadioManagement_PowerStepSet()), pw)
         : mv_fmt_pa(ts.power_level == PA_LEVEL_FULL, ts.power, pw);
-    const uint16_t pwc = mv_pstep_red(unm ? unm : watts && Pmr171EepromCal_PwrSetDw(RadioManagement_GetTXDialFrequency()) != 0u ? 0u : RadioManagement_PowerStepShown(), RadioManagement_PowerStepStock()) ? C(red) : C(dim);   /* steps-30: red above 25, the watts' unmeasured step too */   /* FULL as the H range, as the CAT's high power */
+    /* full-power: a power held under what is set says why, "PA 9W (20) hot 52C", in amber: the colour alone where the line has no room */
+    char hw[16];
+    const char* const held = unm ? NULL : Pmr171EepromCal_HeldWord(hw, sizeof hw);
+    const uint16_t pwc = held ? C(amb) : mv_pstep_red(unm ? unm : watts && Pmr171EepromCal_PwrSetDw(RadioManagement_GetTXDialFrequency()) != 0u ? 0u : RadioManagement_PowerStepShown(), RadioManagement_PowerStepStock()) ? C(red) : C(dim);   /* steps-30: red above 25, the watts' unmeasured step too */   /* FULL as the H range, as the CAT's high power */
     /* watts-about: on a full line the power stays: "about" shortens to "~", then the AGC word gives its place up */
     const char* const agcw = agc_wdsp_conf.mode < 6 ? agc[agc_wdsp_conf.mode] : "";
     const char* const nrw = nr && nb ? "NR+NB" : nr ? "NR" : nb ? "NB" : "";
     const uint16_t pw_at = it.at + (nrw[0] ? Pmr171Font_Width(nrw, MV_F_TOPS) + 7 : 0);
     if (watts && strncmp(pt, "about ", 6) == 0 && pw_at + Pmr171Font_Width(pwt, MV_F_TOPS) > strip_end) { snprintf(pw, sizeof pw, "PA ~%s", pt + 6); }
+    if (held)
+    {
+        const size_t l = strlen(pwt);
+        char full[sizeof pw];
+        snprintf(full, sizeof full, "%s %s", pwt, held);
+        if (pw_at + Pmr171Font_Width(full, MV_F_TOPS) <= strip_end && l + strlen(held) + 1u < sizeof pw) { memcpy(pw, full, sizeof pw); pwt = pw; }
+    }
     const uint16_t pw_end = pw_at + Pmr171Font_Width(pwt, MV_F_TOPS);
     const bool agc_off = pw_end <= strip_end && pw_end + Pmr171Font_Width(agcw, MV_F_TOPS) + 7 > strip_end;   /* never for a power that wouldn't fit without it */
     strip_add(&it, agc_off ? "" : agcw, C(dim));

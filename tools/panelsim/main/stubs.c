@@ -320,6 +320,7 @@ volatile unsigned short pmr171_txsw_unkey_fails;
 unsigned char pmr171_watt_w = 21;
 unsigned char pmr171_pa_temp_limit = 70;   /* pa-temp-limit */
 unsigned char pmr171_pa_throttle = 50;     /* full-power */
+signed char sim_held_c;                    /* full-power: the PA's degrees while heat holds the power, 0 not held (sim_main.c, PMR171_SIM_HELD) */
 void Pmr171TxProtect_WattEarly(int early) { (void)early; }   /* vu-join */
 void Pmr171TxProtect_SwrResult(float swr, float fwd_w, float fwd_x1_w, float shown_w) { (void)swr; (void)fwd_w; (void)fwd_x1_w; (void)shown_w; }
 const char *sim_txprotect_txt;   /* store-v2-fix-4: a note scene's text, shown once through the notes' path */
@@ -461,6 +462,9 @@ uint8_t Pmr171EepromCal_StepInEffect(uint8_t step, int fm) { (void)fm; return st
 uint8_t Pmr171EepromCal_StepTop(int fm) { return fm ? 25u : 30u; }
 uint8_t Pmr171EepromCal_StepStock(void) { return 25u; }
 const char *Pmr171EepromCal_PwrWNote(uint32_t hz) { (void)hz; return NULL; }   /* fix-66-8: no board here, no note */
+uint8_t Pmr171EepromCal_HeldBy(uint32_t hz, int8_t *deg_c) { (void)hz; *deg_c = sim_held_c; return sim_held_c ? 1u : 0u; }   /* full-power: a hot PA by HELD=degrees */
+const char *Pmr171EepromCal_HeldWord(char *out, size_t n) { return sim_held_c ? (snprintf(out, n, "hot %dC", sim_held_c), out) : NULL; }
+uint8_t Pmr171EepromCal_HeldStep(uint8_t step) { return sim_held_c && step > 20u ? 20u : step; }
 const char *Pmr171EepromCal_PwrWHoldRefused(uint16_t dw, char *buf, size_t n) { (void)dw; (void)buf; (void)n; return NULL; }   /* pwr-hold-20: taken */
 extern uint16_t pmr171_pwr_w;
 const char *Pmr171EepromCal_SetPwrW(uint16_t dw, char *buf, size_t n) { (void)buf; (void)n; pmr171_pwr_w = dw; pmr171_low_power = 1u; return NULL; }   /* watts-power: taken */
