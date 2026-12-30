@@ -14,6 +14,7 @@ volatile uint8_t pmr171_own_src;   /* own-source: uhsdr_board.h, RadioManagement
 static uint8_t own_send;   /* one of the radio's own digital sends has asked for TX */
 static uint8_t Pmr171Ft8_OwnKeyUp(void) { return own_send; }
 #include "txpolicy.h"
+#include "vu_open.h"
 #include "txprotect.h"
 #define PMR171_BOARD 1
 #define PMR171_CAT 1
@@ -187,6 +188,13 @@ static void set(uint8_t mode, bool wide)
     split = on_b = false; xit = radioManagement_xit_on_air = 0;
     notes = drops = keyups = 0; noted = 0; keyed_hz = 0;
 }
+/* vu-modes: 2 m in the modes its step opens, the user's switch off: told as the switch (87), not the stray signals */
+static int said(uint32_t hz)
+{
+    const int fm = (PMR171_VU_OPEN & VU_2M_FM) && hz >= 144000000u && hz <= 148000000u && Pmr171TxCarrier_VuNarrow(hz);     /* vu-try */
+    const int sw = (PMR171_VU_OPEN & VU_2M_SB) && hz >= 144000000u && hz <= 148000000u && (ts.dmod_mode == DEMOD_USB || ts.dmod_mode == DEMOD_LSB || ts.dmod_mode == DEMOD_CW);
+    return noted == ((sw || fm) && noted == TXR_VU_OFF ? TXR_VU_OFF : TXR_SPUR);
+}
 /* one key-up at hz: 1 keyed, 0 refused as TXR_SPUR, -1 anything else */
 static int key_by(void (*ask)(void), uint32_t hz)
 {
@@ -195,7 +203,7 @@ static int key_by(void (*ask)(void), uint32_t hz)
     pass();
     const bool tx = ts.txrx_mode == TRX_MODE_TX;
     const int r = tx && keyups == 1 && notes == 0 ? 1
-                : !tx && keyups == 0 && notes == 1 && noted == TXR_SPUR && drops > 0 && !ts.ptt_req ? 0 : -1;
+                : !tx && keyups == 0 && notes == 1 && said(hz) && drops > 0 && !ts.ptt_req ? 0 : -1;
     ts.txrx_mode = TRX_MODE_RX;
     notes = drops = keyups = 0;
     return r;

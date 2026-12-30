@@ -114,6 +114,7 @@ static uint16_t dw_asked;
 uint8_t Pmr171EepromCal_DwStep(uint32_t hz, uint16_t dw) { (void)hz; dw_asked = dw; return dw_step; }
 static uint32_t win_reads, win_v;      /* window-guard: each keyed supply read, never one in receive */
 void RadioManagement_WindowDrive(uint32_t v10mv) { win_reads++; win_v = v10mv; }
+int Pmr171TxCarrier_CwYoung(void) { return 0; }    /* vu-modes */
 int Pmr171TxCarrier_CwSignal(void) { return 1; }   /* cw-meter: the carrier on, so no break-in time */
 static int by_chip;
 int Pmr171TxCarrier_FmByChip(uint32_t hz) { (void)hz; return by_chip; }   /* join-6: FM the BK4819 makes */
@@ -743,7 +744,7 @@ static void t_vu_rows(void)
             CHECK(m->trip_fwd_w > 10.2f && m->trip_fwd_w < 10.8f && swrm.fwd_pwr == m->pwr.fwd_w && swrm.fwd_pwr > 10.42f && swrm.fwd_pwr < 10.46f && swrm.vswr == 1.0f, "watts %f, limit %f", (double)swrm.fwd_pwr, (double)m->trip_fwd_w);
         } else
             CHECK(m->trip_fwd_w != m->trip_fwd_w && pmr171_txlast.swr_x100 > 200u, "case %u: %f W, SWR %u", c, (double)m->trip_fwd_w, (unsigned)pmr171_txlast.swr_x100);
-        CHECK(!Pmr171Meters_VuKnown(146520000u) && !Pmr171Meters_VuKnown(446000000u) && !Pmr171Meters_VuKnown(222000000u), "case %u: a key-up allowed with reflected not measured", c);
+        CHECK(Pmr171Meters_VuKnown(146520000u) == (c == 0 && VU2M_CHIP_REV_LINE > 0.0f) && Pmr171Meters_VuKnown(446000000u) == (c == 0 && VU70_CHIP_REV_LINE > 0.0f) && !Pmr171Meters_VuKnown(222000000u), "case %u: on trust on the measured board alone (VU_TRUST), and nowhere else", c);
         meters_txlast_key(&pmr171_txlast, false, 3000, dial_hz, 25);
     }
     board.a = 2, board_known = 1, pmr171_rfpath_model = METERS_PMR171, dial_hz = was, ts.txrx_mode = mode, pmr171_meter_scale = scale;

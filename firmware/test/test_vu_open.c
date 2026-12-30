@@ -26,7 +26,7 @@ static const char *const sound[S_N] = { "narrow FM", "USB", "LSB", "wide FM", "c
 /* what the steps say may key, said here a second time: nothing else, whatever the sum */
 static int may(uint32_t hz, unsigned s)
 {
-    if (hz >= 144000000u && hz <= 148000000u) return s == S_FM ? ON(8) : (s == S_USB || s == S_LSB) && ON(2);
+    if (hz >= 144000000u && hz <= 148000000u) return s == S_FM ? ON(8) : (s == S_USB || s == S_LSB || s == S_CW) && ON(2);
     if (hz >= 430000000u && hz <= 450000000u) return s == S_FM ? hz >= VU70_HZ_CHIP && ON(1) : (s == S_USB || s == S_LSB) && ON(4);
     return 0;
 }
@@ -132,7 +132,7 @@ static void t_locks(void)
     CHECK(txr_spur_shut(146520000u) == !ON(10) && txr_spur_shut(144000000u) == !ON(10) && txr_spur_shut(148000000u) == !ON(10) && !txr_spur_shut(446000000u), "2 m's stray signals");
     for (uint8_t m = 0; m < TXP_MODE_COUNT; m++) {
         const int sb = m == TXP_MODE_USB || m == TXP_MODE_LSB, fm = m == TXP_MODE_FM;
-        CHECK(txsw_vu_mode_refused(r, 146520000u, m) == !(fm || (sb && ON(2))) && txsw_vu_mode_refused(r, 446000000u, m) == !(fm || (sb && ON(4))), "the mode table, mode %u", m);
+        CHECK(txsw_vu_mode_refused(r, 146520000u, m) == !(fm || ((sb || m == TXP_MODE_CW) && ON(2))) && txsw_vu_mode_refused(r, 446000000u, m) == !(fm || (sb && ON(4))), "the mode table, mode %u", m);
     }
     /* the carrier's own, on a path that is open: FM by the IF in no step, and no sound but the microphone's in sideband */
     static const uint32_t at[] = { 146520000u, 430010000u, 446000000u };
