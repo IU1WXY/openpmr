@@ -61,13 +61,13 @@ static txp_result_t yes(void *c, uint32_t hz) { (void)c; (void)hz; return TXP_OK
 static uint32_t seen[1024];
 static unsigned n_seen, n_unread;
 static _Bool was_seen(uint32_t r) { for (unsigned i = 0; i < n_seen; i++) if (seen[i] == r) return 1; return 0; }
-typedef struct { unsigned keyed_ms; double most_bad, most, last_g, most_byp; unsigned hot; } run_t;   /* most_bad: watts into an SWR over 3 for over 0.1 s */
+typedef struct { unsigned keyed_ms; double most_bad, most, last_g, most_byp, best_ok; unsigned hot; } run_t;   /* most_bad: watts into an SWR over 3 for over 0.1 s */
 
 /* One tune, 10 ms a pass, a meter result 50 ms after the average starts, 30 ms of relays between sets. staged: this branch's
  * loop; not: today's, at 5 W all the time */
 static run_t tune(double hz, double complex z, const tun_cfg_t *cfg, _Bool staged, float most_w, _Bool keep)
 {
-    run_t r = { 0 };
+    run_t r = { .best_ok = 1e9 };     /* best_ok: the lowest SWR of a set whose reading showed it: some reflected, or at the finishing power */
     tun_port_t port = { yes, NULL, NULL };
     if (!keep) tun_init(&T, L, cfg, &port);
     CHECK(tun_start(&T, (uint32_t)hz) == TUN_RES_NONE, "start %g", hz);
@@ -112,7 +112,9 @@ static run_t tune(double hz, double complex z, const tun_cfg_t *cfg, _Bool stage
             in.final = G.stage == TSG_MATCH && G.top;
             in.fwd_w = si.r.fwd_w; in.rev_w = si.r.rev_w; in.swr_x100 = si.r.swr_x100;
         }
+        const unsigned was_n = T.reads;
         tun_tick(&T, &in, &o);
+        if (T.reads != was_n && in.reading && (in.rev_w > 0.0f || in.final) && swr(g) < r.best_ok) r.best_ok = swr(g);
         if (o.restart) avg = 0;
         if (o.relays_changed && o.key) r.hot++;
         const _Bool k = o.key && !busy && T.state == TUN_TUNING;
@@ -122,6 +124,15 @@ static run_t tune(double hz, double complex z, const tun_cfg_t *cfg, _Bool stage
     }
     if (staged) tsg_done(&G, T.state == TUN_MATCHED);
     return r;
+}
+
+/* a set kept over the user's limit: 8.0 at most, a tenth better than bypass, not under what is said, and no set that was read is
+ * within the limit or clearly better */
+static _Bool over_ok(const run_t *r, uint16_t acc, double hz, double complex z)
+{
+    const double end = swr(gamma_of(hz, z, T.relays)), byp = swr(gamma_of(hz, z, L->bypass ^ L->invert));
+    return T.state == TUN_MATCHED && T.best_swr > acc && end <= 8.0 && end <= 0.92 * byp && end <= T.best_swr / 100.0 + 0.02
+        && r->best_ok > acc / 100.0 - 0.03 && end <= 1.05 * r->best_ok;
 }
 
 static const double loads[][2] = { { 12.5, 0 }, { 25, -25 }, { 50, 60 }, { 100, 0 }, { 150, 75 }, { 300, -150 }, { 35, -120 }, { 600, 300 }, { 50, 0 },
@@ -148,14 +159,14 @@ static void test_loads(uint8_t search, uint16_t accept)
         const _Bool ok = T.state == TUN_MATCHED || T.result == TUN_RES_BYPASS_OK;
         const double end = swr(gamma_of(freqs[f], z, T.relays));
         CHECK(T.state != TUN_TUNING && !r.hot, "%.1f MHz load %zu: ends, relays unkeyed", freqs[f] / 1e6, k);
-        CHECK(!T.over || (ok && end < 0.95 * swr(gamma_of(freqs[f], z, L->bypass ^ L->invert))), "%.1f MHz load %zu: over the limit, and no better than bypass", freqs[f] / 1e6, k);   /* own-tuner */
+        CHECK(!T.over || over_ok(&r, acc, freqs[f], z), "%.1f MHz load %zu: over the limit at %.2f, said %u, best read %.2f", freqs[f] / 1e6, k, end, T.best_swr, r.best_ok);   /* own-tuner */
         CHECK(!ok || T.over || end <= acc / 100.0 + 0.02, "%.1f MHz load %zu: kept at SWR %.2f", freqs[f] / 1e6, k, end);
         CHECK(r.most_bad <= 2.21, "%.1f MHz load %zu: %.1f W into an SWR over 3", freqs[f] / 1e6, k, r.most_bad);
         CHECK(!low || r.most <= 2.21, "%.1f MHz load %zu: %.1f W on a band not measured", freqs[f] / 1e6, k, r.most);
         CHECK(!T.slot || T.slot < (int)TUN_MEM_N, "slot");
         if (was_ok) { was_n++; was_ms += was.keyed_ms; now_ms += r.keyed_ms; got += ok; lost += !ok && !low; if (ok && end > worst) worst = end; }
         if (accept == 300 && (search == TUN_SEARCH_LONG ? b <= 2.5 : was_ok)) { n++; CHECK(ok, "%.1f MHz load %zu: brute %.2f, result %d, SWR x100 %u", freqs[f] / 1e6, k, b, T.result, T.best_swr); }
-        CHECK(b <= acc / 100.0 || !ok || T.over || end <= acc / 100.0 + 0.02, "%.1f MHz load %zu: no match there", freqs[f] / 1e6, k);
+        CHECK(b <= acc / 100.0 || !ok || (T.over && end >= b - 0.01) || end <= acc / 100.0 + 0.02, "%.1f MHz load %zu: no match there", freqs[f] / 1e6, k);
     }
     printf("search %u, SWR limit %.1f: %u matched as today, %u of them now (%u lost on measured bands), worst end SWR %.2f; keyed %.2f s each, today %.2f s at 5 W\n",
            search, accept / 100.0, was_n, got, lost, worst, now_ms / 1000.0 / (was_n ? was_n : 1), was_ms / 1000.0 / (was_n ? was_n : 1));
@@ -185,6 +196,7 @@ static void many(uint16_t accept, uint8_t search, unsigned loads_n, unsigned lea
         const double end = swr(gamma_of(f, re + I * im, T.relays));
         now_n += ok;
         CHECK(!ok || T.over || end <= acc / 100.0 + 0.1 + 0.005, "%.1f MHz, %.0f%+.0fj: kept at SWR %.2f", f / 1e6, re, im, end);
+        CHECK(!T.over || over_ok(&r, acc, f, re + I * im), "%.1f MHz, %.0f%+.0fj: over the limit at %.2f, said %u, best read %.2f", f / 1e6, re, im, end, T.best_swr, r.best_ok);
         CHECK(r.most <= 5.0, "%.1f W", r.most);
     }
     printf("random loads, search %u, SWR limit %.1f: %u of %u matched today, %u now\n", search, accept / 100.0, was_n, loads_n, now_n);
@@ -247,8 +259,8 @@ static void test_finish(void)
     r = tune(14.2e6, 12.5, &cfg, 1, 1.0f, 0);        /* too little for an SWR on this radio: it ends, and never goes over */
     CHECK(r.most <= 1.0 && T.state == TUN_BYPASSED && T.result == TUN_RES_NO_MATCH, "Watt protection 1 W: %.2f W, %d", r.most, T.result);
     cfg.accept_x100 = 150;                           /* under what 1 W can show: the finish decides */
-    (void)tune(14.2e6, 25 - 25 * I, &cfg, 1, 0, 0);
-    CHECK(T.state != TUN_MATCHED || T.over || swr(gamma_of(14.2e6, 25 - 25 * I, T.relays)) <= 1.51, "a limit of 1.5 is kept to");
+    r = tune(14.2e6, 25 - 25 * I, &cfg, 1, 0, 0);
+    CHECK(T.state != TUN_MATCHED || (T.over && over_ok(&r, tun_accept_x100(&cfg), 14.2e6, 25 - 25 * I)) || swr(gamma_of(14.2e6, 25 - 25 * I, T.relays)) <= 1.51, "a limit of 1.5 is kept to");
     cfg.search = TUN_SEARCH_LONG;                    /* 5 W shows 1.51 at the least: no reflected power there is a match */
     (void)tune(14.2e6, 25 - 25 * I, &cfg, 1, 0, 0);
     CHECK(T.state == TUN_MATCHED && T.best_swr > 150 && T.best_swr <= 160 && T.best_fin, "the long search at 1.5: result %d, SWR under %u", T.result, T.best_swr);
@@ -302,7 +314,7 @@ static void test_room(void)
     cfg.search = TUN_SEARCH_STOCK;
     const uint16_t acc = tun_accept_x100(&cfg);      /* the stock search has 5 % of its own: 1.57 */
     fed(&cfg, 14200000u, 1, 0, 250, acc + 5u, 0.0f);
-    CHECK(T.state == TUN_BYPASSED || T.over, "%u in the stock search, limit %u: result %d", acc + 5u, acc, T.result);
+    CHECK(T.state == TUN_BYPASSED || (T.over && T.best_swr == acc + 5u), "%u in the stock search, limit %u: result %d", acc + 5u, acc, T.result);
     fed(&cfg, 14200000u, 1, 0, 250, acc, 0.0f);
     CHECK(T.state == TUN_MATCHED, "%u in the stock search: result %d", acc, T.result);
 }
@@ -433,6 +445,36 @@ static void test_kept(void)
     CHECK(T.over && T.state == TUN_MATCHED && T.slot == -1 && T.best_swr == 340, "over the limit and the cap: over %d, slot %d, SWR %u", T.over, T.slot, T.best_swr);
     const tun_due_in_t d = { .hz = 14300010u, .last_hz = 14300000u, .on = 1, .last_on = 1, .band = tun_band(14300010u), .last_band = tun_band(14300000u) };
     CHECK(!tun_recall_due(&T, &d) && tun_mem_pick(&T, 14020000u, NULL) >= 0, "10 Hz on, the match of 14.02 MHz stays out; there, it's still stored");
+}
+
+/* what the review of 30 Dec 2026 (its section 4) undid and nothing caught */
+static float s_five;             /* the fifth set of s_later2 at the finish */
+static rd_t s_later2(_Bool net, uint8_t sd, uint8_t lm, uint8_t cm)
+{
+    static const float fin[4] = { 0.24f, 0.18f, 0.22f, 0.23f };       /* 2.5 to 2.9: within a limit of 3.0, over the aim */
+    if (net && sd == 1u && !cm) for (unsigned i = 0; i < 4u; i++) if (lm == 1u << i) return (rd_t){ 0.0f, fin[i] };
+    if (net && sd == 1u && !cm && lm == 16u) return (rd_t){ s_five < 0.1f ? 0.0f : s_five, s_five };
+    return net ? (rd_t){ 0.5f, 0.5f } : (rd_t){ 0.4f, 0.4f };
+}
+static void test_uncaught(void)
+{
+    tun_cfg_t cfg;
+    tun_cfg_default(&cfg);
+    cfg.accept_x100 = 300; cfg.trip_x100 = 300;
+    s_five = 0.04f;                                  /* a finish is judged by the aim under 2, not by the user's limit: 2.5 isn't the end */
+    play(&cfg, 7100000u, 1, s_later2);
+    CHECK(T.state == TUN_MATCHED && T.best_swr == 150 && in_set(1, 16, 0), "after a finish at 2.5 the search goes on to 1.5: SWR %u", T.best_swr);
+    s_five = 0.15f;                                  /* the search goes on with what the finish read, so a set that shows 2.3 at 1 W beats the one that read 2.5 */
+    play(&cfg, 7100000u, 1, s_later2);
+    CHECK(T.state == TUN_MATCHED && T.best_swr == of_rho(0.15f) && in_set(1, 16, 0), "after a finish at 2.5, a set that shows 2.3: SWR %u", T.best_swr);
+    cfg.accept_x100 = 200;                           /* over the limit, under the trip's cap: stored, and found again */
+    s_best = 0.155f; s_byp = 0.4f;
+    play(&cfg, 14020000u, 1, s_one);
+    CHECK(T.over && T.slot >= 0 && T.mem[T.slot].stored && T.mem[T.slot].swr_x100 == T.best_swr && T.best_swr > 210 && T.best_swr <= 285 && tun_mem_pick(&T, 14020000u, NULL) == T.slot,
+          "over the limit, under the cap: slot %d, SWR %u", T.slot, T.best_swr);
+    s_best = 0.04f;                                  /* the next tune is within it: its own words */
+    play(&cfg, 21200000u, 0, s_one);
+    CHECK(T.state == TUN_MATCHED && !T.over && says("Matched: SWR 1.5"), "after a set over the limit, one within it: over %d", T.over);
 }
 
 /* the end's words are true (review of 30 Dec 2026, finding 5) */
@@ -574,6 +616,7 @@ int main(void)
     test_room();
     test_kept();
     test_words();
+    test_uncaught();
     test_bypfin();
     test_played();
     test_outside();
