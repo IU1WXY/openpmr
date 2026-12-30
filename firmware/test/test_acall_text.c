@@ -44,6 +44,9 @@ void Pmr171Keyer_PttPress(void) {}
 static bool link_ctl;                         /* an app on port 0 holds control */
 int Pmr171Oproto_InControl(int port) { return port == 0 && link_ctl; }   /* as the real one: no port (-1, A-CALL's) holds nothing */
 int Pmr171Oproto_MenuPort(void) { return -1; }
+int Pmr171UiKeys_KeyLink(void) { return 0; }   /* link-stops: no KEY of an app's here */
+int Pmr171Oproto_KeyPort(void) { return 0; }
+void Pmr171UiKeys_Note(const char *s) { (void)s; }
 static bool crypt;
 int Pmr171Crypt_ClearRefuse(const char *why) { (void)why; return crypt; }
 static txp_result_t policy = TXP_OK;

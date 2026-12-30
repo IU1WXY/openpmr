@@ -94,6 +94,44 @@ static keys_event_t run(keys_state_t *s, uint32_t raw, unsigned ms, int *nev, ke
     return e;
 }
 
+/* link-stops: the app's key taken back (keys_link_forget) at every 5 ms of its press and after it gives no event; a hand's does */
+static void test_link_forget(void)
+{
+    const uint32_t M = 1ul << KEY_MODE, B = 1ul << KEY_BAND;
+    for (int hand = 0; hand < 2; hand++) for (int dbl = 0; dbl < 2; dbl++) for (int at = 0; at <= 400; at += 5) {
+        keys_state_t s; keys_dbl_t d;
+        keys_init(&s); keys_dbl_init(&d);
+        const uint32_t key = dbl ? M : B;
+        int before = 0, after = 0;
+        for (int t = 0; t < 1500; t += 5) {
+            if (t == at) keys_link_forget(&s, &d);
+            const uint32_t k = t < 120 && (hand || t < at) ? key : 0;      /* the glue lets go of the link's key as it forgets it */
+            keys_event_t ev = keys_step_src(&s, &keys_default_timing, hand ? k : 0, hand ? 0 : k, 0, 5);
+            ev = keys_double(&d, &s, ev, M, KEYS_DOUBLE_MS, 5);
+            if (ev.kind != KEYS_EV_NONE) { if (t < at) before++; else after++; }
+        }
+        if (hand) CHECK(before + after == 1);
+        else CHECK(after == 0);
+        if (!hand && !dbl) CHECK(before == (at > 140));                    /* one that had acted has */
+    }
+    /* the app's key under a hand's: the hand's press stays; one pressed again right after is a new press */
+    keys_state_t s; keys_dbl_t d;
+    keys_init(&s); keys_dbl_init(&d);
+    int n = 0;
+    for (int t = 0; t < 400; t += 5) {
+        if (t == 60) keys_link_forget(&s, &d);
+        n += keys_step_src(&s, &keys_default_timing, t < 100 ? M : 0, t < 60 ? B : 0, 0, 5).kind != KEYS_EV_NONE;
+    }
+    CHECK(n == 1);
+    keys_init(&s);
+    n = 0;
+    for (int t = 0; t < 400; t += 5) {
+        if (t == 60) keys_link_forget(&s, &d);
+        n += keys_step_src(&s, &keys_default_timing, 0, t < 180 ? B : 0, 0, 5).kind == KEYS_EV_SHORT;
+    }
+    CHECK(n == 1);
+}
+
 /* The double press (keys_double), MODE having a double action. */
 static keys_state_t ds; static keys_dbl_t dd;
 static keys_event_t dev[8]; static unsigned dat[8], dn, dms;
@@ -746,6 +784,7 @@ int main(void)
     test_press();
     test_repeat();
     test_double();
+    test_link_forget();
     test_quad();
     test_dial();
     test_mic();

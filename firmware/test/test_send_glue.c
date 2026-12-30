@@ -1785,6 +1785,16 @@ _Bool Pmr171Sstv_Armed(void) { return 0; }    /* window-guard */
  * against each end of the computer's; runs_gone is the link's own (WSPRCUT) */
 static int ws_key_port, keyer_gone = -1;   /* ws_key_port: wsprsend.h's, the KEY's port */
 void Pmr171Keyer_LinkGone(int port) { keyer_gone = port; }
+static int key_gone = -1, acall_gone = -1, cwt_gone = -1, hell_gone = -1, oliv_gone = -1;
+static void link_key_gone(int port) { key_gone = port; }
+void Pmr171Acall_LinkGone(int port);
+void Pmr171Acall_LinkGone(int port) { acall_gone = port; }
+void Pmr171CwText_LinkGone(int port);
+void Pmr171CwText_LinkGone(int port) { cwt_gone = port; }
+void Pmr171Hell_LinkGone(int port);
+void Pmr171Hell_LinkGone(int port) { hell_gone = port; }
+void Pmr171Olivia_LinkGone(int port);
+void Pmr171Olivia_LinkGone(int port) { oliv_gone = port; }
 static void runs_gone(int port);
 static void test_link_stops(void)
 {
@@ -1827,6 +1837,21 @@ static void test_link_stops(void)
         { const char *y; (void)Pmr171Js8_PanelEnd(&y); }
     }
     CHECK(keyer_gone == 0, "the KEYER is told too (%d)", keyer_gone);
+    CHECK(key_gone == 0 && acall_gone == 0 && cwt_gone == 0 && hell_gone == 0 && oliv_gone == 0, "a KEY on its way, A-CALL, the CW beacon and typed text too");
+    /* F3: the replies end with their link's session, though a new one is in control before the next tick; the other's don't */
+    for (int own = 0; own < 2; own++) for (int reply = 0; reply < 2; reply++) {
+        in_ctl[0] = in_ctl[1] = 1;
+        pmr171_ft8_mode = 3; pass(1000);
+        CHECK(js8_send(1, OPROTO_JS8_AUTO, 0x01, "") == 0 && auto_bits == 0x01, "the replies on");
+        if (reply) { auto_reply("K1ABC SNR?", now_ms); CHECK(RUN.autoreply && RUN.run != JS8R_IDLE, "a reply runs"); }
+        const int r0 = requests;
+        runs_gone(own ? 1 : 0);
+        pass(20);
+        CHECK((auto_bits == 0) == own && (st.set.autoreply == 0) == own, "%s session began anew: the replies %s", own ? "their" : "the other", own ? "off" : "stay");
+        CHECK(!reply || (RUN.run == JS8R_IDLE) == own, "and the one that runs");
+        if (own) { auto_reply("K1ABC SNR?", now_ms); pass(31000); CHECK(RUN.run == JS8R_IDLE && requests == r0, "none after it"); }
+        in_ctl[1] = 0; pass(20); in_ctl[1] = 1;
+    }
     /* an automatic reply is held by the link that set the replies, not by the last message's */
     in_ctl[0] = in_ctl[1] = 1;
     pmr171_ft8_mode = 3; pass(1000);

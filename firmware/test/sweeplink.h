@@ -218,6 +218,21 @@ static void sweep_link(void)
         CHECK(w->stop == SWS_STOP_KEY && as_it_was() && keyups == k && cl[1].run == OPROTO_SWEEP_ENDED && cl[1].end == SWS_STOP_KEY && cl[1].pts == w->idx, t);
     }
 
+    /* link-stops: one a KEY on the radio's screen started ends with that link's session, not with the other's, nor a hand's */
+    for (int by_key = 0; by_key < 2; by_key++) for (int port = 0; port < 2; port++) for (int lost = 0; lost < 2; lost++) {
+        two_links();
+        access_to(0, OPA_CONTROL); access_to(1, OPA_LISTEN);
+        sw_key = by_key ? 0 : -1;
+        (void)Pmr171SwrSweep_Start(7000000u, 7200000u, true);
+        sw_key = -1;
+        LUNTIL(ts.tune, 300u);
+        if (lost && port == 0) access_to(0, OPA_LISTEN); else sweep_gone(port);
+        for (int i = 0; i < 10; i++) link_pass();
+        CHECK(Pmr171SwrSweep_Running() == !(by_key && port == 0), "a KEY's sweep and its link");
+        Pmr171SwrSweep_Stop();
+        for (int i = 0; i < 60; i++) link_pass();
+    }
+
     /* the other link's loss, and the radio's own sweep, which no link's loss ends, also after one a link started */
     two_links();
     access_to(1, OPA_CONTROL);

@@ -34,6 +34,7 @@ static struct op_port port, *P = &port, *set_port;
 static void work_note(uint8_t type) { (void)type; }
 static int put_off;
 static void link_busy(struct oproto_link *l, uint8_t seq, const struct oproto_msg *m) { (void)l; (void)seq; (void)m; put_off++; }
+static void link_key_stop(const struct oproto_msg *m) { (void)m; }   /* link-stops: test_linkkeys_glue.c */
 #include OPON_SRC
 #include "settings.h"
 #endif

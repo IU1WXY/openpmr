@@ -119,6 +119,19 @@ keys_event_t keys_panel_only(const keys_state_t *s, keys_event_t ev)
     return ev;
 }
 
+void keys_link_forget(keys_state_t *s, keys_dbl_t *d)
+{
+    const uint32_t gone = (s->stable | s->last_raw) & ~s->panel;
+    if (s->active < 32u && ((gone >> s->active) & 1u)) {
+        s->active = KEYS_NONE;
+        s->long_sent = 0;
+    }
+    s->stable &= ~gone;
+    s->last_raw &= ~gone;            /* a hand's press still in its debounce starts that again */
+    if (d->code != KEYS_NONE && !keys_from_panel(s, d->code))
+        keys_dbl_init(d);
+}
+
 void keys_held_init(keys_held_t *h)
 {
     h->up = 0;                       /* not known yet: every key released first */

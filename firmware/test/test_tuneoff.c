@@ -813,6 +813,9 @@ static void sweep_tuner(void)
     level_min = 0; step_kept = 0; watts = a_step = 1.0f; load_swr = 3.0f;
 }
 
+static int sw_key = -1;                  /* link-stops: the port whose KEY a screen has now, -1 a hand */
+int Pmr171UiKeys_KeyLink(void) { return sw_key >= 0; }
+int Pmr171Oproto_KeyPort(void) { return sw_key >= 0 ? sw_key : 0; }   /* the last KEY's port stands after it */
 #include "sweeplink.h"   /* sweep-app: message SWEEP */
 int main(void)
 {

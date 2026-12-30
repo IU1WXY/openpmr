@@ -80,6 +80,7 @@ uint8_t Pmr171UiKeys_BandMode(uint32_t hz);
 /* The key scan's next events are a link's (true) or the radio's own; the queue keeps it, so a link's
  * key queued before the update's question came up is dropped there. */
 void Pmr171UiKeys_FromLink(bool link);
+void Pmr171UiKeys_LinkForget(void);   /* the app's keys and turns waiting for Pmr171UiKeys_Poll go */
 /* usb-kbd: the next event is a USB keyboard's: the row its panel opens at, or its A-CALL slot (1-5), 0 for neither */
 void Pmr171UiKeys_Kbd(bool key, uint8_t row, uint8_t slot);
 /* The key a screen has now is a USB keyboard's: it stops a send, and starts none (FT8's CQ, the SWR sweep, the CW

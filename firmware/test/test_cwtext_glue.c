@@ -89,6 +89,11 @@ static void irq_lands(void)
 }
 static int menu_port = -1;                   /* the link port whose setting change is running, -1 the radio's own menu */
 int Pmr171Oproto_MenuPort(void) { return menu_port; }
+static int bc_key = -1;                  /* link-stops: the port whose KEY a screen has now, -1 a hand */
+int Pmr171UiKeys_KeyLink(void) { return bc_key >= 0; }
+int Pmr171Oproto_KeyPort(void) { return bc_key >= 0 ? bc_key : 1; }   /* the last KEY's port stands after it */
+static char bc_note[64];
+void Pmr171UiKeys_Note(const char *s) { snprintf(bc_note, sizeof bc_note, "%s", s); }
 static uint32_t f_lo = 0, f_hi = 0xFFFFFFFFu;  /* a TX range for the policy stub */
 int Pmr171TxPolicy_Check(uint32_t f, uint8_t m) { (void)m; return f < f_lo || f > f_hi ? 1 : policy; }
 static uint32_t ku_hz;   /* fix-333-14: split's TX VFO; 0 the dial */
@@ -1058,6 +1063,38 @@ int main(void)
     Pmr171CwBeacon_Stop();
     CHECK(!Pmr171CwBeacon_Running());
     (void)run_ms(20);
+    /* link-stops: turned on by an app's KEY on the radio's screen, by its setting's message, or by a hand, and its session ending
+     * with a new one in control at once, or its control lost; before its key-up, on the air, and right after a pass's end */
+    for (int who = 0; who < 3; who++) for (int e = 0; e < 3; e++) for (int at = 0; at < 3; at++) {
+        ts.txrx_mode = TRX_MODE_RX; ts.ptt_req = false; bc_note[0] = 0;
+        if (who == 0) bc_key = 1;
+        if (who == 1) menu_port = 1;
+        CHECK(Pmr171CwBeacon_Start() == NULL);
+        bc_key = menu_port = -1;
+        if (at) {
+            (void)Pmr171CwText_Poll(now_ms, &a);
+            ts.txrx_mode = TRX_MODE_TX;
+            (void)run_ms(3000);
+            if (at == 2) for (int i = 0; i < 400000 && cwt_sending(&snd); i++) { now_ms++; (void)Pmr171CwText_Tick(); }
+            CHECK(Pmr171CwBeacon_Running() && cwt_sending(&snd) == (at == 1));
+        }
+        const uint32_t t0 = tx_on;
+        if (e == 0) Pmr171CwText_LinkGone(1);
+        if (e == 1) Pmr171CwText_LinkGone(0);
+        if (e == 2) ctl = 0;
+        (void)Pmr171CwText_Poll(now_ms, &a);
+        const bool ends = who != 2 && e != 1;
+        CHECK(Pmr171CwBeacon_Running() == !ends && cwt_sending(&snd) == !ends);
+        CHECK(strcmp(bc_note, ends ? "CW beacon off: its app is gone" : "") == 0);
+        if (ends) {
+            ts.txrx_mode = TRX_MODE_RX;
+            CHECK(run_ms(3000) == 0 && tx_on == t0 && !Pmr171CwBeacon_Running());
+        }
+        ctl = 1;
+        Pmr171CwBeacon_Stop();
+        ts.txrx_mode = TRX_MODE_RX; ts.ptt_req = false;
+        (void)run_ms(20);
+    }
     /* finding 4: the EXTI's press lands at the first moment interrupts are on: in the beacon's start
      * after its text is queued, in a send's poll before its TX request; neither carries on */
     ts.txrx_mode = TRX_MODE_RX; ts.ptt_req = false;

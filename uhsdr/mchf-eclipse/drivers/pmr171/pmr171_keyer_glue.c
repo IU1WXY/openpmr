@@ -229,14 +229,17 @@ int Pmr171Keyer_Send(unsigned slot, unsigned loop)
     if (slot < KEYER_SLOTS && src[slot] == PMR171_KEYER_SRC_RX) return PMR171_KEYER_ELISTEN;   /* never on the air */
     keyer_max_set(&K, tot_ms());
     refused = PMR171_KEYER_R_NONE;
+    const int from = env_key_port();
+    if (from >= 0 && !env_in_control(from)) return KEYER_EREFUSED;   /* its link went before its KEY acted: no key-up at all */
     held = env_keys();                  /* the key that started it may still be down */
     ptt_press = 0;
-    by_port = env_key_port();
     cur = (uint8_t)slot;
     f_rx = env_freq();
     f_tx = 0u;
     m_send = ts.dmod_mode;
-    return keyer_send(&K, slot, loop);
+    const int rc = keyer_send(&K, slot, loop);
+    if (rc == KEYER_OK) by_port = from;   /* one refused leaves the note of a loop that runs */
+    return rc;
 }
 
 static void stop(enum keyer_why why, uint8_t r)

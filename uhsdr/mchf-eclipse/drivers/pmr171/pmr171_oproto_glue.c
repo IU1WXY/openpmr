@@ -779,14 +779,21 @@ static void panel_poll(uint32_t now)
 
 /* link-stops: the FT8, JS8 or KEYER clip a port's client started, by a message or by a KEY on the panel's screen, ends with
  * its session or its control, as its WSPR beacon does: asked here too, as a new session may be in control before their next tick */
+static void link_key_gone(int port);
+void Pmr171Acall_LinkGone(int port);       /* pmr171_acall_glue.c */
+void Pmr171Hell_LinkGone(int port);        /* pmr171_hell_glue.c */
+void Pmr171Olivia_LinkGone(int port);      /* pmr171_olivia_glue.c */
 static void runs_gone(int port)
 {
-#ifdef PMR171_RX_ONLY
-    (void)port;
-#else
+    link_key_gone(port);                   /* first: a key of its own still on its way starts nothing more */
+#ifndef PMR171_RX_ONLY
     Pmr171Ft8_LinkGone(port);
     Pmr171Js8_LinkGone(port);
     Pmr171Keyer_LinkGone(port);
+    Pmr171Acall_LinkGone(port);
+    Pmr171CwText_LinkGone(port);           /* the CW beacon, and text it typed in CW, RTTY or PSK */
+    Pmr171Hell_LinkGone(port);
+    Pmr171Olivia_LinkGone(port);
 #endif
 }
 
@@ -954,6 +961,7 @@ static void link_keys_off(void)
     }
     lk_code = KEYS_NONE;
     lk_turn = 0;
+    Pmr171Keys_LinkForget();                /* let go is no press: what the scan has of it goes too */
 }
 
 /* A HELLO on pt: the last session's held KEY_DONE has no one to go to, and goes unsent
@@ -1301,7 +1309,10 @@ static void wspr_poll(void)
 #ifndef PMR171_RX_ONLY
 static int8_t  sweep_port = -1;          /* the port that started sweep number sweep_n; -1: the radio's own */
 static uint8_t sweep_n;
-static bool sweep_mine(int port) { return port == sweep_port && Pmr171SwrSweep_Running() && Pmr171SwrSweep_Count() == sweep_n; }
+static bool sweep_mine(int port)         /* started by its message, or by its KEY on the radio's screen */
+{
+    return Pmr171SwrSweep_Running() && ((port == sweep_port && Pmr171SwrSweep_Count() == sweep_n) || port == Pmr171SwrSweep_KeyPort());
+}
 
 /* port's sweep ends: it closed, lost control or began a new session. Another's, and the radio's own, runs on */
 static void sweep_gone(int port) { if (sweep_mine(port)) Pmr171SwrSweep_Stop(); }
@@ -1755,6 +1766,14 @@ static bool link_stop(const struct oproto_msg *m)
         && !oproto_needs_control(m);
 }
 
+static void link_key_gone(int port) { if (key_port == port) link_keys_off(); }
+/* link-stops: a stop from the link whose KEY is still on its way (its debounce, its 100 ms) takes that KEY back: nothing starts
+ * after a Stop. HELLO and BYE have runs_gone */
+static void link_key_stop(const struct oproto_msg *m)
+{
+    if (m->type != OP_HELLO && m->type != OP_BYE && link_stop(m)) link_key_gone((int)(P - ports));
+}
+
 /* a message past the pass's work: refused as busy, never kept (its bytes are the decoder's, gone after this call) */
 static void link_busy(struct oproto_link *l, uint8_t seq, const struct oproto_msg *m)
 {
@@ -1774,6 +1793,7 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
         return;
     }
     P->work++;
+    link_key_stop(m);
     vox_stop(m);
     work_note(m->type);
     const uint32_t now = l->now_ms;
@@ -1784,9 +1804,9 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
         P->ft8_on = false;
         Pmr171Sstv_SessionEnd((int)(P - ports));   /* the last session's armed picture goes */
         Pmr171WsprTx_LinkGone((int)(P - ports));   /* and its WSPR beacon */
-        runs_gone((int)(P - ports));
         Pmr171LinkDiag_Clear();             /* encoder-first: the dial counters start over */
-        link_keys_hello(P, P->ctl.access == OPA_CONTROL);   /* its own held key only */
+        link_keys_hello(P, P->ctl.access == OPA_CONTROL);   /* its own held key only; before runs_gone, which would answer it */
+        runs_gone((int)(P - ports));
         Pmr171Menu_PushReset();
         const uint32_t primask = __get_PRIMASK();
         __disable_irq();

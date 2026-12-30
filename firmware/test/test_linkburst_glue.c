@@ -41,6 +41,8 @@ static void Pmr171Menu_SetCancel(void) { cancels++; menu_left = 0; }
 static int tx_busy(void) { return 0; }
 static uint8_t set_why(int e) { (void)e; return 0; }
 static void Pmr171Vox_TxOffCmd(void) { vox_stops++; }
+static int key_looks;
+static void link_key_stop(const struct oproto_msg *m) { (void)m; key_looks++; }   /* link-stops: its own test is test_linkkeys_glue.c */
 #define RadioManagement_TailStop() ((void)0)
 #define RadioManagement_Request_TxOff() ((void)0)
 static void Pmr171PttStop_ProgramOff(void) { carrier_stops++; }
@@ -236,6 +238,7 @@ int main(void)
                 pass_begin(); pass_begin();
                 CHECK(!ptt_req && !Q->ctl.ptt && !Q->link.ka.keyed && ons <= 1, "PTT on after %d, off %d later: still unkeyed", first, between);
                 CHECK(vox_stops == 1, "PTT off counted once (%d)", vox_stops);
+                CHECK(key_looks > 0, "a stop past the cap takes a KEY back too");
                 CHECK(keyer_stops == 1, "a KEYER clip ended by the PTT off, past the cap too (%d)", keyer_stops);
                 CHECK(carrier_stops == 1, "a tune, the sweep or TUNE ended by the PTT off, not the PTT on (%d)", carrier_stops);
                 const int k = answer(30);

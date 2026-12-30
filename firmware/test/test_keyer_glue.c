@@ -207,6 +207,20 @@ static void test_link_stops(void)
         }
     }
     in_ctl[0] = in_ctl[1] = 1;
+    /* F1: the KEY's link gone before the KEY acts: no key-up at all; F4: a refused KEY doesn't take a hand's loop over */
+    fresh();
+    in_ctl[1] = 0; key_port = 1;
+    CHECK(Pmr171Keyer_Send(0, 0) == KEYER_EREFUSED && !Pmr171Keyer_Sending(), "its link is gone: refused");
+    pass(3000);
+    CHECK(requests == 0 && ts.txrx_mode == TRX_MODE_RX, "and never keyed, %d", requests);
+    in_ctl[1] = 1; key_port = -1;
+    keyer_loop_set(&K, 5, KEYER_LOOP_GAP_MS_MIN);
+    CHECK(Pmr171Keyer_Send(0, 1) == KEYER_OK, "a hand's loop");
+    pass(400);
+    key_port = 1; CHECK(Pmr171Keyer_Send(0, 0) != KEYER_OK, "a KEY's send over it: refused"); key_port = -1;
+    Pmr171Keyer_LinkGone(1);
+    pass(60000);
+    CHECK(requests == 5 && Pmr171Keyer_Why() == KEYER_WHY_CAP, "the hand's loop goes on to its 5, %d", requests);
     /* a hand's send after a KEY's: the KEY's port is no reason any more */
     fresh();
     key_port = 1; Pmr171Keyer_Send(0, 0); key_port = -1;

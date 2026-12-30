@@ -639,9 +639,11 @@ int Pmr171Js8_Send(int port, uint8_t action, uint16_t value, const uint8_t *t, u
     return 0;
 }
 
-void Pmr171Js8_LinkGone(int port)   /* a reply's link is auto_port: its own link_up */
+void Pmr171Js8_LinkGone(int port)   /* a reply's link is auto_port */
 {
-    if (RUN.run != JS8R_IDLE && !RUN.autoreply && port >= 0 && run_port == port) js8_run_stop(&RUN, JS8R_S_LINK_LOST);
+    if (port < 0) return;
+    if (RUN.run != JS8R_IDLE && (RUN.autoreply ? auto_port : run_port) == port) js8_run_stop(&RUN, JS8R_S_LINK_LOST);
+    if (auto_bits && auto_port == port) { auto_bits = 0; st.set.autoreply = 0; }   /* as auto_link, before a new session is in control */
 }
 
 void Pmr171Js8_Me(char call[12], char grid[5]) { station(call, grid); }
