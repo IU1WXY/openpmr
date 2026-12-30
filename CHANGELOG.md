@@ -27,6 +27,16 @@
 - A CAT program can send CW text with the stock's command 0x08, the text behind the keyer speed. It goes out once, at that speed, under the same checks as a program's PTT. A PTT off, pulling the cable or closing the port stops it. Out of CW, during a scan or while anything else transmits, it isn't sent. Tested on a computer. <!-- TX -->
 - In CW, a transmission left on by a CAT program that closed its USB port now ends 15 seconds later. Before, it went on until the TX timer. A program that leaves the DTR line up when it closes still needs the timer. Tested on a computer. <!-- TX -->
 - Pressing the mic's PTT just as FT8 or another send ends now only stops it, for as long as that send keeps the radio in transmit. Before, a press a moment after the last tone could key the radio. Let go and press again to talk. The front panel's PTT key already worked this way. Tested on a computer. <!-- TX -->
+- Transmit now comes up about 0.15 seconds sooner after the PTT or the key, in every mode, as on the stock firmware. Tested on a computer. <!-- TX -->
+- The built-in tuner's search now starts with the relay pattern the stock firmware searches with, then tries the other one. Matches the radio has stored still hold. Tested on a computer. <!-- TX -->
+- SSB, AM and the digital modes now use the I/Q balance the factory stored in your radio, as the stock firmware does. Any TX IQ row you have set yourself is used instead. No drive rises. Tested on a computer. <!-- TX -->
+- CAT 0x0C 00, and Hamlib's power off, now put the radio to sleep as the stock firmware does: the screen goes dark and the speaker is off, while it still receives and answers. Any key, a knob, the PTT or 0x0C 01 wakes it, and the press that wakes it does nothing else. Before, it switched the radio off, and only its POWER button could turn it on again. Tested on a computer. <!-- TX -->
+
+### Receive and power
+
+- The receive chips are now started and tuned in the stock firmware's order, and the clock chip is written again at each tune. After each transmission the whole receive setting is sent again. Before, a setting lost on the way could last until you turned the dial. Tested on a computer.
+- Low voltage cutoff now switches the radio off after a minute of receive under the level you set, as the stock firmware does. The last 30 seconds show it on the screen, and any key or knob starts the minute again. It is off until you set it. Tested on a computer.
+- CAT 0x33 now sets USB audio or USB I/Q, and CAT 0x1D now reaches 2200 m, 630 m and 4 m where your region has them. Tested on a computer.
 
 ### Digital modes
 
