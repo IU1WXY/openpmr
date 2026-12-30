@@ -210,6 +210,9 @@ test('the count of stops: one from before the text is not its own, and the page\
   const old = rig({ stops: 3 }); old.k.stops = 90;   // stops the page was not told of: the text before was another port's
   old.s.add(TEXT); old.run(90000);
   assert.equal(old.k.keyed.map(k => k[1]).join('').trim(), TEXT);
+  const lost = rig({ stops: 3 }); lost.k.stops = 90;   // the same, and the first word's answer is lost
+  const say = lost.k.say; lost.k.say = () => { lost.k.say = say; }; lost.s.add(TEXT); lost.run(90000);
+  assert.equal(lost.k.keyed.map(k => k[1]).join('').trim(), TEXT);
   for (const late of [20, 150]) for (const gap of [0, 30, 200, 1000]) {
     const r = rig({ late, stops: 255 }, TEXT);
     r.run(3000); r.s.clear(); r.s.cleared(r.k.clear(), r.k.t); r.run(gap); r.s.add('NEXT TEXT K'); const n = r.k.keyed.length;

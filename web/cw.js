@@ -147,6 +147,7 @@
       const moved = this.stops !== null && ts.stops !== this.stops, starts = this.first !== null && ts.seq === this.first;
       if (this.own && now - this.own.at > Sender.ANSWER) this.own = null;   // lost on the way
       if (starts) { this.first = this.own = null; this.stops = ts.stops; return moved && !ts.queued; }   // dropped as it came in
+      if (this.first !== null && moved && ts.queued) { this.first = this.own = null; this.stops = ts.stops; return false; }   // that answer was lost, and the radio holds the text
       if (this.own) { if (ts.seq === this.own.seq && moved) { this.own = null; this.stops = ts.stops; } return false; }   // before the clear: what it ended is gone
       const held = this.words.length > 0 || this.seq !== null || (!!this.rq && this.rq.queued > 0 && !this.waits);
       this.stops = ts.stops;
