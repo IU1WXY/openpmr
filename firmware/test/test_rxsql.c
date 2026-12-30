@@ -13,7 +13,7 @@ static double uni(void) { seed = seed * 1664525u + 1013904223u; return ((double)
 static double gauss(void) { return sqrt(-2.0 * log(uni())) * cos(6.283185307179586 * uni()); }
 
 enum { FS = 12000, N = 8 };
-enum what { NOISE, CARRIER, VOICE, KEYED };
+enum what { NOISE, CARRIER, VOICE, KEYED, FADING };
 static rxsql_t s;
 static double t;             /* seconds */
 static double bw = 2700;     /* the filter: a two-pole low pass on noise moved to the middle of the passband */
@@ -32,6 +32,10 @@ static double sig(enum what k)
     const double w = 6.283185307179586;
     if (k == CARRIER) return sqrt(2.0) * sin(w * 700 * t);
     if (k == KEYED) return fmod(t, 0.24) < 0.06 || fmod(t, 1.2) > 0.9 ? 0.0 : sqrt(2.0) * sin(w * 700 * t);
+    if (k == FADING) {   /* a time station by the ionosphere: 12 dB down every 7 s, 25 dB for a moment every 23 s, a tone on it half the time */
+        const double db = -6 + 6 * cos(w * t / 7) - (fmod(t, 23) > 21.8 ? 13 * sin(w / 2 * (fmod(t, 23) - 21.8) / 1.2) : 0);
+        return pow(10, db / 20) * sqrt(2.0) * (sin(w * 1000 * t) + (fmod(t, 20) < 10 ? 0.4 * sin(w * 1500 * t) : 0));
+    }
     if (k == VOICE) {   /* syllables of 180 ms, a pause of 300 ms every 1.5 s: three formants */
         const double e = fmod(t, 1.5) > 1.2 ? 0.0 : fabs(sin(3.14159265 * t / 0.18));
         return e * (sin(w * 500 * t) + 0.7 * sin(w * 1130 * t) + 0.4 * sin(w * 2210 * t));
@@ -81,6 +85,17 @@ int main(void)
         /* on to a carrier or a voice already there: open after half a second */
         fresh(); (void)play(6, CARRIER, 0, 20, 0.6);
         CHECK(play(6, CARRIER, 0, 20, 60) == 1.0, "tuned to a steady carrier, %g Hz", bw);
+        /* a strong station that fades never teaches its own level: tuned to, or come up after the noise was learnt (WWV on a
+         * radio, 30 Dec 2026: 25 dB over the noise, and shut a quarter of the time) */
+        for (int first = 0; first < 2; first++) for (double at = 0; at < 23; at += 3.3) {
+            fresh(); t = at;
+            if (first) (void)play(6, NOISE, 0, 0, 3);
+            (void)play(6, FADING, 0, 36, 0.6);
+            CHECK(play(6, FADING, 0, 36, 60) == 1.0, "a fading station is cut, %s, from %.1f s, %g Hz", first ? "after noise" : "tuned to", at, bw);
+            CHECK(!s.known || s.floor < 100.0 * 100.0 * 1.12, "the noise learnt crept up %.1f dB under the station, from %.1f s, %g Hz", 10 * log10(s.floor / 1e4), at, bw);
+            (void)play(6, NOISE, 0, 0, 3);
+            CHECK(play(6, NOISE, 0, 0, 5) == 0.0, "open after the fading station, from %.1f s, %g Hz", at, bw);
+        }
         fresh(); (void)play(6, VOICE, 0, 20, 0.7);
         CHECK(play(6, VOICE, 0, 20, 20) > 0.97, "tuned into a voice, %g Hz", bw);
         fresh(); (void)play(6, VOICE, 0, 20, 0.6);

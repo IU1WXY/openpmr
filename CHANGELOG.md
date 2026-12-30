@@ -55,6 +55,7 @@
 ### Receive and power
 
 - Squelch in every mode: "Squelch, not FM" in Settings, Modes, quiets the speaker in SSB, CW, AM and the data modes until something stands out of the band's noise, which it learns by itself. It is off to start. The decoders, the app and the sound over USB hear everything. Tested on a computer.
+- A strong station that fades no longer shuts that squelch: it took the bottom of the fade for the band's noise. Tried on a radio's own recorded numbers, not yet on the air.
 - Squelch on the RF and IF panel, in the app and by CAT now sets the squelch of the mode you are in, and FM keeps its own. The top line shows SQL while the squelch is shut. Tested on a computer.
 - You can correct the receive and transmit frequency, the supply reading and the S-meter yourself in Settings, System. Each goes on top of the factory's values, which are never written, and "factory" puts them back. The supply correction is held to 3%, since the voltage cut-offs go by it. A voltmeter or dBm calibration you changed before becomes such a correction at the next start. Tested on a computer. <!-- TX -->
 - Keyer mode "bug": automatic dits, and dahs as long as you hold the paddle, in transmit and in practice. Tested on a computer. <!-- TX -->

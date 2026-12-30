@@ -7,7 +7,7 @@
 #define FIRST_BLOCKS 5u       /* the first answer after a change: half a second */
 #define RISE_BLOCKS  15u      /* a louder noise is believed after 1.5 s of it */
 #define STEADY_X     4.0f     /* 6 dB between a window's loudest and quietest block: speech and keying have more */
-#define SHAPE_LO     0.85f    /* E[x^4] / E[x^2]^2 over noise's own: below, a carrier */
+#define SHAPE_LO     0.85f    /* E[x^4] / E[x^2]^2 over noise's own: below, a carrier, in a window or in one block of it */
 #define SHAPE_HI     1.3f     /* above, speech or crashes */
 #define EVEN_50     0.15f    /* the spread of the power over 50 ms, (sigma / mean)^2: noise 300 Hz wide has 0.07 */
 #define EVEN_X      0.5f     /* or, narrower still, no more than this of the spread over 10 ms: noise's evens out, a voice's stays */
@@ -46,9 +46,13 @@ static void block(rxsql_t *s, float x2, float x4, bool iq)
     if (s->count < RXSQL_BLOCKS)
         s->count++;
     float lo = x2, hi = x2, m2 = 0.0f, m4 = 0.0f, v10 = 0.0f, v50 = 0.0f, line = 0.0f;
+    unsigned lk = (s->bi + RXSQL_BLOCKS - 1u) % RXSQL_BLOCKS;
     for (unsigned k = 0; k < s->count; k++) {
         const float v = s->blk2[k];
-        lo = v < lo ? v : lo;
+        if (v < lo) {
+            lo = v;
+            lk = k;
+        }
         hi = v > hi ? v : hi;
         m2 += v;
         m4 += s->blk4[k];
@@ -66,11 +70,12 @@ static void block(rxsql_t *s, float x2, float x4, bool iq)
     const bool even = v50 <= EVEN_50 * m2 * m2 || v50 <= EVEN_X * v10;
     const bool carrier = iq ? line > LINE_X * m2 : steady && shape < SHAPE_LO;
     const bool noise = steady && even && !carrier && shape <= SHAPE_HI;
+    const bool gap = lo > 0.0f ? (iq ? s->blkc[lk] <= LINE_X * lo : s->blk4[lk] >= SHAPE_LO * lo * lo) : true;   /* a gap holds the band's noise; a station that fades is still a carrier at its weakest */
     if (!s->known) {
         if (s->count >= FIRST_BLOCKS && noise) {
             s->floor = m2;
             s->known = true;
-        } else if (!steady && !carrier && s->count >= 2u) {   /* a gap in what is there: the noise is no louder than that */
+        } else if (!steady && !carrier && gap && s->count >= 2u) {   /* a gap in what is there: the noise is no louder than that */
             s->floor = lo;
             s->known = true;
         }
@@ -80,7 +85,7 @@ static void block(rxsql_t *s, float x2, float x4, bool iq)
         s->floor = m2;
     else if (x2 < s->floor * DROP_X)
         s->floor = x2;
-    else if (!carrier && s->count >= RISE_BLOCKS && s->floor < lo)
+    else if (!carrier && gap && s->count >= RISE_BLOCKS && s->floor < lo)
         s->floor = s->floor * LEAK_X < lo ? s->floor * LEAK_X : lo;
 }
 
