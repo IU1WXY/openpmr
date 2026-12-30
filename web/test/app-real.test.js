@@ -81,3 +81,18 @@ test('a choice in the channel table is filled when it is pressed, and keeps its 
   heard.pointerdown(); heard.focus();
   assert.deepEqual([el.list.map(o => o.t), el.value], [['LSB', 'USB', 'FM'], '5']);
 });
+
+test('app-real: its guard lets nothing through that transmits, or that the run has not named', () => {
+  const { Road } = require('../../tools/app-real/road.js'), r = new Road(null, () => {}), T = O.T;
+  const may = (type, f) => r.may({ type, seq: 1, payload: O.encodePayload(type, f) });
+  assert.ok(may(T.STATE_GET, {}) && may(T.SET_GET, { item: 0x4000 + 169 }));
+  r.settings.add(16563); r.chans.add(100);
+  assert.ok(may(T.SET_VALUE, { item: 16563, value: 1 }) && may(T.CHAN_SET, { index: 100, rx_hz: 145000000 }));
+  assert.ok(!may(T.SET_VALUE, { item: 0x4000 + 169, value: 0 }) && !may(T.CHAN_SET, { index: 101, rx_hz: 145000000 }));
+  assert.ok(!may(T.PTT, { on: 1 }) && !may(T.STATE_SET, { rx_hz: 14100000 }));
+  for (const type of [T.TEXT_SEND, T.FT8_SEND, T.JS8_SEND, T.SSTV_SEND, T.WSPR_CTL, T.TUNER_CTL, T.KEY, T.SWEEP, T.PACKET, T.SET_STEP, T.VFO_CTL, T.RESTART, T.FW_UPDATE, T.UPDATE_BEGIN, T.UPDATE_CHUNK])
+    assert.ok(!r.may({ type, seq: 1, payload: new Uint8Array(0) }), O.NAMES[type]);
+  r.update = true;
+  const begin = flags => may(T.UPDATE_BEGIN, { size: 4096, sha256: new Uint8Array(32), first: new Uint8Array(32), model: 6, variant: 0, flags, chunk: 1024 });
+  assert.ok(begin(0) && !begin(1));   // never the stock path
+});

@@ -31,9 +31,10 @@ def find():
 def run(path):
     fd = os.open(path, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
     fcntl.ioctl(fd, termios.TIOCEXCL)
-    # Linux raises RTS with DTR as it opens a port: low again at once, before a byte goes
-    fcntl.ioctl(fd, termios.TIOCMBIC, struct.pack("I", termios.TIOCM_RTS))
-    fcntl.ioctl(fd, termios.TIOCMBIS, struct.pack("I", termios.TIOCM_DTR))
+    if not path.startswith("/dev/pts/"):   # a test's stand-in has no such lines
+        # Linux raises RTS with DTR as it opens a port: low again at once, before a byte goes
+        fcntl.ioctl(fd, termios.TIOCMBIC, struct.pack("I", termios.TIOCM_RTS))
+        fcntl.ioctl(fd, termios.TIOCMBIS, struct.pack("I", termios.TIOCM_DTR))
     tty.setraw(fd)
     at = termios.tcgetattr(fd)
     at[2] = (at[2] | termios.CLOCAL | termios.CREAD) & ~termios.CRTSCTS
