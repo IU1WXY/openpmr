@@ -7,6 +7,8 @@
  * keying come and go, over 50 ms as much as over 10; noise evens out); in real sound its shape, E[x^4] / E[x^2]^2, is 3
  * and a tone's is 1.5; on the I/Q pair AM is measured on, noise is unlike itself 5 ms later and a carrier is not, however
  * it is modulated. So a noise that gets louder shuts it again within three seconds, and a steady carrier never does.
+ * The quietest tenth of a second of an uneven signal teaches the noise only when it sounds like noise itself: a gap between
+ * words does, a station at the bottom of a fade doesn't.
  * A signal made to be like noise (many tones at once) is taken for noise.
  *
  * The caller gives it each audio block of receive; it only measures and answers. Nothing is muted here but by
