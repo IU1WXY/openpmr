@@ -78,6 +78,7 @@ static bool text_tone;   /* DFCW's dash tone is on the DDS */
 #define CW_KEY_UP           5
 #define CW_PAUSE            6
 #define CW_WAIT             7
+#define CW_HAND             8   // bug: a dash as long as the paddle is held
 
 #define CW_DIT_L            0x01
 #define CW_DAH_L            0x02
@@ -115,11 +116,25 @@ typedef struct PaddleState
 
 	uint32_t   cw_char;
 	uint32_t   sending_char;
+
+	/* bug: the presses of the dah paddle not sent yet, the one being sent first: the blocks each was down, and whether it
+	 * was let go. A press inside a dit or its gap waits for that gap's end and is then sent at its full length. */
+	struct { uint32_t n; bool up; } hand[2];
+	uint32_t   hand_sent;   // blocks of the dash on the air
+	uint32_t   hand_rest;   // a contact's bounce as it opens: no press in it
+	int32_t    letter_timer;   // the hand's gap is a letter's only from two dits on
 } PaddleState;
 
 // Public paddle state
 PaddleState  ps;
 
+#if defined(PMR171_BOARD) && !defined(PMR171_RX_ONLY)
+#define CW_TEXT_FED text_fed
+#else
+#define CW_TEXT_FED (ts.cw_text_entry)
+#endif
+
+static void   CwGen_HandClear(void);
 static bool   CwGen_Keyer( float32_t* i_buffer, float32_t* q_buffer, uint32_t size, bool text );
 static bool   CwGen_ProcessStraightKey( float32_t* i_buffer, float32_t* q_buffer, uint32_t size );
 static bool   CwGen_ProcessIambic( float32_t* i_buffer, float32_t* q_buffer, uint32_t size );
@@ -677,6 +692,47 @@ static inline uint8_t CwGen_TranslateToUperCase( uint8_t c )
     return ( c >= 'a' && c <= 'z' ) ? (c - 32) : c;
 }
 
+static bool CwGen_Bug(void) { return ts.cw_keyer_mode == CW_KEYER_MODE_BUG; }
+
+static void CwGen_HandClear(void)
+{
+    ps.hand[0].n = ps.hand[1].n = ps.hand_rest = 0;
+    ps.hand[0].up = ps.hand[1].up = false;
+    ps.letter_timer = 0;
+}
+
+/* bug, once per audio block: how long the dah paddle has been down. A contact that bounces as it closes is one press */
+static void CwGen_HandCount(void)
+{
+    if (CwGen_Bug() == false && ps.cw_state != CW_HAND)
+    {
+        CwGen_HandClear();
+        return;
+    }
+    bool down = CwGen_DahRequested();
+#ifdef PMR171_BOARD
+    if (ts.txrx_mode == TRX_MODE_RX && ts.cw_text_entry == false && KEEPING == false && CatDriver_CatPttActive() == false)
+    {
+        down = false;   // as CwGen_CheckPaddleState
+    }
+#endif
+    if (ps.hand_rest > 0)
+    {
+        ps.hand_rest--;
+        down = false;
+    }
+    const uint32_t k = ps.hand[0].up ? 1 : 0;
+    if (ps.hand[k].up == false && (down || (ps.hand[k].n > 0 && ps.hand[k].n < CW_SMOOTH_STEPS)))
+    {
+        ps.hand[k].n++;
+    }
+    else if (ps.hand[k].up == false && ps.hand[k].n > 0)
+    {
+        ps.hand[k].up = true;
+        ps.hand_rest  = CW_SMOOTH_STEPS;
+    }
+}
+
 static void CwGen_CheckPaddleState(void)
 {
 #ifdef PMR171_BOARD
@@ -691,7 +747,7 @@ static void CwGen_CheckPaddleState(void)
       text_fed = false;
    }
 #endif
-   if (CwGen_DahRequested())
+   if (CwGen_DahRequested() && CwGen_Bug() == false)   // bug: CwGen_HandCount
    {
       ps.port_state |= CW_DAH_L;
    }
@@ -998,6 +1054,8 @@ static bool CwGen_ProcessIambic( float32_t* i_buffer, float32_t* q_buffer, uint3
 {
 	uint32_t retval = false;
 
+	CwGen_HandCount();
+
 	bool rerunStateMachine = false;
 	// we use this variable to indicate immediate rerun of the state machine
 	// only if we actively generate silence or signal, we do not rerun the machine immediately.
@@ -1022,7 +1080,7 @@ static bool CwGen_ProcessIambic( float32_t* i_buffer, float32_t* q_buffer, uint3
 #endif
             CwGen_CheckDigiBufferState();
 			// at least one paddle is still or has been recently pressed
-			if( ps.port_state & ( CW_DAH_L | CW_DIT_L ))
+			if(( ps.port_state & ( CW_DAH_L | CW_DIT_L )) || ps.hand[0].n > 0 )
 			{
 			    // Note if Dit/Dah is discriminated in this function, it breaks the Iambic-ness!
 				ps.cw_state = CW_WAIT;
@@ -1030,7 +1088,11 @@ static bool CwGen_ProcessIambic( float32_t* i_buffer, float32_t* q_buffer, uint3
 			}
 			else
 			{
-				if (ps.port_state & CW_END_PROC)
+				if (ps.letter_timer > 0)
+				{
+					ps.letter_timer--;
+				}
+				else if (ps.port_state & CW_END_PROC)
 				{
                     if(ps.cw_char > 50000)
                     {
@@ -1099,7 +1161,15 @@ static bool CwGen_ProcessIambic( float32_t* i_buffer, float32_t* q_buffer, uint3
 		break;
 		case CW_DAH_CHECK:
 		{
-			if (ps.port_state & CW_DAH_L)
+			if (ps.hand[0].n > 0)
+			{
+				ps.port_state &= ~( CW_DIT_L + CW_DAH_L );
+				ps.hand_sent  = 0;
+				ps.sm_tbl_ptr = 0;
+				ps.key_timer  = 1;	// not at rest
+				ps.cw_state   = CW_HAND;
+			}
+			else if (ps.port_state & CW_DAH_L)
 			{
 				ps.key_timer = ps.dah_time;
 				ps.cw_char   = ps.cw_char * 4 + 3;
@@ -1112,6 +1182,34 @@ static bool CwGen_ProcessIambic( float32_t* i_buffer, float32_t* q_buffer, uint3
 				ps.cw_state    = CW_IDLE;
 			}
 			rerunStateMachine = true;
+		}
+		break;
+		case CW_HAND:
+		{
+			softdds_runIQ( i_buffer, q_buffer, blockSize );
+			ps.hand_sent++;
+			retval = true;
+			if (ps.hand[0].up)
+			{
+				CwGen_CheckPaddleState();	// the hand is past this dash: a dit's tap counts
+			}
+			if (ps.hand_sent < CW_SMOOTH_STEPS)
+			{
+				CwGen_RemoveClickOnRisingEdge( i_buffer, q_buffer, blockSize );
+			}
+			else if (ps.hand[0].up && ps.hand_sent > ps.hand[0].n)
+			{
+				CwGen_RemoveClickOnFallingEdge( i_buffer, q_buffer, blockSize );
+				if (ps.sm_tbl_ptr == 0)
+				{
+					ps.cw_char   = ps.cw_char * 4 + (ps.hand[0].n < (uint32_t)(2 * ps.dit_time) ? 2 : 3);
+					ps.hand[0]   = ps.hand[1];
+					ps.hand[1].n = 0;
+					ps.hand[1].up = false;
+					ps.key_timer = ps.pause_time;
+					ps.cw_state  = CW_PAUSE;
+				}
+			}
 		}
 		break;
 		case CW_KEY_DOWN:
@@ -1180,6 +1278,25 @@ static bool CwGen_ProcessIambic( float32_t* i_buffer, float32_t* q_buffer, uint3
 						ps.port_state &= ~(CW_DAH_L);
 						CwGen_SetBreakTime();
 						ps.cw_state    = CW_IDLE;
+					}
+				}
+				else if (CwGen_Bug())
+				{
+					ps.port_state &= ~CW_DIT_PROC;
+					if (ps.hand[0].n > 0 || (ps.port_state & CW_DAH_L))	// the dah paddle ends a run of dits
+					{
+						ps.cw_state = CW_DAH_CHECK;
+					}
+					else if (ps.port_state & CW_DIT_L)
+					{
+						ps.cw_state = CW_DIT_CHECK;
+					}
+					else
+					{
+						ps.port_state |= CW_END_PROC;
+						ps.letter_timer = CW_TEXT_FED ? 0 : ps.dit_time;
+						CwGen_SetBreakTime();
+						ps.cw_state = CW_IDLE;
 					}
 				}
 				else // CW_KEYER_MODE_ULTIMATE
@@ -1285,6 +1402,7 @@ static void CwGen_KeepEnd(void)
     }
     ps.port_state &= ~(CW_DIT_L | CW_DAH_L | CW_DIT_PROC);
     ps.break_timer = 0;
+    CwGen_HandClear();
 }
 
 /* From a key line's interrupt, its TX request made: keep what is keyed from here on. A key-up CAT holds keeps nothing: its
@@ -1316,6 +1434,7 @@ void CwGen_TxEnds(void)
     {
         CwGen_DropKept();   // someone else's stop, a refusal: nothing keyed before it is sent
         ps.port_state &= ~(CW_DIT_L | CW_DAH_L);   // nor a tap this gap has taken: a press while TX goes off would send it first
+        CwGen_HandClear();
     }
     else if (keep.sending)  // pressed as TX went off: the element that cuts comes again, whole
     {
@@ -1510,6 +1629,7 @@ static void CwGen_TextGone(void)
         ps.cw_state    = CW_IDLE;
         ps.cw_char     = 0;
         ps.port_state &= ~(CW_DIT_L | CW_DAH_L | CW_DIT_PROC | CW_END_PROC);
+        CwGen_HandClear();
     }
     text_path = text_fed = false;
 }
@@ -1584,7 +1704,7 @@ bool CwGen_TypedBusy(void)
         return true;
     }
     return ts.cw_keyer_mode != CW_KEYER_MODE_STRAIGHT // it doesn't run with a straight key: what it holds stands still
-            && (Board_DitLinePressed() || tap != 0 || ps.cw_state != CW_IDLE || ps.break_timer > 0 || (ps.port_state & (CW_DIT_L | CW_DAH_L | CW_END_PROC)) != 0);
+            && (Board_DitLinePressed() || tap != 0 || ps.cw_state != CW_IDLE || ps.break_timer > 0 || ps.hand[0].n > 0 || (ps.port_state & (CW_DIT_L | CW_DAH_L | CW_END_PROC)) != 0);
 }
 
 /* The next over has something to send: keyed by hand since this one's end, or put there with a TX request */
@@ -1603,6 +1723,10 @@ void CwGen_AbortSending(void)
     DigiModes_TxBufferReset();
     ps.sending_char = 0;
     ps.port_state &= ~(CW_DIT_L | CW_DAH_L);   // what a key's over has kept stays: the refusal may be another asker's
+    if (ps.cw_state != CW_HAND)
+    {
+        CwGen_HandClear();
+    }
 #ifndef PMR171_RX_ONLY
     tap = 0;
     tapped = false;

@@ -9,8 +9,8 @@ static const pwrtab_model_t models[] = {
     /* the PMR-171: store ids 880-963 (877-878 are other branches'), steps 1 to the board's top (pwrtab_steps),
      * the set figure 1-50 W, points from 2 W (the scaled meter reads 0.01 W below about
      * 1.15 W real), 7.2 % (0.3 dB) the top rule. The drive per kind (review-66 finding 3): SSB, the
-     * digital modes and TUNE peak at 1.037 against FM's 0.875 at one factor (docs/reports/tx-power-b.md,
-     * the figure EEPROMCAL_CAP_80M uses), so they take 0.875 / 1.037 of the table's drive, the set figure
+     * digital modes and TUNE peak at 1.037 against FM's 0.875 at one factor (docs/reports/tx-power-b.md),
+     * so they take 0.875 / 1.037 of the table's drive, the set figure
      * then their peak, taking power as the square of the drive: from tx-power-b, not measured on air here.
      * AM: its envelope peaks at the drive itself (firmware/amlin), 1.000 as CW's, so 0.875 puts the peak at the set
      * figure and the carrier at about a quarter of it. In steps it runs on the step set, as every mode (am-level).

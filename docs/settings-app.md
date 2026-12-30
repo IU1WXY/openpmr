@@ -41,7 +41,8 @@ Written 6 Dec 2026 (settings-design-1). Design only; nothing here is built. The 
 | | 100 % means 20 W (TX) | none: ours (watts-power) | off, on: CAT 0x28's percent as 0.2 W each | store 1014 (off) |
 | | Watt protection (TX) | none: ours (watt-protect) | 1-50 W, every band, always on; VHF/UHF at most 6 W | store 673 (20 W) |
 | | SWR trip (TX) | VSWR_PROTECTION_THRESHOLD | 2-10, never off | 3 |
-| | PA temp limit (TX) | none: ours (pa-temp-limit) | 40-70 C (the stock's was fixed at 70 C, clear at 64 C), never past the model's row; at it transmit stops, 5 C under it step 1, key-up again from 6 C under it | store 878 (70 C) |
+| | PA temp limit (TX) | none: ours (pa-temp-limit) | 40-70 C (the stock's was fixed at 70 C, clear at 64 C), never past the model's row; at it transmit stops, key-up again from 6 C under it | store 878 (70 C) |
+| | PA throttle from (TX) | none: ours (full-power; the stock never lowers the power for heat) | 40-65 C or off: step 20 at most from there, 15 a quarter of the way to the limit, 10 half way, the lowest from three quarters or 5 C under the limit, the later of the two; back 3 C lower; at or over the limit, or off: only the limit acts | store 637 (50 C; 66 is off) |
 | | 10 m and 6 m TX (TX) | none: ours (spur-guard) | off: no TX from 28.0 to 29.7 MHz, or from 50.0 to 54.0 MHz | store 1012 (off) |
 | | Tune power (TX) | TUNE_POWER_LEVEL | UHSDR's levels, keep current | keep current |
 | | Mic gain; line in gain; mic or line (TX) | MIC_GAIN; LINE_GAIN; "Mic/Line Select" | UHSDR's; line in gain also sets the TX gain of the source picked (line in right, USB audio, USB I/Q) | store |
@@ -105,7 +106,7 @@ Written 6 Dec 2026 (settings-design-1). Design only; nothing here is built. The 
 | | GPS; grid shown | PMR171_GPS (R?); PMR171_GPS_GRID | off, on | store |
 | | APRS beacon, SSID, path, symbol; KISS TNC | PMR171_APRS_INT, _SSID, _PATH, _SYM; PMR171_KISS_TNC | UHSDR's; off, on | store |
 | | Tone burst length, in group 5 (the stock's L-Time) | PMR171_BURST_TIME (508) | 50-300 in 10 ms units, shown as 500-3000 ms | 100 (1 s) |
-| | (no row) ABOUT's first transmission | PMR171_FIRST_TX (509) | the day, 1 with the clock not set | 0, none |
+| | Squelch outside FM, in group 5 | PMR171_RXSQL (534) | off, 1-20 | off |
 | | GPS to computer: the module's sentences to the port that last sent CAT (the stock's GPS_TRANS) | PMR171_GPS_OUT (504) | off, on | off |
 | | GPS sets the clock: while there is a fix; the Clock source "from GPS" turns it on | PMR171_GPS_CLOCK (542) | off, on | on |
 | 8 Links | USB audio (R?); RS-232 CAT (R?) | PMR171_USB_SDR; PMR171_RS232 | audio, SDR; off, on at the stock baud | audio; on |
@@ -123,7 +124,8 @@ Written 6 Dec 2026 (settings-design-1). Design only; nothing here is built. The 
 | 11 System | Firmware update (USB); import channels; clear old channel sets | today's SET row; CONFIG_PMR171_CHAN_IMPORT, _CHAN_SETS | actions, each with a confirm | - |
 | | About: firmware, based on, build, bootloader, CPU, flash, RF board | System Info's lines | info | - |
 | | Calibration: frequency, S-meter, voltmeter, per-band power and SWR trims | imported from the stock (PMR171_CALIB_IMPORTED) | info, read only (question 2) | - |
-| | Frequency calibration (TX), dBm calibration, voltmeter calibration (menu-out-fix: UHSDR's values the image still reads, ranges as its menu; in System, not a 12th group, whose id 0xD00C must stay unused) | FREQ_CAL (75), DBM_CALIBRATE (379), VOLTMETER_CALIBRATE (178) | -1499 to 1499 tenths of a ppm; -100 to 100 dB; 0-200 | store |
+| | RX frequency, TX frequency, Supply reading, S-meter correction: the user's own, on top of the factory's values, 0 is the factory's | PMR171_USER_RX_FREQ (535), _TX_FREQ (536), _VOLT (537), _DBM (538) | -200 to 200 tenths of a ppm; the same; -30 to 30 steps of about 0.1 %; -30 to 30 dB | 0 |
+| | Off the page: Frequency calibration (nothing here reads it), dBm calibration, voltmeter calibration: our copy of the factory's values, which CAT still reads | FREQ_CAL (75), DBM_CALIBRATE (379), VOLTMETER_CALIBRATE (178) | -1499 to 1499 tenths of a ppm; -100 to 100 dB; 0-200 | store |
 | | Frequency translation (TX; AM, FM and CW need it, so picking one turns it on at -12 kHz and off is refused in them), RX codec gain, TX start muting (TX) | FREQ_CONV_MODE (174), RX_CODEC_GAIN (9), TXRX_SWITCH_AUDIO_MUTE_DELAY (297) | off, +6, -6, +12, -12 kHz; 0-8, auto; 0-250 ms in 10 | store |
 | | ALC release, ALC input gain (TX; set only at the custom compressor level, as the menu) | ALC_DECAY_TIME (157), ALC_POSTFILT_TX_GAIN (158) | 0-20; 1-25 | store |
 | | Model check (TX): the answer when the saved model names another radio; a matching radio is never asked | PMR171_MODEL_ASK (671) | not asked (receive only until asked at the next start), PMR-171, TX at own risk, receive only | not asked |

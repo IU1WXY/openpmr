@@ -206,10 +206,10 @@ A panel is a short list of settings a key opens. Turn the knob to pick a row. Pr
 | Panel | Opened by | Rows |
 |---|---|---|
 | Audio | AF | Volume (0-30), Line out, Treble, Bass |
-| RF and IF | RF | RF gain, AGC (I to V, off), IF gain, Squelch, Preamp A/B |
+| RF and IF | RF | RF gain, AGC (I to V, off), IF gain, Squelch (the mode's own), Preamp A/B |
 | Spectrum | BW hold | Span (48 to 1.5 kHz), Range (5 dB/div to 3 S/div), Waterfall speed. A change of Span or Range redraws the spectrum, then the panel over it. |
 | DSP | DSP | NR, NR type (spectral or LMS), NR strength, NB, NB threshold, Auto notch, Manual notch, Notch, Notch width, TONE |
-| Power | PA | Power (0.1-20 W, a new radio starts at 5 W; a step, 1-30, on a band with no power table or with Power set by on Steps; 26-30 show red), Watt protection (1-50 W, default 20), TX range, Tune power, SWR trip, TX timer, PA temp limit, Antenna tuner, Auto tune at SWR, Tuner accepts SWR. The last six are the same settings as in Settings, not copies. |
+| Power | PA | Power (0.1-20 W, a new radio starts at 5 W; a step, 1-30, on a band with no power table or with Power set by on Steps; 26-30 show red), Watt protection (1-50 W, default 20), TX range, Tune power, SWR trip, TX timer, PA temp limit, PA throttle from, Antenna tuner, Auto tune at SWR, Tuner accepts SWR. The last seven are the same settings as in Settings, not copies. |
 | CTCSS | SPLIT hold | TX tone, RX tone, Tone burst (off, 1750 Hz, 2135 Hz), Burst length (500 to 3000 ms) |
 | USB audio | RF hold | Format (receive audio, or I/Q for SDR), Line in gain |
 | RIT and XIT | R/X hold | RIT and XIT, plus or minus 1200 Hz in 20 Hz steps |
@@ -253,7 +253,7 @@ Press MENU or hold the knob on the main screen. A grid of tiles, four across, op
 | TEXT | The CW, RTTY and PSK31 text screen |
 | VSWR | The SWR sweep across the band <!-- TX --> |
 | GPS | Grid square, position, speed, heading, height, satellites, sunrise and sunset, and a compass. Without a GPS module it says "No GPS data". |
-| RADIO | The broadcast FM receiver: the knob steps 100 kHz, seek, volume, 10 presets, no RDS. Hold a key to store a preset. |
+| RADIO | The broadcast FM receiver: the knob steps 100 kHz, seek, volume, 10 presets, no RDS. Hold a key to store a preset. Its sound goes to the speaker and the headphones only: over USB and in the app you still hear the main receiver. |
 | MUSIC | Plays Bluetooth music and ends when you key up <!-- TX --> |
 | KEYER | A voice keyer. It records received audio into a clip and plays it back. Sending a clip refuses until recording from the mic exists. <!-- TX --> |
 | HFSS | Frequency hopping. The knob's press turns it on or off. Keyed hopping with no key in the slot stays off and says why. |

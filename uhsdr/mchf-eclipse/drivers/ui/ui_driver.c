@@ -3252,6 +3252,11 @@ static void UiDriver_ShowTxProtect(const char *txt)
     if (Pmr171UiKeys_PageNote(txt)) { return; }   // chan-draw: a list, panel or page is up: its own line, or later
 #endif
     UiDriver_DrawNote(txt);
+    if (Pmr171Tuner_EndWords(txt))   // tune-wire: a tune's end words, longer (uitime.h)
+    {
+        uitime_note_words(&ui_note, HAL_GetTick(), ts.txrx_mode == TRX_MODE_TX);
+        return;
+    }
     uitime_note_show(&ui_note, HAL_GetTick(), UI_NOTE_HOLD_MS);
 }
 // fix-364c: a note that is no protection's: on the key line while a panel is open (over the spectrum it would cut the panel)
@@ -8902,10 +8907,16 @@ void UiDriver_TaskHandler_MainTasks()
 	            }
 	        }
 #endif
+#if defined(PMR171_BOARD) && (defined(PMR171_CAT) || defined(PMR171_PANELSIM))
+	        uitime_note_pass(&ui_note, ms, Pmr171UiKeys_NoteKey(), ts.txrx_mode == TRX_MODE_TX, !Pmr171Tuner_CwHeld(), df.tune_new);
+#endif
 	        if (uitime_note_due(&ui_note, ms))
 	        {
 	            UiDriver_DisplayMessageStop();   // the note's 1 s is up: the spectrum or menu back
 	        }
+#if defined(PMR171_BOARD) && (defined(PMR171_CAT) || defined(PMR171_PANELSIM))
+	        Pmr171UiKeys_WordsUp(ui_note.up && ui_note.words);
+#endif
 #if defined(PMR171_CAT)
 	        if (ui_note.up == false && ts.txrx_mode != TRX_MODE_TX)   // after a trip's or a refusal's own note, not over it
 	        {
@@ -9005,7 +9016,11 @@ void UiDriver_TaskHandler_MainTasks()
 #endif
 
 #ifdef PMR171_BOARD
-	if (!ui_note.up)   // parity-fix: a note holds the spectrum window for its 1 s
+	if (!ui_note.up   // parity-fix: a note holds the spectrum window for its 1 s
+#if defined(PMR171_CAT) || defined(PMR171_PANELSIM)
+	    || Pmr171UiKeys_TripUp()   // tune-wire: under a tune's end words (4 s) the S-meter goes on, as under a trip's text
+#endif
+	    )
 #endif
 	UiSpectrum_Redraw();
 #if defined(PMR171_CAT) && defined(PMR171_BOARD)

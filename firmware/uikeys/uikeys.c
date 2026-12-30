@@ -84,7 +84,7 @@ static const uk_panel_t panels[UK_PANELS] UK_BANK2 = {
         NUM("Notch", " Hz", 200, 5000, 5, 800, MENU, UK_MENU_NOTCH_F),          /* the menu's bounds and step */
         NUM("Notch width", " Hz", 10, 600, 10, 80, MENU, UK_MENU_NOTCH_W),
         OPT("TONE", o_onoff, 0, MENU, UK_MENU_PEAK) } },
-    [UK_P_PA] = { "Power", UK_PA, UK_ROWS(10) {   /* pa-panel: the real step, as the app's; Range and Drive had nothing behind them */
+    [UK_P_PA] = { "Power", UK_PA, UK_ROWS(11) {   /* pa-panel: the real step, as the app's; Range and Drive had nothing behind them */
         NUM("Power step", "", 1, 30, 1, 5, PWR, UK_PWR_STEP),
         /* keys-ind: the Transmit group's power rows, their ranges and defaults (settings.c 673, 490, 313); watt-protect: one watt row */
         NUM("Watt protection", " W", 1, 50, 1, 20, SET, UK_SET_WATT), OPT("TX range", o_txrange, 0, SET, UK_SET_TX_RANGE),
@@ -93,7 +93,8 @@ static const uk_panel_t panels[UK_PANELS] UK_BANK2 = {
          * settings.c 426, 437, 878, 566-568, their stored ranges, shown in their own words by the glue). def is only what shows
          * before the panel first reads the rows: the Settings value replaces it at each open. */
         NUM("SWR trip", ":1", 2, 10, 1, 2, SET, UK_SET_SWR_TRIP), NUM("TX timer", " s", 40, 65, 1, 61, SET, UK_SET_TX_TIMER),
-        NUM("PA temp limit", " C", 40, 70, 1, 40, SET, UK_SET_PA_TEMP), OPT("Antenna tuner", o_offon, 0, SET, UK_SET_ATU),
+        NUM("PA temp limit", " C", 40, 70, 1, 40, SET, UK_SET_PA_TEMP), NUM("PA throttle from", " C", 40, 66, 1, 50, SET, UK_SET_PA_THROTTLE),   /* full-power */
+        OPT("Antenna tuner", o_offon, 0, SET, UK_SET_ATU),
         NUM("Auto tune at SWR", "", 14, 80, 1, 14, SET, UK_SET_ATU_AUTO), NUM("Tuner accepts SWR", "", 15, 80, 1, 15, SET, UK_SET_ATU_ACCEPT) } },
     [UK_P_CW] = { "CW keyer", UK_BAND, UK_ROWS(4) {
         NUM("Speed", " WPM", 5, 48, 1, 22, CW, CWP_SPEED), OPT("Keyer", o_key, 0, CW, CWP_KEY),
@@ -154,9 +155,9 @@ int32_t uk_spec_from_uhsdr(unsigned ctl, int32_t u)
 
 unsigned uk_set_key(unsigned ctl)
 {
-    static const uint16_t key[UK_SETS] = { 372, 303, 508, 436, 79, 673, 490, 313, 426, 437, 878, 566, 567, 568 };   /* Line out level, FM tone burst and its length, USB to the PC, Line in gain;
+    static const uint16_t key[UK_SETS] = { 372, 303, 508, 436, 79, 673, 490, 313, 426, 437, 878, 637, 566, 567, 568 };   /* Line out level, FM tone burst and its length, USB to the PC, Line in gain;
                                                                     * keys-ind: Watt protection (watt-protect), TX range, Tune power;
-                                                                    * menus-fix: SWR trip, TX timer, PA temp limit, Antenna tuner, Auto tune at SWR, Tuner accepts SWR */
+                                                                    * menus-fix: SWR trip, TX timer, PA temp limit, PA throttle from (full-power), Antenna tuner, Auto tune at SWR, Tuner accepts SWR */
     return ctl < UK_SETS ? key[ctl] : 0u;
 }
 

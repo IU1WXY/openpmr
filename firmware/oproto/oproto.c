@@ -77,6 +77,7 @@ static bool upd_chunk_ok(uint32_t c) { return c >= OPROTO_UPD_CHUNK_MIN && c <= 
 #ifdef PMR171_DEV_PEEK
 static bool peek_len_ok(uint8_t type, size_t n)
 {
+    if (type == OP_RELAY_TRY) return n == 12u;
     if (type == OP_PEEK) return n != 0u && n % OPROTO_PEEK_SPAN == 0u && n <= OPROTO_PEEK_SPANS * OPROTO_PEEK_SPAN;
     return n > OPROTO_PEEK_SPAN && n <= OPROTO_PAYLOAD_MAX;
 }
@@ -142,9 +143,10 @@ int oproto_msg_encode(const struct oproto_msg *m, uint8_t *p, size_t cap)
             if (m->u.state.power_step || offs || tops) w8(&w, m->u.state.power_step);   /* 1.6 (power-steps): only a radio in steps */
             if (offs || tops) { w16(&w, (uint16_t)m->u.state.rit_hz); w16(&w, (uint16_t)m->u.state.xit_hz); }
             if (tops) { w8(&w, m->u.state.step_top); w8(&w, m->u.state.step_fm_top); }
-            const int lims = m->u.state.trip_dw != 0 || m->u.state.tune_dw != 0;
+            const int held = m->u.state.held != 0, lims = held || m->u.state.trip_dw != 0 || m->u.state.tune_dw != 0;
             if (tops && (m->u.state.drive_dw || m->u.state.top_dw || lims)) { w16(&w, m->u.state.drive_dw); w16(&w, m->u.state.top_dw); }   /* watts-app */
             if (tops && lims) { w16(&w, m->u.state.trip_dw); w16(&w, m->u.state.tune_dw); }
+            if (tops && held) { w8(&w, m->u.state.held); w8(&w, (uint8_t)m->u.state.held_c); }   /* full-power */
         }
         break;
     case OP_STATE_SET: {
@@ -548,7 +550,7 @@ int oproto_msg_encode(const struct oproto_msg *m, uint8_t *p, size_t cap)
         w8(&w, m->u.restart.how);
         break;
 #ifdef PMR171_DEV_PEEK
-    case OP_PEEK: case OP_PEEK_DATA:
+    case OP_PEEK: case OP_PEEK_DATA: case OP_RELAY_TRY:
         if (!m->u.peek.data || !peek_len_ok(m->type, m->u.peek.len)) return -1;
         wbytes(&w, m->u.peek.data, m->u.peek.len);
         break;
@@ -637,6 +639,7 @@ int oproto_msg_decode(uint8_t type, const uint8_t *p, size_t n, struct oproto_ms
         if (!r.bad && r.i < r.n) { m->u.state.step_top = r8(&r); m->u.state.step_fm_top = r8(&r); }   /* steps-30-fix */
         if (!r.bad && r.i < r.n) { m->u.state.drive_dw = r16(&r); m->u.state.top_dw = r16(&r); }   /* watts-app */
         if (!r.bad && r.i < r.n) { m->u.state.trip_dw = r16(&r); m->u.state.tune_dw = r16(&r); }
+        if (!r.bad && r.i < r.n) { m->u.state.held = r8(&r); m->u.state.held_c = (int8_t)r8(&r); }   /* full-power */
         break;
     case OP_STATE_SET: {
         struct oproto_state *v = &m->u.state_set.v;
@@ -1263,7 +1266,7 @@ int oproto_msg_decode(uint8_t type, const uint8_t *p, size_t n, struct oproto_ms
         if (m->u.restart.how > OPROTO_RESTART_NOT_SAVED) return OPE_BAD_VALUE;
         break;
 #ifdef PMR171_DEV_PEEK
-    case OP_PEEK: case OP_PEEK_DATA:
+    case OP_PEEK: case OP_PEEK_DATA: case OP_RELAY_TRY:
         if (!peek_len_ok(type, n)) return OPE_BAD_LENGTH;
         m->u.peek.len = (uint16_t)n; m->u.peek.data = rbytes(&r, n);
         break;
@@ -1467,6 +1470,9 @@ uint8_t oproto_type_from(uint8_t type)
         return 2;
     case OP_PING: case OP_PONG: case OP_ERROR: case OP_AUDIO: case OP_PACKET: case OP_JS8_TABLE: case OP_JS8_CTL:
     case OP_KEY_LIST: case OP_SAT_LIST: case OP_TUNER_MEM: case OP_RESTART: case OP_SWEEP:
+#ifdef PMR171_DEV_PEEK
+    case OP_RELAY_TRY:
+#endif
         return 3;
     default:
         return 0;
@@ -1830,7 +1836,7 @@ static void link_frame(void *ctx, uint8_t type, uint8_t seq, const uint8_t *p, u
         return;
     }
 #ifdef PMR171_DEV_PEEK
-    if ((type == OP_PEEK || type == OP_SCREEN_GET) && l->kind != OPL_USB) {   /* the cable alone: never Bluetooth, a network or another port */
+    if ((type == OP_PEEK || type == OP_SCREEN_GET || type == OP_RELAY_TRY) && l->kind != OPL_USB) {   /* the cable alone: never Bluetooth, a network or another port */
         link_error(l, OPE_LINK_REFUSED, type, seq, OPROTO_WHY_NOT_USB);
         return;
     }

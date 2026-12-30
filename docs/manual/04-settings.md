@@ -82,6 +82,7 @@ Most rows here are amber. VOX, the TX compressor and the TX bass, treble and EQ 
 | 100 % means 20 W | off, on: a program's power percent as watts, 0.2 W each, or as steps | off |
 | Watt protection | 1-50 W, one limit for every band, always on; VHF and UHF stop at 6 W at most | 20 W |
 | PA temp limit | 40-70 °C | 70 |
+| PA throttle from | 40-65 °C, off | 50 |
 | Power meter scale | 50-5000 % | 100 |
 | 10 m and 6 m TX ([what it's for](05-transmitting.md#tx-range-and-region)) | off, on | off |
 | SWR trip | 2-10, never off | 3 |
@@ -123,7 +124,8 @@ Preamp B only keeps RF gain at 48 or less. Back on A, RF gain stays where B left
 
 | Setting | Values | Default |
 |---|---|---|
-| CW: speed, keyer, weight, pitch, sidetone level, paddles reversed, TX-to-RX delay | 5-48 wpm; iambic B, iambic A, straight, ultimatic; 50-150 %; 400-2000 Hz; 0 (off) to 15; off, on; 0-2000 ms in 40 | 20 wpm; iambic B; 100 %; 750 Hz; 5; off; 320 ms |
+| CW: speed, keyer, weight, pitch, sidetone level, paddles reversed, TX-to-RX delay | 5-48 wpm; iambic B, iambic A, straight, ultimatic, bug; 50-150 %; 400-2000 Hz; 0 (off) to 15; off, on; 0-2000 ms in 40 | 20 wpm; iambic B; 100 %; 750 Hz; 5; off; 320 ms |
+| Squelch, not FM: quiets the speaker in SSB, CW, AM and the data modes | off, 1-20 (3 to 22 dB over the noise) | off |
 | CW: decoder, practice | off, on | on; off |
 | CW: decoder threshold; decoder block | 1000-50000 in 500; 8-128 | 32000; 88 |
 | CW: break-in | shown, not a choice: semi | semi |
@@ -179,7 +181,7 @@ A program using the FT-817 commands, with USB control, can change settings, but 
 
 ### 9 Radio
 
-Fan on at (30-70 °C, default 45) and Fan follows temp (on). Antenna tuner (off by default; a short TUNE press turns it on or off), Auto tune at SWR (off, or 1.5 to 8.0; 2.0 by default), Tuner accepts SWR (1.5 to 8.0), Hold TUNE (Radio's tuner, the default, or Outside tuner), Tuner search (stock stops at the first match; long goes on towards 1.2), Tuner time limit (2 to 40 s), Tuner readings, Tuner state (read only) and Clear tuner memory. Low voltage cutoff (off by default: on, the radio turns itself off when the supply falls below Low voltage at, 3.0 to 15.6 V). Until it is on, nothing here protects the battery. [Chapter 5](05-transmitting.md#the-radios-own-tuner) says how the tuner behaves. <!-- TX -->
+Fan on at (30-70 °C, default 45) and Fan follows temp (on). Antenna tuner (off by default; a short TUNE press turns it on or off), Auto tune at SWR (off, or 1.5 to 8.0; 2.0 by default), Tuner accepts SWR (1.5 to 8.0), Hold TUNE (Radio's tuner, the default, or Outside tuner), Outside tuner W (1, 2.5 or 5 W; 2.5 by default), Tuner search (stock stops at the first match; long goes on towards 1.2), Tuner time limit (2 to 40 s), Tuner readings, Tuner state (read only) and Clear tuner memory. Low voltage cutoff (off by default: on, the radio turns itself off when the supply falls below Low voltage at, 3.0 to 15.6 V). Until it is on, nothing here protects the battery. [Chapter 5](05-transmitting.md#the-radios-own-tuner) says how the tuner behaves. <!-- TX -->
 
 ### 10 Crypt and hopping
 
@@ -231,7 +233,7 @@ A program can work this receiver by the stock's CAT commands: 0x02 with 0 (or 0x
 | FAN-EN-TEMP, FAN-AUTO | Radio › Fan on at, Fan follows temp |
 | HOUR, MINUTE, SECOND | Position and time › Time, with Clock set by hand |
 | DBM_EN | Display › Signal in dBm |
-| EX_SQL (squelch in every mode) | None. Squelch is for FM |
+| EX_SQL (squelch in every mode) | Modes › Squelch, not FM |
 | GPS_TRANS (passes GPS data to the computer) | Position and time › GPS to computer |
 | FW-VERSION; ABOUT | The ABOUT tile |
 | ABOUT › CALLSIGN | Modes › FT8 station |
@@ -258,3 +260,22 @@ Some of UHSDR's and the stock's settings are left out on purpose. Each is listed
 | Settings backup and restore, FT817 clone, EEPROM reset | Test aids or EEPROM writers. Our firmware never writes the serial EEPROM. The app's backup file does the job. |
 
 <!-- source: development/hidden-settings.md, docs/settings-app.md §1, firmware/settings/settings.c, CHANGELOG.md, pull requests #48, #61, #135, #188 -->
+
+## Squelch outside FM
+
+Settings › Modes › **Squelch, not FM** quiets the speaker and the headphones until something stands out of the band's noise. It learns the noise by itself, so one setting does on a quiet band and a noisy one: start at 6, turn it down if weak stations are cut, up if noise opens it. After a change of band, mode or filter it listens for half a second first. It stays open for most of a second after the last word. When the noise gets louder it closes again within about three seconds; a steady carrier keeps it open. A signal that sounds like noise itself, as some wide data modes do, is taken for noise: turn the squelch off for those.
+
+Only the speaker and the headphones go quiet. The decoders, the app and the sound sent to a computer over USB hear everything. FM has a squelch of its own, **FM squelch**.
+
+**Squelch** on the RF and IF panel, the app's Squelch and a CAT program's squelch command set the one of the mode you are in, so FM keeps its own. While the squelch is shut, FM's or this one, the top line shows **SQL** in amber where the AGC word is. On a full line it is after the power, or where the filter's width is.
+
+## Your own corrections
+
+Settings › System has four, each on top of the values the factory measured for your radio. Those are never written, and **factory** (0) puts them back.
+
+- **RX frequency**, in tenths of a ppm. Tune a station whose frequency you know, a time signal for example, on the highest band you can hear one. Take the frequency shown at zero beat, less the true one, in Hz, and divide by the true one in MHz: that is the ppm. 15 MHz shown as 15.000030 is 30 / 15 = 2 ppm, so set 20.
+- **TX frequency**, the same for transmit, measured on another radio or a counter you trust: the frequency set less the one measured. It moves in steps of 10 Hz. Receive and transmit are made by different parts, so each has its own.
+- **Supply reading**, in steps of about 0.1 %. Set it until the voltage shown matches a good meter at the radio's power plug. The low voltage cut-off and the transmit protection go by the corrected reading, so it moves 3 % at most.
+- **S-meter correction**, in dB. S9 is -73 dBm on HF.
+
+Power and SWR have no correction here.

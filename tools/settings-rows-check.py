@@ -84,6 +84,7 @@ INTERNAL = [
     # fix-318-3: which of 10 m's power table points are to be measured again, a mark the radio sets once and clears itself
     'PMR171_PWRTAB_MARK',
     'PMR171_HVOL_MARK',
+    'PMR171_FIRST_TX',    # stock-small: the day of the first transmission, stamped once by the radio and shown in ABOUT
     'Freq_Display_Font',
     'PMR171_APP_USE_0',
     'PMR171_APP_USE_1',

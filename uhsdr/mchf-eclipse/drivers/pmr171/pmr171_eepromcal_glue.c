@@ -18,8 +18,10 @@
 #include "txprotect.h"
 #include "tuner.h"                   /* tune-watts: TUN_OUT_* */
 #include "pmr171_meters_glue.h"     /* watts-power: Pmr171Meters_RxVolts */
+#include "pmr171_usercal.h"
 #include "pmr171_txcarrier_glue.h"  /* Pmr171TxCarrier_FmByChip */
 #include "wattset.h"
+#include "oproto.h"                  /* full-power: OPROTO_HELD_* */
 #include "drivewin.h"                /* window-guard */
 #include "pmr171_pttstop_glue.h"     /* window-guard: Pmr171PttStop_SteadyTones */
 #include "pmr171_txswitch_glue.h"    /* window-guard: Pmr171TxSwitch_BiasPct */
@@ -863,6 +865,79 @@ static int dial_read(uint32_t hz) { return Pmr171EepromCal_WattsRead(on_air(hz))
 
 int Pmr171EepromCal_PwrRead(void) { return dial_read(RadioManagement_GetTXDialFrequency()); }
 
+/* full-power: the highest step a protection leaves, keyed or for the next key-up; 0 none */
+static uint8_t cap_step(void)
+{
+    const uint8_t now = RadioManagement_PowerCap(), lvl = (uint8_t)Pmr171TxProtect_LevelHeld();
+    return now != 0u ? now : lvl != 0u && lvl < PMR171_POWER_STEPS ? (uint8_t)(PMR171_POWER_STEPS - lvl) : 0u;
+}
+
+uint8_t Pmr171EepromCal_HeldStep(uint8_t step)
+{
+    const uint8_t cap = cap_step();
+    return cap != 0u && cap < step ? cap : step;
+}
+
+uint8_t Pmr171EepromCal_HeldBy(uint32_t hz, int8_t *deg_c)
+{
+    *deg_c = 0;
+    if (RadioManagement_Tuning() && ts.tune_power_level != PA_LEVEL_TUNE_KEEP_CURRENT)
+        return OPROTO_HELD_NO;              /* a tune's power is its own */
+    const uint8_t set = RadioManagement_PowerStepDrive(RadioManagement_PowerStepSet());
+    const int w = Pmr171EepromCal_PwrWOn(hz), hf = vu_shift(hz) < 0;
+    uint8_t most = 0u, m = 0u;
+    const uint16_t gives = w ? Pmr171EepromCal_KeyedDw(hz, &most) : 0u;
+    const uint8_t cap = cap_step();
+    if (cap != 0u)
+    {
+        const uint16_t c = w ? Pmr171EepromCal_StepWatts(hz, tx_kind(), cap) : 0u;
+        if (w ? c != 0u && c < gives : cap < set)
+        {
+            int16_t t;
+            if (Pmr171TxProtect_HeldFor() == (int)TXPR_PA_DUTY)
+                return OPROTO_HELD_LONG;
+            if (Pmr171Meters_PaTempC(&t))
+                *deg_c = (int8_t)(t > 127 ? 127 : t < -128 ? -128 : t);
+            return OPROTO_HELD_HEAT;
+        }
+    }
+    wattset_in_t in;
+    const uint16_t ask = w ? form_dw() : 0u;
+    if (!w || !hf || gives == 0u || !watts_in(hz, tx_kind(), ask, &in))
+        return OPROTO_HELD_NO;
+    if (in.limit_dw != 0u && in.limit_dw < ask)
+        return OPROTO_HELD_WATT;
+    if (keyed_dw(hz, &m) > gives)
+        return OPROTO_HELD_STRAY;           /* window-guard: it waits at the edge of a stray-signal range */
+    if (most && in.volts > 0.0f && in.volts < 13.8f)
+    {   /* the most there is now: is it the supply that sets it? */
+        wattset_in_t up = in;
+        pwrtab_drive_t a, b;
+        float f;
+        up.volts = 13.8f;
+        if (wattset_tx_factor(&in, &f, &a) && wattset_tx_factor(&up, &f, &b) && b.peak_dw > a.peak_dw + 0.5f)
+            return OPROTO_HELD_SUPPLY;
+    }
+    return OPROTO_HELD_NO;
+}
+
+const char *Pmr171EepromCal_HeldWord(char *out, size_t n)
+{
+    int8_t c;
+    switch (Pmr171EepromCal_HeldBy(RadioManagement_GetTXDialFrequency(), &c))
+    {
+    case OPROTO_HELD_HEAT:
+        if (c != 0) snprintf(out, n, "hot %dC", c);
+        else snprintf(out, n, "hot");
+        return out;
+    case OPROTO_HELD_LONG:   return "long TX";
+    case OPROTO_HELD_WATT:   return "watt limit";
+    case OPROTO_HELD_STRAY:  return "stray signal";
+    case OPROTO_HELD_SUPPLY: return "low volts";
+    default:                 return NULL;
+    }
+}
+
 wattset_show_t Pmr171EepromCal_PwrShow(uint32_t hz, uint16_t *dw, uint16_t *asked)
 {
     uint8_t most;
@@ -892,7 +967,7 @@ wattset_show_t Pmr171EepromCal_PwrShow(uint32_t hz, uint16_t *dw, uint16_t *aske
     if (!w)
         return WATTSET_SHOW_ABOUT;
     const int read = dial_read(hz) && !chip;    /* the BK4819's power isn't the table's: "about" */
-    const uint16_t held = chip_step_dw(chip, hz, Pmr171EepromCal_StepWatts(hz, tx_kind(), RadioManagement_PowerCap()));
+    const uint16_t held = chip_step_dw(chip, hz, Pmr171EepromCal_StepWatts(hz, tx_kind(), cap_step()));     /* full-power: in receive too */
     if (held == 0u || held >= *dw) {
         if (low != 0u)
         {
@@ -1239,6 +1314,10 @@ void Pmr171EepromCal_LinkDw(uint32_t hz, uint16_t *drive, uint16_t *top)
     if (!Pmr171EepromCal_WattsHere())
         return;                         /* a board or a calibration not known */
     *drive = Pmr171EepromCal_KeyedDw(hz, &most);
+    const uint8_t cap = cap_step();     /* full-power: a hold lowers what the power gives; STATE says why (HeldBy) */
+    const uint16_t held = cap != 0u ? Pmr171EepromCal_StepWatts(hz, tx_kind(), cap) : 0u;
+    if (held != 0u && held < *drive)
+        *drive = held;
     if (vu_shift(hz) >= 0)
     {
         *top = Pmr171TxCarrier_VuFit(hz, -1, 0xFFFFu);  /* vu-watts */
@@ -1435,6 +1514,27 @@ static uint16_t pmr171_cpl_held;
  * meter takes them from here, SWR_COUPLING_DEFAULT where none is held (a key-up there is refused, 59) */
 static uint8_t pmr171_cpl_raw[EEPROMCAL_CPL_BANDS];
 
+/* the user's corrections: a value changed on our copy of the factory's (the rows before 30 Dec 2026, an older backup) becomes a
+ * correction on top, and the copy is the factory's again. Both are saved together, so a start cut short does it again */
+static void user_cal_move(size_t got)
+{
+    uint16_t fv;
+    int16_t fd;
+    if (!Pmr171EepromCal_Loaded() || eepromcal_volt_dbm(pmr171_eepromcal_img, got, &fv, &fd) != EEPROMCAL_OK)
+        return;   /* nothing imported yet, or no factory value to go back to: as it was */
+    const int32_t dv = (int32_t)ts.voltmeter_calibrate - fv, dd = ts.dbm_constant - fd;
+    if (dv != 0)
+    {
+        pmr171_user_volt = dv > PMR171_USER_VOLT_MAX ? PMR171_USER_VOLT_MAX : dv < -PMR171_USER_VOLT_MAX ? -PMR171_USER_VOLT_MAX : dv;
+        ts.voltmeter_calibrate = fv;
+    }
+    if (dd != 0)
+    {
+        pmr171_user_dbm = dd > PMR171_USER_DBM_MAX ? PMR171_USER_DBM_MAX : dd < -PMR171_USER_DBM_MAX ? -PMR171_USER_DBM_MAX : dd;
+        ts.dbm_constant = fd;
+    }
+}
+
 void __attribute__((noinline)) Pmr171EepromCal_LoadTx(void)
 {
     pmr171_cpl_held = 0;   /* tx-vu-2: nothing held until this load gives it */
@@ -1454,6 +1554,7 @@ void __attribute__((noinline)) Pmr171EepromCal_LoadTx(void)
     const size_t got_b = Pmr171I2c_EepromReadAt(EEPROMCAL_BLOCK_ADDR, pmr171_hfp_blk, sizeof pmr171_hfp_blk);
     (void)eepromcal_extract_hfp(pmr171_eepromcal_img, got, pmr171_hfp_blk, got_b, model, variant, &pmr171_hfp);
     pmr171_bk_cal_ok = eepromcal_bk_cal(pmr171_eepromcal_img, got, &pmr171_bk_cal) == EEPROMCAL_OK; /* tx-carrier-2 */
+    user_cal_move(got);
     pmr171_tx_if_raw = 0;
     pmr171_tx_if_st = (uint8_t)eepromcal_tx_if(pmr171_eepromcal_img, got, &pmr171_tx_if_raw, &pmr171_tx_if_hz); /* txif-import */
     (void)eepromcal_fm_pa_levels(pmr171_eepromcal_img, got, pmr171_fm_pa_lvl);   /* txc-fm-digi: all unset unless read */

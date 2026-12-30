@@ -32,7 +32,7 @@ static void test_table(void)
     }
     unsigned hidden = 0;   /* decoders-mode: 523 and 540 on no page, their store ids kept; decoders-own: 410 and the 3 Goertzel row; fix-130-2: 173, CW offset; mode-rows: SAM on Mode; fm-recall: FM on Mode; am-fm-always: AM on Mode; freqcal-hide: 75 */
     for (unsigned r = 0; r < ST_ROWS; r++) hidden += st_table[r].models == ST_M_NONE;
-    CHECK(hidden == 9u && in_groups == ST_ROWS - hidden, "every row but the nine kept ids in a group on the PMR-171: %u", in_groups);
+    CHECK(hidden == 11u && in_groups == ST_ROWS - hidden, "every row but the eleven kept ids in a group on the PMR-171: %u", in_groups);
     for (unsigned r = 0; r < ST_ROWS; r++) {
         const st_entry_t *e = &st_table[r];
         CHECK(e->label && e->unit && e->zero && e->help && strlen(e->label) < ST_LABEL_W && strlen(e->unit) < ST_UNIT_W
@@ -48,7 +48,7 @@ static void test_table(void)
         CHECK(e->key != ST_KEY_NONE + 50u || !strcmp(e->label, "Reset store"), "row %u: 0x1000 + 50 is store-v3's Reset store (PR #6)", r);
         CHECK((e->key != ST_KEY_NONE + 58u || !strcmp(e->label, "Volume")) && (e->key != ST_KEY_NONE + 59u || !strcmp(e->label, "RF gain")),
               "row %u: 0x1000 + 58 and 59 are ctl-rx's Volume and RF gain (PR #78)", r);   /* fix-66-9 */
-        CHECK((e->models & ST_M_ALL) == ST_M_ALL || (e->models == ST_M_NONE && (e->key == 523u || e->key == 540u || e->key == 410u || e->key == ST_KEY_NONE + 37u || e->key == 173u || e->key == ST_KEY_NONE + 47u || e->key == ST_KEY_NONE + 46u || e->key == 152u || e->key == 75u)), "row %u on every model", r);   /* am-fm-always: 152 AM on Mode */
+        CHECK((e->models & ST_M_ALL) == ST_M_ALL || (e->models == ST_M_NONE && (e->key == 523u || e->key == 540u || e->key == 410u || e->key == ST_KEY_NONE + 37u || e->key == 173u || e->key == ST_KEY_NONE + 47u || e->key == ST_KEY_NONE + 46u || e->key == 152u || e->key == 75u || e->key == 178u || e->key == 379u)), "row %u on every model", r);   /* am-fm-always: 152 AM on Mode */
         CHECK(e->step >= 1 && e->mul >= 1, "row %u step and multiplier", r);
         CHECK(e->kind <= ST_INFO, "row %u kind", r);
         if (e->kind == ST_ACTION || e->kind == ST_INFO)   /* settings-move-8: an info row shows its one choice */
@@ -188,7 +188,7 @@ static void test_tx(void)
                        || r == ST_R_WATT   /* power-limit, watt-protect */
                        || r == ST_R_METER_SCALE   /* tx-meter */
                        || (r >= ST_R_PT_SLOT && r <= ST_R_PT_SAVE) || r == ST_R_PWR_W   /* pwr-table: the power table's rows; pwr-watts */
-                       || r == ST_R_PA_TEMP   /* pa-temp-limit */
+                       || r == ST_R_PA_TEMP || r == ST_R_PA_THROTTLE   /* pa-temp-limit, full-power */
                        || r == ST_R_MIC_SRC || r == ST_R_MIC_GAIN || r == ST_R_LINE_GAIN
                        || r == ST_R_RX_MODEL || r == ST_R_CW_PITCH || r == ST_R_CW_DELAY
                        || r == ST_R_FM_DEV || r == ST_R_FM_TONE_TX || r == ST_R_FM_BURST || r == ST_R_FM_BURST_T
@@ -197,7 +197,7 @@ static void test_tx(void)
                        || r == ST_R_PTT_RTS || (r >= ST_R_TUNER_ON && r <= ST_R_TUNER_CLEAR)   /* settings-g89; tuner-memory: the clear row */
                        || r == ST_R_MODEL_ASK
                        || r == ST_R_MIC_TYPE || r == ST_R_CW_OFFSET || (r >= ST_R_BEACON_ON && r <= ST_R_BEACON_DOT)   /* menu-out-fix */
-                       || r == ST_R_FREQ_CAL || r == ST_R_IQ_MODE || r == ST_R_TX_MUTE || r == ST_R_ALC_REL || r == ST_R_ALC_GAIN
+                       || r == ST_R_FREQ_CAL || r == ST_R_USER_TXF || r == ST_R_IQ_MODE || r == ST_R_TX_MUTE || r == ST_R_ALC_REL || r == ST_R_ALC_GAIN
                        || r == ST_R_XVTR_MULT || (r >= ST_R_TXIQ0 && r <= ST_R_TXIQ19)
                        || r == ST_R_TX_FILTER || r == ST_R_PWR_PCT || r == ST_R_PWR_BY   /* watts-power */
                        || (r >= ST_R_SSB_TXF && r <= ST_R_MUTE_LO_TX);   /* menu-out-fix-7: the TX filter disables, line out on TX (fix-8: the band power scales are HELD, no rows) */     /* menu-out-fix-5: the TX audio filter; integ-11: the TCXO rows out */   /* owner-asks: the model question's answer gates TX */   /* settings-move-8 */   /* settings-move-7 */   /* settings-move-6 */   /* settings-move-5: the link's TX items */   /* settings-move-2: the link's TX items; VOX: the glue refuses only arming it; settings-move-4: the filter wiring */
@@ -326,7 +326,7 @@ static void test_fork(void)
         { ST_R_TOT, "EEPROM_PMR171_TOT_TIMER", 40, 65, 1, 0, "" },
         { ST_R_SPUR_TX, "EEPROM_PMR171_SPUR_TX", 0, 1, 1, 0, "" },
         { ST_R_WATT, "EEPROM_PMR171_WATT", 1, 50, 1, 0, "" },
-        { ST_R_PA_TEMP, "EEPROM_PMR171_PA_TEMP_LIMIT", 40, 70, 1, 0, "" }, { ST_R_METER_SCALE, "EEPROM_PMR171_METER_SCALE", 50, 5000, 1, 0, "" }, { ST_R_PWR_W, "EEPROM_PMR171_PWR_W", 0, 500, 1, 0, "steps" },   /* pwr-watts */   /* power-limit */ { ST_R_TUNE_PWR, "EEPROM_TUNE_POWER_LEVEL", 0, 30, 1, 0, "" },
+        { ST_R_PA_TEMP, "EEPROM_PMR171_PA_TEMP_LIMIT", 40, 70, 1, 0, "" }, { ST_R_PA_THROTTLE, "EEPROM_PMR171_PA_THROTTLE", 40, 66, 1, 0, "" }, { ST_R_METER_SCALE, "EEPROM_PMR171_METER_SCALE", 50, 5000, 1, 0, "" }, { ST_R_PWR_W, "EEPROM_PMR171_PWR_W", 0, 500, 1, 0, "steps" },   /* pwr-watts */   /* power-limit */ { ST_R_TUNE_PWR, "EEPROM_TUNE_POWER_LEVEL", 0, 30, 1, 0, "" },
         { ST_R_MIC_SRC, "EEPROM_TX_AUDIO_SRC", 0, 4, 1, 0, "" }, { ST_R_MIC_GAIN, "EEPROM_MIC_GAIN", 2, 99, 1, 0, "" },
         { ST_R_LINE_GAIN, "EEPROM_LINE_GAIN", 3, 31, 1, 0, "" }, { ST_R_TX_COMP, "EEPROM_PMR171_TX_COMP", 0, 10, 1, 0, "off" },
         { ST_R_TX_BASS, "EEPROM_TX_BASS_GAIN", -20, 5, 1, 0, "" }, { ST_R_TX_TREBLE, "EEPROM_TX_TREBLE_GAIN", -20, 5, 1, 0, "" },
@@ -341,7 +341,7 @@ static void test_fork(void)
         { ST_R_EDGE_SSB_LO, "EEPROM_PMR171_RX_EDGE_LO", 0, 1000, 1, 0, "" }, { ST_R_EDGE_SSB_HI, "EEPROM_PMR171_RX_EDGE_HI", 1000, 5000, 1, 0, "" },
         { ST_R_EDGE_CW_LO, "EEPROM_PMR171_CW_EDGE_LO", 0, 1500, 1, 0, "" }, { ST_R_EDGE_CW_HI, "EEPROM_PMR171_CW_EDGE_HI", 200, 2000, 1, 0, "" },
         { ST_R_BAND_PULL, "EEPROM_PMR171_BAND_PULL", 0, 1, 1, 0, "" }, { ST_R_CHAN_LEVELS, "EEPROM_PMR171_CHAN_LEVELS", 0, 1, 1, 0, "" }, { ST_R_RX_MODEL, "EEPROM_PMR171_RFPATH_MODEL", 0, 8, 1, 0, "" },
-        { ST_R_CW_SPEED, "EEPROM_CW_KEYER_SPEED", 5, 48, 1, 0, "" }, { ST_R_CW_KEYER_MODE, "EEPROM_CW_KEYER_MODE", 0, 3, 1, 0, "" },   /* settings-move-5 */
+        { ST_R_CW_SPEED, "EEPROM_CW_KEYER_SPEED", 5, 48, 1, 0, "" }, { ST_R_CW_KEYER_MODE, "EEPROM_CW_KEYER_MODE", 0, 4, 1, 0, "" },   /* settings-move-5 */
         { ST_R_CW_WEIGHT, "EEPROM_CW_KEYER_WEIGHT", 50, 150, 1, 0, "" }, { ST_R_CW_PITCH, "EEPROM_SIDETONE_FREQ", 400, 2000, 1, 0, "" },
         { ST_R_CW_ST_GAIN, "EEPROM_CW_SIDETONE_GAIN", 0, 15, 1, 0, "off" }, { ST_R_CW_PADDLE_REV, "EEPROM_PADDLE_REVERSE", 0, 1, 1, 0, "" },
         { ST_R_CW_DELAY, "EEPROM_CW_RX_DELAY", 0, 50, 40, 0, "" },
@@ -356,6 +356,7 @@ static void test_fork(void)
         { ST_R_CW_PRACTICE, "EEPROM_PMR171_CW_PRACTICE", 0, 1, 1, 0, "" },   /* settings-move-8 */
         { ST_R_FT8_STATION, "EEPROM_PMR171_FT8_STATION", 0, 16, 1, 0, "none" },
         { ST_R_JS8_INFO, "EEPROM_PMR171_JS8_INFO", 0, 30, 1, 0, "factory" },   /* js8-keypad */
+        { ST_R_OUT_NEEDS, "EEPROM_PMR171_OUT_NEEDS", 0, 2, 1, 0, "" },   /* tune-wire */
         { ST_R_JS8_ALL, "EEPROM_PMR171_JS8_ALL", 0, 1, 1, 0, "" },   /* js8-all-speeds */
         { ST_R_METER, "EEPROM_PMR171_METER", 0, 2, 1, 0, "" }, { ST_R_TZ, "EEPROM_PMR171_TZ", -48, 56, 15, 0, "UTC" },   /* settings-finish */
         { ST_R_DST, "EEPROM_PMR171_DST", 0, 1, 1, 0, "" }, { ST_R_SECS, "EEPROM_PMR171_CLOCK_SECS", 0, 1, 1, 0, "" },   /* small-fixes */
@@ -400,6 +401,11 @@ static void test_fork(void)
         { ST_R_FREQ_CAL, "EEPROM_FREQ_CAL", -1499, 1499, 1, 0, "" },
         { ST_R_DBM_CAL, "EEPROM_DBM_CALIBRATE", -100, 100, 1, 0, "" },
         { ST_R_VOLT_CAL, "EEPROM_VOLTMETER_CALIBRATE", 0, 200, 1, 0, "" },
+        { ST_R_USER_RXF, "EEPROM_PMR171_USER_RX_FREQ", -200, 200, 1, 0, "factory" },
+        { ST_R_USER_TXF, "EEPROM_PMR171_USER_TX_FREQ", -200, 200, 1, 0, "factory" },
+        { ST_R_USER_VOLT, "EEPROM_PMR171_USER_VOLT", -30, 30, 1, 0, "factory" },
+        { ST_R_USER_DBM, "EEPROM_PMR171_USER_DBM", -30, 30, 1, 0, "factory" },
+        { ST_R_RX_SQL, "EEPROM_PMR171_RXSQL", 0, 20, 1, 0, "off" },
         { ST_R_IQ_MODE, "EEPROM_FREQ_CONV_MODE", 0, 4, 1, 0, "" },
         { ST_R_RX_CODEC, "EEPROM_RX_CODEC_GAIN", 0, 9, 1, 0, "auto" },
         { ST_R_TX_MUTE, "EEPROM_TXRX_SWITCH_AUDIO_MUTE_DELAY", 0, 25, 10, 0, "" },
@@ -639,7 +645,14 @@ static void test_transmit(void)   /* settings-move-2: group 3 */
     CHECK(st_step(ST_R_NR, 0, -1) == 1 && st_step(ST_R_NR, 1, 1) == 2 && st_step(ST_R_NR, 10, 1) == 15 && st_step(ST_R_NR, 15, -1) == 10
           && st_step(ST_R_NR, 185, 1) == 190 && st_step(ST_R_NR, 190, -1) == 185 && st_step(ST_R_NR, 195, 1) == 196
           && st_step(ST_R_NR, 200, 1) == 200 && st_step(ST_R_NR, 12, 1) == 17, "NR strength: UHSDR's range and steps");
-    CHECK(tx == 21, "TX rows: power set by (watts-screen), the percent as watts (watts-power), 10 m and 6 m TX (spur-guard), lock, range, region, SWR, timer, the watt protection (watt-protect: one row), the PA temp limit, the meter scale, power in watts, the power table's five rows (#66: Save point), tune power, audio source, mic and line gain: %u", tx);
+    CHECK(tx == 22, "TX rows: power set by (watts-screen), the percent as watts (watts-power), 10 m and 6 m TX (spur-guard), lock, range, region, SWR, timer, the watt protection (watt-protect: one row), the PA temp limit and throttle, the meter scale, power in watts, the power table's five rows (#66: Save point), tune power, audio source, mic and line gain: %u", tx);
+    CHECK(st_table[ST_R_PA_THROTTLE].key == 637 && st_lo(ST_R_PA_THROTTLE) == TXPR_THROTTLE_MIN && st_hi(ST_R_PA_THROTTLE) == TXPR_THROTTLE_OFF
+          && st_choices(ST_R_PA_THROTTLE) == TXPR_THROTTLE_OFF - TXPR_THROTTLE_MIN + 1u, "PA throttle from: id 637, a name for each value");
+    for (unsigned v = TXPR_THROTTLE_MIN; v <= TXPR_THROTTLE_OFF; v++) {
+        char w[8]; snprintf(w, sizeof w, "%u C", v);
+        st_text(ST_R_PA_THROTTLE, (int32_t)v, t, sizeof t);
+        CHECK(!strcmp(t, v == TXPR_THROTTLE_OFF ? "off" : w), "PA throttle from %u: '%s'", v, t);
+    }
     st_text(ST_R_TOT, 61, t, sizeof t);
     CHECK(!strcmp(t, "off"), "TX timer: 61 is off: '%s'", t);
     st_text(ST_R_TOT, 60, t, sizeof t);

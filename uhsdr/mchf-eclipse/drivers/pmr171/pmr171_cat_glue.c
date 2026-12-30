@@ -35,6 +35,7 @@
 #include "pmr171_pll_glue.h"
 #include "pmr171_rfpath_glue.h"
 #include "rxpanel.h"
+#include "pmr171_rxsql_glue.h"
 #include "cwpanel.h"
 #include "cw_gen.h"
 #include "cw_decoder.h"
@@ -890,7 +891,7 @@ static void glue_rx_ctl(rxp_ctl_t c, int32_t f)
         agc_wdsp_conf.switch_mode = 1;
         AudioDriver_AgcWdsp_Set();
         break;
-    case RXP_SQL:  ts.fm_sql_threshold = (uint8_t)f; break;
+    case RXP_SQL:  *Pmr171RxSql_Now() = (uint8_t)f; break;
     case RXP_NR:   /* UHSDR's NR strength: the alpha only, while NR is on */
         ts.dsp.nr_strength = (uint8_t)f;
         if (ts.dsp.active & DSP_NR_ENABLE)
@@ -1290,7 +1291,7 @@ int32_t Pmr171Cat_RxGet(int c)
     case RXP_AMP:  return pmr171_ab;
     case RXP_IFG:  return agc_wdsp_conf.thresh;
     case RXP_AGC:  return agc_wdsp_conf.mode;
-    case RXP_SQL:  return ts.fm_sql_threshold;
+    case RXP_SQL:  return *Pmr171RxSql_Now();
     case RXP_NR:   return ts.dsp.nr_strength;
     case RXP_NB:   return ts.dsp.nb_setting;
     case RXP_PEAK: return ts.dsp.peak_frequency;
@@ -1344,7 +1345,7 @@ static uint8_t glue_fill_params(uint8_t out[30])
     out[CAT_P_TREBLE] = rxp_param_byte(r, RXP_TRB, ab, ts.dsp.treble_gain);
     out[CAT_P_RFG]    = rxp_param_byte(r, RXP_RFG, ab, pmr171_rfg);
     out[CAT_P_IFG]    = rxp_param_byte(r, RXP_IFG, ab, agc_wdsp_conf.thresh);
-    out[CAT_P_SQL]    = rxp_param_byte(r, RXP_SQL, ab, ts.fm_sql_threshold);
+    out[CAT_P_SQL]    = rxp_param_byte(r, RXP_SQL, ab, *Pmr171RxSql_Now());
     out[CAT_P_AGC]    = rxp_param_byte(r, RXP_AGC, ab, agc_wdsp_conf.mode);
     out[CAT_P_AB]     = ab;
     out[CAT_P_NR]     = rxp_param_byte(r, RXP_NR, ab, ts.dsp.nr_strength);

@@ -119,6 +119,8 @@ uint8_t pmr171_model_ask;   /* owner-asks: RFP_ASK_* */
 uint8_t pmr171_dst, pmr171_clock_secs = 1;   // EEPROM_PMR171_DST, _CLOCK_SECS: SET (pmr171_uiapps_glue.c)
 int32_t pmr171_tz;   // EEPROM_PMR171_TZ: SET (pmr171_uiapps_glue.c) // EEPROM_PMR171_KEY_LABELS to _CLOCK_SRC: SET (pmr171_uiapps_glue.c)
 uint16_t pmr171_first_tx; // EEPROM_PMR171_FIRST_TX: ABOUT's first transmission (firmware/uiapps ua_first_tx_stamp)
+#include "pmr171_usercal.h"
+#include "pmr171_rxsql_glue.h"
 uint16_t pmr171_burst_time = FM_TONE_BURST_DURATION; // EEPROM_PMR171_BURST_TIME: the FM tone burst's length, 10 ms units (the stock's L-Time)
 uint8_t pmr171_rs232 = PMR171_RS232_STOCK; // EEPROM_PMR171_RS232: the RS-232 CAT link, on at the stock baud by default
 #endif
@@ -614,6 +616,13 @@ const ConfigEntryDescriptor ConfigEntryInfo[] =
     { ConfigEntry_UInt8, EEPROM_PMR171_GPS_CLOCK, &pmr171_gps_clock, PMR171_GPS_CLOCK_DEFAULT, 0, 1},
     { ConfigEntry_UInt8, EEPROM_PMR171_GPS_GRID, &pmr171_gps_grid, PMR171_GPS_GRID_DEFAULT, 0, 1},
     { ConfigEntry_UInt16, EEPROM_PMR171_FIRST_TX, &pmr171_first_tx, 0, 0, 0xFFFF},
+#ifdef PMR171_CAT
+    { ConfigEntry_UInt8, EEPROM_PMR171_RXSQL, &pmr171_rxsql, 0, 0, PMR171_RXSQL_MAX},
+#endif
+    { ConfigEntry_Int32_16, EEPROM_PMR171_USER_RX_FREQ, &pmr171_user_rx_freq, 0, -SPIPLL_USER_MAX, SPIPLL_USER_MAX},
+    { ConfigEntry_Int32_16, EEPROM_PMR171_USER_TX_FREQ, &pmr171_user_tx_freq, 0, -SPIPLL_USER_MAX, SPIPLL_USER_MAX},
+    { ConfigEntry_Int32_16, EEPROM_PMR171_USER_VOLT, &pmr171_user_volt, 0, -PMR171_USER_VOLT_MAX, PMR171_USER_VOLT_MAX},
+    { ConfigEntry_Int32_16, EEPROM_PMR171_USER_DBM, &pmr171_user_dbm, 0, -PMR171_USER_DBM_MAX, PMR171_USER_DBM_MAX},
     { ConfigEntry_UInt16, EEPROM_PMR171_BURST_TIME, &pmr171_burst_time, FM_TONE_BURST_DURATION, PMR171_BURST_TIME_MIN, PMR171_BURST_TIME_MAX},
     { ConfigEntry_UInt8, EEPROM_PMR171_GPS_OUT, &pmr171_gps_out, PMR171_GPS_OUT_DEFAULT, 0, 1},
     { ConfigEntry_UInt8, EEPROM_PMR171_APRS_INT, &pmr171_aprs_int, APRS_INT_DEFAULT, 0, APRS_INT_MAX},
@@ -658,6 +667,7 @@ const ConfigEntryDescriptor ConfigEntryInfo[] =
     { ConfigEntry_UInt8, EEPROM_PMR171_WATT, &pmr171_watt_w, TXPR_WATT_HF_DEFAULT, TXPR_WATT_MIN, TXPR_WATT_MAX},
     { ConfigEntry_UInt16, EEPROM_PMR171_METER_SCALE, &pmr171_meter_scale, 100, 50, 5000},   /* tx-meter: METERS_SCALE_DEFAULT, _MIN, _MAX (meters.h) */
     { ConfigEntry_UInt8, EEPROM_PMR171_PA_TEMP_LIMIT, &pmr171_pa_temp_limit, TXPR_TEMP_DEFAULT, TXPR_TEMP_MIN, TXPR_TEMP_MAX},   /* pa-temp-limit */
+    { ConfigEntry_UInt8, EEPROM_PMR171_PA_THROTTLE, &pmr171_pa_throttle, TXPR_THROTTLE_DEFAULT, TXPR_THROTTLE_MIN, TXPR_THROTTLE_OFF},   /* full-power */
     { ConfigEntry_UInt8, EEPROM_PMR171_CW_BEACON_MODE, &pmr171_cw_beacon_mode, 0, 0, 2},
     { ConfigEntry_UInt8, EEPROM_PMR171_CW_BEACON_DOT, &pmr171_cw_beacon_dot, PMR171_CW_BEACON_DOT_DEFAULT, 1, 120},
     { ConfigEntry_UInt8, EEPROM_PMR171_KOCH_LESSON, &pmr171_koch_lesson, 1, 1, 39},
@@ -754,6 +764,7 @@ const ConfigEntryDescriptor ConfigEntryInfo[] =
     { ConfigEntry_UInt8, EEPROM_PMR171_PWR_BY, &pmr171_pwr_by, 0, 0, 1},   /* watts-screen: watts first */
     { ConfigEntry_UInt8, EEPROM_PMR171_PWR_PCT, &pmr171_pwr_pct, 0, 0, 1},   /* watts-power: off, CAT's percent is the stock's step */
     { ConfigEntry_UInt8, EEPROM_PMR171_TUNE_HOLD, &pmr171_tune_hold, 0, 0, 1},   /* tune-outside: a held TUNE works the radio's own tuner */
+    { ConfigEntry_UInt8, EEPROM_PMR171_OUT_NEEDS, &pmr171_out_needs, 1, 0, 2},   /* tune-wire: "Outside tuner needs", 0 1 W, 1 2.5 W, 2 5 W */
     { ConfigEntry_UInt8, EEPROM_PMR171_SPUR_TX, &pmr171_spur_tx, 0, 0, 1},   /* spur-guard: off, no TX on 10 m or 6 m */
     { ConfigEntry_UInt16, EEPROM_PMR171_PWR_W, &pmr171_pwr_store, 0, 0, PMR171_PWR_W_STORE_MAX},   /* pwr-watts: 0 steps (off), else 10-500 (0.1 W); watts-power: or bit 15 and 1-200 */
     { ConfigEntry_UInt16, EEPROM_PMR171_SB_KEEP + 0, &pmr171_sb_keep[0], 0, 0, 0xffff},   /* sb-poweroff: each mode's last sideband */

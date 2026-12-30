@@ -45,6 +45,8 @@ static struct { uint8_t digital_mode, alc_tx_postfilt_gain_var, tx_audio_source,
                 const BandInfo *band;
                 float32_t tx_power_factor; } ts;
 static rfp_board_t pmr171_board;
+static uint8_t sg_on, sg_step;     /* tune-wire: a tune by stages, and its step */
+static _Bool sg_known(uint32_t hz) { (void)hz; return 0; }
 static uint8_t pmr171_rfpath_model;
 static uint16_t pmr171_pwr_w, pmr171_pwr_store;
 static uint8_t pmr171_pwr_built;
@@ -137,6 +139,15 @@ const char *Pmr171EepromCal_RemotePwrW(uint16_t dw);
 void Pmr171UiKeys_PowerNote(void) { }
 static uint8_t cap_now;                                 /* watts-screen: radio_management's, a protection's step while keyed */
 uint8_t RadioManagement_PowerCap(void) { return cap_now; }
+/* full-power: what holds the power, and the PA's degrees */
+#include "oproto.h"
+static int held_for = (int)TXPR_HIGH_TEMP;
+static int16_t pa_c = 52;
+static int Pmr171TxProtect_HeldFor(void) { return held_for; }
+static bool Pmr171Meters_PaTempC(int16_t *c) { *c = pa_c; return pa_c != 0; }
+uint8_t Pmr171EepromCal_HeldBy(uint32_t hz, int8_t *deg_c);
+const char *Pmr171EepromCal_HeldWord(char *out, size_t n);
+uint8_t Pmr171EepromCal_HeldStep(uint8_t step);
 uint8_t pmr171_pwr_by;
 wattset_show_t Pmr171EepromCal_PwrShow(uint32_t hz, uint16_t *dw, uint16_t *asked);
 const char *Pmr171EepromCal_PwrText(char *out, size_t n);
@@ -2236,6 +2247,88 @@ static void t_vu_chan(void)
     vu_keys = 0, pmr171_vu_w = 0, pmr171_vu_chan = 0, dial = was, refuse_ok = ok;
 }
 
+#ifndef PROT_FNS
+/* full-power: nothing holds the power under what is set without a word: in receive too, for the next key-up */
+static void t_held(void)
+{
+    char t[24], w[16];
+    int8_t c;
+    uint16_t dw, asked, drive, top;
+    const uint32_t was_dial = dial, hz = HZ_20;
+    const uint8_t was_by = pmr171_pwr_by, was_watt = pmr171_watt_w, was_step = RadioManagement_PowerStepSet();
+    const float was_v = volts;
+    dial = hz; pmr171_pwr_by = 0; pmr171_watt_w = 50; pmr171_board.a = 2; volts = 13.8f; cap_now = 0; held = 0; tuning = 0;
+    CHECK(set_w(200) == NULL);
+    CHECK(Pmr171EepromCal_HeldBy(hz, &c) == OPROTO_HELD_NO && c == 0 && Pmr171EepromCal_HeldWord(w, sizeof w) == NULL && Pmr171EepromCal_HeldStep(25) == 25u);
+    (void)Pmr171EepromCal_PwrShow(hz, &dw, &asked);
+    const uint16_t full = dw;
+    static const uint8_t steps[3] = { 20, 15, 10 };
+    for (unsigned i = 0; i < 3u; i++)
+    {   /* the heat's three steps, in receive and keyed: the held watts first, the set beside them, and why */
+        const uint16_t s = Pmr171EepromCal_StepWatts(hz, tx_kind(), steps[i]);
+        held = PMR171_POWER_STEPS - steps[i];
+        for (int keyed = 0; keyed < 2; keyed++)
+        {
+            cap_now = keyed ? steps[i] : 0u;
+            const uint8_t by = Pmr171EepromCal_HeldBy(hz, &c);
+            CHECK(s != 0u && (s < full ? by == OPROTO_HELD_HEAT && c == 52 : by == OPROTO_HELD_NO && c == 0));
+            (void)Pmr171EepromCal_PwrShow(hz, &dw, &asked);
+            CHECK(dw == (s < full ? s : full) && (s < full ? asked >= full : asked == 0u));
+            CHECK(Pmr171EepromCal_PwrText(t, sizeof t) != NULL && (strchr(t, '(') != NULL) == (s < full));
+            Pmr171EepromCal_LinkDw(hz, &drive, &top);
+            CHECK(drive == dw && top >= full);
+            CHECK(s >= full || same(Pmr171EepromCal_HeldWord(w, sizeof w), "hot 52C"));
+            CHECK(Pmr171EepromCal_HeldStep(25) == steps[i] && Pmr171EepromCal_HeldStep(5) == 5u);
+        }
+        cap_now = 0;
+    }
+    pa_c = 0; CHECK(same(Pmr171EepromCal_HeldWord(w, sizeof w), "hot")); pa_c = 52;     /* the reading lost while held */
+    held_for = (int)TXPR_PA_DUTY;
+    CHECK(Pmr171EepromCal_HeldBy(hz, &c) == OPROTO_HELD_LONG && c == 0 && same(Pmr171EepromCal_HeldWord(w, sizeof w), "long TX"));
+    held_for = (int)TXPR_HIGH_TEMP;
+    CHECK(set_w(10) == NULL && Pmr171EepromCal_HeldBy(hz, &c) == OPROTO_HELD_NO);      /* 1 W set: step 10 holds nothing back */
+    /* by steps: the step against the one set */
+    pmr171_pwr_by = 1; CHECK(RadioManagement_SetPowerStep(25) && Pmr171EepromCal_HeldBy(hz, &c) == OPROTO_HELD_HEAT);
+    CHECK(RadioManagement_SetPowerStep(10) && Pmr171EepromCal_HeldBy(hz, &c) == OPROTO_HELD_NO);
+    pmr171_pwr_by = 0; held = 0;
+    /* a tune's own power is not held */
+    held = PMR171_POWER_STEPS - 10; CHECK(set_w(200) == NULL); tuning = 1;
+    CHECK(Pmr171EepromCal_HeldBy(hz, &c) == (ts.tune_power_level != PA_LEVEL_TUNE_KEEP_CURRENT ? OPROTO_HELD_NO : OPROTO_HELD_HEAT));
+    tuning = 0; held = 0;
+    /* the Watt protection under the figure */
+    CHECK(set_w(150) == NULL); pmr171_watt_w = 10;
+    CHECK(Pmr171EepromCal_HeldBy(hz, &c) == OPROTO_HELD_WATT && same(Pmr171EepromCal_HeldWord(w, sizeof w), "watt limit"));
+    pmr171_watt_w = 15; CHECK(Pmr171EepromCal_HeldBy(hz, &c) == OPROTO_HELD_NO);
+    pmr171_watt_w = 50;
+    /* the supply: the band's most at 11.5 V is less than at 13.8 V; at 13.8 V "MAX" alone says it */
+    {
+        const uint8_t was_range = pmr171_txcal.range;
+        pmr171_txcal.range = 1;
+        CHECK(set_w(200) == NULL); volts = 11.5f;
+        CHECK(Pmr171EepromCal_HeldBy(hz, &c) == OPROTO_HELD_SUPPLY && same(Pmr171EepromCal_HeldWord(w, sizeof w), "low volts"));
+        volts = 13.8f; CHECK(Pmr171EepromCal_HeldBy(hz, &c) == OPROTO_HELD_NO);
+        pmr171_txcal.range = was_range;
+    }
+    {   /* a steady carrier that waits at the edge of a stray-signal range on 17 m: wherever the figure in brackets is there, the reason is too */
+        const uint8_t was_mode = ts.dmod_mode;
+        unsigned waits = 0, free_ = 0;
+        ts.dmod_mode = DEMOD_CW; dial = 18100000u;
+        for (uint16_t d = 1; d <= 200u; d++)
+        {
+            if (set_w(d) != NULL) continue;
+            const wattset_show_t k = Pmr171EepromCal_PwrShow(dial, &dw, &asked);
+            const uint8_t by = Pmr171EepromCal_HeldBy(dial, &c);
+            if (k == WATTSET_SHOW_MOST || k == WATTSET_SHOW_MOST_NEAR) continue;
+            CHECK((asked != 0u) == (by == OPROTO_HELD_STRAY));
+            if (asked != 0u) { waits++; CHECK(same(Pmr171EepromCal_HeldWord(w, sizeof w), "stray signal")); } else free_++;
+        }
+        CHECK(waits > 0u && free_ > 0u);
+        ts.dmod_mode = was_mode;
+    }
+    pmr171_watt_w = was_watt; pmr171_pwr_by = was_by; volts = was_v; dial = was_dial; (void)RadioManagement_SetPowerStep(was_step);
+}
+#endif
+
 int main(int argc, char **argv)
 {
     const pwrtab_model_t *m = pwrtab_model(EEPROMCAL_MODEL_PMR171, 2);
@@ -2289,6 +2382,9 @@ int main(int argc, char **argv)
     four_rules();
     carrier_w();
     window_guard();
+#ifndef PROT_FNS
+    t_held();
+#endif
     beacon_power();
     t_vu_watts();
     t_vu_chan();

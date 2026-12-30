@@ -256,6 +256,14 @@ int Pmr171Meters_UpdatePowerAndVSWR(void) { return 0; }
 int Pmr171Meters_SwrLive(void) { return 1; }   /* tx-readout: ui_driver.c reads it in transmit */
 float Pmr171Meters_SwrGateW(void) { return 0.0f; }   /* meter-fit-4: the SWR display's gate in the stock's watts (no carrier here) */
 const char *Pmr171Meters_StartupTempRow(void) { return "ok"; }   /* a working NTC */
+/* tune-wire: no raw-count curve here, so a tune keys as on a board not measured; but in the tsg scenes (sim_main.c) */
+int sim_tsg;
+extern void sim_tsg_raw(void *r);
+extern uint32_t sim_tsg_drive(void);
+int Pmr171Meters_RawKnown(void) { return sim_tsg; }
+int Pmr171Meters_RawRest(float *fwd, float *rev) { *fwd = *rev = sim_tsg ? 62.0f : -1.0f; return sim_tsg; }
+void Pmr171Meters_RawNow(float fwd_rest, float rev_rest, void *r) { (void)fwd_rest; (void)rev_rest; if (sim_tsg) sim_tsg_raw(r); }
+float Pmr171Meters_RxVolts(void) { return sim_tsg ? 12.6f : 0.0f; }
 void Pmr171Meters_PwrRestart(void) { }   /* meter-reads: the sweep pass restarts the power average; no meter here */
 #include "pmr171_txprotect_glue.h"
 #include "pmr171_txrefuse_glue.h"
@@ -319,11 +327,13 @@ unsigned char pmr171_txsw_pins_up;
 volatile unsigned short pmr171_txsw_unkey_fails;
 unsigned char pmr171_watt_w = 21;
 unsigned char pmr171_pa_temp_limit = 70;   /* pa-temp-limit */
+unsigned char pmr171_pa_throttle = 50;     /* full-power */
+signed char sim_held_c;                    /* full-power: the PA's degrees while heat holds the power, 0 not held (sim_main.c, PMR171_SIM_HELD) */
 void Pmr171TxProtect_WattEarly(int early) { (void)early; }   /* vu-join */
 void Pmr171TxProtect_SwrResult(float swr, float fwd_w, float fwd_x1_w, float shown_w) { (void)swr; (void)fwd_w; (void)fwd_x1_w; (void)shown_w; }
 const char *sim_txprotect_txt;   /* store-v2-fix-4: a note scene's text, shown once through the notes' path */
 const char *Pmr171TxProtect_Tick(uint32_t ms) { (void)ms; const char *t = sim_tripped; sim_tripped = NULL; if (t == NULL) { t = sim_txprotect_txt; sim_txprotect_txt = NULL; } return t; }
-uint32_t Pmr171TxProtect_DriveMs(void) { return 0u; }   /* tune-outside: no drive went on */
+uint32_t Pmr171TxProtect_DriveMs(void) { return sim_tsg ? sim_tsg_drive() : 0u; }   /* tune-outside: no drive went on, but in the tsg scenes */
 int Pmr171TxProtect_RestorePending(void) { return 0; }   /* chan-draw: the channel glue asks before a recall */
 void Pmr171TxProtect_RestoreNow(void) { }   /* fix-374-2: none ever waits here */
 int Pmr171TxProtect_LevelHeld(void) { return 0; }   /* band-drive-2: no hot PA in the simulator */
@@ -441,12 +451,12 @@ volatile uint8_t pmr171_txcal_status = 0u;   /* EEPROMCAL_OK: this boot's drive 
 txsw_cal_t pmr171_txcal = { .ok = 1u };      /* so the start-up view's TX calibration row says ok */
 int Pmr171EepromCal_HfFactor(uint32_t hz, uint8_t step, float *pf) { (void)hz; (void)step; (void)pf; return 0; }   /* hf-power: no board here, UHSDR's factor */
 int Pmr171EepromCal_VuFactor(uint32_t hz, uint8_t step, float *pf) { (void)hz; (void)step; (void)pf; return 0; }   /* vu-pra: no board here, UHSDR's factor */
-int Pmr171EepromCal_TxFactor(uint32_t hz, uint8_t step, uint8_t cap, float *pf) { (void)hz; (void)step; (void)cap; (void)pf; return 0; }   /* pwr-watts: as the HF rule's above */
+int Pmr171EepromCal_TxFactor(uint32_t hz, uint8_t step, uint8_t cap, float *pf) { (void)hz; (void)step; (void)cap; if (sim_tsg) *pf = 0.2f; return sim_tsg; }   /* pwr-watts: as the HF rule's above */
 uint8_t Pmr171EepromCal_PwrUnmeasuredStep(void) { return 0; }   /* fix-66-4: no board here, the step as before */
 float Pmr171EepromCal_MoveFactor(uint32_t hz, uint8_t step, uint8_t cap, float keyed) { (void)hz; (void)step; (void)cap; return keyed; }
 int Pmr171TxProtect_Stepped(void) { return 0; }   /* review-66 */   /* tx-vu-4: as the HF rule's 0 above */
 int sim_power_steps;   /* power-steps: 1 in the pwrstep scene, the PMR-171's steps; else UHSDR's levels */
-int Pmr171EepromCal_PowerSteps(void) { return sim_power_steps; }
+int Pmr171EepromCal_PowerSteps(void) { return sim_tsg || (sim_power_steps); }
 uint8_t Pmr171EepromCal_WindowStep(uint8_t step) { return step; }   /* window-guard: no calibration here, no window */
 int Pmr171EepromCal_WindowOn(void) { return 0; }   /* ten-window: nor a row to cross into */
 float Pmr171EepromCal_WindowRead(uint32_t hz, uint8_t step, uint8_t cap, uint32_t v10mv, float now) { (void)hz; (void)step; (void)cap; (void)v10mv; return now; }
@@ -460,6 +470,9 @@ uint8_t Pmr171EepromCal_StepInEffect(uint8_t step, int fm) { (void)fm; return st
 uint8_t Pmr171EepromCal_StepTop(int fm) { return fm ? 25u : 30u; }
 uint8_t Pmr171EepromCal_StepStock(void) { return 25u; }
 const char *Pmr171EepromCal_PwrWNote(uint32_t hz) { (void)hz; return NULL; }   /* fix-66-8: no board here, no note */
+uint8_t Pmr171EepromCal_HeldBy(uint32_t hz, int8_t *deg_c) { (void)hz; *deg_c = sim_held_c; return sim_held_c ? 1u : 0u; }   /* full-power: a hot PA by HELD=degrees */
+const char *Pmr171EepromCal_HeldWord(char *out, size_t n) { return sim_held_c ? (snprintf(out, n, "hot %dC", sim_held_c), out) : NULL; }
+uint8_t Pmr171EepromCal_HeldStep(uint8_t step) { return sim_held_c && step > 20u ? 20u : step; }
 const char *Pmr171EepromCal_PwrWHoldRefused(uint16_t dw, char *buf, size_t n) { (void)dw; (void)buf; (void)n; return NULL; }   /* pwr-hold-20: taken */
 extern uint16_t pmr171_pwr_w;
 const char *Pmr171EepromCal_SetPwrW(uint16_t dw, char *buf, size_t n) { (void)buf; (void)n; pmr171_pwr_w = dw; pmr171_low_power = 1u; return NULL; }   /* watts-power: taken */
@@ -730,6 +743,14 @@ uint16_t Pmr171Flash_SaveEnd(void) { return 0u; }
  * key-up's band path check sees the TX frequency's, so a sim key-up goes on as before. */
 uint32_t Pmr171Pll_LastHz(void);
 uint32_t Pmr171Pll_LastHz(void) { return 0; }
+/* the user's corrections and the squelch outside FM: their files aren't in the sim, the Settings rows are */
+int32_t pmr171_user_rx_freq, pmr171_user_tx_freq, pmr171_user_volt, pmr171_user_dbm;
+uint8_t pmr171_rxsql;
+void Pmr171Pll_Again(void);
+void Pmr171Pll_Again(void) {}
+bool sim_sql_shut;   /* the sqlshut scene */
+uint8_t Pmr171RxSql_Shut(void);
+uint8_t Pmr171RxSql_Shut(void) { return sim_sql_shut; }
 uint32_t Pmr171RfPath_AppliedHz(void);
 uint32_t Pmr171RfPath_AppliedHz(void) { return df.tune_new; } /* the TX signal's, as the key-up check asks */
 void Pmr171RfPath_NoteSignal(uint32_t hz);

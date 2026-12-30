@@ -60,7 +60,13 @@ typedef struct {
     uint16_t fwd_rest_count;   /* the forward detector's resting count */
     float    fwd_curve_a, fwd_curve_b;
     uint16_t fwd_none_count;   /* tx-guards: an average forward count under this is no power, whatever the band trim; 0: not known */
+    uint8_t  range;            /* full-power: the power range the forward curve was read on, METERS_RANGE_* */
+    float    limit_curve_a, limit_curve_b;   /* full-power: the curve the watt limit goes on reading beside the stock's
+                                * watts, whatever the shown one is; 0: the shown one */
 } meters_board_t;
+
+#define METERS_RANGE_20W 0u    /* the stock's power range setting: 0 the 20 W choice, 1 the 5 W one */
+#define METERS_RANGE_5W  1u
 
 /* vu-drive: the two detectors above 60 MHz, by model and the stock's variant A, no "any" row: another board's are not
  * known (docs/reports/vu-drive.md).  Watts are a straight line on the average count over the rest, or, where the bench has read more
@@ -123,6 +129,8 @@ bool meters_vu_uncal(const meters_board_t *b);
  * row has none. Set where the row is chosen (meters_init); tools/swd/txrows.py reads it over SWD for its scale
  * advice, and an image without it is one before the marker. */
 extern float pmr171_meter_curve_live[3];
+/* full-power: the row of b's model read on a power range, b itself where there is none; meters_set_range puts it in m */
+const meters_board_t *meters_board_range(const meters_board_t *b, uint8_t range);
 void meters_curve_live(const meters_board_t *b);
 
 /* meter-fit-4 (review of #198, 4): the forward watts the SWR display's gate (SWR_MIN_CALC_POWER) compares: the
@@ -131,6 +139,11 @@ void meters_curve_live(const meters_board_t *b);
 /* Battery in 10 mV from the average count; cal is the VOLTMETER calibration
  * (id 178, 100 = x1.000, 0-200). */
 uint32_t meters_battery_10mv(const meters_board_t *b, uint32_t avg_count, uint16_t cal);
+/* The unit's factory value with the user's own correction on top, about 0.1 % a step. The TX protection and the low
+ * voltage cut-off go by the corrected reading, so it is held to 3 %: 0.4 V at 13.8 V. Each cut-off then still comes within
+ * 3 % of its voltage, whatever is set (test_usercal). */
+#define METERS_USER_CAL_MAX 30
+uint16_t meters_user_cal(uint16_t cal, int32_t user);
 
 /* PA temperature from the NTC's average count. Returns false (unknown) when the
  * reading is at either end of the scale or the result is outside the row's range. */
@@ -160,6 +173,7 @@ typedef struct {
     float swr;                 /* kept from the last call when no rule sets it */
     float fwd_x1_w;            /* meter-users: forward in the stock's own watts (curve x trim, after its floors), no meter scale */
     float shown_w;             /* meter-fit: the shown forward watts: the row's counts curve x the meter scale (fwd_w with no curve) */
+    float limit_w;             /* full-power: as shown_w by the row's limit curve: the watt limit's (shown_w where it has none) */
     float fwd_count, rev_count; /* meter-users: the average ADC counts the reading came from, before any floor */
     bool swr_none;             /* vu-join: above 60 MHz, this result says nothing of the SWR yet: swr is 1.0, not shown, not kept in the key-up's record */
     bool swr_fault;            /* fix-67-1: swr came from the no-forward fault rule; never kept between 0.05 and 0.08 W */
@@ -205,6 +219,29 @@ bool meters_fwd_none(const meters_board_t *b, float fwd_count);
 float meters_real_w(const meters_board_t *b, uint8_t sensor_null, float count);
 /* tx-guards: the reflected detector shows power (METERS_REV_FAULT_W, before the coupling factor), whatever forward reads */
 bool meters_rev_seen(const meters_board_t *b, uint8_t sensor_null, float rev_count);
+
+/* tune-stages: forward, reflected and SWR from the two detectors' average counts alone, for a tune at about 1 W: both
+ * counts less their own rest count, read just before the key-up, through the one curve; no trim, null, coupling or
+ * scale. The SWR trip and everything shown keep meters_power's reading: this is not theirs.
+ * Its curve row is exact, model id and board variant both, with no any-variant row and no falling back to the
+ * PMR-171's as meters_board does: a radio nobody has measured answers METERS_RAW_NOT_READ. */
+typedef enum {
+    METERS_RAW_NOT_READ = 0,   /* no curve row, a failed read, or a rest count outside the row's: nothing known */
+    METERS_RAW_NO_FWD,         /* read, and forward shows nothing: fwd_w 0, no SWR */
+    METERS_RAW_UNDER,          /* reflected shows nothing: rev_w 0, and the SWR is somewhere from 1.0 up to swr_x100 */
+    METERS_RAW_SWR,            /* swr_x100 is the SWR, METERS_RAW_SWR_MAX with reflected at or over forward */
+} meters_raw_kind_t;
+#define METERS_RAW_SWR_MAX  9900u
+typedef struct {
+    uint8_t  kind;             /* meters_raw_kind_t */
+    uint16_t swr_x100;         /* rounded up; 0 with no SWR */
+    float    fwd_w, rev_w;
+} meters_raw_t;
+/* METERS_RAW_UNDER's bound falls as forward rises: 2.8 at 0.7 W, 2.4 at 1 W, 2.0 at 1.5 W, 1.5 at 5 W. So "under 2"
+ * (tune-safe-design.md part 3) is true from about 1.5 W only: show and judge the bound, never a fixed 2, never 1.0. */
+bool meters_raw_known(uint8_t model, uint8_t variant);
+void meters_raw_swr(uint8_t model, uint8_t variant, float fwd_count, float rev_count, float fwd_rest, float rev_rest,
+                    meters_raw_t *r);
 
 /* Thresholds: answers only. */
 bool meters_low_battery(uint32_t battery_10mv, uint8_t low_power_config); /* bit 7 on, bits 0-6 + 30 in 0.1 V */
@@ -348,6 +385,7 @@ typedef struct {
 #endif
 } meters_t;
 
+void meters_set_range(meters_t *m, uint8_t range);     /* full-power: the shown watts by the power range in use */
 void meters_init(meters_t *m, uint8_t model, uint8_t variant);
 /* vu-70fm-rest: the radio's own rest is read on v's band: until then a key-up there is refused */
 bool meters_vu_rested(const meters_t *m, const meters_vu_t *v);

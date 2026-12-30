@@ -9,6 +9,7 @@
 #include <string.h>
 #define PMR171_CAT 1   /* the meters glue alone: Pmr171Cat_VoltCalSaved */
 #include MTRG_SRC
+txsw_cal_t pmr171_txcal;          /* full-power: the power range the shown watts' curve goes by */
 #undef PMR171_CAT
 #include TXPRG_SRC
 
@@ -386,6 +387,23 @@ static void t_volt_cal(void)
     CHECK(supply_run(580, 200u, &v) == TXPR_LOW_VOLTAGE, "5.8 V at a saved calibration of 0: allowed");
     volt_saved = 100;
     CHECK(supply_run(1380, 100, &v) == TXPR_OK, "13.8 V: refused");
+    /* the user's own correction, at both ends and far past them: shown and protected by alike, and each supply cut-off still
+     * comes within 4 % of its voltage, no sooner */
+    const txpr_board_t *b = txpr_board(TXPR_PMR171, TXPR_ANY_VARIANT);
+    static const int32_t user[] = { -METERS_USER_CAL_MAX, METERS_USER_CAL_MAX, -5000, 5000 };
+    for (unsigned k = 0; k < 4u; k++) {
+        pmr171_user_volt = user[k];
+        CHECK(supply_run(1380, 100, &v) == TXPR_OK, "13.8 V, correction %d: refused", (int)user[k]);
+        CHECK(user[k] > 0 ? v > 1415u && v < 1430u : v > 1330u && v < 1345u, "13.8 V, correction %d: %u shown", (int)user[k], (unsigned)v);
+        CHECK(Pmr171Meters_Supply10mv() + 2u >= v && Pmr171Meters_Supply10mv() <= v + 2u, "correction %d: %u shown, %u protected by", (int)user[k], (unsigned)v, (unsigned)Pmr171Meters_Supply10mv());
+        CHECK(supply_run((uint16_t)(b->bat_low_on_10mv * 96u / 100u), 100, &v) == TXPR_LOW_VOLTAGE, "4 %% under the low limit, correction %d: allowed", (int)user[k]);
+        CHECK(supply_run(1380, 100, &v) == TXPR_OK, "13.8 V again, correction %d: refused", (int)user[k]);
+        CHECK(supply_run((uint16_t)(b->bat_low_on_10mv * 104u / 100u), 100, &v) == TXPR_OK, "4 %% over the low limit, correction %d: refused", (int)user[k]);
+        CHECK(supply_run((uint16_t)(b->bat_high_on_10mv[0] * 104u / 100u), 100, &v) == TXPR_HIGH_VOLTAGE, "4 %% over the high limit, correction %d: allowed", (int)user[k]);
+        CHECK(supply_run(1380, 100, &v) == TXPR_OK, "13.8 V after it, correction %d: refused", (int)user[k]);
+        CHECK(supply_run((uint16_t)(b->bat_high_on_10mv[0] * 96u / 100u), 100, &v) == TXPR_OK, "4 %% under the high limit, correction %d: refused", (int)user[k]);
+    }
+    pmr171_user_volt = 0;
 }
 
 /* watts-power: the volts a key-up's drive is worked out with: read in receive only, the highest of the last 10 s of it */

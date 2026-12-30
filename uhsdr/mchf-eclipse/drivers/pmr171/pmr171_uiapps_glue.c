@@ -11,6 +11,9 @@
 #include "ui_lcd_hy28.h"
 #include "radio_management.h"
 #include "pmr171_rfpath_glue.h"   /* pmr171_rfpath_model */
+#include "pmr171_usercal.h"
+#include "pmr171_rxsql_glue.h"
+#include "pmr171_pll_glue.h"
 #include "ui_configuration.h"
 #include "pmr171_mainview_glue.h"
 #include "pmr171_uikeys_glue.h"
@@ -468,6 +471,7 @@ static int32_t row_get(void *ctx, unsigned row)
     case ST_R_PWR_W:     return Pmr171EepromCal_PwrSetDw(RadioManagement_GetTXDialFrequency());              /* pwr-watts: 0.1 W, 0 steps */
     case ST_R_WATT:      return pmr171_watt_w;
     case ST_R_PA_TEMP:   return pmr171_pa_temp_limit;
+    case ST_R_PA_THROTTLE: return pmr171_pa_throttle;
     case ST_R_METER_SCALE: return pmr171_meter_scale;   /* tx-meter */
     case ST_R_PT_SLOT:   return pt_slot;                /* pwr-table: which point the next two rows show */
     case ST_R_PT_POINT:  return pt_point;
@@ -543,6 +547,7 @@ static int32_t row_get(void *ctx, unsigned row)
     case ST_R_TUNER_STEPS: return pmr171_tuner_steps;
     case ST_R_TUNER_SEARCH: return pmr171_tuner_search;
     case ST_R_TUNE_HOLD: return pmr171_tune_hold;
+    case ST_R_OUT_NEEDS: return pmr171_out_needs;
     case ST_R_PWR_PCT: return pmr171_pwr_pct;
     case ST_R_PWR_BY: return pmr171_pwr_by;
     /* menu-out-fix-5: the last ROW_NEXT fields; a bit field's row reads its own bits */
@@ -589,6 +594,11 @@ static int32_t row_get(void *ctx, unsigned row)
     case ST_R_FREQ_CAL:  return ts.freq_cal;
     case ST_R_DBM_CAL:   return ts.dbm_constant;
     case ST_R_VOLT_CAL:  return (int32_t)ts.voltmeter_calibrate;
+    case ST_R_USER_RXF:  return pmr171_user_rx_freq;
+    case ST_R_USER_TXF:  return pmr171_user_tx_freq;
+    case ST_R_USER_VOLT: return pmr171_user_volt;
+    case ST_R_USER_DBM:  return pmr171_user_dbm;
+    case ST_R_RX_SQL:    return pmr171_rxsql;
     case ST_R_IQ_MODE:   return ts.iq_freq_mode;
     case ST_R_RX_CODEC:  return ts.rf_codec_gain;
     case ST_R_TX_MUTE:   return ts.txrx_switch_audio_muting_timing;
@@ -840,6 +850,11 @@ static int row_set(void *ctx, unsigned row, int32_t v)
         break;
     case ST_R_DBM_CAL:   ts.dbm_constant = v; Pmr171Cat_CalDrop(&ts.dbm_constant); break;
     case ST_R_VOLT_CAL:  ts.voltmeter_calibrate = (uint32_t)v; Pmr171Cat_CalDrop(&ts.voltmeter_calibrate); break;
+    case ST_R_USER_RXF:  pmr171_user_rx_freq = v; Pmr171Pll_Again(); break;
+    case ST_R_USER_TXF:  pmr171_user_tx_freq = v; break;   /* a TX row, read at the next key-up */
+    case ST_R_USER_VOLT: pmr171_user_volt = v; break;      /* read at each supply reading */
+    case ST_R_USER_DBM:  pmr171_user_dbm = v; break;
+    case ST_R_RX_SQL:    pmr171_rxsql = (uint8_t)v; break; /* read each block */
     case ST_R_IQ_MODE:   /* a TX row; off is not offered in AM, SAM, FM and CW (fix-130-3: CW's carrier needs the shift) */
         if (v == FREQ_IQ_CONV_MODE_OFF && (ts.dmod_mode == DEMOD_AM || ts.dmod_mode == DEMOD_SAM || ts.dmod_mode == DEMOD_FM || ts.dmod_mode == DEMOD_CW)) v = FREQ_IQ_CONV_P6KHZ;
         ts.iq_freq_mode = v;
@@ -974,6 +989,7 @@ static int row_set(void *ctx, unsigned row, int32_t v)
         pmr171_watt_w = (uint8_t)v;
         break;
     case ST_R_PA_TEMP:   pmr171_pa_temp_limit = (uint8_t)v; break;   /* pa-temp-limit: 40-70 degC */
+    case ST_R_PA_THROTTLE: pmr171_pa_throttle = (uint8_t)v; break;   /* full-power: 40-65 degC, 66 off */
     case ST_R_METER_SCALE: pmr171_meter_scale = (uint16_t)v; break;   /* tx-meter: the meters read it at their next result */
     case ST_R_PT_SLOT:   pt_slot = (uint8_t)v; pt_edit_on = 0u; break;   /* pwr-table; another point drops a half edit */
     case ST_R_PT_POINT:  pt_point = (uint8_t)v; pt_edit_on = 0u; break;
@@ -1090,6 +1106,7 @@ static int row_set(void *ctx, unsigned row, int32_t v)
     case ST_R_TUNER_STEPS: pmr171_tuner_steps = (uint8_t)v; break;
     case ST_R_TUNER_SEARCH: pmr171_tuner_search = (uint8_t)v; break;
     case ST_R_TUNE_HOLD: pmr171_tune_hold = v != 0; break;
+    case ST_R_OUT_NEEDS: pmr171_out_needs = (uint8_t)v; break;
     case ST_R_PWR_PCT: pmr171_pwr_pct = v != 0; break;   /* watts-power */
     case ST_R_PWR_BY: pmr171_pwr_by = v != 0; break;     /* watts-screen: the screens and the knob, no drive */
     /* menu-out-fix-5: each bit field or half of a pair changes only its own bits */

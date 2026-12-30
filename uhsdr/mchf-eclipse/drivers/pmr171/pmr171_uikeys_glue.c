@@ -31,6 +31,7 @@
 #include "pmr171_menu_glue.h"
 #include "uikeys.h"
 #include "alertline.h"
+#include "uitime.h"   /* tune-wire: a tune's end words */
 #include "txprotect.h"   /* txpr_one_line */
 #include "settings.h"
 #include "txpolicy.h"
@@ -628,9 +629,17 @@ static int16_t pwr_shown(void)
 }
 
 static int16_t pwr_seen;    /* pwr_shown at the last load */
+static int16_t held_seen;   /* full-power: and what held it, with the PA's degrees */
+static int16_t held_shown(void)
+{
+    int8_t c;
+    const uint8_t by = Pmr171EepromCal_HeldBy(RadioManagement_GetTXDialFrequency(), &c);
+    return (int16_t)(by << 8 | (uint8_t)c);
+}
 static int16_t pwr_load(unsigned i)
 {
     pwr_seen = pwr_shown();
+    held_seen = held_shown();
     return uk_pwr_watts() ? pwr_seen : (int16_t)uk_row_step(&st, st.panel, i, RadioManagement_PowerStepShown(), 0);
 }
 
@@ -718,7 +727,13 @@ static void panel_row(const mv_colours_t* c, const uk_panel_t* p, int i, int y)
     char t[36];
     const char* label = p->row[i].label;
     if (p->row[i].src == UK_SRC_PWR)
+    {
         label = pwr_text(&p->row[i], st.val[st.panel][i], t, sizeof t - 2);
+        char hw[16];
+        const char* const held = Pmr171EepromCal_HeldWord(hw, sizeof hw);     /* full-power: "9W (20), hot 52C" */
+        const size_t l = strlen(t);
+        if (held != NULL) snprintf(t + l, sizeof t - 2 - l, ", %s", held);
+    }
     else if (p->row[i].src == UK_SRC_MENU)
         Pmr171Menu_ModeText(p->row[i].ctl, t, sizeof t - 2);   /* UHSDR's own words (SV, the tone in Hz) */
     else if (p->row[i].src == UK_SRC_SET && st_find(uk_set_key(p->row[i].ctl)) >= 0)   /* menus-fix: the Settings row's own words ("off", 1.5) */
@@ -822,11 +837,16 @@ static int32_t set_get(unsigned ctl)
     return row >= 0 ? Pmr171UiApps_RowGet((unsigned)row) : 0;
 }
 
-/* dead-keys: R/X's RIT into UHSDR (heard at once, as CAT's); XIT is read at the next key-up */
+/* dead-keys: R/X's RIT into UHSDR, from the key, the panel, CAT and the app; XIT is read at the next key-up.
+ * rit-heard: heard at once. The dial stands still, so the receiver is asked for here (as scan_retune does) and the main
+ * loop (STATE_UPDATE_FREQUENCY) moves it; it moved only with the next turn of the dial. In TX nothing is asked: the
+ * return to receive tunes with RIT in. */
 static void rx_apply(void)
 {
     ts.rit_value = uk_rx_rit_steps(&st.rx);
     ts.dial_moved = 1;
+    if (ts.txrx_mode == TRX_MODE_RX)
+        ts.tune_freq_req = RadioManagement_Dial2TuneFrequency(df.tune_new, TRX_MODE_RX);
 }
 
 static void panel_load(void)
@@ -1029,8 +1049,8 @@ static void pwr_poll(void)
     {
         if (p->row[i].src != UK_SRC_PWR)
             continue;
-        const int16_t was = pwr_seen, v = pwr_load((unsigned)i);
-        if (v != st.val[st.panel][i] || was != pwr_seen)
+        const int16_t was = pwr_seen, by = held_seen, v = pwr_load((unsigned)i);
+        if (v != st.val[st.panel][i] || was != pwr_seen || by != held_seen)
         {
             st.val[st.panel][i] = v;
             draw_panel(i);
@@ -1200,13 +1220,17 @@ void Pmr171UiKeys_Alert(const char *txt)
     }
     alert_poll();
 }
-void Pmr171UiKeys_AlertKey(void) { uk_alert_key(&al, HAL_GetTick()); }
+static bool note_key, note_mode;   /* tune-wire: a key since the main loop last asked; a tune's end words are on a mode's screen */
+void Pmr171UiKeys_AlertKey(void) { uk_alert_key(&al, HAL_GetTick()); note_key = true; note_mode = false; }
+bool Pmr171UiKeys_NoteKey(void) { const bool k = note_key; note_key = false; return k; }
 int Pmr171UiKeys_MainAlert(const char **txt)
 {
     *txt = al_raw;
     return uk_alert_main(&al, main_seen());
 }
-int Pmr171UiKeys_TripUp(void) { return al.main; }
+static bool words_up;   /* tune-wire: a tune's end words are over the main screen's spectrum */
+void Pmr171UiKeys_WordsUp(bool on) { words_up = on; }
+int Pmr171UiKeys_TripUp(void) { return al.main || words_up; }
 int Pmr171UiKeys_TripOn(void) { return al.on; }
 void Pmr171UiKeys_SpectrumStarted(void) { uk_alert_wiped(&al); }
 
@@ -1229,17 +1253,24 @@ bool Pmr171UiKeys_PageNote(const char *txt)
     snprintf(note_line, sizeof note_line, "%s", txt);
     for (char *p = note_line; *p; p++) if (*p == '\n') *p = ' ';   /* a page's line is one */
     note_ms = now ? now : 1u;
-    note_held = false;
+    note_held = note_mode = false;
     if (on_main) note_held = true;
     else if (Pmr171UiApps_Up()) note_held = !Pmr171UiApps_Note(note_line);
     else if (Pmr171ChanUi_ListUp()) Pmr171ChanUi_Note(note_line);
-    else if (st.panel == UK_P_NONE && Pmr171UiModes_Up()) Pmr171UiModes_Note(note_line);
+    else if (st.panel == UK_P_NONE && Pmr171UiModes_Up()) { Pmr171UiModes_Note(note_line); note_mode = Pmr171Tuner_EndWords(txt) != 0; }
     else note_held = true;
     return true;
 }
 const char *Pmr171UiKeys_HeldNote(void)
 {
     const uint32_t age = HAL_GetTick() - note_ms;
+    if (note_mode && !Pmr171UiModes_Up())   /* tune-wire: the radio's own tune keys in CW, so its end words went to the CW screen, which
+                                             * closes as the user's mode comes back: they go on the main screen instead */
+    {
+        note_mode = false;
+        note_held = age < UITIME_WORDS_MS;
+        if (!note_held) { note_ms = 0; }
+    }
     if (note_held && age >= NOTE_KEPT_MS && (int32_t)age > 0)   /* below 0: given at tick 0, kept as 1 */
     {
         note_held = false;
