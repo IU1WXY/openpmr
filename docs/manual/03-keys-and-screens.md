@@ -256,7 +256,7 @@ Press MENU or hold the knob on the main screen. A grid of tiles, four across, op
 | RADIO | The broadcast FM receiver: the knob steps 100 kHz, seek, volume, 10 presets, no RDS. Hold a key to store a preset. |
 | MUSIC | Plays Bluetooth music and ends when you key up <!-- TX --> |
 | KEYER | A voice keyer. It records received audio into a clip and plays it back. Sending a clip refuses until recording from the mic exists. <!-- TX --> |
-| HFSS | Frequency hopping. The knob's press turns it on or off. With no key in the slot it stays off and says why. |
+| HFSS | Frequency hopping. The knob's press turns it on or off. Keyed hopping with no key in the slot stays off and says why. |
 | KEYS | Crypt keys: four slots, net name and id |
 | LINKS | USB, Bluetooth and LAN, and who is in control |
 | DMR | Digital voice on DMR, not built yet |

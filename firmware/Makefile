@@ -2286,9 +2286,9 @@ test: run-hop-glue
 .PHONY: run-hop-glue
 run-hop-glue: $(HOPG_T)
 	$(if $(HOPG_T),timeout 300 ./build/test_hop_glue,@echo "hop glue: skipped, no $(HOPG_SRC)")
-build/test_hop_glue: test/test_hop_glue.c test/glue_cut.awk $(HOPG_SRC) $(HSY) hop/hopsync.h $(HOP) hop/hop.h hop/hoprun.h $(CRY) crypt/crypt.h packet/ax25.c packet/ax25.h $(TXP) $(EXP) $(RFP) $(RX4) $(TXPR) $(TXSW) $(MONO_OBJ) | build
-	awk -f test/glue_cut.awk -v re='^void Pmr171Hop_FrameRx[(]' $(HOPG_SRC) > build/hop_fns.c
-	$(CC) $(CFLAGS) -Ihop -Icrypt $(MONO_INC) -DHOPFNS='"$(abspath build/hop_fns.c)"' $(filter-out $(HSY) $(HOPG_SRC),$(filter %.c %.o,$^)) -o $@
+build/test_hop_glue: test/test_hop_glue.c test/glue_cut.awk $(HOPG_SRC) $(dir $(HOPG_SRC))pmr171_chanui_glue.c $(HSY) hop/hopsync.h $(HOP) hop/hop.h $(HRN) hop/hoprun.h $(CRY) crypt/crypt.h packet/ax25.c packet/ax25.h $(TXP) $(EXP) $(RFP) $(RX4) $(TXPR) $(TXSW) $(MONO_OBJ) | build
+	awk -f test/glue_cut.awk -v re='^void Pmr171Hop_(FrameRx|Changed)[(]|^static uint32_t chan_hz[(]|^uint32_t Pmr171ChanUi_RxHz[(]' $(dir $(HOPG_SRC))pmr171_chanui_glue.c $(HOPG_SRC) > build/hop_fns.c
+	$(CC) $(CFLAGS) -Ihop -Icrypt -Ikeyslot $(MONO_INC) -DHOPFNS='"$(abspath build/hop_fns.c)"' $(filter-out $(HSY) $(HOPG_SRC) %/pmr171_chanui_glue.c,$(filter %.c %.o,$^)) -o $@
 
 # pttend: how an over ends, whoever keyed it: the PTT handler, its requests and each release's own code, cut out of the
 # fork's text (test_pttend.c)

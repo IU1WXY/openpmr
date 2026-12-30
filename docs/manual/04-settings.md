@@ -182,7 +182,16 @@ Fan on at (30-70 °C, default 45) and Fan follows temp (on). Antenna tuner (off 
 
 ### 10 Crypt and hopping
 
-Crypt on, key slot (1-4), receive, own id (1-255), target id (0-255). Hop on, set, start and end, step, first and last channel, rate (1 to 50 a second), pattern, hold. The keys themselves are in the Keys app. Hop sets from memories are refused for now, and so is transmitting while hopping. <!-- TX -->
+Crypt on, key slot (1-4), receive, own id (1-255), target id (0-255). Hop on, set, start and end, step, first and last channel, rate (1 to 50 a second), pattern, hold. The keys themselves are in the Keys app. Transmitting while hopping is refused for now. <!-- TX -->
+
+To hop through your stored channels as the stock does: Hop set "stored channels", Hop first channel and Hop last channel, and Hop pattern "in order", which needs no key. The radio then goes from the first to the last and starts again, by the clock, so that radios with the same channels, rate and time are on the same one. With as many channels as hops a second (10 and 10), the first channel comes at each whole second, as on the stock. Pattern "keyed" works with stored channels too.
+
+- Only the channels' receive frequencies are used. The mode stays the one you are in.
+- All of them must be on one band, as the stock's manual advises: the filter relays never switch while hopping. Otherwise Hop stays off and says which channel it is ("channel 9 needs other filters"). An empty channel in the run is refused the same way.
+- It needs the time, from the GPS, the app or a sync burst. Until it has it, the radio waits on one channel: in order with no key, the first.
+- A channel changed while it hops counts from the next time Hop is turned on.
+
+Built and tested on a computer, not yet tried on a radio or with a stock radio.
 
 ### 11 System
 

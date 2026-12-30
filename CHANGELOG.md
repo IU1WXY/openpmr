@@ -35,6 +35,9 @@
 
 ### Receive and power
 
+- A recalled channel can bring back the volume, squelch, RF gain, preamp, AGC, tone and mic settings saved with it, and the VFO gets its own back when you leave the channel. Turn on Settings › Receive › Channel levels; it is off to start with. The stock firmware calls this switch "Factory Reset". Tested on a computer.
+- Hopping can go through your stored channels in order, as the stock firmware does, with no key needed: Hop set "stored channels" and Hop pattern "in order". The channels must be on one band; otherwise Hop stays off and names the channel. It is receive only, as all hopping is for now. Tested on a computer, not with a stock radio.
+- Radios with the stock's other GPS part, a cellular module, now get position and time from it. It needs no SIM card, and nothing is sent over the cell network. Radios with the plain GPS receiver work as before. Tested on a computer, not on a radio with that module.
 - The receive chips are now started and tuned in the stock firmware's order, and the clock chip is written again at each tune. After each transmission the whole receive setting is sent again. Before, a setting lost on the way could last until you turned the dial. Tested on a computer.
 - Low voltage cutoff now switches the radio off after a minute of receive under the level you set, as the stock firmware does. The last 30 seconds show it on the screen, and any key or knob starts the minute again. It is off until you set it. Tested on a computer.
 - CAT 0x33 now sets USB audio or USB I/Q, and CAT 0x1D now reaches 2200 m, 630 m and 4 m where your region has them. Tested on a computer.

@@ -75,6 +75,7 @@ void Pmr171ChanUi_RemoteB(uint32_t hz, uint8_t split);
 int  Pmr171ChanUi_SplitSet(void);
 int  Pmr171ChanUi_LinkScan(uint8_t action, uint8_t kind, uint8_t down);   /* ctl-scan: SCAN_CTL; -1 a start refused */
 void Pmr171ChanUi_ScanInfo(uint8_t *state, uint8_t *kind, uint8_t *stop, uint8_t *flags, uint16_t *mem, uint32_t *hz);
+uint32_t Pmr171ChanUi_RxHz(uint16_t n);   /* channel n's receive frequency, from 1 as shown; 0 empty */
 /* The main loop, every 10 ms: the queued keys, the scan step and its retune, the screen. */
 void Pmr171ChanUi_Tick(void);
 #endif
