@@ -9,6 +9,7 @@
 #include "gps.h"
 #include "uiapps.h"   /* ua_gps_t, after gps.h: both portable */
 #include "pmr171_gps_glue.h"
+#include "pmr171_station.h"   /* stn_gps_waits */
 #include "pmr171_compass_glue.h"
 #include "pmr171_crypt_glue.h"
 
@@ -57,7 +58,7 @@ static struct gps_mod mod;    /* which GPS part the radio has, and the port's sp
 static uint8_t running, pcas_due;
 static uint8_t out_ok;        /* the sentence goes to the computer: a second told again by the module does not */
 static uint32_t line_ms;      /* the tick at the last NMEA line, good or bad */
-static uint8_t have_line;
+static uint8_t have_line, had_fix;   /* a sentence; a fix: since the start */
 _Static_assert(UA_GPS_F_POS == GPS_F_POS && UA_GPS_F_ALT == GPS_F_ALT && UA_GPS_F_SPEED == GPS_F_SPEED
                && UA_GPS_F_COURSE == GPS_F_COURSE && UA_GPS_F_DATE == GPS_F_DATE, "the screen's flags are gps.h's");
 static uint32_t clock_set_ms, soft_utc, soft_tick;
@@ -255,6 +256,7 @@ void Pmr171Gps_Tick(void)
         if (k != GPS_NONE) {
             line_ms = now;
             have_line = 1;
+            if (G.f.fix) had_fix = 1;
             out_ok = !G.polled || (k > GPS_NONE && (k != GPS_RMC || G.fresh));
         }
         const size_t n = gps_out_feed(&out_line, c);
@@ -270,6 +272,12 @@ void Pmr171Gps_Tick(void)
             send_text(cmd, strlen(cmd));
     }
     clock_tick(now);
+}
+
+_Bool Pmr171Gps_Waits(void)
+{
+    const uint32_t now = HAL_GetTick();
+    return stn_gps_waits(running, had_fix, have_line && now - line_ms < UA_GPS_NODATA_MS, now) != 0;
 }
 
 int Pmr171Gps_Now(struct gps_fix *f, char grid[9])

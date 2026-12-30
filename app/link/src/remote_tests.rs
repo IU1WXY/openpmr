@@ -553,7 +553,7 @@ fn what_sends_or_sets_is_refused_one_by_one_and_never_reaches_the_radio() {
     let mut tries: Vec<(&str, u8, Vec<u8>)> = vec![
         ("PTT on", 0x30, vec![1]), ("PTT 2", 0x30, vec![2]), ("no PTT byte", 0x30, vec![]), ("PTT off and more", 0x30, vec![0, 0]), ("a tune's stop", 0xD7, vec![0]), ("a key", 0x32, vec![0x10, 0, 0]), ("the POWER key's hold", 0x32, vec![0x16, 1, 0]),
         ("CW text", 0x51, b"\x01\x00CQ".to_vec()), ("RTTY text", 0x51, b"\x02\x00CQ".to_vec()), ("a text's stop", 0x51, vec![1, 2]),
-        ("sound to send", 0x70, vec![0; 100]), ("FT8 CQ", 0x96, vec![1, 0, 0xDC, 5]), ("FT8 mode", 0x91, vec![1]), ("FT8 station", 0x95, vec![]),
+        ("sound to send", 0x70, vec![0; 100]), ("FT8 CQ", 0x96, vec![1, 0, 0xDC, 5]), ("FT8 mode", 0x91, vec![1]), ("the station", 0x95, vec![]),
         ("a packet", 0x98, vec![0; 20]), ("JS8", 0x9E, vec![1, 0xDC, 5]), ("JS8 automatic replies", 0x9E, vec![4, 1, 0]), ("JS8 mode", 0x9D, vec![1, 0, 0]),
         ("a picture", 0xB1, vec![1, 0]), ("a picture's row", 0xB2, vec![0; 20]), ("WSPR beacons", 0xDA, vec![1, 0, 4, 10, 0, 0xDC, 5]),
         ("an SWR sweep", 0xDD, vec![1]), ("an SWR sweep and more", 0xDD, vec![1, 0]), ("a sweep's stop and more", 0xDD, vec![0, 1]), ("a sweep's points", 0xDD, vec![4, 0, 0, 0]), ("no sweep byte", 0xDD, vec![]),

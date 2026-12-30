@@ -17,7 +17,10 @@ extern uint16_t pmr171_ft8_station[8];  /* EEPROM_PMR171_FT8_STATION: callsign (
 #define FT8_WD_MIN     1u
 #define FT8_WD_MAX     30u
 void Pmr171Ft8_StationText(char *out, size_t cap);                  /* "CALL GRID", "" with none */
-int  Pmr171Ft8_SetStation(const uint8_t *t, uint16_t n);           /* the link's FT8_STATION: 0 or an ERROR code */
+int  Pmr171Ft8_SetStation(const uint8_t *t, uint16_t n, int whole);   /* the Station row (whole) or the link's FT8_STATION: 0 or an ERROR code */
+extern uint16_t pmr171_station_ext[3];  /* station-grid: ids 640, 641, 643 */
+void Pmr171Ft8_StationGrid(char *g);                                /* the whole grid, "" or 4, 6 or 8 characters: g holds 9 */
+void Pmr171Ft8_StationFull(char *out, size_t cap);                  /* "CALL GRID" with the whole grid */
 int  Pmr171Ft8_Send(int port, uint8_t action, uint8_t parity, uint16_t hz, const uint8_t *t, uint16_t n);  /* FT8_SEND: 0 or a code */
 void Pmr171Ft8_LinkGone(int port);      /* TX image: port's session or control ended: the run it started ends, though a new one is in control by the next tick */
 int  Pmr171Ft8_TxMsg(struct oproto_msg *m);                         /* FT8_TX now; false on a receive-only image */

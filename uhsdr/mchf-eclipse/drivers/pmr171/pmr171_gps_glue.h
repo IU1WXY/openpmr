@@ -19,6 +19,8 @@ extern uint8_t pmr171_gps_en, pmr171_gps_clock, pmr171_gps_grid, pmr171_gps_out;
 
 /* the main loop: start or stop the port, parse what came in, set the clock */
 void     Pmr171Gps_Tick(void);
+/* a missing fix is waited for: the grid must not stand in for it (pmr171_station.h, stn_gps_waits) */
+_Bool    Pmr171Gps_Waits(void);
 /* the fix now (fix 0, no position when stale or off), UTC moved on to now; the
  * 8-character grid into grid[9] when a position is held; returns the grid's length */
 int      Pmr171Gps_Now(struct gps_fix *f, char grid[9]);

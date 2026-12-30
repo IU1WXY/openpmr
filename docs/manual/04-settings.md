@@ -131,7 +131,7 @@ Preamp B only keeps RF gain at 48 or less. Back on A, RF gain stays where B left
 | CW: break-in | shown, not a choice: semi | semi |
 | FM: squelch, deviation, TX tone, RX tone, tone burst | 0-20; 2.5, 5 kHz; off, 67.0-254.1 Hz; off, 1750, 2135 Hz | 12; factory; off |
 | Tone burst length (the stock's L-Time) | 500-3000 ms in 10 ms | 1000 ms |
-| FT8 TX watchdog; FT8 station (call and grid, text) | 1-30 min; text | 6 min; none |
+| FT8 TX watchdog; Station call, grid (for every mode; a grid of 4, 6 or 8 characters) | 1-30 min; text | 6 min; none |
 | JS8 INFO text (what INFO sends from the JS8 screen) | text, 30 characters | the radio's model and OPENPMR |
 | All JS8 speeds (hear Normal, Fast, Turbo and Slow at once; sending stays on the speed you picked) | off, on | on |
 | Olivia: pair, centre | 16 pairs; 500-2500 Hz | factory; 1500 Hz |
@@ -159,6 +159,7 @@ Range (the band, two channels, the channel list), from and to (1-1000), what to 
 | Time zone (the clock shown only) | -12:00 to +14:00 in 15 min | UTC |
 | Time (shown when set by hand) | hour, minute, second | |
 | GPS; grid from GPS | off, on | on; on |
+| Position from (for the APRS beacon) | GPS only; GPS, else grid | GPS, else grid |
 | APRS beacon, SSID, path, symbol; KISS TNC | off or 1-60 min; 0-15; none, WIDE1-1, WIDE1-1,WIDE2-1; car, house, walker, bicycle, truck, boat; off, on | off; 9; WIDE1-1; car; off |
 | GPS sets the clock | off, on | on |
 | GPS to computer | off, on | off |
@@ -236,7 +237,7 @@ A program can work this receiver by the stock's CAT commands: 0x02 with 0 (or 0x
 | EX_SQL (squelch in every mode) | Modes › Squelch, not FM |
 | GPS_TRANS (passes GPS data to the computer) | Position and time › GPS to computer |
 | FW-VERSION; ABOUT | The ABOUT tile |
-| ABOUT › CALLSIGN | Modes › FT8 station |
+| ABOUT › CALLSIGN | Modes › Station call, grid |
 
 <!-- source: docs/stock-firmware.md §3, docs/settings-app.md §1, development/hidden-settings.md -->
 

@@ -139,7 +139,7 @@ static void load(void)
         Pmr171Acall_Text(i, cfg.text[i], sizeof cfg.text[i]);
     }
     acl_clamp(&cfg);
-    char st[32];                         /* {CALL} and {GRID}: the station (SET's FT8 station), GPS for no grid */
+    char st[32];                         /* {CALL} and {GRID}: the station (Settings, Modes, Station), GPS for no grid */
     Pmr171Ft8_StationText(st, sizeof st);
     char *sp = strchr(st, ' ');
     if (sp) *sp++ = 0;

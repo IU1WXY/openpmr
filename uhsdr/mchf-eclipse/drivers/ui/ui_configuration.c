@@ -628,6 +628,10 @@ const ConfigEntryDescriptor ConfigEntryInfo[] =
     { ConfigEntry_UInt8, EEPROM_PMR171_APRS_INT, &pmr171_aprs_int, APRS_INT_DEFAULT, 0, APRS_INT_MAX},
     { ConfigEntry_UInt8, EEPROM_PMR171_APRS_SSID, &pmr171_aprs_ssid, APRS_SSID_DEFAULT, 0, APRS_SSID_MAX},
     { ConfigEntry_UInt8, EEPROM_PMR171_APRS_PATH, &pmr171_aprs_path, APRS_PATH_DEFAULT, 0, APRS_PATH_MAX},
+    { ConfigEntry_UInt16, EEPROM_PMR171_STATION_EXT + 0, &pmr171_station_ext[0], 0, 0, 0xFFFF},   /* station-grid */
+    { ConfigEntry_UInt16, EEPROM_PMR171_STATION_EXT + 1, &pmr171_station_ext[1], 0, 0, 0xFFFF},
+    { ConfigEntry_UInt16, EEPROM_PMR171_STATION_CHECK, &pmr171_station_ext[2], 0, 0, 0xFFFF},
+    { ConfigEntry_UInt8, EEPROM_PMR171_APRS_FROM, &pmr171_aprs_from, APRS_FROM_DEFAULT, 0, APRS_FROM_MAX},
     { ConfigEntry_UInt8, EEPROM_PMR171_APRS_SYM, &pmr171_aprs_sym, APRS_SYM_DEFAULT, 0, APRS_SYM_MAX},
     { ConfigEntry_UInt8, EEPROM_PMR171_KISS_TNC, &pmr171_kiss_tnc, KISS_TNC_DEFAULT, 0, 1},
     { ConfigEntry_UInt8, EEPROM_PMR171_USB_CONTROL, &pmr171_usb_control, OPCTL_USB_DEFAULT, 0, 1},   /* usb-control: Allow, the owner (10 Dec 2026) */

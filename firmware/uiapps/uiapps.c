@@ -500,6 +500,8 @@ static ua_out_t page_key(ua_state_t *s, unsigned key, int is_long, int arg, cons
             return none(s);
         if (st_table[e].kind == ST_TEXT) {
             st_text_value(e, s->text, sizeof s->text);
+            for (char *c = s->text; *c; c++)        /* station-grid: FN44aa; the entry's characters are capitals */
+                if (*c >= 'a' && *c <= 'z') *c = (char)(*c - 'a' + 'A');
             s->tpos = (uint8_t)strlen(s->text);
         }
         s->edit = 1;

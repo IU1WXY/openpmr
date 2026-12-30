@@ -2,6 +2,12 @@
 
 ## 1.0-beta1-test.17 (not released yet)
 
+### Station and APRS
+
+- Your call sign and grid are now one setting for every mode: "Station call, grid" in Settings › Modes. It was called "FT8 station", though APRS and the other modes used it too. It takes a grid of 4, 6 or 8 characters; FT8, FT4, WSPR and JS8 go on sending 4. Tested on a computer.
+- APRS beacons no longer need GPS. Without a fix, the radio sends the middle of your grid square, if you entered 6 characters or more, marked as a rough position. If it had a fix and lost it, it waits for the fix instead. "Position from" in Settings › Position and time turns that off. A beacon that was already on and waiting for GPS stays silent until you enter the longer grid. Tested on a computer. <!-- TX -->
+- The APRS tile shows your call and position, or what is missing and where to set it. Distances work from your grid too, marked "about". Tested on a computer.
+
 ### Transmit and protection
 
 - While something holds the power under what you set, the main screen, the Power panel and the app now say so and why, in receive too: "PA 9W (20) hot 57C". The reasons are a hot PA, long sending ("long TX"), Watt protection set lower ("watt limit"), a power at a stray-signal range ("stray signal") and a low supply ("low volts"). Where the top line has no room for the words, the power turns amber. Before, a hold showed only while transmitting and never said why. Tested on a computer. <!-- TX -->

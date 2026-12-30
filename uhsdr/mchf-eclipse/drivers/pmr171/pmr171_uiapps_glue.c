@@ -156,7 +156,7 @@ static uint16_t act_armed = 0xFFFFu;   /* settings-g11: the replacing action row
 static const char m_again[] ST_BANK2 = "Replaces channels: press again", m_working[] ST_BANK2 = "Working",
     m_tclear[] ST_BANK2 = "Clears every tuner match: press again", m_tbusy[] ST_BANK2 = "Not during TX or a tune",
     m_done[] ST_BANK2 = "Done", m_ptsaved[] ST_BANK2 = "Point saved", m_ptsame[] ST_BANK2 = "Nothing changed to save", m_ptnone[] ST_BANK2 = "No power table on this band", m_ptwatts[] ST_BANK2 = "Set the point's watts first", m_failed[] ST_BANK2 = "Failed", m_track[] ST_BANK2 = "Tracking", m_nosat[] ST_BANK2 = "No satellites from the app";   /* sectors 8-9, as the messages below (settings-move-9) */
-static const char bad_station[] ST_BANK2 = "A callsign, a space, a 4-character grid",
+static const char bad_station[] ST_BANK2 = "A callsign, a space, a grid of 4, 6 or 8",
     bad_acl_text[] ST_BANK2 = "Letters, digits and signs only",
     bad_range[] ST_BANK2 = "The TX policy refused that range", bad_region[] ST_BANK2 = "The TX policy refused that region";   /* the link's ERROR 7 rule */
 static char clock_shown[32];   /* the strip's volts and clock as drawn, "" when none */
@@ -513,6 +513,7 @@ static int32_t row_get(void *ctx, unsigned row)
     case ST_R_GPS_GRID:  return pmr171_gps_grid;
     case ST_R_GPS_OUT:   return pmr171_gps_out;
     case ST_R_APRS_INT:  return pmr171_aprs_int;
+    case ST_R_APRS_FROM: return pmr171_aprs_from;
     case ST_R_APRS_SSID: return pmr171_aprs_ssid;
     case ST_R_APRS_PATH: return pmr171_aprs_path;
     case ST_R_APRS_SYM:  return pmr171_aprs_sym;
@@ -1079,6 +1080,7 @@ static int row_set(void *ctx, unsigned row, int32_t v)
     case ST_R_GPS_GRID:  pmr171_gps_grid = (uint8_t)v; break;
     case ST_R_GPS_OUT:   pmr171_gps_out = (uint8_t)v; break;
     case ST_R_APRS_INT:  pmr171_aprs_int = (uint8_t)v; break;
+    case ST_R_APRS_FROM: pmr171_aprs_from = (uint8_t)v; break;
     case ST_R_APRS_SSID: pmr171_aprs_ssid = (uint8_t)v; break;
     case ST_R_APRS_PATH: pmr171_aprs_path = (uint8_t)v; break;
     case ST_R_APRS_SYM:  pmr171_aprs_sym = (uint8_t)v; break;
@@ -1159,7 +1161,7 @@ void st_text_value(unsigned row, char *buf, size_t n)
     if (n)
         buf[0] = 0;
     if (row == ST_R_FT8_STATION)
-        Pmr171Ft8_StationText(buf, n);
+        Pmr171Ft8_StationFull(buf, n);
     else if (row == ST_R_JS8_INFO)   /* js8-keypad */
         Pmr171Js8_InfoText(buf, n);
     else if (Pmr171Acall_RowText(row, buf, n))   /* apps-join: a slot's text */
@@ -1245,7 +1247,7 @@ static int text_set(void *ctx, unsigned row, const char *t)
         refused = busy;
         return 1;
     }
-    if (Pmr171Ft8_SetStation((const uint8_t *)t, (uint16_t)strlen(t)) != 0)   /* a new station stops what FT8 runs */
+    if (Pmr171Ft8_SetStation((const uint8_t *)t, (uint16_t)strlen(t), 1) != 0)   /* a new station stops what FT8 runs */
     {
         refused = bad_station;
         return 1;
@@ -1777,10 +1779,12 @@ static void hop_body(void)
     }
 }
 /* ---- APRS: the station list, a station's detail, the messages (receive only) ---- */
-#define AP_TOP  17    /* the beacon and messages line: 17-38 */
+#define AP_TOP  17    /* the detail's first row */
+#define AP_H1   13    /* the beacon and messages line, then who and where (station-grid): text 16-31 and 32-47 */
+#define AP_H2   29
 #define AP_LH   22
-#define AP_Y0   40    /* UA_APRS_SHOWN rows of two lines: 40-224 */
-#define AP_RH   37
+#define AP_Y0   49    /* UA_APRS_SHOWN rows of two lines: 49-223 */
+#define AP_RH   35
 #define AP_DH   25    /* the detail's rows: 17-216 */
 static aa_screen_t ap;
 static uint8_t ap_ord[AA_STATIONS], ap_mord[AA_MSGS];
@@ -1828,17 +1832,19 @@ static BANK2_CODE void aprs_body(void)
     if (s.aprs_view == UA_APRS_MSGS)
     {
         snprintf(u, sizeof u, un ? "%u new" : "%u held", un ? un : (unsigned)s.aprs_m);
-        ap_line(AP_TOP, "Messages to you and bulletins", dim, u, un ? amb : dim, bg);
+        ap_line(AP_H1, "Messages to you and bulletins", dim, u, un ? amb : dim, bg);
     }
     else
     {
         aa_beacon_text(ap.beacon_min, ap.beacon_sent, ap.beacon_ago, t, sizeof t);
+        if (ap.beacon_min && ap.wait) snprintf(t, sizeof t, "%s", aa_wait_text(ap.wait));
         if (ap.beacon_stop && !ap.beacon_min) snprintf(t, sizeof t, "Beacon off: %s", ap.beacon_stop);
         if (un) snprintf(u, sizeof u, "%u new msg%s", un, un == 1u ? "" : "s");
         else snprintf(u, sizeof u, "%u heard", (unsigned)s.aprs_n);
-        ap_line(AP_TOP, t, dim, u, un ? amb : dim, bg);
+        ap_line(AP_H1, t, dim, u, un ? amb : dim, bg);
     }
-    rect(6, AP_TOP + AP_LH, W - 12, 1, faint);
+    ap_line(AP_H2, ap.who, ap.wait ? amb : fg, NULL, fg, bg);
+    rect(6, AP_Y0 - 1, W - 12, 1, faint);
     const bool msgs = s.aprs_view == UA_APRS_MSGS;
     const unsigned n = msgs ? s.aprs_m : s.aprs_n, first = msgs ? s.aprs_top : ua_aprs_first(s.aprs_sel, n);
     if (!n)

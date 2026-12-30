@@ -30,6 +30,7 @@ struct aprs_pos {
     bool messaging;                     /* '=' rather than '!' */
     bool compressed;
     char comment[APRS_COMMENT_MAX + 1];
+    uint8_t ambiguity;                  /* sent: digits left blank, 0-4 (1/10 minute, 1, 10 minutes, a degree) */
 };
 
 enum aprs_msg_kind { APRS_MSG_TEXT, APRS_MSG_ACK, APRS_MSG_REJ };

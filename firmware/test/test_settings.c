@@ -170,7 +170,7 @@ static char tval[24];
 void st_text_value(unsigned row, char *buf, size_t n) { snprintf(buf, n, "%s", row == ST_R_FT8_STATION ? tval : ""); }
 static void test_text_kind(void)
 {
-    CHECK(st_table[ST_R_FT8_STATION].kind == ST_TEXT && st_table[ST_R_FT8_STATION].hi == 16, "FT8 station: a text row of 16");
+    CHECK(st_table[ST_R_FT8_STATION].kind == ST_TEXT && st_table[ST_R_FT8_STATION].hi == 20, "Station: a text row of 20");
     CHECK(st_text_step('a', 1) == 'B' && st_text_step('-', 1) == ' ' && st_text_step(' ', -1) == '-' && st_text_step(0, 1) == 'A', "the text entry's steps");
     char t[24];
     st_text(ST_R_FT8_STATION, 0, t, sizeof t);
@@ -354,7 +354,7 @@ static void test_fork(void)
         { ST_R_DECODER, "EEPROM_PMR171_DECODER", 0, 7, 1, 0, "" }, { ST_R_WEFAX_LPM, "EEPROM_PMR171_WEFAX_LPM", 0, 3, 1, 0, "" },
         { ST_R_WEFAX_IOC, "EEPROM_PMR171_WEFAX_IOC", 0, 1, 1, 0, "" },
         { ST_R_CW_PRACTICE, "EEPROM_PMR171_CW_PRACTICE", 0, 1, 1, 0, "" },   /* settings-move-8 */
-        { ST_R_FT8_STATION, "EEPROM_PMR171_FT8_STATION", 0, 16, 1, 0, "none" },
+        { ST_R_FT8_STATION, "EEPROM_PMR171_FT8_STATION", 0, 20, 1, 0, "none" },
         { ST_R_JS8_INFO, "EEPROM_PMR171_JS8_INFO", 0, 30, 1, 0, "factory" },   /* js8-keypad */
         { ST_R_OUT_NEEDS, "EEPROM_PMR171_OUT_NEEDS", 0, 3, 1, 0, "" },   /* tune-wire; 7 W: tune-out-two */
         { ST_R_JS8_ALL, "EEPROM_PMR171_JS8_ALL", 0, 1, 1, 0, "" },   /* js8-all-speeds */
@@ -378,7 +378,7 @@ static void test_fork(void)
         { ST_R_GPS, "EEPROM_PMR171_GPS", 0, 1, 1, 0, "" }, { ST_R_GPS_CLOCK, "EEPROM_PMR171_GPS_CLOCK", 0, 1, 1, 0, "" },   /* settings-g7-10 */
         { ST_R_GPS_GRID, "EEPROM_PMR171_GPS_GRID", 0, 1, 1, 0, "" }, { ST_R_GPS_OUT, "EEPROM_PMR171_GPS_OUT", 0, 1, 1, 0, "" }, { ST_R_APRS_INT, "EEPROM_PMR171_APRS_INT", 0, 60, 1, 0, "off" },
         { ST_R_APRS_SSID, "EEPROM_PMR171_APRS_SSID", 0, 15, 1, 0, "" }, { ST_R_APRS_PATH, "EEPROM_PMR171_APRS_PATH", 0, 2, 1, 0, "" },
-        { ST_R_APRS_SYM, "EEPROM_PMR171_APRS_SYM", 0, 5, 1, 0, "" }, { ST_R_KISS, "EEPROM_PMR171_KISS_TNC", 0, 1, 1, 0, "" }, { ST_R_USB_CONTROL, "EEPROM_PMR171_USB_CONTROL", 0, 1, 1, 0, "" },
+        { ST_R_APRS_FROM, "EEPROM_PMR171_APRS_FROM", 0, 1, 1, 0, "" }, { ST_R_APRS_SYM, "EEPROM_PMR171_APRS_SYM", 0, 5, 1, 0, "" }, { ST_R_KISS, "EEPROM_PMR171_KISS_TNC", 0, 1, 1, 0, "" }, { ST_R_USB_CONTROL, "EEPROM_PMR171_USB_CONTROL", 0, 1, 1, 0, "" },
         { ST_R_CRYPT, "EEPROM_PMR171_CRYPT", 0, 1, 1, 0, "" }, { ST_R_CRYPT_SLOT, "EEPROM_PMR171_CRYPT_KEY", 1, 4, 1, 0, "" },
         { ST_R_CRYPT_RX, "EEPROM_PMR171_CRYPT_RX", 0, 1, 1, 0, "" }, { ST_R_OWN_ID, "EEPROM_PMR171_OWN_ID", 1, 255, 1, 0, "" },
         { ST_R_TARGET_ID, "EEPROM_PMR171_TARGET_ID", 0, 255, 1, 0, "all" }, { ST_R_HOP_ON, "EEPROM_PMR171_HOP", 0, 1, 1, 0, "" },

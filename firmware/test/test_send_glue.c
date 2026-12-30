@@ -1236,9 +1236,9 @@ static void test_panel_js8(void)
     CHECK(said(Pmr171Js8_PanelSend(JS8R_CQ, "", 1500), "Not while"), "keyed by another");
     ts.txrx_mode = TRX_MODE_RX;
     CHECK(said(Pmr171Js8_PanelSend(JS8R_TEXT, "A\x7f B", 1500), "can't send"), "a character JS8 has none for");
-    CHECK(Pmr171Ft8_SetStation((const uint8_t *)"", 0) == 0, "no station");
+    CHECK(Pmr171Ft8_SetStation((const uint8_t *)"", 0, 0) == 0, "no station");
     NOT("No callsign");
-    CHECK(Pmr171Ft8_SetStation((const uint8_t *)"VE1ABC FN74", 11) == 0, "station back");
+    CHECK(Pmr171Ft8_SetStation((const uint8_t *)"VE1ABC FN74", 11, 0) == 0, "station back");
     /* split: the dial asked about is the one that transmits; the offset is the one given */
     static const struct stub_band b0 = { 0 };
     ts.band = &b0;
@@ -1890,7 +1890,7 @@ int main(int argc, char **argv)
     const uint8_t station[] = "VE1ABC FN74";
 #ifdef PMR171_RX_ONLY
     CHECK(!(OP_CAPS & OPROTO_CAP_JS8_TX) && !(OP_CAPS & (1u << 14)), "receive-only caps: no bits 14, 18");
-    CHECK(Pmr171Ft8_SetStation(station, sizeof station - 1) == OPE_RX_ONLY, "no station to send with");
+    CHECK(Pmr171Ft8_SetStation(station, sizeof station - 1, 0) == OPE_RX_ONLY, "no station to send with");
     pmr171_ft8_mode = 3;
     pass(50);
     CHECK(Pmr171Js8_IsOpen(), "JS8 receives");
@@ -1904,7 +1904,7 @@ int main(int argc, char **argv)
     CHECK(requests == 0 && ts.txrx_mode == TRX_MODE_RX && !Pmr171Js8_TxView(&r, &f, &n, &t, &a), "nothing keys");
 #else
     CHECK((OP_CAPS & OPROTO_CAP_JS8_TX) && (OP_CAPS & (1u << 14)), "TX image caps: bits 14, 18");
-    CHECK(Pmr171Ft8_SetStation(station, sizeof station - 1) == 0, "station set");
+    CHECK(Pmr171Ft8_SetStation(station, sizeof station - 1, 0) == 0, "station set");
     test_ft8();
     test_panel_ft8();
     test_ft8_contacts();
