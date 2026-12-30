@@ -1447,6 +1447,7 @@ static void set_help_draw(void)
     const int e = page && s.row < sp_n ? sp_idx[s.row] : -1;
     const char *wn = e == (int)ST_R_PWR_W ? Pmr171EepromCal_PwrWNote(RadioManagement_GetTXDialFrequency()) : NULL;   /* fix-66-8 */
     if (wn == NULL && e == (int)ST_R_PWR_W) wn = Pmr171Tuner_PowerNote();   /* watts-screen */
+    if (e == (int)ST_R_TUNER_STATE) wn = Pmr171Tuner_CoilNote();   /* own-tuner-2: a coil that read open */
     if ((e == (int)ST_R_PT_STEP || e == (int)ST_R_PT_WATTS) && Pmr171EepromCal_PwrPointRemeasure(pt_slot, (uint8_t)(pt_point - 1u)))
         wn = "Measure this point again: stored when FM on 10 m took the direct path. Not used until saved.";   /* fix-318-3 */
     const char *h = s.msg ? s.msg : wn ? wn : e >= 0 ? st_help((unsigned)e, row_get(NULL, (unsigned)e))
