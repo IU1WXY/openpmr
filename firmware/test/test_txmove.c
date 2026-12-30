@@ -126,6 +126,9 @@ int main(void)
     setup(); pol = TXP_REFUSED_SPUR; df.tune_old = df.tune_new = 14200000u;   /* vu-2m-fix: the same with 2 m's 76 */
     CHECK(keyed_move(146520000u) && taken_n == 1 && !taken_ok && !taken_back && df.tune_new == 146520000u);
     CHECK(!ts.ptt_req && drops == 1 && refused == 1 && refused_why == 76 && to_rx == 1 && ts.txrx_mode == TRX_MODE_RX);
+    setup(); pol = TXP_REFUSED_VU_OFF; df.tune_old = df.tune_new = 14200000u;   /* vu-try: the same with the user's switch off (87) */
+    CHECK(keyed_move(146520000u) && taken_n == 1 && !taken_ok && !taken_back && df.tune_new == 146520000u);
+    CHECK(!ts.ptt_req && drops == 1 && refused == 1 && refused_why == TXP_REFUSED_VU_OFF && to_rx == 1 && ts.txrx_mode == TRX_MODE_RX);
     setup(); radioManagement_SwitchTxRx_running = true;
     CHECK(!keyed_move(146520000u) && taken_n == 0 && factor_at == 0);
     /* fix-318-4 (review-318 low 7): keyed FM across the direct-FM edge: off_band unkeys, 67 to the links and its
