@@ -46,7 +46,7 @@ static int Pmr171Acall_RowOn(unsigned r) { (void)r; return -1; }
 static void Pmr171Acall_Set(unsigned r, int32_t v) { (void)r; (void)v; other++; }
 static int Pmr171Acall_RowSetText(unsigned r, const char *t) { (void)r; (void)t; return -1; }
 static bool Pmr171CwBeacon_Running(void) { return false; }
-static int Pmr171Ft8_SetStation(const uint8_t *t, uint16_t n) { (void)t; (void)n; other++; return 0; }
+static int Pmr171Ft8_SetStation(const uint8_t *t, uint16_t n, int whole) { (void)t; (void)n; (void)whole; other++; return 0; }
 static int Pmr171Js8_SetInfo(const char *t) { (void)t; other++; return 0; }
 static void Pmr171VuTry_Set(int on) { pmr171_vu_try = on ? 1u : 0u; sets++; }
 static int32_t row_get(void *ctx, unsigned row) { (void)ctx; return row == ST_R_VU_TRY ? pmr171_vu_try : st_table[row].lo; }

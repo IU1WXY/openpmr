@@ -340,8 +340,9 @@ static ua_out_t groups_key(ua_state_t *s, unsigned key, int is_long, int arg)
     }
 }
 
-/* a value as it steps: set through the glue (the same setter the link uses) */
-static ua_out_t apply(ua_state_t *s, unsigned e, int32_t v, const ua_io_t *io)
+/* a value as it steps: set through the glue (the same setter the link uses).  A name no other file has: the layout check
+ * follows calls by name, and pmr171_uikeys_glue.c's apply, in bank 1, writes the store */
+static ua_out_t set_value(ua_state_t *s, unsigned e, int32_t v, const ua_io_t *io)
 {
     s->msg = NULL;
     if (io->set(io->ctx, e, st_clamp(e, v)) != 0)
@@ -448,18 +449,18 @@ static ua_out_t edit_key(ua_state_t *s, unsigned e, unsigned key, int is_long, i
         for (int k = 0; k < c && k < 1000; k++)
             v = st_step(e, v, arg);
         s->typing = 0;
-        return apply(s, e, v, io);
+        return set_value(s, e, v, io);
     }
     case UK_NUM:
         if (t->kind != ST_NUM || arg < 0 || arg > 9)
             return none(s);
         s->typed = s->typing && s->typed < 10000 ? s->typed * 10 + arg : arg;
         s->typing = 1;
-        return apply(s, e, st_from_shown(e, s->typed), io);
+        return set_value(s, e, st_from_shown(e, s->typed), io);
     case UK_ENC: case UK_MENU:
         s->typing = 0;
         if (is_long) {
-            const ua_out_t o = apply(s, e, s->undo, io);   /* held: the value from before the edit */
+            const ua_out_t o = set_value(s, e, s->undo, io);   /* held: the value from before the edit */
             if (o.act != UA_A_MSG)
                 s->edit = 0;                   /* refused (transmitting): the edit stays open, its undo kept */
             return o;

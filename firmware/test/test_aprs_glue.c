@@ -197,7 +197,7 @@ static void fresh(void);
 static void test_chip(void)
 {
     static uint8_t f[OPROTO_PACKET_MAX];
-    const uint16_t n = (uint16_t)bcn_frame("N0CALL", 9, 1, 0, 455000000, -732500000, f, sizeof f);
+    const uint16_t n = (uint16_t)bcn_frame("N0CALL", 9, 1, 0, 455000000, -732500000, 0, f, sizeof f);
     static const uint8_t why_of[] = { APRS_S_DONE, APRS_S_LINK, APRS_S_STOP, APRS_S_ENDED, APRS_S_TIME, APRS_S_FREQ, APRS_S_MODE, APRS_S_OTHER };
     kiss_idle();
     pass(KISS_REST_MS + 1000);
