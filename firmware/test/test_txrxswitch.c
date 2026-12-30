@@ -222,6 +222,8 @@ static uint32_t RadioManagement_Pmr171ApplyPath(uint32_t hz) { return hz; }
 static void RadioManagement_Pmr171RxTune(void) { step("rxtune "); }
 static void Pmr171TxCarrier_Unkey(int n) { step("carrier:rx%d ", n); }
 static int Pmr171TxCarrier_Key(uint32_t hz) { (void)hz; step("carrier:tx "); return path_wrong; }
+static uint32_t code_hz;   /* the dial expander 7's receive code was last set by */
+static void Pmr171TxCarrier_RxCode(uint32_t hz) { code_hz = hz; step("code "); }
 static void Pmr171TxCarrier_Abort(void (*tune)(void)) { step("carrier:abort "); tune(); }
 static void RadioManagement_ChangeFrequency(bool f, uint32_t hz, uint8_t m) { (void)f; (void)hz; step("freq:%s ", m == TRX_MODE_TX ? "TX" : "RX"); }
 static const BandInfo *RadioManagement_GetBand(uint32_t hz) { (void)hz; return &band_any; }
@@ -248,6 +250,7 @@ static void run(uint8_t to, bool stop_clock, char *log)
     const uint32_t t0 = reads;
     mute_seen = false; mute_left = mute_read = 0;
     pin_read = dac_read = 0;
+    code_hz = 0;
     tx_by = TXSW_BY_LINE;
     RadioManagement_SwitchTxRx(to, own_tune);
     took = (reads - t0) / 4u;
@@ -284,6 +287,8 @@ static void one(uint32_t hz, uint8_t mode)
           "%u: the Si5351's receive frequency before the change, the BK4819 after it: %s", hz, unkey);
     CHECK(at(unkey, "bias0") < at(unkey, "carrier:rx0") && at(unkey, "carrier:rx1") < at(unkey, "DAC1=0") && at(unkey, "DAC1=0") < at(unkey, "PB1=0")
           && at(unkey, "PB1=0") < at(unkey, "PA9=0") && at(unkey, "PA9=0") < at(unkey, "codec:RX") && *at(unkey, "codec:RX"), "%u: the unkey's order: %s", hz, unkey);
+    CHECK(at(unkey, "carrier:rx1") < at(unkey, "code ") && at(unkey, "code ") < at(unkey, "DAC1=0") && code_hz == df.tune_new,
+          "%u: expander 7's code for the receive dial after the unkey's own (%u): %s", hz, (unsigned)code_hz, unkey);
     /* its pins, DACs, expanders and waits: from the first DAC to the codec */
     snprintf(off, sizeof off, "%.*s", (int)(at(unkey, "codec:RX") - at(unkey, "DAC1=0")), at(unkey, "DAC1=0"));
     CHECK(took < 10u, "%u: no wait past the muted blocks (%u ms)", hz, took);
@@ -324,6 +329,7 @@ static void one(uint32_t hz, uint8_t mode)
             CHECK(!strstr(log, "=1 ") && !strstr(log, "carrier:tx") && took >= 20u && took <= 50u,
                   "%u, %s: refused before the first step, after %u ms: %s", hz, name[k], took, log);
         CHECK(*off && strstr(log, off), "%u, %s: the unkey's own steps: %s", hz, name[k], log);
+        CHECK(k != PATH || (at(log, "carrier:abort") < at(log, "code ") && code_hz == df.tune_new), "%u, %s: expander 7's code for the receive dial: %s", hz, name[k], log);
         CHECK(hw.codec == TRX_MODE_RX, "%u, %s: the codec back to receive: %s", hz, name[k], log);
         CHECK(ts.rx_gain[RX_AUDIO_SPKR].value_old != ts.rx_gain[RX_AUDIO_SPKR].value, "%u, %s: the volume asked for again", hz, name[k]);
     }

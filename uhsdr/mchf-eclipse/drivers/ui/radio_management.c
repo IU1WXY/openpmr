@@ -2131,6 +2131,8 @@ void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
         if (txrx_mode_final == TRX_MODE_RX)
         {
             Pmr171TxCarrier_Unkey(1); // then the BK4819 receive-on and the exp 7 code
+            // that code was the TX frequency's: a split across FM's edge kept it until the next tune
+            Pmr171TxCarrier_RxCode(df.tune_new);
         }
         else if ((path_off = bpf_keyup_refused(RadioManagement_Pmr171SignalHz(df.tune_new, TRX_MODE_TX),
                 Pmr171RfPath_AppliedHz(), keyed_before, RadioManagement_Pmr171ApplyPath)) != 0 || Pmr171TxCarrier_Key(tune_new) != 0)
@@ -2149,6 +2151,7 @@ void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
             tune_new = df.tune_new = bpf_refused_dial(rx_dial, keyed_before, is_splitmode(), radioManagement_xit_on_air);
             radioManagement_xit_on_air = 0;
             Pmr171TxCarrier_Abort(RadioManagement_Pmr171RxTune);
+            Pmr171TxCarrier_RxCode(df.tune_new); // as after an unkey
         }
 #endif
         // ts.audio_dac_muting_flag = true; // let the audio being muted initially as long as we need it
