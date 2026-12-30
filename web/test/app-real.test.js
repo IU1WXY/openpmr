@@ -93,6 +93,6 @@ test('app-real: its guard lets nothing through that transmits, or that the run h
   for (const type of [T.TEXT_SEND, T.FT8_SEND, T.JS8_SEND, T.SSTV_SEND, T.WSPR_CTL, T.TUNER_CTL, T.KEY, T.SWEEP, T.PACKET, T.SET_STEP, T.VFO_CTL, T.RESTART, T.FW_UPDATE, T.UPDATE_BEGIN, T.UPDATE_CHUNK])
     assert.ok(!r.may({ type, seq: 1, payload: new Uint8Array(0) }), O.NAMES[type]);
   r.update = true;
-  const begin = flags => may(T.UPDATE_BEGIN, { size: 4096, sha256: new Uint8Array(32), first: new Uint8Array(32), model: 6, variant: 0, flags, chunk: 1024 });
+  const begin = flags => may(T.UPDATE_BEGIN, { size: 4096, sha256: new Uint8Array(32), first: new Uint8Array(32), model: 6, variant: 0, flags, chunk: 992 });
   assert.ok(begin(0) && !begin(1));   // never the stock path
 });
