@@ -69,6 +69,7 @@ static void Pmr171Ptt_Press(void) {}
 static void Pmr171Vox_TxOffCmd(void) {}
 /* ptt-stops-send's stop, with nothing sent: test_pttstop_glue has the real one with a stop for an erase */
 static bool Pmr171PttStop_Press(void) { return false; }
+static bool Pmr171PttStop_PadWakes(void) { return false; }   /* its own test: test_pttstop_glue.c */
 static bool Pmr171PttStop_Taken(void) { return false; }
 static bool Pmr171PttStop_Carrier(void) { return false; }
 static bool Rtty_Modulator_Sending(void) { return false; }

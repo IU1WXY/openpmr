@@ -18,6 +18,8 @@
 #include <string.h>
 void Pmr171WsprTx_Stop(void);
 int wspr_stops;
+_Bool Pmr171WsprTx_Sending(void);
+_Bool Pmr171WsprTx_Sending(void) { return 0; }
 void Pmr171WsprTx_Stop(void) { wspr_stops++; }   /* wspr-send-2: a program's stop ends a beacon */
 void Pmr171Keyer_LinkStop(void);
 static int keyer_stops, run_ends[2];
@@ -220,6 +222,7 @@ static void app_send(int port, uint8_t type, bool on)
 }
 /* the Bluetooth mic: the module's own frames into btmod.c, whose key-up and unkey the glue takes */
 #define Pmr171PttStop_Press() false
+#define Pmr171PttStop_PadWakes() false
 #define Pmr171Ptt_Press() ((void)0)
 #include FT_BT
 static int bt_send(void *u, const char *cmd) { (void)u; (void)cmd; return 0; }

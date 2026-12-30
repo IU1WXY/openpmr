@@ -15,6 +15,7 @@
 #include <math.h>
 #include <unistd.h>
 #include <sys/wait.h>
+static _Bool Pmr171WsprTx_Sending(void) { return 0; }
 static void Pmr171WsprTx_Stop(void) { }   /* its own test: test_pttstop_glue.c */
 #include "uhsdr_board.h"
 #define __IO volatile

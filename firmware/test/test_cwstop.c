@@ -101,6 +101,7 @@ void Pmr171Sstv_PttStop(void) {}
 #define Pmr171Acall_Sending() 0
 #define Pmr171Sstv_Sending() 0
 #define Pmr171Sstv_Armed() 0
+#define Pmr171WsprTx_Sending() 0
 #define Pmr171WsprTx_Stop() ((void)0)   /* its own test: test_pttstop_glue.c */
 #define Pmr171Ft8_TxHz(a, b) ((void)(a), (void)(b))     /* window-guard: where the sends lie */
 #define Pmr171Js8_TxHz(a, b) ((void)(a), (void)(b))
@@ -109,6 +110,7 @@ void Pmr171Sstv_PttStop(void) {}
 #define Pmr171Bt_PttActive() false
 #define Pmr171Tuner_Busy() 0
 #define Pmr171Tuner_Asked() 0
+#define Pmr171WsprTx_Sending() 0
 #define Pmr171WsprTx_Stop() ((void)0)   /* its own test: test_pttstop_glue.c */
 #define Pmr171SwrSweep_Running() 0
 #define RadioManagement_Tune(x) (x)

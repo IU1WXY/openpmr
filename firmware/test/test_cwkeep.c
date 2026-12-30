@@ -70,6 +70,7 @@ static bool Pmr171PttStop_Drops(void) { return false; }
 static bool Pmr171PttStop_ProgramWaits(void) { return false; }
 static bool Pmr171PttStop_Carrier(void) { return false; }
 static bool Pmr171PttStop_Press(void) { return false; }
+static bool Pmr171PttStop_PadWakes(void) { return false; }   /* its own test: test_pttstop_glue.c */
 static bool Pmr171PttStop_Taken(void) { return false; }
 static bool Pmr171Oproto_PttActive(void) { return false; }
 static bool Pmr171Bt_PttActive(void) { return false; }

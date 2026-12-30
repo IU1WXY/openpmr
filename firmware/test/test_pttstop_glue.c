@@ -5,6 +5,9 @@
 #include <stdio.h>
 void Pmr171WsprTx_Stop(void);
 int wspr_stops;
+static bool wspr;
+_Bool Pmr171WsprTx_Sending(void);
+_Bool Pmr171WsprTx_Sending(void) { return wspr; }
 void Pmr171WsprTx_Stop(void) { wspr_stops++; }   /* wspr-send-2: a program's stop ends a beacon */
 #include "uhsdr_board.h"
 #include "radio_management.h"
@@ -340,8 +343,70 @@ static void long_passes(void)
         CHECK(again(s), "panel, %s, after the erase: pressed again, it keys", name[s]);
     }
 }
-/* stock-gaps: CAT 0x0C's sleep: the PTT wakes and keys nothing, the next press keys; a send's own request keys nothing, a
- * program's does and leaves it asleep; a paddle wakes */
+/* stock-gaps: CAT 0x0C's sleep: the PTT wakes and keys nothing, the next press keys; VOX's request keys nothing, a
+ * program's does, and so does a send a computer, the app or a beacon asks for: they leave it asleep; a paddle wakes and keys
+ * nothing until it is let go */
+static void paddle(unsigned pin, bool down)
+{
+    if (down) { stub_gpio[2].IDR &= ~pin; Pmr171PttPin_Exti((uint16_t)pin); }
+    else stub_gpio[2].IDR |= pin;
+}
+static void asleep_sends(void)
+{
+    for (int s = 0; s <= 9; s++) {                       /* 9: a WSPR run */
+        begin(-1, false, false);
+        fresh(-1, false, false);
+        pmr171_cat_asleep = 1;
+        pass(100);
+        if (s < 9) send[s] = true; else wspr = true;
+        ts.ptt_req = true;
+        gate();
+        CHECK(ts.ptt_req, "asleep: send %d's request dropped", s);
+        ts.ptt_req = false;
+        ts.txrx_mode = TRX_MODE_TX;
+        for (int k = 0; k < 20; k++) {
+            ts.tx_stop_req = false;
+            Pmr171PttStop_Tick(now_ms); now_ms += 10; gate();
+            CHECK(!ts.tx_stop_req && pmr171_cat_asleep, "asleep: send %d stopped or the radio woken", s);
+        }
+        if (s < 9) {                                     /* its closing tone, TX not off yet */
+            send[s] = false;
+            for (int k = 0; k < 5; k++) { Pmr171PttStop_Tick(now_ms); now_ms += 10; gate(); }
+            CHECK(!ts.tx_stop_req, "asleep: send %d's end cut", s);
+        }
+        send[s % 9] = false; wspr = false;
+        ts.txrx_mode = TRX_MODE_RX;
+        Pmr171PttStop_Tick(now_ms); now_ms += 10;
+        ts.ptt_req = true; gate();
+        CHECK(!ts.ptt_req && pmr171_cat_asleep, "asleep: after send %d, a request of VOX's", s);
+        pmr171_cat_asleep = 0;
+    }
+}
+static void asleep_paddle(void)
+{
+    static const unsigned pins[2] = { GPIO_PIN_2, 0u };
+    const uint8_t mode = ts.dmod_mode;
+    ts.dmod_mode = DEMOD_CW;
+    fresh(-1, false, false);
+    pmr171_cat_asleep = 1;
+    pass(100);
+    gate();                                              /* the pass's PTT check; the edge between it and the tick */
+    paddle(pins[0], true);
+    ts.ptt_req = asks != 0;
+    Pmr171PttStop_Tick(now_ms);
+    CHECK(!pmr171_cat_asleep && asks == 0 && dahs == 0, "asleep: a paddle wakes, asks for no TX, leaves no element (asks %d, elements %d)", asks, dahs);
+    ts.ptt_req = true;                                   /* and a request that got through all the same */
+    pass(500);
+    CHECK(keyups == 0 && ts.txrx_mode == TRX_MODE_RX, "asleep: a paddle held on keys nothing");
+    paddle(pins[0], false); pass(20); paddle(pins[0], true); pass(200);
+    CHECK(asks == 0 && keyups == 0 && dahs == 0, "asleep: its bounce neither");
+    paddle(pins[0], false); pass(100);
+    paddle(pins[0], true);
+    CHECK(asks == 1 && dahs == 1, "awake: the next press keys (asks %d, elements %d)", asks, dahs);
+    paddle(pins[0], false);
+    ts.dmod_mode = mode;
+    pass(400);
+}
 static void asleep(void)
 {
     begin(-1, false, false);
@@ -351,7 +416,7 @@ static void asleep(void)
     CHECK(pmr171_cat_asleep, "asleep until a key");
     ts.ptt_req = true;
     pass(50);
-    CHECK(keyups == 0 && ts.txrx_mode == TRX_MODE_RX && pmr171_cat_asleep, "asleep: a send of its own keys nothing");
+    CHECK(keyups == 0 && ts.txrx_mode == TRX_MODE_RX && pmr171_cat_asleep, "asleep: VOX keys nothing");
     cat = 1;
     ts.ptt_req = true;
     pass(50);
@@ -430,6 +495,8 @@ int main(void)
     CHECK(wspr_stops == 1, "a program's PTT off, with nothing on the air, stops a waiting beacon (%d)", wspr_stops);
     CHECK(steady_tones() == 0, "steady tones: a send named wrongly, or an armed picture missed (%d)", steady_tones());
     asleep();
+    asleep_sends();
+    asleep_paddle();
     fresh(-1, false, false);
     line(true);
     CHECK(held() && asks == 1 && presses == 1, "nothing sent: the PTT keys (asks %d, presses %d); model row found", asks, presses);
