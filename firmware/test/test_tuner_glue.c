@@ -1045,6 +1045,14 @@ int main(void)
     CHECK(Pmr171Tuner_SweepStep(7000000u, 7200000u) == 12, "40 m: the tune step, not the table's");
     sweep_table[11] = 0u;
     CHECK(Pmr171Tuner_SweepStep(21000000u, 21450000u) == 10, "15 m: under a stray-signal range");
+    /* sweep-low: past the table's step by the meters: to 25, never into a stray-signal range or past what the table knows, nowhere
+     * from step 1, and never over a held level */
+    CHECK(Pmr171Tuner_SweepMost(21000000u, 21450000u, 10) == 10 && Pmr171Tuner_SweepMost(21000000u, 21450000u, 11) == 25, "to 25, not through a stray-signal range");
+    sweep_table[21] = 0u;
+    CHECK(Pmr171Tuner_SweepMost(21000000u, 21450000u, 12) == 20 && Pmr171Tuner_SweepMost(21000000u, 21450000u, 1) == 1, "to 20 under one at 21; 1 stays 1");
+    held_level = 15;
+    CHECK(Pmr171Tuner_SweepMost(21000000u, 21450000u, 12) == 15, "held at step 15");
+    held_level = 0; sweep_table[21] = 14u * 12u;
     pmr171_watt_w = 3;   /* 40 m's 4.0 W is over: the table's highest at 3.0 W or less */
     CHECK(Pmr171Tuner_SweepStep(7000000u, 7200000u) == 9 && Pmr171Tuner_SweepStep(21000000u, 21450000u) == 9, "the Watt protection at 3 W");
     pmr171_watt_w = 50; out_table[12] = 501u;       /* the user's own table gives more at that step than the protection allows */

@@ -17,7 +17,9 @@ void sws_cfg_default(sws_cfg_t *c, uint32_t lo_hz, uint32_t hi_hz)
     c->settle_ms = SWS_SETTLE_DEFAULT_MS;
     c->dwell_ms = SWS_DWELL_DEFAULT_MS;
     c->live = 0;
-    c->rise_max = 0;
+    c->rise_max = c->rise_most = 0;
+    c->more_w = SWS_MORE_W;
+    c->over_w = SWS_OVER_W;
     c->rest_w = 0.0f;
     c->pass_ms = SWS_PASS_MS;
 }
@@ -218,6 +220,29 @@ void sws_halt(sws_t *s)
     if (sws_running(s)) stop(s, SWS_STOP_KEY, &o);
 }
 
+static void dwell_clear(sws_t *s)
+{
+    s->fwd_sum = s->rev_sum = s->most_w = 0.0f;
+    s->n_read = 0;
+}
+
+/* This point again at the step s->rise is now: settled and averaged afresh. */
+static void again(sws_t *s, sws_out_t *o)
+{
+    o->rise = s->rise;
+    o->changed = 1;
+    dwell_clear(s);
+    s->phase = PH_SETTLE;
+    s->phase_ms = 0;
+}
+
+/* sweep-low: one step more at the first point: by the table up to rise_max, then by the meters alone, up to rise_most */
+static _Bool may_rise(const sws_t *s)
+{
+    if (s->fell) return 0;
+    return s->rise < s->cfg.rise_max || (s->rise < s->cfg.rise_most && s->seen && s->most_w < s->cfg.more_w);   /* NaN: no */
+}
+
 /* Ask the policy for point idx; tune it when allowed.  0: stopped. */
 static int tune(sws_t *s, sws_out_t *o)
 {
@@ -231,8 +256,7 @@ static int tune(sws_t *s, sws_out_t *o)
     }
     o->freq_hz = hz;
     s->phase_ms = 0;
-    s->fwd_sum = s->rev_sum = 0.0f;
-    s->n_read = 0;
+    dwell_clear(s);
     s->off_ticks = 0;
     s->dwell_ticks = 0;
     return 1;
@@ -326,8 +350,7 @@ void sws_tick(sws_t *s, const sws_in_t *in, sws_out_t *o)
     case PH_DWELL:
         if (!on_point(s, in))   /* moved off: drop the dwell, settle and restart again once back */
         {
-            s->fwd_sum = s->rev_sum = 0.0f;
-            s->n_read = 0;
+            dwell_clear(s);
             s->phase = PH_LAND;
             (void)wait_land(s, o);
             return;
@@ -336,6 +359,8 @@ void sws_tick(sws_t *s, const sws_in_t *in, sws_out_t *o)
         {
             s->fwd_sum += in->fwd_w;
             s->rev_sum += in->rev_w;
+            s->most_w = s->most_w >= in->most_w ? s->most_w : in->most_w;
+            s->seen = in->seen;
             s->n_read++;
         }
         s->phase_ms += in->dt_ms;
@@ -349,14 +374,18 @@ void sws_tick(sws_t *s, const sws_in_t *in, sws_out_t *o)
         /* sweep-power: too little forward power for an SWR: this point again a step up, settled and averaged afresh. A
          * reading that failed (NaN) isn't a low one. sweep-fix: at the first point only, then the power stays */
         const float fwd = s->fwd_sum / s->n_read, rev = s->rev_sum / s->n_read;
-        if (s->idx == 0u && s->sweeps == 0u && fwd < SWS_MIN_CALC_W && !(rev >= SWS_MIN_CALC_W) && s->rise < s->cfg.rise_max && !in->no_rise)
+        /* sweep-low: too much forward or reflected, at any point: this point again a step down, which stays */
+        if (s->rise != 0u && s->most_w > s->cfg.over_w)
         {
-            o->rise = ++s->rise;
-            o->changed = 1;
-            s->fwd_sum = s->rev_sum = 0.0f;
-            s->n_read = 0;
-            s->phase = PH_SETTLE;
-            s->phase_ms = 0;
+            s->rise--;
+            s->fell = 1;
+            again(s, o);
+            return;
+        }
+        if (s->idx == 0u && s->sweeps == 0u && fwd < SWS_MIN_CALC_W && !(rev >= SWS_MIN_CALC_W) && may_rise(s) && !in->no_rise)
+        {
+            s->rise++;
+            again(s, o);
             return;
         }
         if (s->phase_ms < s->cfg.dwell_ms) return;

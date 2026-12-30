@@ -83,7 +83,9 @@ void Pmr171TxRefuse_Note(uint8_t reason) { (void)reason; }
 int Pmr171SwrSweep_Scan(void) { return sweep_scan; }
 int Pmr171SwrSweep_Raised(void) { return sweep_scan > 1; }   /* 2: keyed over the lowest step */
 static float sweep_rd[2], tuner_rd[2];      /* swr-rest: the last watts each was given */
-void Pmr171SwrSweep_Reading(float fwd_w, float rev_w) { sweep_rd[0] = fwd_w; sweep_rd[1] = rev_w; }
+static float sweep_most;
+static bool sweep_seen;
+void Pmr171SwrSweep_Reading(float fwd_w, float rev_w, float most_w, _Bool seen) { sweep_rd[0] = fwd_w; sweep_rd[1] = rev_w; sweep_most = most_w; sweep_seen = seen; }
 int Pmr171Tuner_SwrHeld(void) { return tuner_held; }
 static int out_carrier;
 int Pmr171Tuner_OutCarrier(void) { return out_carrier; }
@@ -860,6 +862,10 @@ static void t_swr_rest(void)
         const meters_t *m = Pmr171Meters_State();
         CHECK(m->have_pwr && swrm.vswr == m->pwr.swr && m->trip_swr >= m->pwr.swr && swrm.rev_pwr == m->pwr.rev_w, "one number");
         CHECK(tuner_rd[0] == m->pwr.fwd_w && tuner_rd[1] == m->pwr.rev_w && sweep_rd[0] == m->pwr.fwd_w && sweep_rd[1] == m->pwr.rev_w, "the tuner's and the sweep's watts are the SWR's");
+        {   /* sweep-low: and the larger of the two in real watts, forward as the Watt protection takes it */
+            const float rr = meters_real_w(m->b, swrm.sensor_null, m->pwr.rev_count);
+            CHECK(sweep_most == (rr > m->trip_fwd_w ? rr : m->trip_fwd_w) && sweep_seen == !meters_fwd_none(m->b, m->pwr.fwd_count), "the sweep's real watts");
+        }
         if (!vu)
             CHECK(PMR171_SWR_REST ? swrm.vswr == 1.0f && m->trip_swr == 1.0f : swrm.vswr > 1.2f && m->trip_swr == swrm.vswr, "a good load shows %.2f, the trip has %.2f", swrm.vswr, m->trip_swr);
     }

@@ -909,12 +909,12 @@ static void test_split(void)
 /* sweep-fix-2: the default sweep's time, at the radio's pace of 29 Dec 2026 (84 to 87 ms a point then: an 11 ms pass, a read a pass, a
  * result every 5 reads, the retune in one pass of eight), a keyed move's wait in the pass that makes it, and the most power steps up
  * any run there needed (11): under the stock's 4.2 s, every point with a whole result of its own from after its settle */
-static unsigned time_run(unsigned move_ms, unsigned rises, unsigned *least)
+static unsigned time_run(unsigned move_ms, unsigned rises, unsigned table, unsigned *least)
 {
     port_ctx_t pc = { 0 };
     sws_port_t p = port_of(&pc);
     sws_cfg_t c; sws_cfg_default(&c, 7000000u, 7300000u);
-    c.rise_max = (uint8_t)rises;
+    c.rise_max = (uint8_t)table; c.rise_most = (uint8_t)rises;
     sws_t s; sws_init(&s);
     CHECK(sws_start(&s, &c, &p) == SWS_OK, "time_run: start");
     uint32_t hz = 0, on = 0;
@@ -924,7 +924,7 @@ static unsigned time_run(unsigned move_ms, unsigned rises, unsigned *least)
     *least = 99u;
     for (unsigned t = 0; sws_running(&s) && t < 20000u; t++) {
         const sws_in_t in = { .dt_ms = dt, .keyed = keyed, .power_is_lowest = 1, .tot_s = TXPR_TOT_OFF, .reading = rd,
-                              .fwd_w = rise < rises ? 0.1f : 0.3f, .rev_w = 0.03f, .tuned_hz = on == hz ? on : 0u };
+                              .fwd_w = rise < rises ? 0.1f : 0.3f, .rev_w = 0.03f, .most_w = 1.4f, .seen = 1, .tuned_hz = on == hz ? on : 0u };
         keyed_ms += keyed ? dt : 0u;
         since += rd;
         dt = 11u, rd = 0;
@@ -945,10 +945,104 @@ static unsigned time_run(unsigned move_ms, unsigned rises, unsigned *least)
 static void test_time(void)
 {
     unsigned least;
-    const unsigned flat = time_run(4u, 0u, &least), ms = time_run(4u, 11u, &least);
+    const unsigned flat = time_run(4u, 0u, 0u, &least), ms = time_run(4u, 11u, 11u, &least), far = time_run(4u, 24u, 11u, &least);
     printf("test_swrsweep: 25 points, 11 steps up: %u ms keyed, %u with none; results a point %u at least\n", ms, flat, least);
     CHECK(ms + 160u < 4200u && ms * 3u < SWS_PASS_MS * 2u && flat < ms, "no longer than the stock's, the key-up's own 150 ms with it: %u ms", ms);
     CHECK(least >= 1u && least < 99u, "a whole result a point: %u", least);
+    /* sweep-low: to the stock's step 25, by the meters from 12 on */
+    printf("test_swrsweep: 24 steps up: %u ms keyed\n", far);
+    CHECK(far > ms && far + 160u < 4600u && far * 4u < SWS_PASS_MS * 3u, "the longest climb: %u ms of %u", far, SWS_PASS_MS);
+}
+
+/* sweep-low: a table that gives too little on this antenna.  Real watts by step (made up, in the shape read on 29 Dec 2026: nothing
+ * for ten steps, then up steeply), the stock's a fourteenth of them, as a radio's meters give them */
+typedef struct {
+    float at12, up;             /* real watts at step 12, and times this a step from there; under step 11 nothing is seen */
+    float swr;                  /* the load's; over 100 all of it comes back */
+    unsigned hump;              /* from this point on, 0 none, hump_x times the power */
+    float hump_x;
+    uint8_t table, most;        /* rise_max, rise_most */
+    float more, over;           /* 0: the defaults */
+    int bad;                    /* 1: the forward detector dead, 2: the watts fail to read */
+} low_t;
+typedef struct { sws_t s; float most; unsigned over, top, ups, downs, up_after_down, unread; } low_out_t;
+static low_out_t low_run(low_t q)
+{
+    port_ctx_t pc = { 0 };
+    sws_port_t p = port_of(&pc);
+    sws_cfg_t c; sws_cfg_default(&c, 24890000u, 24990000u);
+    CHECK(c.rise_most == 0u && c.more_w == SWS_MORE_W && c.over_w == SWS_OVER_W, "the defaults: the table alone");
+    c.rise_max = q.table; c.rise_most = q.most; c.rest_w = 0.022f;
+    if (q.more > 0.0f) c.more_w = q.more;
+    if (q.over > 0.0f) c.over_w = q.over;
+    low_out_t r; memset(&r, 0, sizeof r);
+    sws_init(&r.s);
+    CHECK(sws_start(&r.s, &c, &p) == SWS_OK, "low_run: start");
+    sws_in_t in = { .dt_ms = 10, .power_is_lowest = 1, .tot_s = TXPR_TOT_OFF };
+    const float rho = q.swr > 100.0f ? 1.0f : (q.swr - 1.0f) / (q.swr + 1.0f);
+    unsigned rise = 0;
+    for (unsigned n = 0; sws_running(&r.s) && n < 5000u; n++) {
+        const unsigned step = rise + 1u;
+        float w = step < 11u ? 0.0f : q.at12 * powf(q.up, (float)step - 12.0f);
+        if (q.hump && r.s.idx >= q.hump) w *= q.hump_x;
+        in.reading = in.keyed;
+        if (in.keyed && w > r.most) r.most = w;
+        r.over += in.keyed && w > c.over_w;
+        const float f = q.bad == 1 ? 0.0f : w;
+        in.fwd_w = f > 0.0f ? f / 14.0f : 0.01f;
+        in.rev_w = w * rho * rho / 14.0f;
+        in.most_w = q.bad == 2 ? NAN : f > w * rho * rho ? f : w * rho * rho;
+        in.seen = f > 0.18f;
+        sws_out_t o;
+        sws_tick(&r.s, &in, &o);
+        in.keyed = o.key;
+        if (o.freq_hz) in.tuned_hz = o.freq_hz;
+        if (!sws_running(&r.s)) break;
+        if (o.rise > rise) r.ups++, r.up_after_down += r.downs != 0u;
+        if (o.rise < rise) r.downs++;
+        CHECK(o.rise <= rise + 1u && o.rise + 1u >= rise, "a step at a time");
+        rise = o.rise;
+        if (rise + 1u > r.top) r.top = rise + 1u;
+    }
+    for (unsigned i = 0; i < r.s.cfg.points; i++) r.unread += r.s.swr[i] == SWS_UNREAD;
+    return r;
+}
+static void test_low(void)
+{
+    /* as it was: the table alone, and nothing read */
+    low_out_t r = low_run((low_t){ .at12 = 1.2f, .up = 1.8f, .swr = 2.0f, .table = 10, .most = 10 });
+    CHECK(r.s.stop == SWS_STOP_DONE && r.unread == 25u && r.top == 11u, "the table's step 11 alone: unread (%u, step %u)", r.unread, r.top);
+    /* the same antenna with the meters' climb: every point read, at an honest SWR, and never over the limit */
+    for (unsigned k = 0; k < 12u; k++) {
+        static const float at[3] = { 1.2f, 0.7f, 0.45f }, swr[4] = { 1.0f, 2.0f, 5.0f, 9.0f };
+        r = low_run((low_t){ .at12 = at[k % 3u], .up = 1.8f, .swr = swr[k / 3u], .table = 10, .most = 24 });
+        CHECK(r.s.stop == SWS_STOP_DONE && r.unread == 0u && r.top > 12u && r.top < 20u && r.over == 0u && r.downs == 0u,
+              "low %u: read by step %u, %u unread, %.1f W at most", k, r.top, r.unread, (double)r.most);
+        CHECK(fabsf(r.s.best_swr / 100.0f - swr[k / 3u]) < 0.02f, "low %u: SWR %u", k, r.s.best_swr);
+    }
+    /* an open or a short: what comes back ends the climb as forward does, also with a forward detector that reads little */
+    r = low_run((low_t){ .at12 = 1.2f, .up = 1.8f, .swr = 1000.0f, .table = 10, .most = 24 });
+    CHECK(r.s.stop == SWS_STOP_DONE && r.s.best_swr == SWS_SWR_INF && r.over == 0u && r.top < 16u, "all of it back: over 10, step %u, %.1f W", r.top, (double)r.most);
+    /* the forward detector dead: the table's step and no more, at a good match and with all of it coming back */
+    r = low_run((low_t){ .at12 = 1.2f, .up = 1.8f, .swr = 1.2f, .table = 11, .most = 24, .bad = 1 });
+    CHECK(r.top == 12u && r.unread == 25u, "no forward seen: never past the table (step %u)", r.top);
+    r = low_run((low_t){ .at12 = 1.2f, .up = 1.2f, .swr = 1000.0f, .table = 11, .most = 24, .bad = 1 });
+    CHECK(r.top == 12u, "no forward seen, much of it back: never past the table (step %u)", r.top);
+    r = low_run((low_t){ .at12 = 1.2f, .up = 1.8f, .swr = 1.2f, .table = 11, .most = 24, .bad = 2 });
+    CHECK(r.top == 12u, "the watts not read: never past the table (step %u)", r.top);
+    /* so little a step that it goes to the stock's step, and no further */
+    r = low_run((low_t){ .at12 = 0.4f, .up = 1.05f, .swr = 1.2f, .table = 10, .most = 24 });
+    CHECK(r.top == 25u && r.s.stop == SWS_STOP_DONE && r.unread == 25u && sws_none_read(&r.s), "never past step 25 (step %u)", r.top);
+    /* a step that gives five times the last: a step down at once, that point read again, and no step up after it */
+    r = low_run((low_t){ .at12 = 2.5f, .up = 5.0f, .swr = 1.5f, .table = 10, .most = 24 });
+    CHECK(r.downs == 1u && r.up_after_down == 0u && r.s.rise == 11u && r.over <= 3u && r.unread == 0u && r.s.stop == SWS_STOP_DONE,
+          "too much: one down (%u), %u ticks over, step %u, %u unread", r.downs, r.over, r.s.rise + 1u, r.unread);
+    /* more power further on in the band: down there too, in the table's steps as well, the points before it kept */
+    r = low_run((low_t){ .at12 = 4.5f, .up = 1.4f, .swr = 1.5f, .hump = 12u, .hump_x = 1.5f, .table = 11, .most = 11 });
+    CHECK(r.downs == 1u && r.up_after_down == 0u && r.unread == 0u && r.s.stop == SWS_STOP_DONE, "a hump: %u down, %u unread", r.downs, r.unread);
+    /* under a Watt protection of 3 W: past the table only while a step more can't pass it */
+    r = low_run((low_t){ .at12 = 0.7f, .up = 1.9f, .swr = 1.2f, .table = 10, .most = 24, .more = 1.5f, .over = 3.0f });
+    CHECK(r.over == 0u && r.downs == 0u && r.most > 1.5f, "3 W: %.1f W at most", (double)r.most);
 }
 
 /* sweep-fix: the default sweep over a load with a dip at a known place, the same with a carrier that stays on the first point,
@@ -1071,6 +1165,7 @@ int main(void)
     test_high();
     test_flat();
     test_time();
+    test_low();
     test_cfg();
     test_rise();
     test_formula();

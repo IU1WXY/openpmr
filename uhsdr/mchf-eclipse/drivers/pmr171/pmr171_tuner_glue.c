@@ -768,6 +768,20 @@ uint8_t Pmr171Tuner_SweepStep(uint32_t lo, uint32_t hi)
     const uint8_t a = sweep_step(lo), b = sweep_step(hi);
     return a < b ? a : b;
 }
+/* sweep-low: the highest step a sweep of one pass may climb to by its meters past top (Pmr171Tuner_SweepStep's): 25, the
+ * whole drive the stock sweeps at, and under any stray-signal range at either end. Where the table knows nothing (top 1)
+ * nothing more; a held level as for top. */
+uint8_t Pmr171Tuner_SweepMost(uint32_t lo, uint32_t hi, uint8_t top)
+{
+    enum { STOCK_STEP = 25 };
+    if (top <= 1u)
+        return top;
+    uint8_t st = top;
+    while (st < STOCK_STEP && Pmr171EepromCal_SweepDw(lo, (uint8_t)(st + 1u)) != 0u && Pmr171EepromCal_SweepDw(hi, (uint8_t)(st + 1u)) != 0u)
+        st++;
+    const int held = Pmr171TxProtect_LevelHeld();
+    return tun_floor_use(0u, st, held > 0 && held < (int)PMR171_POWER_STEPS ? (uint8_t)(PMR171_POWER_STEPS - held) : 0u);
+}
 uint8_t Pmr171Tuner_SweepWatts(uint32_t hz, uint8_t step)
 {
     if (!setup() || step <= 1u)
@@ -1679,6 +1693,7 @@ int         Pmr171Tuner_Busy(void) { return 0; }
 int         Pmr171Tuner_Asked(void) { return 0; }
 int         Pmr171Tuner_SweepWait(void) { return 0; }
 uint8_t     Pmr171Tuner_SweepStep(uint32_t lo, uint32_t hi) { (void)lo; (void)hi; return 1; }
+uint8_t     Pmr171Tuner_SweepMost(uint32_t lo, uint32_t hi, uint8_t top) { (void)lo; (void)hi; return top; }
 uint8_t     Pmr171Tuner_SweepWatts(uint32_t hz, uint8_t step) { (void)hz; (void)step; return 0; }
 int         Pmr171Tuner_CwHeld(void) { return 0; }
 void        Pmr171Tuner_PowerOff(void) { }

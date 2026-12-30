@@ -16,7 +16,9 @@
  * before the key-up and checked every keyed tick.  At the first point, with forward power
  * under SWS_MIN_CALC_W, it is read again a step higher, up to rise_max steps
  * (the glue: the sweep's own, about 5 W as a tune, whatever power is set); the step
- * stays for the rest of the sweep (sweep-power; Aram, #407; sweep-fix).  sweep-fix-2 (the owner, 29 Dec 2026): a high SWR
+ * stays for the rest of the sweep (sweep-power; Aram, #407; sweep-fix).  sweep-low: those steps are a table's, and on a band
+ * read on another kind of radio, or into a bad match, they can give far too little; a sweep of one pass then goes on up by
+ * what the meters read (rise_most), and any point that reads too much takes the power down a step (over_w).  sweep-fix-2 (the owner, 29 Dec 2026): a high SWR
  * doesn't end a sweep of one pass, so a bad antenna shows its whole band: the SWR trip is off while it is keyed
  * (out.swr_scan), held by two limits of its own, its power step (power_is_lowest, rise_max) and pass_ms keyed.  A live
  * sweep has no such end, so over the lowest step the trip acts there by the tune's rule (sweep-power-2).  Every other
@@ -53,6 +55,11 @@
  * good load as 1.7 at most (test_swrsweep), as it can at 0.25 W too.  No rest read: SWS_MIN_CALC_W */
 #define SWS_REST_X      7.0f
 #define SWS_LEAST_W     0.15f
+/* sweep-low: watts as the Watt protection takes them (sws_in_t.most_w), the larger of forward and reflected.  A step past
+ * rise_max only under SWS_MORE_W: a step gives at most twice the one before it from 2 W up (tools/watts/readings.txt), so
+ * about 7 W, and over SWS_OVER_W the power goes a step down again.  3.5 W is the stock's 0.25 W, where the climb ends anyway */
+#define SWS_MORE_W      3.5f
+#define SWS_OVER_W      6.0f
 #define SWS_FLAT_SWR    180u   /* sws_flat: the lowest point at least this; a good load never reads it */
 #define SWS_FLAT_PCT    6u     /*           the five parts' means this near each other */
 #define SWS_FLAT_WIDTH  50u    /*           the range at least 1/50 of its frequency */
@@ -105,6 +112,8 @@ typedef struct {
     uint16_t settle_ms, dwell_ms;
     _Bool    live;           /* repeat until stopped */
     uint8_t  rise_max;       /* power steps above the lowest the sweep may go to get a reading; 0: the lowest only */
+    uint8_t  rise_most;      /* sweep-low: past rise_max, up to here, only on forward power seen and under more_w; 0 or less than rise_max: none */
+    float    more_w, over_w; /* sweep-low: SWS_MORE_W and SWS_OVER_W, less under a low Watt protection */
     uint32_t pass_ms;        /* one pass: keyed at most this long; at most SWS_KEY_CAP_S */
     float    rest_w;         /* reflected as read in receive, 0 not known: what an SWR's least forward goes by (sws_least_w) */
 } sws_cfg_t;
@@ -136,6 +145,8 @@ typedef struct {
     uint32_t      tuned_hz;         /* the frequency the radio is on now (df.tune_old once it equals df.tune_new);
                                      * 0: a retune is pending.  A point is settled and read only on its own. */
     float         fwd_w, rev_w;
+    float         most_w;           /* sweep-low: with the reading, the larger of forward and reflected in real watts */
+    _Bool         seen;             /*            and the forward detector over its rest */
 } sws_in_t;
 
 typedef struct {
@@ -157,6 +168,8 @@ typedef struct {
     uint8_t       rise;         /* power steps above the lowest: kept after the sweep's end, for the screen */
     uint16_t      idx;          /* the point being read */
     uint32_t      phase_ms, keyed_ms;
+    float         most_w;       /* sweep-low: the most of this dwell's readings */
+    _Bool         seen, fell;   /*            fell: a point read over over_w and the power came down: no step up after it */
     float         fwd_sum, rev_sum, fwd_min;   /* fwd_min: the least forward of the points kept */
     uint16_t      n_read;
     uint16_t      off_ticks;    /* ticks this point has waited for the radio to land on it */

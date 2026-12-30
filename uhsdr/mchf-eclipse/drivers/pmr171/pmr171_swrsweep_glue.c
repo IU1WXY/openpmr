@@ -3,7 +3,8 @@
  * RadioManagement_Tune (the TX policy's key-up check and txprotect, as any
  * key-up) at the lowest power step.  While a point's forward power is too low
  * for an SWR the engine asks for a step more, keyed (sweep-power): up to the sweep's own
- * step, about 5 W, whatever power is set (sweep-fix); each point is asked of the TX policy before it
+ * step, about 5 W by the watts table, whatever power is set (sweep-fix), and past it by the meters where that gives too
+ * little, about 5 W as they read it, never past the stock's own (Pmr171Tuner_SweepMost, sweep-low); each point is asked of the TX policy before it
  * is tuned; txprotect's scan flag is set only while the sweep is keyed: no SWR trip in a sweep of one pass, held by its own
  * step and SWS_PASS_MS keyed (sweep-fix-2). A live one over the lowest step has the trip as in a tune, over 10:1 for 25
  * results in a row, and it ends the sweep (Pmr171SwrSweep_Raised).
@@ -37,7 +38,8 @@
 static sws_t sw;
 static bool active, changed, scan, stop_req;
 static volatile bool rd_new;
-static volatile float rd_fwd, rd_rev;
+static volatile float rd_fwd, rd_rev, rd_most;
+static volatile bool rd_seen;
 static float rest_w;                 /* reflected in receive, the last result: the detector's rest */
 static uint8_t saved_level, level;   /* the user's tune level; the sweep's own now */
 static uint8_t step_now;             /* its power step, 0 not in steps */
@@ -133,6 +135,11 @@ const char *Pmr171SwrSweep_Start(uint32_t lo, uint32_t hi, _Bool live)
     (void)sws_cfg_fit(&c, &p);   /* to what the TX settings allow; nothing allowed: point 0 says why */
     const uint8_t top = Pmr171Tuner_SweepStep(c.lo_hz, c.hi_hz);   /* of the range as fitted: an end cut away doesn't hold it at step 1 */
     c.rise_max = (uint8_t)(top - 1u);
+    /* sweep-low: a live sweep has no end of its own, so it keeps to the table's step */
+    c.rise_most = live ? c.rise_max : (uint8_t)(Pmr171Tuner_SweepMost(c.lo_hz, c.hi_hz, top) - 1u);
+    const float lim = (float)pmr171_watt_w;
+    c.over_w = lim < SWS_OVER_W ? lim : SWS_OVER_W;
+    c.more_w = lim * 0.5f < SWS_MORE_W ? lim * 0.5f : SWS_MORE_W;   /* so that one step more isn't over the Watt protection */
     if (Pmr171TxPolicy_CheckTx(c.lo_hz, DEMOD_CW, NULL) == TXP_OK && Pmr171TxCarrier_SpurRefused(c.lo_hz)) {
         Pmr171TxRefuse_Note(TXR_SPUR);   /* spur-guard: nothing of the range allowed */
         return txr_text(TXR_SPUR);
@@ -160,10 +167,12 @@ const char *Pmr171SwrSweep_Start(uint32_t lo, uint32_t hi, _Bool live)
     return said;
 }
 
-void Pmr171SwrSweep_Reading(float fwd_w, float rev_w)
+void Pmr171SwrSweep_Reading(float fwd_w, float rev_w, float most_w, _Bool seen)
 {
     rd_fwd = fwd_w;
     rd_rev = rev_w;
+    rd_most = most_w;
+    rd_seen = seen;
     rd_new = true;
     if (ts.txrx_mode != TRX_MODE_TX)
         rest_w = rev_w;
@@ -194,6 +203,8 @@ void Pmr171SwrSweep_Tick(uint32_t ms)
         .reading = rd_new,
         .fwd_w = rd_fwd,
         .rev_w = rd_rev,
+        .most_w = rd_most,
+        .seen = rd_seen,
         /* on the point only once STATE_UPDATE_FREQUENCY has retuned (radio_management.c sets tune_old) */
         .tuned_hz = df.tune_old == df.tune_new ? (uint32_t)df.tune_old : 0u,
     };
@@ -206,7 +217,7 @@ void Pmr171SwrSweep_Tick(uint32_t ms)
         Pmr171Meters_PwrRestart();   /* meter-reads: before this pass's read (ui_driver.c: the sweep ticks first) */
     scan = o.swr_scan;
     if (sws_running(&sw) && RadioManagement_PowerLevelMin() - o.rise != level)
-    {   /* a step more, keyed: the tune's own level, as its key-up sets it; ts.tune caps the drive at it */
+    {   /* a step more, or one less (sweep-low), keyed: the tune's own level, as its key-up sets it; ts.tune caps the drive at it */
         level = (uint8_t)(RadioManagement_PowerLevelMin() - o.rise);
         step_now = (uint8_t)(o.rise + 1u);
         ts.tune_power_level = level;
@@ -306,7 +317,7 @@ const char *Pmr171SwrSweep_EndText(void)
 
 const char  *Pmr171SwrSweep_Start(uint32_t lo, uint32_t hi, _Bool live) { (void)lo; (void)hi; (void)live; return "The sweep transmits: off in this receive-only image"; }
 void         Pmr171SwrSweep_Tick(uint32_t ms) { (void)ms; }
-void         Pmr171SwrSweep_Reading(float fwd_w, float rev_w) { (void)fwd_w; (void)rev_w; }
+void         Pmr171SwrSweep_Reading(float fwd_w, float rev_w, float most_w, _Bool seen) { (void)fwd_w; (void)rev_w; (void)most_w; (void)seen; }
 int          Pmr171SwrSweep_Running(void) { return 0; }
 int          Pmr171SwrSweep_Scan(void) { return 0; }
 int          Pmr171SwrSweep_Raised(void) { return 0; }

@@ -184,7 +184,7 @@ static void pass(void)
         const float r = (load_swr - 1.0f) / (load_swr + 1.0f);
         const float f = watts * powf(a_step, (float)level_min - (float)ts.power_level);
         if (ts.power_level < top_level) top_level = ts.power_level;
-        Pmr171SwrSweep_Reading(f, f * r * r);
+        Pmr171SwrSweep_Reading(f, f * r * r, 14.0f * f, f > 0.013f);   /* as the stock's watts and the bench's go */
         Pmr171Tuner_Reading(f, f * r * r);
     }
     Pmr171SwrSweep_Tick(now_ms);
@@ -406,6 +406,27 @@ static void sweep_power(void)
             CHECK(!Pmr171SwrSweep_Running() && ts.txrx_mode == TRX_MODE_RX && ts.power_level == user && ts.tune_power_level == 7, "PTT off on the way up: ended, levels back");
         }
     }
+    /* sweep-low: a table step that gives too little, and the meters' climb past it, one key-up, the user's levels back; a live sweep
+     * and a low Watt protection keep to less */
+    for (unsigned i = 0; i < 4u; i++) {
+        clean();
+        for (unsigned k = 0; k < 31u; k++) sweep_table[k] = (uint16_t)(k * 4u);     /* the tables know every step */
+        level_min = 29; step_kept = 25; pmr171_watt_w = i == 2u ? 4 : 50; held_level = i == 3u ? 14 : 0;
+        pmr171_low_power = 1; pmr171_pwr_w = 0; watts_on = 0; watts_max = 0;
+        ts.tune_power_level = 7; ts.power_level = 5;
+        watts = 0.0016f; a_step = 1.4f; load_swr = 1.5f; top_level = 29; sets = sets_rx = 0;      /* 0.065 at step 12, 0.25 at 16 */
+        (void)Pmr171SwrSweep_Start(7000000u, 7200000u, i == 1u);
+        unsigned n = 0;
+        while (Pmr171SwrSweep_Running() && n++ < 3000u) pass();
+        const sws_t *w = Pmr171SwrSweep_State();
+        static const unsigned top[4] = { 17u, 12u, 15u, 16u };
+        char t[96];
+        snprintf(t, sizeof t, "low sweep %u: step %u at most, best %u, stop %d", i, PMR171_POWER_STEPS - top_level, w->best_swr, (int)w->stop);
+        CHECK(PMR171_POWER_STEPS - top_level == top[i] && (i == 1u ? w->stop == SWS_STOP_NO_READ : w->stop == SWS_STOP_DONE) && (i != 0u || w->best_swr == 150u), t);
+        CHECK(ts.tune_power_level == 7 && ts.power_level == 5 && ts.txrx_mode == TRX_MODE_RX && ups == 1u, "one key-up; the user's levels back");
+    }
+    memset(sweep_table, 0, sizeof sweep_table);
+    pmr171_watt_w = 50; held_level = 0;
     /* the watts by band, on the radio they were measured on only; live too */
     static const struct { uint32_t lo, hi; uint8_t range; const char *said; } b[] = {
         { 1800000u, 2000000u, 0, "Up to 5 W, SWR trip 10: MENU stops" },   { 3500000u, 3800000u, 0, "Up to 5 W, SWR trip 10: MENU stops" },

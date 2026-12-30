@@ -13,7 +13,7 @@
  * stopped instead.  Returns the text for the bottom line. */
 const char  *Pmr171SwrSweep_Start(uint32_t lo, uint32_t hi, _Bool live);
 void         Pmr171SwrSweep_Tick(uint32_t ms);       /* the main loop, before txprotect's tick */
-void         Pmr171SwrSweep_Reading(float fwd_w, float rev_w);
+void         Pmr171SwrSweep_Reading(float fwd_w, float rev_w, float most_w, _Bool seen);   /* sweep-low: sws_in_t.most_w and .seen */
 int          Pmr171SwrSweep_Running(void);           /* a sweep in hand, its gaps too */
 int          Pmr171SwrSweep_Scan(void);              /* txprotect's scan flag: keyed by the sweep */
 int          Pmr171SwrSweep_Raised(void);            /* keyed by the sweep over the lowest power step: the SWR trip acts, by the tune's rule */
