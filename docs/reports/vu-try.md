@@ -52,5 +52,6 @@ Antenna at SWR 1.1. The time is from key-down to the end of the key-up; in brack
 4. `Pmr171TxSwitch_DriveOps`: 2 m's lower bias. `VU2M_CHIP_PA36` is the one word let through the BK4819 driver that isn't the stock's.
 
 ## Next
-1. On 02ef81e56, still to pass: the panel simulator (`tools/panelsim/check.py`, with the ten `vt` scenes) and `armsyn.sh`, plain and `dev`, `since=562f33bfe`.
-2. The firmware build, after the radio's rows 13 and 14, which put the two trusted numbers right.
+1. **The panel simulator hasn't passed.** Its build stopped four times on this branch's code; each stop is mended, the last (a helper used before it was declared, in `sim_main.c`) with this report's push. So the ten `vt` scenes have never run, and one may still fail. Run `python -I tools/panelsim/check.py` and read the `vt` and `about` scenes first.
+2. **ARM syntax:** the plain check on 3be282a5f read 80 files and found one error, a missing header in `pmr171_vutry_glue.c`. It is mended in 69bb4ca9f, and that file and `pmr171_uiapps_glue.c` then passed by themselves, plain and `dev`. The whole `armsyn.sh` run, plain and `dev`, `since=562f33bfe`, is still to run on the last commit.
+3. The firmware build, after the radio's rows 13 and 14 have read the two numbers taken on trust.
