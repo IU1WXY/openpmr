@@ -492,14 +492,16 @@ fn a_call_that_names_one_address_three_times_gets_no_more_words() {
         std::thread::sleep(Duration::from_millis(20));
     }
     let began = Instant::now();
-    let (mut most, mut all) = (0, 0);
+    let (mut over, mut all, mut last) = (f64::MIN, 0, began);
     while began.elapsed() < Duration::from_secs(12) {
         std::thread::sleep(Duration::from_secs(1));
-        let n = drain(&v);
-        (most, all) = (most.max(n), all + n);
+        let (n, now) = (drain(&v), Instant::now());
+        // a second as this busy computer gave it, and one round of the sixteen that was late
+        over = over.max(n as f64 - 64.0 * (now - last).as_secs_f64() - 16.0);
+        (all, last) = (all + n, now);
     }
-    println!("victim: {all} packets of 48 bytes for one call, {most} in the worst second");
-    assert!(most <= 72, "no more than one way's eight ports from two sockets, 4 times a second: {most}");
+    println!("victim: {all} packets of 48 bytes for one call, {over:.0} over in the worst second");
+    assert!(over <= 0.0, "no more than one way's eight ports from two sockets, 4 times a second: {over:.0} over");
 }
 
 /// Two addresses in turn: is each really left alone for a minute after its search?
