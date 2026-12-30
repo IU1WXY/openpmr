@@ -1561,7 +1561,7 @@ const char *Pmr171Tuner_Tick(uint32_t ms)
                 tn.auto_band = TUN_NO_BAND;
             say = words(cut && staged ? "Tune ended: PA cooling"   /* as the outside tuner's (tsg_text) */
                 : tn.result == TUN_RES_STOP && wall_ms > tn.cfg.time_limit_ms + 3000u ? "Tune: time limit"
-                : byp_res != TUN_RES_NONE ? tun_end_text(byp_res, 1, end_note, sizeof end_note) : tun_result_text(tn.result));
+                : tun_said_text(&tn, end_note, sizeof end_note));   /* own-tuner: with the SWR it reached, and why it ended */
         }
     } else {
         stop_req = 0;

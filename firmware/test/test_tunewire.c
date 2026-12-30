@@ -31,7 +31,8 @@ static double complex zin(double hz, double complex z, int side, double l_nh, do
 {
     const double w = 2 * 3.14159265358979 * hz;
     const double complex jl = I * w * l_nh * 1e-9, yc = I * w * c_pf * 1e-12;
-    return side == 0 ? 1.0 / (1.0 / z + yc) + jl : 1.0 / (1.0 / (z + jl) + yc);
+    /* own-tuner: 0x8 has no capacitors in; 0xC and 0x0 have them on one side each. Which is which is not known: this is one way */
+    return side == 0 ? z + jl : side == 2 ? 1.0 / (1.0 / z + yc) + jl : 1.0 / (1.0 / (z + jl) + yc);
 }
 static double sum(const uint16_t *v, uint8_t n, uint8_t m) { double s = 0; for (uint8_t i = 0; i < n; i++) if (m & (1u << i)) s += v[i]; return s; }
 static double gamma_of(double hz, double complex z, uint32_t relays)
@@ -295,6 +296,49 @@ static void test_room(void)
 }
 
 /* a made-up outside tuner: with its least power it steps for 1.5 s and then matches; under it nothing happens */
+/* own-tuner: a search played from readings, by set: reflected over forward, rounded from the one of 30 Dec 2026 that gave up
+ * after ten sets. Forward as low as it was then (0.1 W on the stock's scale is about 1 W by the raw counts). The sets it
+ * never came to have made-up ones. L 0x01 and 0x02 read all reflected, as then. */
+static void test_played(void)
+{
+    static const float l[8] = { 1.1f, 1.1f, 0.2f, 0.3f, 0.4f, 0.6f, 0.8f, 1.0f };
+    static const struct { float with_c, byp; uint16_t accept; const char *said; _Bool over, in; } c[] = {
+        { 0.05f, 0.25f, 300, "Matched: SWR 1.6", 0, 1 },
+        { 0.15f, 0.25f, 300, "Matched: SWR 2.3", 0, 1 },          /* never under 2: the best, within the limit */
+        { 0.15f, 0.25f, 200, "Best found: SWR 2.3", 1, 1 },       /* over the limit, better than the bypass */
+        { 0.24f, 0.23f, 200, "Nothing better, tuner out: SWR 2.9", 0, 0 },
+        { 0.05f, 0.10f, 300, "Good without tuner: SWR 2.0", 0, 0 },
+    };
+    for (unsigned k = 0; k < sizeof c / sizeof c[0]; k++) {
+        tun_cfg_t cfg; tun_cfg_default(&cfg); cfg.accept_x100 = c[k].accept;
+        tun_port_t port = { yes, NULL, NULL };
+        tun_init(&T, L, &cfg, &port);
+        CHECK(tun_start(&T, 7100000u) == TUN_RES_NONE, "played %u: start", k);
+        tun_out_t o = { 0 }; o.relays = T.relays;
+        _Bool keyed = 0, side0 = 0;
+        for (unsigned n = 0; n < 6000u && T.result == TUN_RES_NONE; n++) {
+            uint8_t sd = 9, lm = 0, cm = 0;
+            const _Bool net = tun_decode(L, T.relays, &sd, &lm, &cm);
+            side0 |= net && sd == 0u;
+            float rho = c[k].byp;
+            if (net) {
+                rho = 1.1f;
+                for (unsigned i = 0; i < 8u; i++) if (lm == 1u << i) rho = l[i] < c[k].with_c && c[k].with_c > 0.2f ? c[k].with_c : l[i];
+                if (cm) rho = lm == 4u && cm == 0x40u && sd == 1u ? c[k].with_c : 0.9f;
+            }
+            const float g = sqrtf(rho);
+            const tun_in_t in = { .dt_ms = 10, .keyed = keyed, .power_is_lowest = 1, .step_known = 1, .reading = keyed && n % 5u == 0u, .tot_s = 61,
+                                  .staged = 1, .final = 1, .fwd_w = 1.0f, .rev_w = rho, .swr_x100 = rho >= 1.0f ? METERS_RAW_SWR_MAX : (uint16_t)((1.0f + g) / (1.0f - g) * 100.0f + 0.5f) };
+            tun_tick(&T, &in, &o);
+            keyed = o.key;
+        }
+        char b[48];
+        const char *s = tun_said_text(&T, b, sizeof b);
+        CHECK(!strcmp(s, c[k].said) && T.over == c[k].over && (T.state == TUN_MATCHED) == c[k].in, "played %u: \"%s\", over %d, state %d", k, s, T.over, T.state);
+        CHECK(!side0, "played %u: a set with no capacitors in was searched", k);
+    }
+}
+
 static void outside(uint8_t band, uint8_t need_set, double needs_w, const uint16_t *own, tsg_end_t want, double most_w)
 {
     tsg_init(&G, METERS_PMR171, 2);
@@ -364,6 +408,7 @@ int main(void)
     over10("160 m", owner160, 0, TSG_NEED_2W5, 500, 2.5);
     test_finish();
     test_room();
+    test_played();
     test_outside();
     test_ends();
     printf("tune wire: %d checks, %d failed\n", checks, fails);

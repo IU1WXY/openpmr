@@ -50,6 +50,9 @@
 #define TUN_PMR171          6u      /* the stock's model id (txprotect, eepromcal) */
 #define TUN_BANK_MAX        8u      /* relays per bank (inductors, capacitors) */
 #define TUN_SIDES_MAX       3u
+#define TUN_AIM_X100        200u    /* own-tuner: the stock search goes on until a set reads this or the user's limit, the lower */
+#define TUN_BETTER_PCT      90u     /* over the user's limit, the best set stays when its SWR is this share of the bypass's or less:
+                                     * the stock's 10 % (0x0805d736) */
 #define TUN_BANDS           12u     /* 160, 80, 60, 40, 30, 20, 17, 15, 12, 10, 6, 4 m */
 #define TUN_NO_BAND         0xFFu
 #ifndef TUN_COARSE_N
@@ -124,6 +127,7 @@ typedef struct {
                                      * 0.1 W, rounded up, by the stock's power range, both in CW, the mode a tune keys in
                                      * (tune-range-2); 0 no row: a tune there keys at step 1 (fix-133-10) */
     const tun_rlymap_t *rly;        /* fix-26-5: the relays' coil codes, groups and start; NULL: none driven */
+    uint8_t  first;                 /* own-tuner: the searches use side[first] and up; the ones under it are for stored matches only */
 } tun_layout_t;
 
 typedef struct {
@@ -251,6 +255,7 @@ typedef struct {
     float         fwd_sum, rev_sum;
     uint16_t      n_read, reads;
     uint8_t       dropped;          /* this dwell's first reading came (and was dropped) */
+    _Bool         over;             /* own-tuner: the set kept is over the user's limit, but better than bypass */
     uint8_t       low_n;            /* dwells in a row read under TUN_MIN_CALC_W */
     /* the search */
     uint8_t       stage, side, li, ci, grid, step, dir, got_reading;
@@ -294,6 +299,7 @@ void         tun_cfg_default(tun_cfg_t *c);
 tun_result_t tun_cfg_check(const tun_cfg_t *c);
 uint16_t     tun_trip_cap_x100(const tun_cfg_t *c);
 uint16_t     tun_accept_x100(const tun_cfg_t *c);   /* the highest SWR x100 kept as a match */
+const char  *tun_said_text(const tun_t *t, char *buf, unsigned n);   /* own-tuner: how the last tune ended, for the screen's line */
 /* lay NULL: no tuner. */
 void         tun_init(tun_t *t, const tun_layout_t *lay, const tun_cfg_t *c, const tun_port_t *port);
 uint8_t      tun_band(uint32_t hz);                 /* TUN_NO_BAND outside the bands */
