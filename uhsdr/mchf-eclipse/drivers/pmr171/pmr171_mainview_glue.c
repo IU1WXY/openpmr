@@ -352,19 +352,19 @@ void Pmr171MainView_Refresh(void)
         : mv_fmt_pa(ts.power_level == PA_LEVEL_FULL, ts.power, pw);
     /* full-power: a power held under what is set says why, "PA 9W (20) hot 52C", in amber: the colour alone where the line has no room */
     char hw[16];
-    const char* const held = unm ? NULL : Pmr171EepromCal_HeldWord(hw, sizeof hw);
-    const uint16_t pwc = held ? C(amb) : mv_pstep_red(unm ? unm : watts && Pmr171EepromCal_PwrSetDw(RadioManagement_GetTXDialFrequency()) != 0u ? 0u : RadioManagement_PowerStepShown(), RadioManagement_PowerStepStock()) ? C(red) : C(dim);   /* steps-30: red above 25, the watts' unmeasured step too */   /* FULL as the H range, as the CAT's high power */
+    const char* const why = unm ? NULL : Pmr171EepromCal_HeldWord(hw, sizeof hw);
+    const uint16_t pwc = why ? C(amb) : mv_pstep_red(unm ? unm : watts && Pmr171EepromCal_PwrSetDw(RadioManagement_GetTXDialFrequency()) != 0u ? 0u : RadioManagement_PowerStepShown(), RadioManagement_PowerStepStock()) ? C(red) : C(dim);   /* steps-30: red above 25, the watts' unmeasured step too */   /* FULL as the H range, as the CAT's high power */
     /* watts-about: on a full line the power stays: "about" shortens to "~", then the AGC word gives its place up */
     const char* const agcw = agc_wdsp_conf.mode < 6 ? agc[agc_wdsp_conf.mode] : "";
     const char* const nrw = nr && nb ? "NR+NB" : nr ? "NR" : nb ? "NB" : "";
     const uint16_t pw_at = it.at + (nrw[0] ? Pmr171Font_Width(nrw, MV_F_TOPS) + 7 : 0);
     if (watts && strncmp(pt, "about ", 6) == 0 && pw_at + Pmr171Font_Width(pwt, MV_F_TOPS) > strip_end) { snprintf(pw, sizeof pw, "PA ~%s", pt + 6); }
-    if (held)
+    if (why)
     {
         const size_t l = strlen(pwt);
         char full[sizeof pw];
-        snprintf(full, sizeof full, "%s %s", pwt, held);
-        if (pw_at + Pmr171Font_Width(full, MV_F_TOPS) <= strip_end && l + strlen(held) + 1u < sizeof pw) { memcpy(pw, full, sizeof pw); pwt = pw; }
+        snprintf(full, sizeof full, "%s %s", pwt, why);
+        if (pw_at + Pmr171Font_Width(full, MV_F_TOPS) <= strip_end && l + strlen(why) + 1u < sizeof pw) { memcpy(pw, full, sizeof pw); pwt = pw; }
     }
     const uint16_t pw_end = pw_at + Pmr171Font_Width(pwt, MV_F_TOPS);
     const bool agc_off = pw_end <= strip_end && pw_end + Pmr171Font_Width(agcw, MV_F_TOPS) + 7 > strip_end;   /* never for a power that wouldn't fit without it */

@@ -2299,11 +2299,29 @@ static void t_held(void)
     pmr171_watt_w = 15; CHECK(Pmr171EepromCal_HeldBy(hz, &c) == OPROTO_HELD_NO);
     pmr171_watt_w = 50;
     /* the supply: the band's most at 11.5 V is less than at 13.8 V; at 13.8 V "MAX" alone says it */
-    if (pmr171_txcal.range == 1)
     {
+        const uint8_t was_range = pmr171_txcal.range;
+        pmr171_txcal.range = 1;
         CHECK(set_w(200) == NULL); volts = 11.5f;
         CHECK(Pmr171EepromCal_HeldBy(hz, &c) == OPROTO_HELD_SUPPLY && same(Pmr171EepromCal_HeldWord(w, sizeof w), "low volts"));
         volts = 13.8f; CHECK(Pmr171EepromCal_HeldBy(hz, &c) == OPROTO_HELD_NO);
+        pmr171_txcal.range = was_range;
+    }
+    {   /* a steady carrier that waits at the edge of a stray-signal range on 17 m: wherever the figure in brackets is there, the reason is too */
+        const uint8_t was_mode = ts.dmod_mode;
+        unsigned waits = 0, free_ = 0;
+        ts.dmod_mode = DEMOD_CW; dial = 18100000u;
+        for (uint16_t d = 1; d <= 200u; d++)
+        {
+            if (set_w(d) != NULL) continue;
+            const wattset_show_t k = Pmr171EepromCal_PwrShow(dial, &dw, &asked);
+            const uint8_t by = Pmr171EepromCal_HeldBy(dial, &c);
+            if (k == WATTSET_SHOW_MOST || k == WATTSET_SHOW_MOST_NEAR) continue;
+            CHECK((asked != 0u) == (by == OPROTO_HELD_STRAY));
+            if (asked != 0u) { waits++; CHECK(same(Pmr171EepromCal_HeldWord(w, sizeof w), "stray signal")); } else free_++;
+        }
+        CHECK(waits > 0u && free_ > 0u);
+        ts.dmod_mode = was_mode;
     }
     pmr171_watt_w = was_watt; pmr171_pwr_by = was_by; volts = was_v; dial = was_dial; (void)RadioManagement_SetPowerStep(was_step);
 }
