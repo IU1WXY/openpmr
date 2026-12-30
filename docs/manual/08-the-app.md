@@ -37,7 +37,7 @@ On a laptop, desktop or tablet one bar runs across the top: Radio, FT8, JS8, Tex
 
 Hold to transmit is also the one stop. While anything sends, the button fills red and names it, as in "Sending FT8. Stop", and a click or Esc stops it. Space or Enter on it only stops, and never keys. The page shows "Stopped" only when the radio confirms; if it doesn't within 3 seconds, it says the stop was not confirmed. <!-- TX -->
 
-- When something this page didn't start has the radio transmitting, the button says "Keyed elsewhere. Stop". It ends an A-CALL slot, an APRS packet, VOX and another program's text. It can't end the radio's own PTT, or a CW beacon the app didn't start: press PTT on the radio. If the radio stays keyed, the page says "Still keyed: stop it at the radio". <!-- TX -->
+- When something this page didn't start has the radio transmitting, the button says "Keyed elsewhere. Stop". It ends an A-CALL slot, an APRS packet, VOX and another program's text. It can't end the radio's own PTT, or a CW beacon the app didn't start: press PTT on the radio. What you start with the app's front-panel keys (FT8, FT4, JS8, WSPR and CW beacons, A-CALL, an SWR sweep) ends when the link to the app is lost; what you start by hand at the radio goes on. If the radio stays keyed, the page says "Still keyed: stop it at the radio". <!-- TX -->
 - Stop and Esc also switch off the APRS beacon and JS8's automatic replies, and a Stop while VOX is on locks VOX. <!-- TX -->
 
 <!-- source: web/README.md, web/txstop.js -->
