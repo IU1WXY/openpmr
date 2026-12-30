@@ -427,8 +427,12 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   configuration has four patterns of relays 0-3 (0 0 1 0, 1 1 1 0, 1 1 1 1, 1 1 0 0); they
   are the latched copy it starts from, and the wanted positions are their inverse (1 1 0 1,
   0 0 0 1, 0 0 0 0, 0 0 1 1; hw-static-2, `docs/hardware-unknowns.md` row 45, high).
-  Bypass and start-up use the first (high). Which of the others puts the capacitors on the
-  antenna side and which on the radio side: not read (guess: the second and fourth).
+  Bypass and start-up use the first (high). The search `0x0805d5f4` takes the fourth, or the
+  third when its argument isn't zero, and its one caller read passes zero (read in code). The
+  stock's test page `0x0805d3b0` steps the capacitors alone with the first, the inductors alone
+  with the second and both banks with the third and fourth (read in code). So the second has no
+  capacitors in, and the third and fourth are the two sides (inferred). Which of them is the
+  antenna side: not known.
   Start-up pulses all 20 relays once: relays 0-3 to 1 1 0 1, relays 4-19 to 0 (row 45,
   high). Confirm by SWD.
 - **Exp 6: source latch and tuner coils share it** (tuner-4, static reading of the stock).
