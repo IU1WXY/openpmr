@@ -341,6 +341,7 @@ int32_t txc_tone_word(uint16_t tone_dhz);
 int txc_if_ok(uint32_t tx_if_hz);                   /* TXC_TX_IF_MIN-TXC_TX_IF_MAX (0 is the glue's not loaded) */
 uint32_t txc_bk_hz(const txc_in_t *in);             /* dial + TX IF + CW offset, or the dial when txc_fm_hi */
 uint8_t txc_exp7_code(const txc_in_t *in);          /* exp 7 bits 11-12's code, 0-3 */
+uint16_t txc_exp7_bits(const txc_in_t *in);         /* that code as the two bits, 11 first */
 txc_refuse_t txc_refused(const txc_in_t *in);
 /* tx-vu: 1 when the key-up is FM from 28 MHz (the BK4819 direct) and refused for a value of that path not
  * known (TXC_NK_TONE, TXC_NK_FM_PA, TXC_NK_FM_BW): its own reason, txrefuse's TXR_FM_HI_UNKNOWN. */

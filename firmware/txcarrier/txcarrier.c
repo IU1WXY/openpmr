@@ -832,10 +832,15 @@ uint8_t txc_exp7_code(const txc_in_t *in)
 }
 
 /* bit 11 takes the code's high bit, bit 12 its low bit (0x080473ac-0x080473c2) */
-static void exp7_code(const txc_in_t *in, txc_seq_t *s)
+uint16_t txc_exp7_bits(const txc_in_t *in)
 {
     const uint8_t c = txc_exp7_code(in);
-    op(s, TXC_OP_EXP, 7, 11, 2, (uint16_t)(((c >> 1) & 1u) | ((c & 1u) << 1)));
+    return (uint16_t)(((c >> 1) & 1u) | ((c & 1u) << 1));
+}
+
+static void exp7_code(const txc_in_t *in, txc_seq_t *s)
+{
+    op(s, TXC_OP_EXP, 7, 11, 2, txc_exp7_bits(in));
 }
 
 int txc_if_ok(uint32_t tx_if_hz)

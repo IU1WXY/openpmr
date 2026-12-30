@@ -86,6 +86,7 @@ extern uint8_t pmr171_cw_practice;   /* dead-settings: CW practice refuses TX */
 #include "pmr171_fm_glue.h"
 #include "pmr171_cat_glue.h"
 #include "pmr171_pll_glue.h"
+#include "pmr171_osc_glue.h"
 #include "bandfollow.h"
 #include "pmr171_tune_glue.h"
 #include "pmr171_bk4819_glue.h"
@@ -1287,8 +1288,10 @@ bool RadioManagement_ChangeFrequency(bool force_update, uint32_t dial_freq,uint8
             ts.tx_power_factor = Pmr171EepromCal_MoveFactor(dial_freq, pmr171_step_now, pmr171_cap_now, ts.tx_power_factor); Pmr171AmLin_Power();   // am-bench: AM's map for it
         }
     }
-    else if (radioManagement_rx_lo_stale)
+    else if (radioManagement_rx_lo_stale || radioManagement_SwitchTxRx_running)
     {
+        // stock-gaps: every unkey sends the whole receive set, as the stock's (0x08047436), the frequency moved or not:
+        // a word lost while transmitting doesn't stay lost until the dial moves
         // the unkey after a dial move while transmitting: ts.tune_freq is right already, so nothing below would
         // tune the receive LO, and receive stayed on the old frequency until the dial moved again
         force_update = true;
@@ -1375,6 +1378,10 @@ bool RadioManagement_ChangeFrequency(bool force_update, uint32_t dial_freq,uint8
 #ifdef PMR171_BOARD
             if (txrx_mode == TRX_MODE_RX && pmr171_pll_tune != NULL && !hop_holds)
             {
+                if (!radioManagement_SwitchTxRx_running && !pmr171_fm_open)
+                {
+                    Pmr171Osc_RxAgain(); // the clock chip first, as the stock; at an unkey the whole of it went out already
+                }
                 pmr171_pll_tune(tune_freq_real); // the receive LO, never in transmit
                 radioManagement_rx_lo_stale = false;
                 if (pmr171_rx_after_lo != NULL)
@@ -1382,6 +1389,7 @@ bool RadioManagement_ChangeFrequency(bool force_update, uint32_t dial_freq,uint8
                     // expander 4 receive bits, then the BK4819 receive-on; part 2: the band bits by the signal
                     pmr171_rx_after_lo(RadioManagement_Pmr171SignalHz(dial_freq, TRX_MODE_RX));
                 }
+                Pmr171TxCarrier_RxCode(dial_freq);
             }
             else if (txrx_mode == TRX_MODE_TX)
             {
@@ -2519,6 +2527,9 @@ void RadioManagement_SetDemodMode(uint8_t new_mode)
     if  (ads.af_disabled) { ads.af_disabled--; }
     if (ts.dsp.inhibit) { ts.dsp.inhibit--; }
     nr_params.first_time = 1; // re-initialize spectral noise reduction, when dmod_mode was changed
+#ifdef PMR171_BOARD
+    Pmr171TxCarrier_RxCode(df.tune_new); // expander 7's code follows the mode in receive too, as the stock's
+#endif
 
 }
 
