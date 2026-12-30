@@ -110,6 +110,7 @@
 /* join-6: FM the BK4819 makes: the step only caps its own loop, and whether that lowers the power isn't known */
 #define TXPR_LONG_TX_CHIP_TEXT TXPR_LONG_TX "TAKE A BREAK SOON"
 #define TXPR_WATT_PASS_TEXT "WATT READING NOT KNOWN\nV/UHF: LOWEST STEP ONLY"
+#define TXPR_DERATE_ROOM_C 25    /* full-power: room temperature, degC: at a limit this low the points would be the limit itself */
 #define TXPR_DERATE_N     3u     /* pa-derate: the temperature cap's points in a row */
 #define TXPR_DUTY_BUCKETS 30u    /* pa-derate: the duty window in this many buckets: keyed time leaves it 29/30 to 1 window later */
 /* review on #299, point 4: the longest duty window, s, whose buckets of 0xffff ms can't saturate (1966 s) */
@@ -163,7 +164,7 @@ typedef struct {
                                   * past it in the window the next result over the threshold trips. 0: no hold */
     uint16_t swr_tune_win_ms;    /* fix-329: that window, sliding: time leaves it no sooner than this after it was added */
     /* pa-derate: every figure below is the heat run's to set (pa-safety 3 B); conservative until then */
-    uint8_t  derate_k[TXPR_DERATE_N];     /* at or above the PA TEMP LIMIT less this, degC, ... */
+    uint8_t  derate_k[TXPR_DERATE_N];     /* at or above temp_limit_max_c less this, degC (a lower limit: less in proportion), ... */
     uint8_t  derate_step[TXPR_DERATE_N];  /* ... this step at most (0: the point unused) */
     uint8_t  derate_hyst_k;      /* unkeyed, a cap rises again at its point less this */
     uint16_t duty_window_s;      /* the duty budget's sliding window, s (0: no duty budget) */

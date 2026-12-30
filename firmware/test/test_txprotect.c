@@ -1858,10 +1858,44 @@ static void test_derate(void)
     in.temp_c = 61; tick(); CHECK(out.step_max == 10, "unkeyed at 61: 10");
     in.temp_known = 0; tick(); CHECK(out.step_max == 10 && out.keyup == TXPR_NO_TEMP, "unknown: the cap of 10 kept, refused");
     in.temp_known = 1; in.temp_c = 30; tick(); CHECK(out.step_max == TXPR_POWER_STEPS, "known again at 30: no cap");
-    /* the PA TEMP LIMIT moves the points: 60 puts them at 40, 45 and 50 */
-    fresh(); in.temp_limit_c = 60; in.temp_c = 45; tick(); CHECK(out.step_max == 15, "limit 60, 45 degC: 15");
-    in.temp_c = 39; tick(); CHECK(out.step_max == 20, "limit 60, 39 degC: 20 (the 40 point's hysteresis)");
-    in.temp_c = 36; tick(); CHECK(out.step_max == TXPR_POWER_STEPS, "limit 60, 36 degC: no cap");
+    /* the PA TEMP LIMIT moves the points, full-power: nearer to it in proportion: 60 puts them at 45, 49 and 53 */
+    fresh(); in.temp_limit_c = 60; in.temp_c = 49; tick(); CHECK(out.step_max == 15, "limit 60, 49 degC: 15");
+    in.temp_c = 44; tick(); CHECK(out.step_max == 20, "limit 60, 44 degC: 20 (the 45 point's hysteresis)");
+    in.temp_c = 43; tick(); CHECK(out.step_max == TXPR_POWER_STEPS, "limit 60, 43 degC: no cap");
+}
+
+/* full-power: at every limit from 40 to 70 and every PA temperature from 0 to 70: 70 has the points it always had, a lower
+ * limit never holds a PA that a higher one does not hold sooner, none is held at room temperature, falling back from
+ * a warm PA too, the hold gets lower as the PA warms, and the trip and the lowest step's own point stay at the limit */
+static void test_derate_limits(void)
+{
+    const txpr_board_t *b = txpr_board(TXPR_PMR171, TXPR_ANY_VARIANT);
+    uint8_t before[71];
+    CHECK(b && TXPR_TEMP_MIN == 40u && TXPR_TEMP_MAX == 70u && b->temp_limit_max_c == 70, "the limits' range");
+    if (!b)
+        return;
+    memset(before, 0, sizeof before);
+    for (int lim = 40; lim <= 70; lim++) {
+        uint8_t was = TXPR_POWER_STEPS;
+        for (int t = 0; t <= 70; t++) {
+            fresh(); in.temp_limit_c = (uint8_t)lim; in.temp_c = (int16_t)t; tick();
+            const uint8_t cap = out.step_max;
+            CHECK((out.keyup == TXPR_HIGH_TEMP) == (t >= lim), "limit %d, %d degC: the limit itself refuses", lim, t);
+            CHECK(out.hold_next == (t >= lim - 5), "limit %d, %d degC: the lowest step from 5 under", lim, t);
+            CHECK(cap <= was, "limit %d, %d degC: %u after %u", lim, t, cap, was);
+            CHECK(t > 33 || cap == TXPR_POWER_STEPS, "limit %d, %d degC: a cool PA held at %u", lim, t, cap);
+            CHECK(t < lim - 1 || cap == 10u, "limit %d, %d degC: step 10 by the limit, %u", lim, t, cap);
+            if (lim == 70)
+                CHECK(cap == (t >= 60 ? 10u : t >= 55 ? 15u : t >= 50 ? 20u : TXPR_POWER_STEPS), "limit 70, %d degC: %u", t, cap);
+            CHECK(cap >= before[t], "limit %d, %d degC: %u, a lower limit gave %u", lim, t, cap, before[t]);
+            before[t] = cap;
+            was = cap;
+        }
+        in.temp_c = 32; tick(); CHECK(out.step_max == TXPR_POWER_STEPS, "limit %d, back at 32 degC: no cap", lim);
+    }
+    fresh(); in.temp_limit_c = 40; in.temp_c = 33; tick(); CHECK(out.step_max == TXPR_POWER_STEPS, "limit 40, 33 degC: no cap");
+    in.temp_c = 34; tick(); CHECK(out.step_max == 20, "limit 40, 34 degC: 20");
+    in.temp_c = 33; tick(); CHECK(out.step_max == 20, "limit 40, back at 33: still 20, no flutter");
 }
 
 /* pa-derate: the duty budget: the window's edges, its cap and refusal, recovery, nothing below the thresholds */
@@ -2170,6 +2204,7 @@ int main(void)
     test_tune_window();
     test_power_store_step();
     test_derate();
+    test_derate_limits();
     test_duty();
     test_derate_ranges();
     test_step30();
