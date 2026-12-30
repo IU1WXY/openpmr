@@ -340,6 +340,7 @@ void Pmr171MainView_Refresh(void)
     Pmr171Hop_Words(hmk, sizeof hmk, ham, sizeof ham);
     strip_add(&it, hmk, C(fg));     /* Hop on: "HOP 10G", the rate and time source (G, A, B or -) */
     strip_add(&it, ham, C(amb));    /* "no sync", or PTT refused while hopping */
+    const unsigned bw_i = it.n;
     strip_add(&it, ts.filters_p ? mv_fmt_width(FilterInfo[ts.filters_p->id].width, w) : "", Pmr171UiKeys_BwOpen() ? C(amb) : C(fg));   /* bw-cycle part 2: amber while BW has it open */
     const bool nr = (ts.dsp.active & DSP_NR_ENABLE) != 0, nb = (ts.dsp.active & DSP_NB_ENABLE) != 0;
     static const char* const agc[] = { "AGC-vL", "AGC-L", "AGC-S", "AGC-M", "AGC-F", "AGC off" };
@@ -363,13 +364,14 @@ void Pmr171MainView_Refresh(void)
     strip_add(&it, agc_off ? "" : agcw, C(dim));
     strip_add(&it, nrw, C(dim));
     strip_add(&it, pwt, pwc);
-    /* the squelch is shut: "SQL" over the AGC word, in its width, so nothing beside it moves as it opens and shuts; after the
-     * power where the AGC word gave its place up */
+    /* the squelch is shut: "SQL" over the AGC word, in its width, so nothing beside it moves as it opens and shuts. Where the
+     * AGC word gave its place up: after the power, and with no room there either, over the filter's width */
     sql_shut = Pmr171RxSql_Shut();
     const unsigned agc_i = it.n - 3u;
     const bool sql_there = it.x[agc_i] != STRIP_NONE && Pmr171Font_Width("SQL", MV_F_TOPS) <= it.w[agc_i];
     if (sql_shut && sql_there) { it.s[agc_i] = "SQL"; it.c[agc_i] = C(amb); }
     strip_add(&it, sql_shut && !sql_there ? "SQL" : "", C(amb));
+    if (sql_shut && !sql_there && it.x[it.n - 1u] == STRIP_NONE && Pmr171Font_Width("SQL", MV_F_TOPS) <= it.w[bw_i]) { it.s[bw_i] = "SQL"; it.c[bw_i] = C(amb); }
     pmr171_diag.rx_set = ts.dmod_mode | (uint32_t)ts.dsp.active << 8 | (uint32_t)agc_wdsp_conf.mode << 16
             | (uint32_t)ts.dsp.nb_setting << 24;
     pmr171_diag.rx_store = (pmr171_diag.rx_store & 0xFFFF0000u)

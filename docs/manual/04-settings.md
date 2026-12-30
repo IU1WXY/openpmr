@@ -252,7 +252,7 @@ Settings › Modes › **Squelch, not FM** quiets the speaker and the headphones
 
 Only the speaker and the headphones go quiet. The decoders, the app and the sound sent to a computer over USB hear everything. FM has a squelch of its own, **FM squelch**.
 
-**Squelch** on the RF and IF panel, the app's Squelch and a CAT program's squelch command set the one of the mode you are in, so FM keeps its own. While the squelch is shut, FM's or this one, the top line shows **SQL** in amber where the AGC word is.
+**Squelch** on the RF and IF panel, the app's Squelch and a CAT program's squelch command set the one of the mode you are in, so FM keeps its own. While the squelch is shut, FM's or this one, the top line shows **SQL** in amber where the AGC word is. On a full line it is after the power, or where the filter's width is.
 
 ## Your own corrections
 
