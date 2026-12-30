@@ -44,7 +44,7 @@ static const tun_layout_t layouts[] = {
       /* fix-364: read on one radio, variant 2 on power range 0 (its steps over 12 gave more on 16 Dec, when range 1
        * was still held at 12); the owner's meter at those steps, 0.1 W. FM's figures: CW and SSB send more at the same step */
       2, 0, { 52, 50, 0, 43, 0, 54, 63, 0, 0, 0, 0, 0 },
-      /* tune-outside-2: 160, 40, 20 and 17 m.  Not 80 m: its readings are from before its drive cap (cap-80m) */
+      /* tune-outside-2: 160, 40, 20 and 17 m.  Not 80 m: not tried there yet */
       1u << 0 | 1u << 3 | 1u << 5 | 1u << 6,
       /* tune-seven: that carrier's step nearest 7 W, in CW by the same sum as range 0's row below. None on 20 and 17 m: step
        * 12 gives 4.9 W on 20 m and 13 8.5 W, step 11 5.0 W on 17 m and 12 8.5 W: the tune's step there, as before */
@@ -54,9 +54,9 @@ static const tun_layout_t layouts[] = {
       { /* tune-range-2: range 0, read in FM only: CW step s gives what FM step s / 0.875 gave on the owner's meter. The
          * lowest step at 0.25 W or more on our meter: 160 m 7 (0.32 W), 40 m 12 (0.27; by FM step 14's 0.27 W of
          * 24 Dec 0.25, the limit itself), 20 m 12 (0.30), 17 m 11 (0.32).
-         * 80 m 11, under its drive cap (0.34 by the sum; on the radio on 25 Dec 2026 FM steps 10 and 12, the drive of CW 8.75 and
-         * 10.5, read 0.13 and 0.25 W, so 9 and 10 are too little) */
-        { 0, { 7, 11, 0, 12, 0, 12, 11, 0, 0, 0, 0, 0 }, { 52, 53, 0, 40, 0, 49, 50, 0, 0, 0, 0, 0 } },
+         * 80 m 8 (0.34 by the sum; full-power: 11 while 80 m had a drive limit of 0.7262. On the radio on 25 Dec 2026, under
+         * that limit, FM steps 10 and 12, the drive of CW 6.4 and 7.6 now, read 0.13 and 0.25 W, so 7 is too little) */
+        { 0, { 7, 8, 0, 12, 0, 12, 11, 0, 0, 0, 0, 0 }, { 52, 53, 0, 40, 0, 49, 50, 0, 0, 0, 0, 0 } },
         /* tune-range: range 1, one radio at 12.0 and 13.8 V (tools/watts/readings.txt, and the forward readings in
          * test/data/meter-fit-78.txt): the lowest step read there that gives 0.25 W on our meter and 5 W or less. 160 m 10
          * (0.26 W) and 17 m 10 (0.25 to 0.26) sit on that limit, 40 m 13 (0.36 or more), 30 m 10 (0.29). None on 20, 15, 12

@@ -5,7 +5,7 @@
 # The power range is the radio's own setting (the stock's 5 W choice is 1, 20 W is 0). Each radio was read on one only.
 #
 # Set A: one PMR-171, board variant 2, power range 1, CW, 12.0 V, watts by a spectrum analyzer into a dummy load.
-#   Aram, 24 Dec 2026, issue #411 (comment 8048458735). The 80 m readings have the 80 m drive cap in them.
+#   Aram, 24 Dec 2026, issue #411 (comment 8048458735). The 80 m readings were taken under the 80 m drive limit of 0.7262 (gone since).
 #   Steps 4, 6, 8 and 9, and 60 m: the same radio, image and method, 25 Dec 2026 UTC, issue #411 (comment 8051079556).
 #   60 m is 5.3320 MHz, which was in the 80 m slot, cap and all: its drive is 80 m's at every step. Its step 11: 25 Dec
 #   2026 01:47 UTC.

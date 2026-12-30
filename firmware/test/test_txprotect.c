@@ -177,6 +177,11 @@ static void test_temp_store(void)
     CHECK(h && c && g, "the store's descriptor and the glue read");
     const char *d = h ? strstr(h, "#define EEPROM_PMR171_PA_TEMP_LIMIT ") : NULL;
     CHECK(d && strtol(d + strlen("#define EEPROM_PMR171_PA_TEMP_LIMIT "), NULL, 10) == 878, "store id 878");
+    const char *d2 = h ? strstr(h, "#define EEPROM_PMR171_PA_THROTTLE ") : NULL;
+    CHECK(d2 && strtol(d2 + strlen("#define EEPROM_PMR171_PA_THROTTLE "), NULL, 10) == 637, "store id 637");
+    CHECK(c && strstr(c, "{ ConfigEntry_UInt8, EEPROM_PMR171_PA_THROTTLE, &pmr171_pa_throttle, TXPR_THROTTLE_DEFAULT, TXPR_THROTTLE_MIN, TXPR_THROTTLE_OFF}")
+          && TXPR_THROTTLE_DEFAULT == 50u && TXPR_THROTTLE_MIN == 40u && TXPR_THROTTLE_MAX == 65u, "the throttle's store row: 40 to 65, then off, 50 unless set");
+    CHECK(g && strstr(g, "uint8_t pmr171_pa_throttle = TXPR_THROTTLE_DEFAULT;") && strstr(g, ".throttle_c = pmr171_pa_throttle,"), "the glue feeds the throttle");
     CHECK(c && strstr(c, "{ ConfigEntry_UInt8, EEPROM_PMR171_PA_TEMP_LIMIT, &pmr171_pa_temp_limit, TXPR_TEMP_DEFAULT, TXPR_TEMP_MIN, TXPR_TEMP_MAX}"),
           "the descriptor: default 70, 40-70");
     CHECK(g && strstr(g, "uint8_t pmr171_pa_temp_limit = TXPR_TEMP_DEFAULT;") && strstr(g, ".temp_limit_c = pmr171_pa_temp_limit,"),
@@ -782,8 +787,8 @@ static void test_step_down(void)
     in.temp_c = 50; tick(); CHECK(out.power_min, "lowest for the rest of the transmission");
     unkey_release(); CHECK(!out.power_min && out.keyup == TXPR_OK, "cleared at unkey, cool again: allowed");
     key(); tick(); CHECK(!out.power_min, "next transmission at full power");
-    in.temp_limit_c = 50; in.temp_c = 44; tick(); CHECK(!out.power_min, "limit 50: 44 degC full power");
-    in.temp_c = 45; tick(); CHECK(out.power_min && !out.unkey, "limit 50: lowest step from 45");
+    in.temp_limit_c = 60; in.temp_c = 57; tick(); CHECK(!out.power_min, "limit 60, throttle 50: 57 degC not the lowest step");
+    in.temp_c = 58; tick(); CHECK(out.power_min && !out.unkey, "limit 60, throttle 50: lowest step from 58, three quarters of the way");
     in.temp_c = 80; tick(); unkey_release();
     CHECK(out.keyup == TXPR_HIGH_TEMP, "still hot after unkey: refused");
     /* band-drive-3 (review-281b): unkeyed at the step-down's point a key-up is allowed but held from its start, and
@@ -1858,10 +1863,55 @@ static void test_derate(void)
     in.temp_c = 61; tick(); CHECK(out.step_max == 10, "unkeyed at 61: 10");
     in.temp_known = 0; tick(); CHECK(out.step_max == 10 && out.keyup == TXPR_NO_TEMP, "unknown: the cap of 10 kept, refused");
     in.temp_known = 1; in.temp_c = 30; tick(); CHECK(out.step_max == TXPR_POWER_STEPS, "known again at 30: no cap");
-    /* the PA TEMP LIMIT moves the points: 60 puts them at 40, 45 and 50 */
-    fresh(); in.temp_limit_c = 60; in.temp_c = 45; tick(); CHECK(out.step_max == 15, "limit 60, 45 degC: 15");
-    in.temp_c = 39; tick(); CHECK(out.step_max == 20, "limit 60, 39 degC: 20 (the 40 point's hysteresis)");
-    in.temp_c = 36; tick(); CHECK(out.step_max == TXPR_POWER_STEPS, "limit 60, 36 degC: no cap");
+    /* the PA TEMP LIMIT moves the points between the throttle and it, full-power: 60 puts them at 50, 53 and 55 */
+    fresh(); in.temp_limit_c = 60; in.temp_c = 53; tick(); CHECK(out.step_max == 15, "limit 60, 53 degC: 15");
+    in.temp_c = 48; tick(); CHECK(out.step_max == 20, "limit 60, 48 degC: 20 (the 50 point's hysteresis)");
+    in.temp_c = 47; tick(); CHECK(out.step_max == TXPR_POWER_STEPS, "limit 60, 47 degC: no cap");
+}
+
+/* full-power: every PA temperature from -20 to 71 under every pair of the two settings, off and a bad value too. The table
+ * for the defaults is the rule as it was before the throttle had a setting (20, 15, 10 and 5 degC under the limit) */
+static void test_derate_limits(void)
+{
+    const txpr_board_t *b = txpr_board(TXPR_PMR171, TXPR_ANY_VARIANT);
+    CHECK(b && TXPR_TEMP_MIN == 40u && TXPR_TEMP_MAX == 70u && b->temp_limit_max_c == 70, "the limits' range");
+    for (int lim = 40; lim <= 70; lim++)
+        for (int thr = 40; thr <= 67; thr++) {          /* 66 off, 67 a bad value: the default */
+            const int from = thr == 66 ? 999 : thr == 67 ? 50 : thr, only = from >= lim;
+            uint8_t was = TXPR_POWER_STEPS;
+            _Bool low = 0;
+            for (int t = -20; t <= 71; t++) {
+                fresh(); in.temp_limit_c = (uint8_t)lim; in.throttle_c = (uint8_t)thr; in.temp_c = (int16_t)t; tick();
+                const uint8_t cap = out.step_max;
+                CHECK((out.keyup == TXPR_HIGH_TEMP) == (t >= lim), "limit %d, throttle %d, %d degC: the limit itself refuses", lim, thr, t);
+                CHECK(t >= from || (cap == TXPR_POWER_STEPS && !out.hold_next), "limit %d, throttle %d, %d degC: held at %u under the throttle", lim, thr, t, cap);
+                CHECK(!only || (cap == TXPR_POWER_STEPS && !out.hold_next), "limit %d, throttle %d, %d degC: only the limit acts, %u", lim, thr, t, cap);
+                CHECK(only || t != from || cap <= 20u, "limit %d, throttle %d: held from the throttle, %u", lim, thr, cap);
+                CHECK(only || t < lim || (cap == 10u && out.hold_next), "limit %d, throttle %d, %d degC: the last points by the limit, %u", lim, thr, t, cap);
+                CHECK(cap <= was && (out.hold_next || !low), "limit %d, throttle %d, %d degC: %u after %u", lim, thr, t, cap, was);
+                CHECK(!out.hold_next || cap == 10u, "limit %d, throttle %d, %d degC: the lowest step before step 10", lim, thr, t);
+                if (lim == 70 && from == 50)
+                    CHECK(cap == (t >= 60 ? 10u : t >= 55 ? 15u : t >= 50 ? 20u : TXPR_POWER_STEPS) && out.hold_next == (t >= 65),
+                          "the defaults, %d degC: %u", t, cap);
+                was = cap; low = out.hold_next;
+            }
+            in.temp_c = 34; tick(); CHECK(out.step_max == TXPR_POWER_STEPS && out.keyup == TXPR_OK, "limit %d, throttle %d, back at 34 degC: no cap", lim, thr);
+        }
+    /* keyed: the lowest step comes with the throttle only, the stop with the limit whatever the throttle */
+    static const struct { uint8_t thr, lim; int16_t t; uint8_t step; _Bool low; } k[] = {
+        { 50, 70, 64, 10, 0 }, { 50, 70, 65, 10, 1 }, { TXPR_THROTTLE_OFF, 70, 69, TXPR_POWER_STEPS, 0 }, { 65, 70, 68, 10, 0 }, { 65, 70, 69, 10, 1 },
+        { 60, 55, 54, TXPR_POWER_STEPS, 0 }, { 40, 45, 40, 20, 0 }, { 40, 41, 40, 20, 0 }, { 65, 65, 64, TXPR_POWER_STEPS, 0 } };
+    for (unsigned i = 0; i < sizeof k / sizeof k[0]; i++) {
+        fresh(); in.throttle_c = k[i].thr; in.temp_limit_c = k[i].lim; tick(); key(); in.temp_c = k[i].t; tick();
+        CHECK(out.step_max == k[i].step && out.power_min == k[i].low && !out.unkey, "keyed, throttle %u, limit %u, %d degC: %u, lowest %d",
+              k[i].thr, k[i].lim, k[i].t, out.step_max, out.power_min);
+        in.temp_c = k[i].lim; tick(); CHECK(out.unkey && out.tripped == TXPR_HIGH_TEMP, "throttle %u: transmit stops at the limit %u", k[i].thr, k[i].lim);
+    }
+    /* turned off while held: free at the next unkeyed tick; an unknown reading keeps the hold, as it did */
+    fresh(); in.temp_c = 56; tick(); CHECK(out.step_max == 15, "56 degC: 15");
+    in.throttle_c = TXPR_THROTTLE_OFF; tick(); CHECK(out.step_max == TXPR_POWER_STEPS, "turned off: no cap");
+    in.throttle_c = 45; tick(); CHECK(out.step_max == 15, "45 to 70, 56 degC: 15 (from 52)");
+    in.temp_known = 0; tick(); CHECK(out.step_max == 15 && out.keyup == TXPR_NO_TEMP, "unknown: the cap kept, refused");
 }
 
 /* pa-derate: the duty budget: the window's edges, its cap and refusal, recovery, nothing below the thresholds */
@@ -2175,6 +2225,7 @@ int main(void)
     test_tune_window();
     test_power_store_step();
     test_derate();
+    test_derate_limits();
     test_duty();
     test_derate_ranges();
     test_step30();

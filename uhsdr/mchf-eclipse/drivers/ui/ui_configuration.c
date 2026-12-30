@@ -667,6 +667,7 @@ const ConfigEntryDescriptor ConfigEntryInfo[] =
     { ConfigEntry_UInt8, EEPROM_PMR171_WATT, &pmr171_watt_w, TXPR_WATT_HF_DEFAULT, TXPR_WATT_MIN, TXPR_WATT_MAX},
     { ConfigEntry_UInt16, EEPROM_PMR171_METER_SCALE, &pmr171_meter_scale, 100, 50, 5000},   /* tx-meter: METERS_SCALE_DEFAULT, _MIN, _MAX (meters.h) */
     { ConfigEntry_UInt8, EEPROM_PMR171_PA_TEMP_LIMIT, &pmr171_pa_temp_limit, TXPR_TEMP_DEFAULT, TXPR_TEMP_MIN, TXPR_TEMP_MAX},   /* pa-temp-limit */
+    { ConfigEntry_UInt8, EEPROM_PMR171_PA_THROTTLE, &pmr171_pa_throttle, TXPR_THROTTLE_DEFAULT, TXPR_THROTTLE_MIN, TXPR_THROTTLE_OFF},   /* full-power */
     { ConfigEntry_UInt8, EEPROM_PMR171_CW_BEACON_MODE, &pmr171_cw_beacon_mode, 0, 0, 2},
     { ConfigEntry_UInt8, EEPROM_PMR171_CW_BEACON_DOT, &pmr171_cw_beacon_dot, PMR171_CW_BEACON_DOT_DEFAULT, 1, 120},
     { ConfigEntry_UInt8, EEPROM_PMR171_KOCH_LESSON, &pmr171_koch_lesson, 1, 1, 39},

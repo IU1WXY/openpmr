@@ -566,6 +566,8 @@ def decode_payload(mtype: int, p: bytes) -> dict:
             out["drive_dw"], out["top_dw"] = struct.unpack("<HH", p[21:25])
         if len(p) >= 29:
             out["trip_dw"], out["tune_dw"] = struct.unpack("<HH", p[25:29])
+        if len(p) >= 31:
+            out["held"], out["held_c"] = struct.unpack("<Bb", p[29:31])   # full-power: why the power is under what is set
         return out
     """The fields of one message; OprotoError with the radio's error code when it can't be read."""
     try:

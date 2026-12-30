@@ -143,9 +143,10 @@ int oproto_msg_encode(const struct oproto_msg *m, uint8_t *p, size_t cap)
             if (m->u.state.power_step || offs || tops) w8(&w, m->u.state.power_step);   /* 1.6 (power-steps): only a radio in steps */
             if (offs || tops) { w16(&w, (uint16_t)m->u.state.rit_hz); w16(&w, (uint16_t)m->u.state.xit_hz); }
             if (tops) { w8(&w, m->u.state.step_top); w8(&w, m->u.state.step_fm_top); }
-            const int lims = m->u.state.trip_dw != 0 || m->u.state.tune_dw != 0;
+            const int held = m->u.state.held != 0, lims = held || m->u.state.trip_dw != 0 || m->u.state.tune_dw != 0;
             if (tops && (m->u.state.drive_dw || m->u.state.top_dw || lims)) { w16(&w, m->u.state.drive_dw); w16(&w, m->u.state.top_dw); }   /* watts-app */
             if (tops && lims) { w16(&w, m->u.state.trip_dw); w16(&w, m->u.state.tune_dw); }
+            if (tops && held) { w8(&w, m->u.state.held); w8(&w, (uint8_t)m->u.state.held_c); }   /* full-power */
         }
         break;
     case OP_STATE_SET: {
@@ -638,6 +639,7 @@ int oproto_msg_decode(uint8_t type, const uint8_t *p, size_t n, struct oproto_ms
         if (!r.bad && r.i < r.n) { m->u.state.step_top = r8(&r); m->u.state.step_fm_top = r8(&r); }   /* steps-30-fix */
         if (!r.bad && r.i < r.n) { m->u.state.drive_dw = r16(&r); m->u.state.top_dw = r16(&r); }   /* watts-app */
         if (!r.bad && r.i < r.n) { m->u.state.trip_dw = r16(&r); m->u.state.tune_dw = r16(&r); }
+        if (!r.bad && r.i < r.n) { m->u.state.held = r8(&r); m->u.state.held_c = (int8_t)r8(&r); }   /* full-power */
         break;
     case OP_STATE_SET: {
         struct oproto_state *v = &m->u.state_set.v;

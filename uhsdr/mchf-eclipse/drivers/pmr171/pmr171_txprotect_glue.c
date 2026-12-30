@@ -46,6 +46,7 @@ static uint8_t Pmr171TxProtect_ForcedModel(void)
 uint8_t pmr171_tot_timer = PMR171_TOT_DEFAULT;
 uint8_t pmr171_watt_w = TXPR_WATT_HF_DEFAULT;
 uint8_t pmr171_pa_temp_limit = TXPR_TEMP_DEFAULT;   /* pa-temp-limit: setting 878 */
+uint8_t pmr171_pa_throttle = TXPR_THROTTLE_DEFAULT;   /* full-power: setting 637 */
 volatile uint32_t pmr171_txpr_trip_count;
 volatile uint8_t  pmr171_txpr_trip_last;
 static float  fwd_last;                /* the last result's forward power, W */
@@ -336,6 +337,7 @@ const char *Pmr171TxProtect_Tick(uint32_t ms)
         .rev_seen = carr_rev,
         .watt_w = pmr171_watt_w,
         .temp_limit_c = pmr171_pa_temp_limit,
+        .throttle_c = pmr171_pa_throttle,
     };
     in.send_other = Pmr171TxProtect_OtherKey();                                // tx-timer-long: a send's own limit
     in.send_ms = txpr_send_in(&send_ask, ms, keyed, in.send_other);

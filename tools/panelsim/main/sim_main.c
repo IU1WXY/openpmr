@@ -2408,8 +2408,10 @@ static void txpwr_check(void)
 void Pmr171MainView_SetDisplay(uint8_t d);   /* pmr171_mainview_glue.h */
 
 
+extern signed char sim_held_c;     /* full-power: stubs.c */
 int main(int argc, char** argv)
 {
+    if (getenv("PMR171_SIM_HELD") != NULL) { sim_held_c = (signed char)atoi(getenv("PMR171_SIM_HELD")); }   /* a hot PA holds the power: its degrees */
     if (argc != 4 && argc != 5) { fprintf(stderr, "usage: sim_main <scene> <stream> <manifest> [pttstop]\n"); return 2; }
     const char* scene = argv[1];
     const int lsbtr = strcmp(scene, "lsbtr") == 0;   /* LSB 7.108 with the -12 kHz translate: the spectrum edge labels count from the LO */

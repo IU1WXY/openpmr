@@ -119,6 +119,12 @@ extern uint8_t pmr171_pwr_by;               /* EEPROM_PMR171_PWR_BY, "Power set 
 /* watts-screen: the TX power as the screens show it now: *dw the watts in use, *asked the figure a protection holds it
  * under, 0 none. WATTSET_SHOW_STEP: as a step (no watts known here, or a step set with "Power set by" on Steps) */
 wattset_show_t Pmr171EepromCal_PwrShow(uint32_t hz, uint16_t *dw, uint16_t *asked);
+/* full-power: what keeps the power on hz under what is set, now or, in receive, for the next key-up: an OPROTO_HELD_*, 0 nothing.
+ * *deg_c: the PA's degrees when it is the heat, else 0. HeldWord: it in a word or two ("hot 52C"), NULL for nothing.
+ * HeldStep: a step as that hold leaves it */
+uint8_t Pmr171EepromCal_HeldBy(uint32_t hz, int8_t *deg_c);
+const char *Pmr171EepromCal_HeldWord(char *out, size_t n);
+uint8_t Pmr171EepromCal_HeldStep(uint8_t step);
 /* watts-about: 1 when hz is inside a band the power table was measured on at this radio's power range (wattstab_measured),
  * 0 where the watts are worked out from another band or range, and the screens say "about". PwrRead: at the next key-up's frequency, split and XIT in it. No drive */
 int Pmr171EepromCal_WattsRead(uint32_t hz);
