@@ -55,7 +55,7 @@ bool bcn_symbol(uint8_t i, char *table, char *code)
 }
 
 size_t bcn_frame(const char *call, uint8_t ssid, uint8_t path, uint8_t symbol,
-                 int32_t lat_e7, int32_t lon_e7, uint8_t *out, size_t max)
+                 int32_t lat_e7, int32_t lon_e7, uint8_t ambiguity, uint8_t *out, size_t max)
 {
     const size_t cl = strlen(call);
     if (cl < 1u || cl > AX25_CALL_MAX || ssid > BCN_SSID_MAX || path >= BCN_PATHS) return 0;
@@ -66,6 +66,7 @@ size_t bcn_frame(const char *call, uint8_t ssid, uint8_t path, uint8_t symbol,
     if (!bcn_symbol(symbol, &p.table, &p.code)) return 0;
     p.lat = lat_e7 / 10;
     p.lon = lon_e7 / 10;
+    p.ambiguity = ambiguity;
     char info[24], src[APRS_CALL_MAX + 1];
     if (aprs_pos_build(&p, info, sizeof info) == 0) return 0;
     if (ssid) snprintf(src, sizeof src, "%s-%u", call, (unsigned)ssid);

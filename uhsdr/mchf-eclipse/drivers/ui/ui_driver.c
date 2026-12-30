@@ -7065,7 +7065,7 @@ static void Pmr171_StartupModel(void)
     su_row = rfp_su_row_or_pmr171(pmr171_board.model, pmr171_board.a);
     for (int i = 0; i < SU_CHECKS; i++) { if (su_row->how[i] != RFP_SU_RUN) { Pmr171_StartupSet(i, "", SU_DIM); } }
 }
-/* The operator's call sign beside the name, as the stock shows it (stock-small M18): the station of Settings, Modes, FT8 station,
+/* The operator's call sign beside the name, as the stock shows it (stock-small M18): the station of Settings, Modes, Station,
  * loaded by now. None set, or the store never written: nothing */
 static void Pmr171_StartupCall(void)
 {

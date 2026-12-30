@@ -7,6 +7,7 @@
 #include <string.h>
 #include "ax25.h"
 #include "beacon.h"
+#include "aprs.h"
 
 static int fails, checks;
 #define CHECK(c, ...) do { checks++; if (!(c)) { fails++; printf("FAIL %s:%d ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -88,23 +89,35 @@ static void t_frame(void)
         '!', '4', '5', '3', '0', '.', '0', '0', 'N', '/', '0', '7', '3', '1', '5', '.', '0', '0', 'W', '>',
     };
     uint8_t f[AX25_FRAME_MAX];
-    size_t n = bcn_frame("N0CALL", 9, 2, 0, 455000000, -732500000, f, sizeof f);
+    size_t n = bcn_frame("N0CALL", 9, 2, 0, 455000000, -732500000, 0, f, sizeof f);
     CHECK(n == sizeof want && memcmp(f, want, n) == 0, "the frame against the vector (%zu bytes)", n);
     if (n == sizeof want && memcmp(f, want, n) != 0)
         for (size_t i = 0; i < n; i++) if (f[i] != want[i]) { printf("  byte %zu: %02X, want %02X\n", i, f[i], want[i]); break; }
     struct ax25_frame d;
     CHECK(n && ax25_decode(f, n, &d) && d.ndigi == 2 && d.src.ssid == 9 && strcmp(d.dest.call, "APZ171") == 0, "decodes back");
-    n = bcn_frame("N0CALL", 0, 0, 1, -338000000, 1512000000, f, sizeof f);
+    n = bcn_frame("N0CALL", 0, 0, 1, -338000000, 1512000000, 0, f, sizeof f);
     CHECK(n == 16 + 20 && f[13] == 0x61 && memcmp(f + 16, "!3348.00S/15112.00E-", 20) == 0,
           "SSID 0, no path, house, south and east (%zu)", n);
-    CHECK(bcn_frame("n0call", 9, 1, 0, 0, 0, f, sizeof f) == 0, "lower case refused");
-    CHECK(bcn_frame("N0CALLX", 9, 1, 0, 0, 0, f, sizeof f) == 0, "7 characters refused");
-    CHECK(bcn_frame("VE1/P", 9, 1, 0, 0, 0, f, sizeof f) == 0, "a slash refused");
-    CHECK(bcn_frame("", 9, 1, 0, 0, 0, f, sizeof f) == 0, "no call refused");
-    CHECK(bcn_frame("N0CALL", 16, 1, 0, 0, 0, f, sizeof f) == 0, "SSID 16 refused");
-    CHECK(bcn_frame("N0CALL", 9, 3, 0, 0, 0, f, sizeof f) == 0, "path 3 refused");
-    CHECK(bcn_frame("N0CALL", 9, 1, 6, 0, 0, f, sizeof f) == 0, "symbol 6 refused");
-    CHECK(bcn_frame("N0CALL", 9, 1, 0, 0, 0, f, 20) == 0, "no room refused");
+    /* station-grid: position ambiguity, APRS 1.0.1 chapter 6's own examples: 49 03.50 N, 072 01.75 W */
+    static const char *const amb[5] = { "!4903.50N/07201.75W-", "!4903.5 N/07201.7 W-", "!4903.  N/07201.  W-", "!490 .  N/0720 .  W-", "!49  .  N/072  .  W-" };
+    for (uint8_t a = 0; a <= 4; a++) {
+        n = bcn_frame("N0CALL", 0, 0, 1, 490583333, -720291667, a, f, sizeof f);
+        CHECK(n == 16 + 20 && memcmp(f + 16, amb[a], 20) == 0, "ambiguity %u: %.20s", (unsigned)a, (const char *)f + 16);
+        struct aprs_pos q;
+        CHECK(aprs_pos_parse(f + 16, 20, &q) && q.lat > 48999999 && q.lat <= 49058334 && q.lon >= -72029168 && q.lon < -71999999, "ambiguity %u reads back", (unsigned)a);
+    }
+    CHECK(bcn_frame("N0CALL", 0, 0, 1, 490583333, -720291667, 5, f, sizeof f) == 0, "ambiguity 5 refused");
+    struct aprs_pos cp = { .lat = 1, .lon = 1, .table = '/', .code = '>', .compressed = true, .ambiguity = 1 };
+    char ci[32];
+    CHECK(aprs_pos_build(&cp, ci, sizeof ci) == 0, "no ambiguity in a compressed position");
+    CHECK(bcn_frame("n0call", 9, 1, 0, 0, 0, 0, f, sizeof f) == 0, "lower case refused");
+    CHECK(bcn_frame("N0CALLX", 9, 1, 0, 0, 0, 0, f, sizeof f) == 0, "7 characters refused");
+    CHECK(bcn_frame("VE1/P", 9, 1, 0, 0, 0, 0, f, sizeof f) == 0, "a slash refused");
+    CHECK(bcn_frame("", 9, 1, 0, 0, 0, 0, f, sizeof f) == 0, "no call refused");
+    CHECK(bcn_frame("N0CALL", 16, 1, 0, 0, 0, 0, f, sizeof f) == 0, "SSID 16 refused");
+    CHECK(bcn_frame("N0CALL", 9, 3, 0, 0, 0, 0, f, sizeof f) == 0, "path 3 refused");
+    CHECK(bcn_frame("N0CALL", 9, 1, 6, 0, 0, 0, f, sizeof f) == 0, "symbol 6 refused");
+    CHECK(bcn_frame("N0CALL", 9, 1, 0, 0, 0, 0, f, 20) == 0, "no room refused");
     CHECK(bcn_path(0) && bcn_path(0)[0] == 0 && bcn_path(3) == NULL && bcn_symbol_name(5) && !bcn_symbol_name(6), "lists");
 }
 

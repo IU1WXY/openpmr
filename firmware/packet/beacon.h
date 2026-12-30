@@ -45,8 +45,9 @@ const char *bcn_path(uint8_t i);                            /* "" for none, NULL
 const char *bcn_symbol_name(uint8_t i);                     /* "CAR" ..., NULL past the list */
 bool bcn_symbol(uint8_t i, char *table, char *code);
 
-/* the AX.25 frame (no FCS) from call-ssid to APZ171 over the path with a plain position;
+/* the AX.25 frame (no FCS) from call-ssid to APZ171 over the path with a plain position,
+ * its last ambiguity (0-4) digits blank;
  * 0 on a bad call (not an AX.25 call: 1-6 of A-Z 0-9), SSID, path or symbol, or no room */
 size_t bcn_frame(const char *call, uint8_t ssid, uint8_t path, uint8_t symbol,
-                 int32_t lat_e7, int32_t lon_e7, uint8_t *out, size_t max);
+                 int32_t lat_e7, int32_t lon_e7, uint8_t ambiguity, uint8_t *out, size_t max);
 #endif

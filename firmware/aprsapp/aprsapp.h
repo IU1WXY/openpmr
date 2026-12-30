@@ -72,6 +72,8 @@ int  aa_grid(int32_t lat, int32_t lon, char *out, size_t n);       /* 6-characte
 void aa_symbol_text(char table, char code, char *out, size_t n);   /* "car (/>)", or the two characters */
 
 /* the station list's row: the call, the distance and bearing (or "no position"/"no GPS fix"), the age, the comment */
+/* fix, in all of these: where we are. A grid's middle is "about" */
+enum { AA_FIX_NONE = 0, AA_FIX_GPS, AA_FIX_GRID };
 typedef struct aa_row { char call[AA_CALL]; char where[24]; char age[8]; char comment[AA_COMMENT]; } aa_row_t;
 void aa_station_row(const aa_station_t *s, int fix, int32_t my_lat, int32_t my_lon, uint32_t now, aa_row_t *r);
 /* the detail's rows: label and value */
@@ -81,12 +83,20 @@ unsigned aa_detail_rows(const aa_station_t *s, int fix, int32_t my_lat, int32_t 
 /* the beacon's line: "Beacon off", "Beacon 10 min, last 3m ago", "Beacon 10 min, none sent yet" */
 void aa_beacon_text(unsigned minutes, int sent, uint32_t ago_s, char *out, size_t n);
 
+/* who and where: "N0CALL-9, FN44aa (GPS)" or "(grid)", or what a beacon still needs. call with its SSID ("-9" alone: none
+ * set), grid the station's whole one, from "Position from" (0 GPS only). Returns what is missing */
+enum { AA_WAIT_NONE = 0, AA_WAIT_STATION, AA_WAIT_FIX };
+int aa_who_text(const char *call, int fix, int32_t lat, int32_t lon, const char *grid, unsigned from, char *out, size_t n);
+/* the beacon's line while it is on and something is missing: where to set it */
+void aa_wait_text(unsigned minutes, int wait, char *out, size_t n);
+
 /* what the screen reads (the glue fills it): the store, aged; our position; the beacon; receive on or off */
 typedef struct aa_screen {
     aa_store_t *st;
     int32_t lat, lon;          /* micro-degrees, when fix */
     uint32_t now, beacon_ago;  /* seconds */
-    uint8_t fix, beacon_min, beacon_sent, rx_on;
+    uint8_t fix, beacon_min, beacon_sent, rx_on, wait;   /* fix: AA_FIX_; wait: AA_WAIT_ */
+    char who[48];              /* aa_who_text */
     const char *beacon_stop;   /* why a trip or a refusal turned the beacon off, or NULL */
 } aa_screen_t;
 #endif

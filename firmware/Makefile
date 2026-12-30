@@ -2965,6 +2965,19 @@ build/test_startcall: test/test_startcall.c test/glue_cut.awk $(STCALL_UI) $(STC
 	awk -f test/glue_cut.awk -v re='^static void Pmr171_StartupCall[(]' $(STCALL_UI) >> build/startcall_fn.c
 	$(CC) $(CFLAGS) -DCALL_FN='"$(abspath build/startcall_fn.c)"' test/test_startcall.c -o $@
 
+# station-grid: the station's grid of 4, 6 or 8 characters, and its store
+STN_T = $(if $(wildcard $(STCALL_F8)),build/test_station)
+test: run-station
+.PHONY: run-station
+run-station: $(STN_T)
+	$(if $(STN_T),timeout 60 ./build/test_station,@echo "station: skipped, no $(STCALL_F8)")
+build/test_station: test/test_station.c test/glue_cut.awk $(STCALL_F8) $(dir $(STCALL_F8))pmr171_station.h gps/gps.c aprsapp/aprsapp.c | build
+	awk -f test/glue_cut.awk -v re='^void Pmr171Ft8_StationText[(]' $(STCALL_F8) > build/station_fn.c
+	awk -f test/glue_cut.awk -v re='^void Pmr171Ft8_StationGrid[(]' $(STCALL_F8) >> build/station_fn.c
+	awk -f test/glue_cut.awk -v re='^void Pmr171Ft8_StationFull[(]' $(STCALL_F8) >> build/station_fn.c
+	awk -f test/glue_cut.awk -v re='^int Pmr171Ft8_SetStation[(][^)]*whole[)]$$' $(STCALL_F8) >> build/station_fn.c
+	$(CC) $(CFLAGS) -Igps -Iaprsapp -I$(dir $(STCALL_F8)) -DSTATION_FN='"$(abspath build/station_fn.c)"' test/test_station.c gps/gps.c aprsapp/aprsapp.c -o $@ -lm
+
 GPSO_SRC = $(dir $(OPG_SRC))pmr171_cat_glue.c
 # stock-small M21: ABOUT's first transmission
 FTX_SRC = $(dir $(OPG_SRC))pmr171_uiapps_glue.c

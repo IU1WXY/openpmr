@@ -38,6 +38,7 @@
 #include "pmr171_olivia_glue.h"
 #include "pmr171_hell_glue.h"
 #include "pmr171_wsprtx_glue.h"
+#include "pmr171_station.h"
 #include "pmr171_wspr_glue.h"   /* after UHSDR's headers: its <stdbool.h> would change their bool */
 
 #define FT8_SLICE   (2u * 400000u)   /* decode steps (fx_dec.c) go on this long a pass, CPU cycles: 2 ms at 400 MHz, then the one under way ends */
@@ -48,6 +49,7 @@
 uint8_t pmr171_ft8_mode = FT8_MODE_DEFAULT;
 uint8_t pmr171_ft8_wd = FT8_WD_DEFAULT;
 uint16_t pmr171_ft8_station[8];
+uint16_t pmr171_station_ext[3];             /* station-grid: ids 640, 641 the grid's characters 5 to 8, 643 their check (pmr171_station.h) */
 static uint8_t pushed_mode = 0xFFu;     /* FT8_STATE pushed when the mode changes, the menu's too */
 #ifndef PMR171_RX_ONLY
 static bool run_lsb;                    /* sideband-free: the send's sideband, a flip stops it */
@@ -238,6 +240,29 @@ void Pmr171Ft8_StationText(char *out, size_t cap)
     out[n] = 0;
 }
 
+/* station-grid: the whole grid, "" or 4, 6 or 8 characters (g holds 9). The modes above send 4 */
+void Pmr171Ft8_StationGrid(char *g)
+{
+    uint8_t st[16], ext[4];
+    for (int i = 0; i < 8; i++) { st[2 * i] = (uint8_t)pmr171_ft8_station[i]; st[2 * i + 1] = (uint8_t)(pmr171_ft8_station[i] >> 8); }
+    for (int i = 0; i < 2; i++) { ext[2 * i] = (uint8_t)pmr171_station_ext[i]; ext[2 * i + 1] = (uint8_t)(pmr171_station_ext[i] >> 8); }
+    memset(g, 0, STN_GRID_MAX + 1u);
+    memcpy(g, st + 12, 4);
+    if (pmr171_station_ext[2] == stn_check(st, ext)) memcpy(g + 4, ext, 4);
+    if (!stn_grid_len(g)) g[4] = 0;
+    if (!stn_grid_len(g)) g[0] = 0;
+}
+
+/* station-grid: the Station row's text, the whole grid in it */
+void Pmr171Ft8_StationFull(char *out, size_t cap)
+{
+    char g[STN_GRID_MAX + 1u];
+    Pmr171Ft8_StationText(out, cap);
+    Pmr171Ft8_StationGrid(g);
+    const size_t n = strlen(out), k = strlen(g);
+    if (k > 4u && n + k - 4u < cap) memcpy(out + n, g + 4, k - 3u);
+}
+
 void Pmr171Ft8_StateMsg(struct oproto_msg *m)
 {
     m->type = OP_FT8_STATE;
@@ -245,7 +270,7 @@ void Pmr171Ft8_StateMsg(struct oproto_msg *m)
 }
 
 #ifdef PMR171_RX_ONLY
-int Pmr171Ft8_SetStation(const uint8_t *t, uint16_t n) { (void)t; (void)n; return OPE_RX_ONLY; }
+int Pmr171Ft8_SetStation(const uint8_t *t, uint16_t n, int whole) { (void)t; (void)n; (void)whole; return OPE_RX_ONLY; }
 int Pmr171Ft8_Send(int port, uint8_t action, uint8_t parity, uint16_t hz, const uint8_t *t, uint16_t n)
 {
     (void)port; (void)action; (void)parity; (void)hz; (void)t; (void)n;
@@ -255,21 +280,33 @@ int Pmr171Ft8_TxMsg(struct oproto_msg *m) { (void)m; return false; }
 int Pmr171Ft8_PanelStop(void) { return 0; }
 const char *Pmr171Ft8_PanelEnded(void) { return NULL; }
 #else
-int Pmr171Ft8_SetStation(const uint8_t *t, uint16_t n)
+/* whole: the Station row, as typed. Else the link's FT8_STATION, whose answer shows 4 characters: the station it was
+ * given, sent back, keeps the rest of its grid */
+int Pmr171Ft8_SetStation(const uint8_t *t, uint16_t n, int whole)
 {
-    char call[12] = { 0 }, grid[5] = { 0 };
+    char call[12] = { 0 }, grid[STN_GRID_MAX + 1u] = { 0 };
     uint16_t i = 0, k = 0;
     while (i < n && t[i] != ' ') { if (k >= 11) return OPE_BAD_VALUE; call[k++] = (char)t[i++]; }
     if (i < n) {
         i++;
-        for (k = 0; i < n; i++) { if (k >= 4) return OPE_BAD_VALUE; grid[k++] = (char)t[i]; }
+        for (k = 0; i < n; i++) { if (k >= STN_GRID_MAX) return OPE_BAD_VALUE; grid[k++] = (char)t[i]; }
     }
-    if (call[0] ? !fx_run_call_ok(call) || !fx_run_grid_ok(grid) : grid[0] != 0) return OPE_BAD_VALUE;
+    if (call[0] ? !fx_run_call_ok(call) || (grid[0] && !stn_grid_len(grid)) : grid[0] != 0) return OPE_BAD_VALUE;
+    stn_grid_norm(grid);
     if (RUN.run != FXR_IDLE) fx_run_stop(&RUN, FXR_S_LINK);    /* a new station: what runs stops */
-    uint8_t st[16] = { 0 };
+    uint8_t st[16] = { 0 }, ext[4] = { 0 };
+    bool same = grid[0] && !grid[4];
     memcpy(st, call, 11);
     memcpy(st + 12, grid, 4);
-    for (int j = 0; j < 8; j++) pmr171_ft8_station[j] = (uint16_t)(st[2 * j] | (st[2 * j + 1] << 8));
+    for (int j = 0; j < 8; j++) {
+        const uint16_t w = (uint16_t)(st[2 * j] | (st[2 * j + 1] << 8));
+        if (pmr171_ft8_station[j] != w) same = false;
+        pmr171_ft8_station[j] = w;
+    }
+    if (same && !whole) return 0;
+    if (grid[4]) memcpy(ext, grid + 4, strlen(grid + 4));
+    for (int j = 0; j < 2; j++) pmr171_station_ext[j] = (uint16_t)(ext[2 * j] | (ext[2 * j + 1] << 8));
+    pmr171_station_ext[2] = grid[4] ? stn_check(st, ext) : 0u;
     return 0;
 }
 

@@ -51,6 +51,29 @@ static void test_geo_text(void)
     aa_symbol_text('/', '>', t, sizeof t);  CHECK(!strcmp(t, "car (/>)"), "%s", t);
     aa_symbol_text('\\', '#', t, sizeof t); CHECK(!strcmp(t, "digipeater (\\#)"), "%s", t);
     aa_symbol_text('/', '~', t, sizeof t);  CHECK(!strcmp(t, "/~"), "%s", t);
+    {   /* station-grid: who and where */
+        char w[48];
+        CHECK(aa_who_text("N0CALL-9", AA_FIX_GPS, 44020833, -71958333, "FN44bb", 1, w, sizeof w) == AA_WAIT_NONE && !strcmp(w, "N0CALL-9, FN44aa (GPS)"), "%s", w);
+        CHECK(aa_who_text("N0CALL-9", AA_FIX_GRID, 0, 0, "FN44aa", 1, w, sizeof w) == AA_WAIT_NONE && !strcmp(w, "N0CALL-9, FN44aa (grid)"), "%s", w);
+        CHECK(aa_who_text("N0CALL", AA_FIX_GRID, 0, 0, "FN44aa09", 1, w, sizeof w) == AA_WAIT_NONE && !strcmp(w, "N0CALL, FN44aa09 (grid)"), "%s", w);
+        CHECK(aa_who_text("N0CALL-9", AA_FIX_GRID, 0, 0, "FN44", 1, w, sizeof w) == AA_WAIT_STATION && !strcmp(w, "N0CALL-9: 6-character grid or GPS needed"), "%s", w);
+        CHECK(aa_who_text("N0CALL-15", AA_FIX_NONE, 0, 0, "", 1, w, sizeof w) == AA_WAIT_STATION && !strcmp(w, "N0CALL-15: 6-character grid or GPS needed"), "%s", w);
+        CHECK(aa_who_text("N0CALL-9", AA_FIX_GRID, 0, 0, "FN44aa", 0, w, sizeof w) == AA_WAIT_FIX && !strcmp(w, "N0CALL-9: no GPS fix"), "%s", w);
+        CHECK(aa_who_text("-9", AA_FIX_GPS, 0, 0, "", 1, w, sizeof w) == AA_WAIT_STATION && !strcmp(w, "No call sign: Settings, Modes, Station"), "%s", w);
+        CHECK(aa_who_text("", AA_FIX_GRID, 0, 0, "FN44aa", 1, w, sizeof w) == AA_WAIT_STATION, "%s", w);
+        CHECK(aa_who_text("N0CALL/P-9", AA_FIX_GPS, 0, 0, "", 1, w, sizeof w) == AA_WAIT_STATION && !strcmp(w, "N0CALL/P: APRS takes 6 letters and digits"), "%s", w);
+        CHECK(aa_who_text("N0CALLX-9", AA_FIX_GPS, 0, 0, "", 1, w, sizeof w) == AA_WAIT_STATION, "%s", w);
+        aa_wait_text(10, AA_WAIT_STATION, w, sizeof w); CHECK(!strcmp(w, "Beacon waits: Settings, Modes, Station"), "%s", w);
+        aa_wait_text(10, AA_WAIT_FIX, w, sizeof w); CHECK(!strcmp(w, "Beacon 10 min, waits for GPS"), "%s", w);
+        aa_station_t s1; memset(&s1, 0, sizeof s1);
+        strcpy(s1.call, "N1CALL"); s1.has_pos = 1; s1.lat = 45020833; s1.lon = -71958333; s1.table = '/'; s1.code = '>';
+        aa_row_t r1; aa_pair_t p1[AA_DETAIL_ROWS];
+        aa_station_row(&s1, AA_FIX_GRID, 44020833, -71958333, 0, &r1); CHECK(!strcmp(r1.where, "about 111 km N"), "%s", r1.where);
+        aa_detail_rows(&s1, AA_FIX_GRID, 44020833, -71958333, 0, p1); CHECK(!strcmp(p1[3].value, "about 111 km at 000 (N)"), "%s", p1[3].value);
+        aa_station_row(&s1, AA_FIX_GPS, 44020833, -71958333, 0, &r1); CHECK(!strcmp(r1.where, "111 km N"), "%s", r1.where);
+        s1.lon = 108000000; s1.lat = -44000000;
+        aa_station_row(&s1, AA_FIX_GRID, 44020833, -71958333, 0, &r1); CHECK(strlen(r1.where) < sizeof r1.where - 1u, "the far side fits: %s", r1.where);
+    }
     aa_beacon_text(0, false, 0, t, sizeof t);  CHECK(!strcmp(t, "Beacon off"), "%s", t);
     aa_beacon_text(10, false, 0, t, sizeof t); CHECK(!strcmp(t, "Beacon 10 min, none sent yet"), "%s", t);
     aa_beacon_text(10, true, 200, t, sizeof t); CHECK(!strcmp(t, "Beacon 10 min, last 3m ago"), "%s", t);

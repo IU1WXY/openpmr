@@ -658,7 +658,7 @@ const char *Pmr171Js8_PanelSend(uint8_t how, const char *text, uint16_t hz)
 {
     char call[12], grid[5];
     station(call, grid);
-    if (!js8_run_call_ok(call)) return "No callsign: Settings, FT8 station";
+    if (!js8_run_call_ok(call)) return "No callsign: Settings, Modes, Station";
     if (RUN.run != JS8R_IDLE || keyed_now()) return "Not while sending";
     if (!ssb_now()) return "Needs USB or LSB";
     /* now, not at the slot; the key-up asks each again */

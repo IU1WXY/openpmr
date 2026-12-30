@@ -97,7 +97,7 @@ static void ws_ready(void)
     ws_most = 200; ws_read = true; ws_cut = false; ws_page = true; ws_dial = 0;
     split = false; xit_hz = 0; policy = TXP_OK; key_answer = 0; crypt_on = 0; gps_utc = 0; in_ctl[0] = in_ctl[1] = false;
     swrm.fwd_pwr = 1.02f; ws_still = false; ws_key_port = -1;
-    CHECK(Pmr171Ft8_SetStation(st, sizeof st - 1) == 0, "station");
+    CHECK(Pmr171Ft8_SetStation(st, sizeof st - 1, 0) == 0, "station");
     Pmr171WsprTx_Every(0);
     static uint32_t k;
     k = (k + 1u) % 60u;                /* 3 s before an even minute from noon on, never the slot of the beacon before or the next */
@@ -385,7 +385,7 @@ static void sk_stop(int k)
     switch (k) {
     case SK_FT8: (void)Pmr171Ft8_Send(0, OPROTO_FT8_STOP, 0, 0, (const uint8_t *)"", 0); break;
     case SK_FT8_NEW: CHECK(ft8_cq() == 0, "a new send is taken"); break;
-    case SK_STATION: CHECK(Pmr171Ft8_SetStation((const uint8_t *)"VE1ABC FN74", 11) == 0, "a new station is taken"); break;
+    case SK_STATION: CHECK(Pmr171Ft8_SetStation((const uint8_t *)"VE1ABC FN74", 11, 0) == 0, "a new station is taken"); break;
     case SK_PANEL: CHECK(Pmr171Ft8_PanelStop(), "the panel's stop is taken"); break;
     case SK_JS8: (void)js8_send(0, OPROTO_JS8_STOP, 0, ""); break;
     case SK_WS_LINK: Pmr171WsprTx_LinkGone(0); break;
@@ -432,7 +432,7 @@ static void test_wspr_send(void)
         CHECK(ws_says(w_, want) && ws_says(e_, want), "%s: '%s'", want, w_ ? w_ : "taken"); ws_pass(6000); CHECK(requests == r0 && !Pmr171WsprTx_Sending(), "%s: nothing keys", want); } while (0)
     WS_NOT(memset(pmr171_ft8_station, 0, 16), "No call sign");
     WS_NOT(ws_most = 0, "No power known for 1 W");
-    WS_NOT(Pmr171Ft8_SetStation((const uint8_t *)"K1ABC/P FN42", 12), "needs two messages");
+    WS_NOT(Pmr171Ft8_SetStation((const uint8_t *)"K1ABC/P FN42", 12, 0), "needs two messages");
     WS_NOT((gps_utc = 1, now_ms += 0, Pmr171Ft8_SetUtc((uint32_t)((true_ms() + 1500u) % 86400000u))), "1 s apart");
     WS_NOT(policy = TXP_REFUSED_TX_LOCK, txr_text(TXR_TX_LOCK));
     WS_NOT(policy = TXP_REFUSED_REGION_BAND, txr_text(txr_from_txp(TXP_REFUSED_REGION_BAND)));
