@@ -1245,6 +1245,10 @@ const char *tun_said_text(const tun_t *t, char *buf, unsigned n)
         snprintf(buf, n, "%s: %s", t->over ? "Best found" : "Matched", swr);
         return buf;
     case TUN_RES_BYPASS_OK:
+        if (s > TUN_AIM_X100 && t->byp_rho > 0.0f) {      /* searched, and nothing was better */
+            snprintf(buf, n, "Nothing better, tuner out: %s", swr);
+            return buf;
+        }
         snprintf(buf, n, "Good without tuner%s%s", swr[0] ? ": " : "", swr);
         return buf;
     case TUN_RES_NO_MATCH:

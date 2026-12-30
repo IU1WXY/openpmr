@@ -1193,6 +1193,8 @@ int main(void)
                     if (T.state == TUN_MATCHED)   /* own-tuner: the best set stays, within the limit or clearly better than bypass */
                         CHECK(mr == s_total + 1 && T.best_swr > slim && T.best_swr < T.byp_swr && T.over == (T.best_swr > 315)
                               && (!T.over || T.best_swr * 10u <= T.byp_swr * 9u), "stock: the best kept, %u, bypass %u", T.best_swr, T.byp_swr);
+                    else if (T.byp_swr <= 315)    /* own-tuner: over 2, and nothing better: bypass is still within the limit */
+                        CHECK(mr == s_total + 1 && T.result == TUN_RES_BYPASS_OK && T.state == TUN_BYPASSED, "stock: bypass %u stays, result %d", T.byp_swr, T.result);
                     else
                     CHECK(mr == s_total + 1 && T.result == TUN_RES_NO_MATCH && T.state == TUN_BYPASSED && T.failed
                           && !tun_decode(L, T.relays, &sd, &lm, &cm) && !(*bm(band)).stored,
@@ -1245,7 +1247,7 @@ int main(void)
             seq = two; seq_n = 2;
             setup(&T, &pc, &ce); tun_start(&T, 7100000u); run(&T, &s0, 0, 0, TXPR_OK, &pc);
             seq = NULL;
-            int want_reads = e[i].reads < 0 || (e[i].kept && T.best_swr > TUN_AIM_X100) ? s_total + 1 : e[i].reads;   /* own-tuner: searched on */
+            int want_reads = e[i].reads < 0 || (e[i].kept && ce.search == TUN_SEARCH_STOCK && T.best_swr > TUN_AIM_X100) ? s_total + 1 : e[i].reads;   /* own-tuner: searched on */
             CHECK((T.result == TUN_RES_MATCHED && !T.over) == e[i].kept && (T.state == TUN_MATCHED && !T.over) == e[i].kept
                   && (e[i].kept || T.over || !tun_decode(L, T.relays, &sd, &lm, &cm)) && (want_reads == 0 || T.reads == want_reads),
                   "%s, limit %u, every reading %u: result %d, %u readings", e[i].search ? "ours" : "stock", e[i].acc, e[i].at, T.result, T.reads);
