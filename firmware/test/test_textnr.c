@@ -42,7 +42,7 @@ static unsigned pre_filt[2];
 static arm_iir_lattice_instance_f32 IIR_PreFilter[2] = { { 1 }, { 1 } }, IIR_AntiAlias[2];
 static void arm_iir_lattice_f32(const arm_iir_lattice_instance_f32 *S, const float32_t *in, float32_t *out, uint32_t n)
 { (void)in; (void)out; (void)n; if (S == &IIR_PreFilter[0]) pre_filt[0]++; if (S == &IIR_PreFilter[1]) pre_filt[1]++; }
-static float bq[20] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 }, bqs[2][16];
+static float bq[20] = { 1, 0, 0, 0, 0, 0.9f, 0.08f, 0, 0, 0, 1, 0, 0, 0, 0, 1 }, bqs[2][16];
 static arm_biquad_casd_df1_inst_f32 IIR_biquad_1[2] = { { 4, bq, bqs[0] }, { 4, bq, bqs[1] } };
 static const float up4[4] = { 1, 1, 1, 1 };
 static arm_fir_interpolate_instance_f32 INTERPOLATE_RX[2] = { { 4, 1, up4, { 0 } }, { 4, 1, up4, { 0 } } }, INTERPOLATE_NR;
