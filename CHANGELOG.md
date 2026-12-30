@@ -2,6 +2,8 @@
 
 ## 1.0-beta1-test.17 (not released yet)
 
+- V/UHF, experimental, off until turned on in Settings: LSB and USB from the microphone and CW now transmit on 2 m too, at about 2 W. Near the bottom of the band our strongest stray signal read up to 1.8 dB over the stock's. On 70 cm these modes stay shut.
+
 ### Transmit and protection
 
 - While something holds the power under what you set, the main screen, the Power panel and the app now say so and why, in receive too: "PA 9W (20) hot 57C". The reasons are a hot PA, long sending ("long TX"), Watt protection set lower ("watt limit"), a power at a stray-signal range ("stray signal") and a low supply ("low volts"). Where the top line has no room for the words, the power turns amber. Before, a hold showed only while transmitting and never said why. Tested on a computer. <!-- TX -->
