@@ -67,7 +67,6 @@ All of these now have a word (item 3), but for the last two points:
 | 10 W | 7.7 (9) | 9.2 (15) | 8.8 (13) | 8.6 (12) |
 | 5 W | 3.3 (7) | 4.2 (12) | 3.7 (11) | 5.0 (11) |
 | 4 W, long sending | 3.3 (7) | 2.8 (11) | 3.7 (11) | 2.6 (10) |
-
    - Range 1 on the same bands: 13.3 to 15.0 W, 6.5 to 10.0, 4.1 to 4.3 and 2.6 to 2.9. A whole step is coarse, so 3 W set under the 4 W hold can go out as 2.6 W, and says so. The figure to the tenth would need the hold inside the drive's own sum.
    - A tune's own step can be over the 5 or 4 W hold: from 60 C, or after long sending, "Tune: wait, PA cooling" comes on 80 m too, as it did on 40 m. 10 m FM by the BK4819 can't be lowered: no "hot" word there now, but the figure still reads "15W (16)" as before (an older test asks for it).
 5. **The last steps on 80 m, range 0**: over the row's end (23 W, position 16.6) the shown watts go on to the 27 W read in FM at step 25 on 16 Dec, the higher of the two runs, and stay there. Chosen over a cap at the last known position, which would be a drive limit on 80 m again. No drive comes from it: the most by watts stays 23 W. What CW gives past that drive isn't known.
