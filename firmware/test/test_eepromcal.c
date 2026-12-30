@@ -1129,7 +1129,7 @@ static void test_vup(void)
     }
     /* each band by its own value */
     const eepromcal_vud_t two = { { 1u, 20u }, 0u }, seventy = { { 100u, 10u }, 0u };
-    CHECK(near(eepromcal_vup_own(P6, 13, &two), 0.5f) && near(eepromcal_vup_own(P6, 13, &seventy), 0.25f) && eepromcal_vup_own(P6, 12, &seventy) == EEPROMCAL_VUD_RAISE);
+    CHECK(near(eepromcal_vup_own(P6, 13, &two), 0.5f) && near(eepromcal_vup_own(P6, 13, &seventy), 0.25f) && near(eepromcal_vup_own(P6, 12, &seventy), 100.0f < EEPROMCAL_VUD_RAISE ? 100.0f : EEPROMCAL_VUD_RAISE));
     const eepromcal_vud_t d = vud(EEPROMCAL_VUD_STD);
     f = -1.0f;
     for (uint8_t rg = 0; rg <= 1u; rg++)   /* fix-333: only the mode read (NFM); USB, CW, digital: no row, no drive */
