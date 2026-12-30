@@ -11,6 +11,7 @@
 - 80 m on power range 0, the last steps: the radio now shows up to 27 W, the most a wattmeter read there in FM. Before, it showed 23 W at most. What CW gives at the very last steps isn't known. Tested on a computer. <!-- TX -->
 - The bug keyer: a dash that something else stops in its last few thousandths of a second now always ends. Tested on a computer. <!-- TX -->
 - The CW, RTTY and PSK decoders now hear the received sound ahead of noise reduction and the noise blanker. Before, the spectral noise reduction took about 15 dB off a steady tone, which cost letters: one RTTY sample gave 293 characters with it on and 454 with it off. It now gives 454 both ways. What you hear from the speaker is the same.
+- Hopping in order with no key no longer stays on the first channel for a moment every 5 seconds and misses a channel. That pause is for a sync signal only a keyed hop sends. Tested on a computer.
 - Hopping through stored channels, or a range with its own start, now moves the receive filters to the hop's band and back to the dial's when it ends. Before, they stayed on the dial's band.
 - With Channel levels on: a settings backup holds the VFO's levels and puts those back, whatever channel is in use. A channel written over at another frequency no longer keeps the old one's levels. Mute stays on from channel to channel, and a channel saved while muted keeps the volume from before.
 - On radios with the cellular GPS module, the clock is taken once a second has been seen to begin, so it no longer starts up to a second late.
