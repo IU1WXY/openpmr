@@ -71,7 +71,7 @@ From the connector:
 | type | fields |
 |---|---|
 | `radio` | name, maker, `can`, modes, hears, sends (lists of [lowest, highest] in Hz), controls, shares (a list of addresses), serial. Again whenever it changes. Leave out what you don't know or haven't got, but for name and `can`; with `tune` there must be modes, and with `send` there must be sends. Know the radio's true frequency before you say `send` here, and let `state` follow at once: a press may come right after, and it must neither be turned down for a frequency of 0 nor go out on a wrong one. No radio: name null and `why`, and again with its name when it is there. |
-| `state` | at, hz, mode, width, sending, by (who started it, in words for the person), ended, moved_by, used_at, controls (`{"power": 5}`). At every change, whoever made it, the radio's own knob too. at, hz, mode and sending are always there, and `by` while it sends. Without a radio a `state` is only the answer to `stop`; its hz and mode mean nothing then: 0 and "", or what they last were. |
+| `state` | at, hz, mode, width, sending, by (who started it, in words for the person), ended, moved_by, used_at, controls (`{"power": 5}`). At every change, whoever made it, the radio's own knob too. at, hz, mode and sending are always there, and `by` while it sends. Without a radio a `state` is only the answer to `stop`; its hz and mode mean nothing then: 0 and "", or what they last were. A radio that goes while it sends is the one exception: after the `radio` message one `state` with its last hz and mode, `sending` false and `ended` "radio". |
 | `meter` | any of dbm, over_s9_db, watts, swr |
 | `spectrum` | n, at, hz (the middle, which needn't be the tuned frequency), span, low, step, points: base64, one byte a point, level = low + step x byte in dBm |
 | `sound` | n, at, rate, flat, data: base64, 16-bit, one channel, low byte first |
@@ -80,6 +80,7 @@ From the connector:
 | `position`, `time` | lat, lon, at, accuracy_m, origin; at, accuracy_s, origin. Only what the radio's own GPS measured. |
 | `heard` | what (station, ship, aircraft, object, weather, distress, text), by, at, certain, and what is known of: key, name, from, to, text, hz, lat, lon, place, course, speed_kn, test, nmea |
 | `page`, `note` | data; text (one sentence for the person) |
+| `road` | way ("home", "away" or null), state ("looking", "there", "none"), at, most, again, text (one sentence for the person). How a connector gets to a radio on another computer, when it knows more than one way: see "Two ways to a radio at home". |
 
 - `n` counts the messages of one stream up by one, and it counts the ones you had to drop. A hole in `n` is a gap, and Dashboard shows it as one when it rewinds. It starts at 0 when a `want` starts the stream, and again when a `want` gives it other wishes than before; a stream that stays as it was in the new list goes on counting. A message with the old wishes may still be on its way then. Dashboard takes any number that isn't higher than the last one for a new start, also when message 0 itself was dropped.
 - `at` is the time of the first sample or of the row, not of the sending. `n` is a must in `spectrum`, `sound` and `iq` only, and `at` in these three and in `position`, `time` and `state`. A `heard` without `at` counts as heard now.
@@ -175,6 +176,20 @@ The messages stay the same; only the pipe is longer. How the two computers find 
 - A line can die without a word, and the pipe stays open. So the connector ends by itself when nothing at all has come in for 15 seconds (`--alone 15` in `hamlib/`), with another number than 0. Dashboard sends a `ping` with an `id` every 5 seconds, and drops the line when no answer comes for 15.
 - When somebody else has the radio, it says `radio` with name null and `why`, as at home.
 - Nothing but messages goes to its standard output: no greeting, no words of a shell.
+
+### Two ways to a radio at home
+A device paired with the app at home may have a second way to it: straight from another network. It is in no program yet; the messages are fixed so that Dashboard can be ready. `road` says how it stands:
+
+> < {"type": "road", "way": "home", "state": "looking", "at": 1798484400.2, "most": 1.5, "text": "Looking for the computer at home on this network."}
+> < {"type": "road", "way": "away", "state": "looking", "at": 1798484401.7, "most": 40, "text": "Not found on this network yet. ..."}
+> < {"type": "road", "way": "away", "state": "there", "at": 1798484411.0, "text": "Connected from away, straight to the computer at home."}
+> < {"type": "road", "way": null, "state": "none", "at": 1798484500.0, "again": 0, "text": "The line to the other computer broke."}
+
+- `looking` lasts `most` seconds at the longest. A count down, or a bar, can run on it.
+- `none` with `again`: the next try begins by itself after so many seconds. Without `again` there is none: a `note` and the end follow.
+- `radio` with name null carries the same words in `why`, so a program that skips `road` loses nothing.
+- A device without that way never gets a `road`.
+- `bye`, or the end of standard input, ends a search at once in every state, and nothing goes on calling.
 
 ## Several radios at once
 No radio has a fixed role. People have one or several, and decide what does what. A radio that is there alone takes every task its `can`, `hears` and antenna allow, receiving included.
