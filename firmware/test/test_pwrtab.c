@@ -1074,8 +1074,9 @@ static void test_remeasure(void)
     tab[r9][5] = 0u;                                /* point 6 empty */
     square_law(tab[r8]);
     uint16_t mark = 0u;                             /* absent from an earlier build's store: 0 */
-    CHECK(pwrtab_remeasure_mark(m, tab, &mark) == 1 && mark == (PWRTAB_REMEASURE_DONE | 0x0Fu));
-    CHECK(pwrtab_remeasure_mark(m, tab, &mark) == 0 && mark == (PWRTAB_REMEASURE_DONE | 0x0Fu));   /* one shot */
+    const uint16_t done = PWRTAB_REMEASURE_DONE | PWRTAB_REMEASURE_DONE_80M;
+    CHECK(pwrtab_remeasure_mark(m, tab, &mark) == 1 && mark == (done | 0x0Fu));
+    CHECK(pwrtab_remeasure_mark(m, tab, &mark) == 0 && mark == (done | 0x0Fu));   /* one shot */
     for (uint8_t i = 0; i < PWRTAB_POINTS; i++)
         CHECK(pwrtab_remeasure(mark, PWRTAB_REMEASURE_SLOT, i) == (i < 4u) && !pwrtab_remeasure(mark, 8, i));
     CHECK(tab[r9][0] == pwrtab_pack(1, 140) && tab[r9][3] == pwrtab_pack(25, 155));   /* kept, not erased */
@@ -1096,16 +1097,42 @@ static void test_remeasure(void)
     /* a point saved again is used; the rest stay marked */
     tab[r9][0] = pwrtab_pack(1, 20);
     pwrtab_remeasure_clear(&mark, PWRTAB_REMEASURE_SLOT, 0);
-    CHECK(mark == (PWRTAB_REMEASURE_DONE | 0x0Eu) && !pwrtab_remeasure(mark, PWRTAB_REMEASURE_SLOT, 0));
+    CHECK(mark == (done | 0x0Eu) && !pwrtab_remeasure(mark, PWRTAB_REMEASURE_SLOT, 0));
     pwrtab_in_use(m, tab, mark, use);
     CHECK(use[r9][0] == pwrtab_pack(1, 20) && use[r9][1] == 0xFFFFu);
     /* a fresh store, or points measured after the marking: nothing marked */
     uint16_t fresh = 0u;
     static uint16_t none[PWRTAB_ROWS][PWRTAB_POINTS];
-    CHECK(pwrtab_remeasure_mark(m, none, &fresh) == 1 && fresh == PWRTAB_REMEASURE_DONE);
-    CHECK(pwrtab_remeasure_mark(m, tab, &fresh) == 0 && fresh == PWRTAB_REMEASURE_DONE);
+    CHECK(pwrtab_remeasure_mark(m, none, &fresh) == 1 && fresh == done);
+    CHECK(pwrtab_remeasure_mark(m, tab, &fresh) == 0 && fresh == done);
     for (uint8_t i = 0; i < PWRTAB_POINTS; i++)
         CHECK(!pwrtab_remeasure(fresh, PWRTAB_REMEASURE_SLOT, i));
+    /* 80 m's points, measured under its drive limit: marked too, on a radio that has 10 m's mark already, whatever is left
+     * of it, and that is left alone */
+    const int r1 = pwrtab_row(m, PWRTAB_REMEASURE_80M);
+    CHECK(r1 >= 0 && eepromcal_band_index_tx(P6, EEPROMCAL_ANY_VARIANT, 0, 3650000u, &o) == PWRTAB_REMEASURE_80M);
+    if (r1 < 0)
+        return;
+    square_law(tab[r1]);
+    unsigned n = 0;
+    for (uint8_t i = 0; i < PWRTAB_POINTS; i++) n += pwrtab_unpack(tab[r1][i], NULL, NULL) != 0;
+    CHECK(n >= 4u);
+    static const uint16_t before[] = { 0u, PWRTAB_REMEASURE_DONE, PWRTAB_REMEASURE_DONE | 0x05u };
+    for (unsigned c = 0; c < 3u; c++) {
+        uint16_t k = before[c];
+        CHECK(pwrtab_remeasure_mark(m, tab, &k) == 1 && (k & done) == done && (k & 0x3Fu) == (c == 0u ? 0x0Fu : before[c] & 0x3Fu));
+        CHECK(pwrtab_remeasure_mark(m, tab, &k) == 0);
+        pwrtab_in_use(m, tab, k, use);
+        for (uint8_t i = 0; i < PWRTAB_POINTS; i++) {
+            CHECK(pwrtab_remeasure(k, PWRTAB_REMEASURE_80M, i) == pwrtab_unpack(tab[r1][i], NULL, NULL));
+            CHECK(!pwrtab_unpack(use[r1][i], NULL, NULL) && pwrtab_remeasure(k, PWRTAB_REMEASURE_SLOT, i) == (int)(k >> i & 1u));
+        }
+        CHECK(memcmp(use[r8], tab[r8], sizeof use[r8]) == 0);
+        const uint16_t ten = k & 0x3Fu;
+        pwrtab_remeasure_clear(&k, PWRTAB_REMEASURE_80M, 1);   /* one saved again: used, the others and 10 m's as they were */
+        pwrtab_in_use(m, tab, k, use);
+        CHECK(use[r1][1] == tab[r1][1] && use[r1][0] == 0xFFFFu && use[r1][2] == 0xFFFFu && (k & 0x3Fu) == ten && (k & done) == done);
+    }
 }
 
 /* pwr-watts-top30 (the owner's yes to question 92, 22 Dec 2026): one top for both modes. On A 2 a table measured

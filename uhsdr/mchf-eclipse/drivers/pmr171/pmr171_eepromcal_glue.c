@@ -179,7 +179,7 @@ static pwrtab_tab_t pwr_use(void)
 #ifdef PMR171_DEV_PEEK
     DPK_NO(use);                                /* the power table again */
 #endif
-    if ((pmr171_pwrtab_mark & (uint16_t)~PWRTAB_REMEASURE_DONE) == 0u)
+    if ((pmr171_pwrtab_mark & PWRTAB_REMEASURE_BITS) == 0u)
         return (pwrtab_tab_t)pmr171_pwrtab;
     pwrtab_in_use(pwr_store_model(), (pwrtab_tab_t)pmr171_pwrtab, pmr171_pwrtab_mark, use);
     return (pwrtab_tab_t)use;

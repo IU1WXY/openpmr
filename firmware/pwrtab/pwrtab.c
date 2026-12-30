@@ -632,29 +632,48 @@ pwrtab_status_t pwrtab_tx_refused(uint8_t model, uint8_t variant, const eepromca
     return st == PWRTAB_FALLING || st == PWRTAB_NOFACTOR || st == PWRTAB_BADARG ? st : PWRTAB_OK;
 }
 
+/* the slots a marking is for: each one's done bit and its first point's bit */
+static const struct { uint8_t slot, shift; uint16_t done; } again[] = {
+    { PWRTAB_REMEASURE_SLOT, 0u, PWRTAB_REMEASURE_DONE }, { PWRTAB_REMEASURE_80M, 6u, PWRTAB_REMEASURE_DONE_80M },
+};
+#define AGAIN_N (sizeof again / sizeof again[0])
+_Static_assert(PWRTAB_POINTS == 6u, "six bits a slot in the mark");
+
+static uint16_t again_bit(uint8_t slot, uint8_t point)      /* 0: a slot or a point with none */
+{
+    for (unsigned k = 0; point < PWRTAB_POINTS && k < AGAIN_N; k++)
+        if (again[k].slot == slot)
+            return (uint16_t)(1u << (again[k].shift + point));
+    return 0u;
+}
+
 int pwrtab_remeasure_mark(const pwrtab_model_t *m, const uint16_t tab[PWRTAB_ROWS][PWRTAB_POINTS], uint16_t *mark)
 {
-    if (!mark || (*mark & PWRTAB_REMEASURE_DONE))
+    if (!mark)
         return 0;
-    uint16_t v = PWRTAB_REMEASURE_DONE;
-    const int r = m && tab ? pwrtab_row(m, PWRTAB_REMEASURE_SLOT) : -1;
-    if (r >= 0 && (unsigned)r < PWRTAB_ROWS)
-        for (unsigned i = 0; i < PWRTAB_POINTS; i++)
+    const uint16_t was = *mark;
+    for (unsigned k = 0; k < AGAIN_N; k++) {
+        if (*mark & again[k].done)
+            continue;
+        uint16_t v = (uint16_t)((*mark & ~(0x3Fu << again[k].shift)) | again[k].done);
+        const int r = m && tab ? pwrtab_row(m, again[k].slot) : -1;
+        for (uint8_t i = 0; r >= 0 && (unsigned)r < PWRTAB_ROWS && i < PWRTAB_POINTS; i++)
             if (pwrtab_unpack(tab[r][i], NULL, NULL))
-                v = (uint16_t)(v | 1u << i);
-    *mark = v;
-    return 1;
+                v = (uint16_t)(v | again_bit(again[k].slot, i));
+        *mark = v;
+    }
+    return *mark != was;
 }
 
 int pwrtab_remeasure(uint16_t mark, uint8_t slot, uint8_t point)
 {
-    return slot == PWRTAB_REMEASURE_SLOT && point < PWRTAB_POINTS && (mark >> point & 1u) != 0u;
+    return (mark & again_bit(slot, point)) != 0u;
 }
 
 void pwrtab_remeasure_clear(uint16_t *mark, uint8_t slot, uint8_t point)
 {
-    if (mark && slot == PWRTAB_REMEASURE_SLOT && point < PWRTAB_POINTS)
-        *mark = (uint16_t)(*mark & ~(1u << point));
+    if (mark)
+        *mark = (uint16_t)(*mark & ~again_bit(slot, point));
 }
 
 void pwrtab_in_use(const pwrtab_model_t *m, const uint16_t tab[PWRTAB_ROWS][PWRTAB_POINTS], uint16_t mark,
@@ -666,8 +685,12 @@ void pwrtab_in_use(const pwrtab_model_t *m, const uint16_t tab[PWRTAB_ROWS][PWRT
         memset(out, 0xFF, sizeof(uint16_t) * PWRTAB_ROWS * PWRTAB_POINTS);
         return;
     }
-    const int r = m ? pwrtab_row(m, PWRTAB_REMEASURE_SLOT) : -1;
-    for (int b = 0; b < (int)PWRTAB_ROWS; b++)
+    for (int b = 0; b < (int)PWRTAB_ROWS; b++) {
+        uint8_t slot = 0xFFu;           /* the marked slot in this row, none */
+        for (unsigned k = 0; m && k < AGAIN_N; k++)
+            if (pwrtab_row(m, again[k].slot) == b)
+                slot = again[k].slot;
         for (uint8_t i = 0; i < PWRTAB_POINTS; i++)
-            out[b][i] = b == r && pwrtab_remeasure(mark, PWRTAB_REMEASURE_SLOT, i) ? 0xFFFFu : tab[b][i];
+            out[b][i] = pwrtab_remeasure(mark, slot, i) ? 0xFFFFu : tab[b][i];
+    }
 }

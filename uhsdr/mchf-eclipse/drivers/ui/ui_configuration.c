@@ -99,7 +99,7 @@ uint8_t pmr171_pwr_built; // from it: 1 watts set by this build (watts-power)
 uint8_t pmr171_pwr_pct; // EEPROM_PMR171_PWR_PCT: 1, CAT 0x28's 100 % is 20 W
 uint8_t pmr171_pwr_by; // EEPROM_PMR171_PWR_BY: 0 the screens and the knob set watts, 1 steps
 uint16_t pmr171_pwrtab[PWRTAB_ROWS][PWRTAB_POINTS]; // EEPROM_PMR171_PWRTAB: the power table (pwr-table)
-uint16_t pmr171_pwrtab_mark; // EEPROM_PMR171_PWRTAB_MARK: 10 m's points to be measured again (fix-318-3)
+uint16_t pmr171_pwrtab_mark; // EEPROM_PMR171_PWRTAB_MARK: 10 m's and 80 m's points to be measured again (fix-318-3)
 #if EEPROM_PMR171_PWRTAB + PWRTAB_ROWS * PWRTAB_POINTS > EEPROM_FIRST_UNUSED || PWRTAB_ROWS * PWRTAB_POINTS != 84
 #error "pwr-table: the power table's store ids"
 #endif
@@ -1977,7 +1977,7 @@ void UiConfiguration_LoadEepromValues(bool load_freq_mode_defaults, bool load_ee
         }
         ts.power_level = txpr_level_held(ts.power_level, steps);   /* tx-review-5 finding 5: a stored 25 is step 1 in steps */
     }
-    // fix-318-3: 10 m's power table points from before #318 (FM there on the direct path) marked once to be measured again
+    // fix-318-3: 10 m's power table points from before #318 (FM there on the direct path), and 80 m's from under its drive limit, marked once to be measured again
     Pmr171EepromCal_PwrTabMark();
     // the supply's and the S-meter's factory values the user changed on an older version: corrections on top, once both are read
     Pmr171EepromCal_UserCalMove();

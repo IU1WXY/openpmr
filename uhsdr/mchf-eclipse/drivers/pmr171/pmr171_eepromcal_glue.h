@@ -61,7 +61,8 @@ extern uint16_t pmr171_pwrtab[PWRTAB_ROWS][PWRTAB_POINTS];
 /* The point (0-5) of drive slot slot (the band index 0-16) for this board's model, or NULL: a slot with
  * no row, a model not in pwrtab's table. */
 uint16_t *Pmr171EepromCal_PwrPoint(uint8_t slot, uint8_t point);
-/* fix-318-3: 10 m's points from before #318 marked to be measured again (pwrtab_remeasure_mark), once, at the load */
+/* fix-318-3: 10 m's points from before #318, and 80 m's from under its drive limit, marked to be measured again
+ * (pwrtab_remeasure_mark), each once, at the load */
 extern uint16_t pmr171_pwrtab_mark;
 void Pmr171EepromCal_PwrTabMark(void);
 int  Pmr171EepromCal_PwrPointRemeasure(uint8_t slot, uint8_t point);   /* 1: marked, not used until saved again */

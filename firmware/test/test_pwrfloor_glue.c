@@ -516,29 +516,29 @@ static void tune_limit(void)
 static void remeasure(void)
 {
     static const uint8_t s[5] = { 5, 10, 15, 20, 25 };
-    static const uint32_t at[2] = { 28500000u, 14200000u };
+    static const uint32_t at[3] = { 28500000u, 14200000u, 3650000u };
     const pwrtab_model_t *m = pwrtab_model(EEPROMCAL_MODEL_PMR171, 2);
     const uint16_t was_w = pmr171_pwr_w;
     pmr171_watt_w = 20;
-    for (unsigned i = 0; i < 2u; i++) {
+    for (unsigned i = 0; i < 3u; i++) {
         uint8_t other;
         float w, f[4];
         uint16_t dw[4];
         dial = at[i];
         const uint8_t slot = Pmr171EepromCal_TxBandIndex(dial, &other);
         uint16_t *const row = pmr171_pwrtab[pwrtab_row(m, slot)];
-        CHECK((slot == PWRTAB_REMEASURE_SLOT) == (i == 0u));
+        CHECK((slot == PWRTAB_REMEASURE_SLOT) == (i == 0u) && (slot == PWRTAB_REMEASURE_80M) == (i == 2u));
         pmr171_hfp.row[slot] = 100u;
         pmr171_pwr_w = 80;
         for (unsigned c = 0; c < 4u; c++) {     /* full; full and marked; the last point measured since; empty */
             for (unsigned k = 0; k < PWRTAB_POINTS; k++) row[k] = c < 3u && k < 5u ? pwrtab_pack(s[k], (uint16_t)(6u * s[k])) : 0xFFFFu;
-            pmr171_pwrtab_mark = (uint16_t)(PWRTAB_REMEASURE_DONE | (c == 1u ? 0x1Fu : c == 2u ? 0x0Fu : 0u));
+            pmr171_pwrtab_mark = (uint16_t)(PWRTAB_REMEASURE_DONE | PWRTAB_REMEASURE_DONE_80M | (c == 1u ? 0x1Fu : c == 2u ? 0x0Fu : 0u) << (i == 2u ? 6 : 0));
             (void)key_w(&w);
             f[c] = ts.tx_power_factor;
             dw[c] = Pmr171EepromCal_StepDw(dial, 25);
         }
         CHECK(dw[0] != 0u && dw[3] == 0u && f[0] != f[3]);
-        CHECK(i == 0u ? dw[1] == 0u && f[1] == f[3] && dw[2] == dw[0] : dw[1] == dw[0] && f[1] == f[0] && f[2] == f[0]);
+        CHECK(i != 1u ? dw[1] == 0u && f[1] == f[3] && dw[2] == dw[0] : dw[1] == dw[0] && f[1] == f[0] && f[2] == f[0]);
         for (unsigned k = 0; k < PWRTAB_POINTS; k++) row[k] = 0xFFFFu;
     }
     pmr171_pwrtab_mark = 0;
