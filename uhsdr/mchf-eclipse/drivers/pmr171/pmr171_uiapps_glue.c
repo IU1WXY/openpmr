@@ -408,7 +408,7 @@ const char *st_model_name(unsigned id)
 }
 
 static volatile int32_t *iq_row(unsigned row);   /* menu-out-fix: below, by row_set */
-static int32_t row_get(void *ctx, unsigned row)
+static BANK2_CODE int32_t row_get(void *ctx, unsigned row)
 {
     (void)ctx;
     switch (row)
