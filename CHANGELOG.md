@@ -40,6 +40,10 @@
 
 ### Receive and power
 
+- Squelch in every mode: "Squelch, not FM" in Settings, Modes, quiets the speaker in SSB, CW, AM and the data modes until something stands out of the band's noise, which it learns by itself. It is off to start. The decoders, the app and the sound over USB hear everything. Tested on a computer.
+- Squelch on the RF and IF panel, in the app and by CAT now sets the squelch of the mode you are in, and FM keeps its own. The top line shows SQL while the squelch is shut. Tested on a computer.
+- You can correct the receive and transmit frequency, the supply reading and the S-meter yourself in Settings, System. Each goes on top of the factory's values, which are never written, and "factory" puts them back. The supply correction is held to 3%, since the voltage cut-offs go by it. A voltmeter or dBm calibration you changed before becomes such a correction at the next start. Tested on a computer. <!-- TX -->
+- Keyer mode "bug": automatic dits, and dahs as long as you hold the paddle, in transmit and in practice. Tested on a computer. <!-- TX -->
 - A recalled channel can bring back the volume, squelch, RF gain, preamp, AGC, tone and mic settings saved with it, and the VFO gets its own back when you leave the channel. Turn on Settings › Receive › Channel levels; it is off to start with. The stock firmware calls this switch "Factory Reset". Tested on a computer.
 - Hopping can go through your stored channels in order, as the stock firmware does, with no key needed: Hop set "stored channels" and Hop pattern "in order". The channels must be on one band; otherwise Hop stays off and names the channel. It is receive only, as all hopping is for now. Tested on a computer, not with a stock radio.
 - Radios with the stock's other GPS part, a cellular module, now get position and time from it. It needs no SIM card, and nothing is sent over the cell network. Radios with the plain GPS receiver work as before. Tested on a computer, not on a radio with that module.

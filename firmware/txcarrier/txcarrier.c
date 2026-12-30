@@ -818,7 +818,8 @@ int32_t txc_tone_word(uint16_t tone_dhz)
 
 uint32_t txc_bk_hz(const txc_in_t *in)
 {
-    return txc_fm_hi(in) ? in->dial_hz : (uint32_t)((int64_t)in->dial_hz + in->tx_if_hz + txc_cw_offset(in));
+    const int64_t dial = (int64_t)in->dial_hz + in->user_hz;   /* what is on the air is this less the IF: the correction is the dial's */
+    return (uint32_t)(txc_fm_hi(in) ? dial : dial + in->tx_if_hz + txc_cw_offset(in));
 }
 
 uint8_t txc_exp7_code(const txc_in_t *in)

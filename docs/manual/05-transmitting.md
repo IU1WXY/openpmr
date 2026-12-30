@@ -173,6 +173,7 @@ The radio takes a moment to get its carrier up. What you key in that time is kep
 - If the radio's tuner has to move a relay first, the transmission can be late by up to about 1.2 seconds.
 - When a key-up is refused, or a protection ends it, what you keyed before is not sent later. Press again.
 - With paddles, a quick tap of the other paddle in the gap after a dit or a dah counts. In iambic A and B, a squeeze let go in that gap sends one more element. In ultimatic it doesn't. A second tap of the same paddle, over before the gap ends, isn't sent.
+- Keyer mode **bug** works like a mechanical bug: the dit paddle sends dits for as long as it's held, and the dah paddle is a hand key, so a dah is as long as you hold it. A dah you start inside a dit waits for that dit's gap and is then sent at its full length. With both paddles held, the dah wins.
 - There is no CW sidetone yet. A keyer with its own tone gets around it.
 
 The CW keyer's settings (speed, type, pitch, break-in) are on MODE › CW › ▶. These timings are tested on a computer, not on a radio. <!-- TX -->

@@ -11,6 +11,9 @@
 #include "ui_lcd_hy28.h"
 #include "radio_management.h"
 #include "pmr171_rfpath_glue.h"   /* pmr171_rfpath_model */
+#include "pmr171_usercal.h"
+#include "pmr171_rxsql_glue.h"
+#include "pmr171_pll_glue.h"
 #include "ui_configuration.h"
 #include "pmr171_mainview_glue.h"
 #include "pmr171_uikeys_glue.h"
@@ -586,6 +589,11 @@ static int32_t row_get(void *ctx, unsigned row)
     case ST_R_FREQ_CAL:  return ts.freq_cal;
     case ST_R_DBM_CAL:   return ts.dbm_constant;
     case ST_R_VOLT_CAL:  return (int32_t)ts.voltmeter_calibrate;
+    case ST_R_USER_RXF:  return pmr171_user_rx_freq;
+    case ST_R_USER_TXF:  return pmr171_user_tx_freq;
+    case ST_R_USER_VOLT: return pmr171_user_volt;
+    case ST_R_USER_DBM:  return pmr171_user_dbm;
+    case ST_R_RX_SQL:    return pmr171_rxsql;
     case ST_R_IQ_MODE:   return ts.iq_freq_mode;
     case ST_R_RX_CODEC:  return ts.rf_codec_gain;
     case ST_R_TX_MUTE:   return ts.txrx_switch_audio_muting_timing;
@@ -831,6 +839,11 @@ static int row_set(void *ctx, unsigned row, int32_t v)
         break;
     case ST_R_DBM_CAL:   ts.dbm_constant = v; Pmr171Cat_CalDrop(&ts.dbm_constant); break;
     case ST_R_VOLT_CAL:  ts.voltmeter_calibrate = (uint32_t)v; Pmr171Cat_CalDrop(&ts.voltmeter_calibrate); break;
+    case ST_R_USER_RXF:  pmr171_user_rx_freq = v; Pmr171Pll_Again(); break;
+    case ST_R_USER_TXF:  pmr171_user_tx_freq = v; break;   /* a TX row, read at the next key-up */
+    case ST_R_USER_VOLT: pmr171_user_volt = v; break;      /* read at each supply reading */
+    case ST_R_USER_DBM:  pmr171_user_dbm = v; break;
+    case ST_R_RX_SQL:    pmr171_rxsql = (uint8_t)v; break; /* read each block */
     case ST_R_IQ_MODE:   /* a TX row; off is not offered in AM, SAM, FM and CW (fix-130-3: CW's carrier needs the shift) */
         if (v == FREQ_IQ_CONV_MODE_OFF && (ts.dmod_mode == DEMOD_AM || ts.dmod_mode == DEMOD_SAM || ts.dmod_mode == DEMOD_FM || ts.dmod_mode == DEMOD_CW)) v = FREQ_IQ_CONV_P6KHZ;
         ts.iq_freq_mode = v;

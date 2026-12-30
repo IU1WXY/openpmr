@@ -15,10 +15,10 @@ Kinds: **M** missing, **N** in ours but not shown on a radio, **D** differs on p
 | M3 | Phone FT8 over Bluetooth sound (the radio as a headset) | control and music only | more | our Android app, after 1.0 (decided 29 Dec) |
 | M4 | Network socket: control over TCP, sound over UDP, the NETWORK page | nothing on the socket | more | later (`docs/release-1-roadmap.md`) |
 | M5 | DMR, and analog FM through the same module (DFM) | groundwork, closed | more | roadmap item 71, a module |
-| M6 | EX_SQL: squelch in every mode | FM only | a day | planned for 1.1 (decided 29 Dec) |
-| M7 | User setup page behind a code: correct the frequency, voltage and S-meter calibration | shown read only | a day | the owner's answer: `docs/settings-app.md` question 2, none on record |
+| M6 | EX_SQL: squelch in every mode | "Squelch, not FM" (id 534), off to start: over the band's own noise, not a fixed S-meter level | done | on this branch, not heard on a radio yet |
+| M7 | User setup page behind a code: correct the frequency, voltage and S-meter calibration | four rows in System, no code, 0 is the factory's: receive and transmit frequency, supply, S-meter (ids 535-538) | done | on this branch, not tried on a radio yet |
 | M8 | Key `7` held: tunes onto the carrier in the passband (UHSDR's snap) | the code is there, its key path is compiled out; only the CW decoder's own snap is left | small | nothing; no decision found |
-| M9 | KEY MODE's fourth choice, BUG: automatic dots, dashes by hand | iambic A and B, ultimatic, straight | small | nothing; no decision found |
+| M9 | KEY MODE's fourth choice, BUG: automatic dots, dashes by hand. Only the name: no code in V3.7.2, V3.7.6 or V3.7.7 can select it | Keyer mode "bug" does it | done | on this branch, not keyed on a radio yet |
 | M10 | A USB mouse, or a wheel that reports as one, tunes the radio | a mouse is recognised, but nothing reads its movement | small | whether the maker's wheel reports as a mouse is not known: try one |
 | M11 (built 30 Dec, `stock-chan-gps`) | Hopping through the stored channels, in order | a band range by a keyed pattern; sets from channels refused | a day | nothing for receive; sending while hopping is refused |
 | M12 | CAT 0x33: USB sound or I/Q chosen by the computer | kept, acts on nothing | small | job `stock-gaps`, running |

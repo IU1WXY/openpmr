@@ -104,6 +104,7 @@ Written 6 Dec 2026 (settings-design-1). Design only; nothing here is built. The 
 | | GPS; grid shown | PMR171_GPS (R?); PMR171_GPS_GRID | off, on | store |
 | | APRS beacon, SSID, path, symbol; KISS TNC | PMR171_APRS_INT, _SSID, _PATH, _SYM; PMR171_KISS_TNC | UHSDR's; off, on | store |
 | | Tone burst length, in group 5 (the stock's L-Time) | PMR171_BURST_TIME (508) | 50-300 in 10 ms units, shown as 500-3000 ms | 100 (1 s) |
+| | Squelch outside FM, in group 5 | PMR171_RXSQL (534) | off, 1-20 | off |
 | | GPS to computer: the module's sentences to the port that last sent CAT (the stock's GPS_TRANS) | PMR171_GPS_OUT (504) | off, on | off |
 | | GPS sets the clock: while there is a fix; the Clock source "from GPS" turns it on | PMR171_GPS_CLOCK (542) | off, on | on |
 | 8 Links | USB audio (R?); RS-232 CAT (R?) | PMR171_USB_SDR; PMR171_RS232 | audio, SDR; off, on at the stock baud | audio; on |
@@ -121,7 +122,8 @@ Written 6 Dec 2026 (settings-design-1). Design only; nothing here is built. The 
 | 11 System | Firmware update (USB); import channels; clear old channel sets | today's SET row; CONFIG_PMR171_CHAN_IMPORT, _CHAN_SETS | actions, each with a confirm | - |
 | | About: firmware, based on, build, bootloader, CPU, flash, RF board | System Info's lines | info | - |
 | | Calibration: frequency, S-meter, voltmeter, per-band power and SWR trims | imported from the stock (PMR171_CALIB_IMPORTED) | info, read only (question 2) | - |
-| | Frequency calibration (TX), dBm calibration, voltmeter calibration (menu-out-fix: UHSDR's values the image still reads, ranges as its menu; in System, not a 12th group, whose id 0xD00C must stay unused) | FREQ_CAL (75), DBM_CALIBRATE (379), VOLTMETER_CALIBRATE (178) | -1499 to 1499 tenths of a ppm; -100 to 100 dB; 0-200 | store |
+| | RX frequency, TX frequency, Supply reading, S-meter correction: the user's own, on top of the factory's values, 0 is the factory's | PMR171_USER_RX_FREQ (535), _TX_FREQ (536), _VOLT (537), _DBM (538) | -200 to 200 tenths of a ppm; the same; -30 to 30 steps of about 0.1 %; -30 to 30 dB | 0 |
+| | Off the page: Frequency calibration (nothing here reads it), dBm calibration, voltmeter calibration: our copy of the factory's values, which CAT still reads | FREQ_CAL (75), DBM_CALIBRATE (379), VOLTMETER_CALIBRATE (178) | -1499 to 1499 tenths of a ppm; -100 to 100 dB; 0-200 | store |
 | | Frequency translation (TX; AM, FM and CW need it, so picking one turns it on at -12 kHz and off is refused in them), RX codec gain, TX start muting (TX) | FREQ_CONV_MODE (174), RX_CODEC_GAIN (9), TXRX_SWITCH_AUDIO_MUTE_DELAY (297) | off, +6, -6, +12, -12 kHz; 0-8, auto; 0-250 ms in 10 | store |
 | | ALC release, ALC input gain (TX; set only at the custom compressor level, as the menu) | ALC_DECAY_TIME (157), ALC_POSTFILT_TX_GAIN (158) | 0-20; 1-25 | store |
 | | Model check (TX): the answer when the saved model names another radio; a matching radio is never asked | PMR171_MODEL_ASK (671) | not asked (receive only until asked at the next start), PMR-171, TX at own risk, receive only | not asked |

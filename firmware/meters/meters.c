@@ -45,6 +45,13 @@ const meters_board_t *meters_board(uint8_t model, uint8_t variant)
     return any ? any : &rows[0];
 }
 
+uint16_t meters_user_cal(uint16_t cal, int32_t user)
+{
+    const int32_t u = user > METERS_USER_CAL_MAX ? METERS_USER_CAL_MAX : user < -METERS_USER_CAL_MAX ? -METERS_USER_CAL_MAX : user;
+    const int32_t v = (int32_t)cal + u;
+    return v < 0 ? 0u : (uint16_t)v;
+}
+
 uint32_t meters_battery_10mv(const meters_board_t *b, uint32_t avg_count, uint16_t cal)
 {
     /* stock: ((avg * (cal + 900)) >> 12) * 525 / 100, 525 = 2.5 V x 21 x 10 */

@@ -131,6 +131,11 @@ void meters_curve_live(const meters_board_t *b);
 /* Battery in 10 mV from the average count; cal is the VOLTMETER calibration
  * (id 178, 100 = x1.000, 0-200). */
 uint32_t meters_battery_10mv(const meters_board_t *b, uint32_t avg_count, uint16_t cal);
+/* The unit's factory value with the user's own correction on top, about 0.1 % a step. The TX protection and the low
+ * voltage cut-off go by the corrected reading, so it is held to 3 %: 0.4 V at 13.8 V. Each cut-off then still comes within
+ * 3 % of its voltage, whatever is set (test_usercal). */
+#define METERS_USER_CAL_MAX 30
+uint16_t meters_user_cal(uint16_t cal, int32_t user);
 
 /* PA temperature from the NTC's average count. Returns false (unknown) when the
  * reading is at either end of the scale or the result is outside the row's range. */

@@ -10,6 +10,7 @@
 #endif
 #include "pmr171_rfpath_glue.h"
 #include "pmr171_meters_glue.h"
+#include "pmr171_usercal.h"
 #include "pmr171_txprotect_glue.h"
 #include "pmr171_swrsweep_glue.h"
 #include "pmr171_tuner_glue.h"
@@ -68,12 +69,14 @@ uint16_t Pmr171Meters_Read(uint8_t adc, uint8_t ch)
 }
 
 /* cat-cal-fields: the supply the TX protection checks takes the saved calibration, never one a program set over CAT */
+int32_t pmr171_user_volt;
+_Static_assert(PMR171_USER_VOLT_MAX == METERS_USER_CAL_MAX, "the correction's range");
 static uint16_t volt_cal_saved(void)
 {
 #ifdef PMR171_CAT
-    return Pmr171Cat_VoltCalSaved();
+    return meters_user_cal(Pmr171Cat_VoltCalSaved(), pmr171_user_volt);
 #else
-    return (uint16_t)ts.voltmeter_calibrate;
+    return meters_user_cal((uint16_t)ts.voltmeter_calibrate, pmr171_user_volt);
 #endif
 }
 
@@ -117,7 +120,7 @@ int Pmr171Meters_Tick(uint32_t ms)
     rxvolts_tick(&rx_volts, ms, ts.txrx_mode == TRX_MODE_RX, avg ? m->battery_10mv : 0u);
     if (!avg)
         return false;
-    const uint32_t shown = meters_battery_10mv(m->b, m->bat_avg, (uint16_t)ts.voltmeter_calibrate);
+    const uint32_t shown = meters_battery_10mv(m->b, m->bat_avg, meters_user_cal((uint16_t)ts.voltmeter_calibrate, pmr171_user_volt));
     bool changed = pwmt.voltage != shown;
     pwmt.voltage = shown;
     return changed;

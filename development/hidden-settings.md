@@ -130,3 +130,7 @@ Settings › System's "Freq. calibration" (id 75, UHSDR's frequency calibration,
 ## FreeDV's rows and mode, removed (freedv-out, 28 Dec 2026)
 - "FreeDV mode" (key 0x1000 + 6), "FreeDV squelch" (store id 562) and "FreeDV SNR squelch" (key 0x1000 + 7), with the FreeDV panel on MODE hold and UHSDR's own FreeDV menu rows. FreeDV is out of the firmware (@picocryptfan, 27 Dec 2026: "You can remove freedv as it will never be on the radio"); its stations use RADE, planned for the companion app. The two keys and the store id are never used again.
 - "Mode" choice 9 was FreeDV: it keeps its number, is named "-", is stepped over and is refused when set. A radio left in FreeDV starts in plain LSB or USB, the side it had.
+
+## Voltmeter and dBm calibration rows, replaced (30 Dec 2026)
+- "Voltmeter cal." (id 178) and "dBm calibration" (379) changed our copy of the unit's factory values, with no way back to them, and the first could move the supply reading 10 %, past where the cut-offs protect. Settings › System now has the user's own corrections on top (ids 535 to 538), 0 being the factory's, the supply's held to 3 %.
+- The two ids stay in the store, hidden by `ST_M_NONE`, and hold the factory's values. A value changed there before becomes a correction at the next start (`user_cal_move`, `pmr171_eepromcal_glue.c`). CAT's calibration commands read and set them until power-off, as before.
