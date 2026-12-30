@@ -128,7 +128,8 @@ static void fresh(void)
 static int fm_hi_at(void *ctx, uint32_t hz) { (void)ctx; return hz >= 28000000u; }
 
 /* tune-fix: Pmr171TxProtect_Tick's opening, cut from the glue (HEAD), then its inputs (IN), as one tick.
- * The main loop's 10 ms block takes ms before the tuner's tick, whose key-up waits 150 ms (TXC_WAIT_MS)
+ * The main loop's 10 ms block takes ms before the tuner's tick, whose key-up may hold it: 150 ms here,
+ * the carrier's wait until stock-gaps, the worst it has been,
  * inside RadioManagement_SwitchTxRx; the clock is read after that. */
 #define TRX_MODE_TX 1
 static txpr_t gp;

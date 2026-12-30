@@ -166,7 +166,7 @@ VOX locks, so that it won't key again, when a program or the app switches transm
 
 ## CW keying
 
-The radio takes about 0.16 seconds to get its carrier up. What you key in that time is kept and sent with your own spacing. The CW delay (CW, TX-to-RX delay) sets how long the radio waits after your last element before going back to receive. <!-- TX -->
+The radio takes a moment to get its carrier up. What you key in that time is kept and sent with your own spacing. The CW delay (CW, TX-to-RX delay) sets how long the radio waits after your last element before going back to receive. <!-- TX -->
 
 - If the radio's tuner has to move a relay first, the transmission can be late by up to about 1.2 seconds.
 - When a key-up is refused, or a protection ends it, what you keyed before is not sent later. Press again.

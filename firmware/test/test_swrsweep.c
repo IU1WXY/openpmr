@@ -947,7 +947,7 @@ static void test_time(void)
     unsigned least;
     const unsigned flat = time_run(4u, 0u, 0u, &least), ms = time_run(4u, 11u, 11u, &least), far = time_run(4u, 24u, 11u, &least);
     printf("test_swrsweep: 25 points, 11 steps up: %u ms keyed, %u with none; results a point %u at least\n", ms, flat, least);
-    CHECK(ms + 160u < 4200u && ms * 3u < SWS_PASS_MS * 2u && flat < ms, "no longer than the stock's, the key-up's own 150 ms with it: %u ms", ms);
+    CHECK(ms + 160u < 4200u && ms * 3u < SWS_PASS_MS * 2u && flat < ms, "no longer than the stock's, 160 ms left for the key-up: %u ms", ms);
     CHECK(least >= 1u && least < 99u, "a whole result a point: %u", least);
     /* sweep-low: to the stock's step 25, by the meters from 12 on */
     printf("test_swrsweep: 24 steps up: %u ms keyed\n", far);

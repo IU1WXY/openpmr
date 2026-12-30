@@ -36,8 +36,8 @@ static int plan_eq(const si5351_plan_t *a, const si5351_plan_t *b)
 }
 #define BKW(r, v) { TXC_OP_BK, r, 0, 0, v }
 #define EXPW(e, b, n, v) { TXC_OP_EXP, e, b, n, v }
-#define WAITW { TXC_OP_WAIT, 0, 0, 0, TXC_WAIT_MS }
-#define WAITF { TXC_OP_WAIT, 0, 0, 0, 200 }   /* V3.7.7's FM-from-28-MHz wait */
+#define WAITW { TXC_OP_WAIT_US, 0, 0, 0, 150 }   /* stock-gaps: microseconds, as the stock's */
+#define WAITF { TXC_OP_WAIT_US, 0, 0, 0, 200 }   /* V3.7.7's FM-from-28-MHz wait */
 #define LO(hz) ((uint16_t)(((hz) / 10u) & 0xFFFFu))
 #define HI(hz) ((uint16_t)(((hz) / 10u) >> 16))
 

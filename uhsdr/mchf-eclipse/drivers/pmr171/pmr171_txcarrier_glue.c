@@ -389,9 +389,6 @@ static int txc_once(const txc_op_t *o, int keyed)
         return Pmr171Si5351_Write(txc_seq.si.w[o->a].reg, txc_seq.si.w[o->a].val, txc_seq.si.w[o->a].len) != 0;
     case TXC_OP_BK:
         return Pmr171Bk_WriteKeyed(o->a, o->v, keyed) != 0;
-    case TXC_OP_WAIT:
-        HAL_Delay(o->v);
-        return 0;
     case TXC_OP_WAIT_US:
         Pmr171Pll_DelayUs(o->v);
         return 0;
