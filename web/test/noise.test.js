@@ -117,3 +117,20 @@ test('app-noise: a radio without the three new rows: those controls are shut, wi
   await assert.rejects(p.keys.NR.press(), /update it/);
   await p.s.close();
 });
+
+test('app-noise: a settings file holds NB, DSP mode and the notch once each, and a restore sets DSP mode outside FM', async () => {
+  const S = require('../settings.js'), FM = 4, USB = 1;
+  const saved = async mode => {
+    const p = await page(r => { r.menu.find(m => m.item === O.MODE_ROW).value = mode; r.state.mode = O.MODES.indexOf(O.RADIO_MODES[mode]); });
+    const st = new S.Settings(); await st.read(p.s);
+    return { p, st };
+  };
+  for (const [from, to] of [[FM, USB], [USB, FM]]) {
+    const { p, st } = await saved(from), list = st.backup(), put = (id, v) => { const l = list.filter(x => x.item === id); assert.equal(l.length, 1, 'once: ' + id); Object.assign(l[0], { value: v, text: '' }); };
+    put(O.MODE_ROW, to); put(O.ROWS.dsp_mode[0], 1); put(O.ROWS.nb[0], 1); put(O.ROWS.nb_level[0], 3); put(O.ROWS.notch_hz[0], 1500);
+    const r = await st.restore(p.s, st.plan(list), true);
+    assert.deepEqual([r.errors, r.held], [[], []], 'from mode ' + from);
+    assert.deepEqual(['dsp_mode', 'nb', 'nb_level', 'notch_hz', 'mode'].map(k => p.row(k).value), [1, 1, 3, 1500, to]);
+    await p.s.close();
+  }
+});
