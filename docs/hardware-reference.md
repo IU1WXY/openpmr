@@ -264,7 +264,9 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   input 3 on PA6, as UHSDR's supply sense, through a 21:1 divider on a 2.5 V reference (full
   scale 52.5 V; adc-meters). ADC1 input 9 (PB0) is the PA temperature: a 10 kohm NTC (B 3435)
   to ground with 2 kohm up to the reference. ADC3 input 1 (the analog-only pad PC3_C) is
-  forward power and input 2 (PF9) reflected, read on UHSDR's mcHF bridge curve; inputs 7
+  forward power and input 2 (PF9) reflected, read on UHSDR's mcHF bridge curve (a tune at low
+  power reads them by the detectors' own bend: volts go as sqrt(n x (n + 468)), n the counts
+  over the count at rest, both alike, variant 2; `docs/reports/swr-law.md`); inputs 7
   (PF8) and 10 (PC0) are the hand mic's keys. Every read is one software-started 12-bit
   conversion, 1.5-cycle sampling, no DMA. The power
   button is PC8 (OVI40 `POWER_DOWN`, here an input), read in the polling function above;
