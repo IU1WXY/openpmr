@@ -1266,8 +1266,18 @@ const char *tun_said_text(const tun_t *t, char *buf, unsigned n)
         }
         snprintf(buf, n, "Good without tuner%s%s", swr[0] ? ": " : "", swr);
         return buf;
+    case TUN_RES_PROTECT:
+        if (t->tripped != TXPR_VSWR_HIGH) break;
+        snprintf(buf, n, "Protection tripped: SWR too high");
+        return buf;
     case TUN_RES_NO_MATCH:
     case TUN_RES_STEPS:
+        if (t->got_reading && t->byp_read && t->best_rho < t->byp_rho) {      /* a set was better, and still wasn't kept (end_search) */
+            if (t->best_swr > TUN_ACCEPT_MAX) snprintf(buf, n, "No match under 8.0, tuner out");
+            else snprintf(buf, n, "Barely better, tuner out%s%s", swr[0] ? ": " : "", swr);
+            return buf;
+        }
+        /* fall through */
     case TUN_RES_TIME:
         snprintf(buf, n, "%s, tuner out%s%s", t->result == TUN_RES_TIME ? "Time up" : "Nothing better", swr[0] ? ": " : "", swr);
         return buf;

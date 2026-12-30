@@ -435,6 +435,30 @@ static void test_kept(void)
     CHECK(!tun_recall_due(&T, &d) && tun_mem_pick(&T, 14020000u, NULL) >= 0, "10 Hz on, the match of 14.02 MHz stays out; there, it's still stored");
 }
 
+/* the end's words are true (review of 30 Dec 2026, finding 5) */
+static void test_words(void)
+{
+    tun_cfg_t cfg;
+    tun_cfg_default(&cfg);
+    cfg.trip_x100 = 300;
+    s_best = 0.65f; s_byp = 0.7f;
+    play(&cfg, 21200000u, 1, s_one);
+    CHECK(T.state == TUN_BYPASSED && says("No match under 8.0, tuner out"), "a better set, over 8.0: result %d, best %u", T.result, T.best_swr);
+    cfg.accept_x100 = 200; s_best = 0.21f; s_byp = 0.23f;
+    play(&cfg, 21200000u, 1, s_one);
+    CHECK(T.state == TUN_BYPASSED && says("Barely better, tuner out: SWR 2.9"), "a set better by 5 %%: result %d, best %u, bypass %u", T.result, T.best_swr, T.byp_swr);
+    s_best = 0.75f;
+    play(&cfg, 21200000u, 1, s_one);
+    CHECK(T.state == TUN_BYPASSED && says("Nothing better, tuner out: SWR 2.9"), "nothing better: result %d", T.result);
+    p_trip = TXPR_VSWR_HIGH;
+    play(&cfg, 21200000u, 1, s_one);
+    CHECK(T.result == TUN_RES_PROTECT && says("Protection tripped: SWR too high"), "an SWR trip says so");
+    p_trip = TXPR_HIGH_TEMP;
+    play(&cfg, 21200000u, 1, s_one);
+    CHECK(T.result == TUN_RES_PROTECT && says("Bypassed: protection tripped"), "another trip doesn't");
+    p_trip = TXPR_OK;
+}
+
 /* a made-up outside tuner: with its least power it steps for 1.5 s and then matches; under it nothing happens */
 /* own-tuner: a search played from readings, by set: reflected over forward, rounded from the one of 30 Dec 2026 that gave up
  * after ten sets. Forward as low as it was then (0.1 W on the stock's scale is about 1 W by the raw counts). The sets it
@@ -549,6 +573,7 @@ int main(void)
     test_finish();
     test_room();
     test_kept();
+    test_words();
     test_bypfin();
     test_played();
     test_outside();
