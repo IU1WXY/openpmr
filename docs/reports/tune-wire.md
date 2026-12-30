@@ -1,5 +1,7 @@
 # tune-wire: both tuners run on the power stages (28 Dec 2026)
 
+**Since 30 Dec 2026 (branch `tune-out-two`) stage C and the outside tuner's part of D work another way: `firmware/tuner/tunestage.h`, its header. The figures for C below are the older ones.**
+
 Branch `tune-wire`, pull request #471. No radio, no probe. Not tried on a radio.
 Marks: **F** read in the code or a record, **S** a sum of mine, **T** run in a host test.
 
