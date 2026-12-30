@@ -50,6 +50,8 @@ int Pmr171EepromCal_Loaded(void);
 extern txsw_cal_t pmr171_txcal;
 extern volatile uint8_t pmr171_txcal_status;     /* eepromcal_status_t of the last load */
 void Pmr171EepromCal_LoadTx(void);
+/* once the stored settings are read, after LoadTx: a factory value the user changed (178, 379) becomes a correction on top */
+void Pmr171EepromCal_UserCalMove(void);
 /* hf-power: 1 and *pf (when not NULL) by the stock's HF power rule (eepromcal_hfp_factor) for this
  * board at hz and our level's mW (0: full); -1 on the PMR-171's HF path with the rule's inputs not
  * known (HF key-ups refused as not known); 0 not that path (another model, an unknown board,
@@ -59,7 +61,8 @@ extern uint16_t pmr171_pwrtab[PWRTAB_ROWS][PWRTAB_POINTS];
 /* The point (0-5) of drive slot slot (the band index 0-16) for this board's model, or NULL: a slot with
  * no row, a model not in pwrtab's table. */
 uint16_t *Pmr171EepromCal_PwrPoint(uint8_t slot, uint8_t point);
-/* fix-318-3: 10 m's points from before #318 marked to be measured again (pwrtab_remeasure_mark), once, at the load */
+/* fix-318-3: 10 m's points from before #318, and 80 m's from under its drive limit, marked to be measured again
+ * (pwrtab_remeasure_mark), each once, at the load */
 extern uint16_t pmr171_pwrtab_mark;
 void Pmr171EepromCal_PwrTabMark(void);
 int  Pmr171EepromCal_PwrPointRemeasure(uint8_t slot, uint8_t point);   /* 1: marked, not used until saved again */
@@ -125,6 +128,8 @@ wattset_show_t Pmr171EepromCal_PwrShow(uint32_t hz, uint16_t *dw, uint16_t *aske
 uint8_t Pmr171EepromCal_HeldBy(uint32_t hz, int8_t *deg_c);
 const char *Pmr171EepromCal_HeldWord(char *out, size_t n);
 uint8_t Pmr171EepromCal_HeldStep(uint8_t step);
+/* full-power: a hold in watts, 0.1 W, as the step that gives no more on hz; 0 no watts known there */
+uint8_t Pmr171EepromCal_DwStep(uint32_t hz, uint16_t dw);
 /* watts-about: 1 when hz is inside a band the power table was measured on at this radio's power range (wattstab_measured),
  * 0 where the watts are worked out from another band or range, and the screens say "about". PwrRead: at the next key-up's frequency, split and XIT in it. No drive */
 int Pmr171EepromCal_WattsRead(uint32_t hz);

@@ -885,6 +885,12 @@ static void bug(void)
             CHECK(nair <= 1 && !stuck() && !keep.on && ps.hand[0].n == 0);
             later(1);
         }
+        /* someone else's stop in a dah's closing edge, the paddle up already, and a dit that asks for TX before receive is back */
+        for (int d = 0; d < 40; d++) for (int g = 1; g < 24; g += 4) {
+            BUG("bug: a stop %d ms after a dah of 400, a dit %d ms after that, %d wpm", d, g, wpm);
+            hold(A, 0, 400); hold(I, 400 + d + g, 412 + d + g); t0 = now(); stop_at = t0 + 400 + d; hook = stop_hook; run(3000); hook = NULL; stop_at = 1e18;
+            CHECK(!stuck() && ps.cw_state == CW_IDLE);
+        }
     }
 }
 static void gaps(void)

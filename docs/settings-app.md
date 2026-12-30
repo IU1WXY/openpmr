@@ -42,7 +42,7 @@ Written 6 Dec 2026 (settings-design-1). Design only; nothing here is built. The 
 | | Watt protection (TX) | none: ours (watt-protect) | 1-50 W, every band, always on; VHF/UHF at most 6 W | store 673 (20 W) |
 | | SWR trip (TX) | VSWR_PROTECTION_THRESHOLD | 2-10, never off | 3 |
 | | PA temp limit (TX) | none: ours (pa-temp-limit) | 40-70 C (the stock's was fixed at 70 C, clear at 64 C), never past the model's row; at it transmit stops, key-up again from 6 C under it | store 878 (70 C) |
-| | PA throttle from (TX) | none: ours (full-power; the stock never lowers the power for heat) | 40-65 C or off: step 20 at most from there, 15 a quarter of the way to the limit, 10 half way, the lowest from three quarters or 5 C under the limit, the later of the two; back 3 C lower; at or over the limit, or off: only the limit acts | store 637 (50 C; 66 is off) |
+| | PA throttle from (TX) | none: ours (full-power; the stock never lowers the power for heat) | 40-65 C or off: 15 W at most from there, 10 W from 5 C on, 5 W from 10 C on, the lowest step from 5 C under the limit with any throttle; back 3 C lower; off: only the limit acts | store 637 (50 C; 66 is off) |
 | | 10 m and 6 m TX (TX) | none: ours (spur-guard) | off: no TX from 28.0 to 29.7 MHz, or from 50.0 to 54.0 MHz | store 1012 (off) |
 | | Tune power (TX) | TUNE_POWER_LEVEL | UHSDR's levels, keep current | keep current |
 | | Mic gain; line in gain; mic or line (TX) | MIC_GAIN; LINE_GAIN; "Mic/Line Select" | UHSDR's; line in gain also sets the TX gain of the source picked (line in right, USB audio, USB I/Q) | store |

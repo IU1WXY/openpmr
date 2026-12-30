@@ -96,7 +96,7 @@ Most rows here are amber. VOX, the TX compressor and the TX bass, treble and EQ 
 | SSB TX filter; AM TX filter | off, on | on |
 | TX mutes line out | off, on | off |
 
-The PA key's Power panel has the power, Watt protection, TX range and Tune power rows. The Transmit page also holds the power table: Power table band picks a band, Power table point (1 to 6) a point, Point step (0 to 25, empty: unused) and Point watts hold what an outside meter read at that step, and Save point keeps it. A point saved before narrow FM on 10 m changed is marked to be measured again, and the radio doesn't use it until you save it again. <!-- TX -->
+The PA key's Power panel has the power, Watt protection, TX range and Tune power rows. The Transmit page also holds the power table: Power table band picks a band, Power table point (1 to 6) a point, Point step (0 to 25, empty: unused) and Point watts hold what an outside meter read at that step, and Save point keeps it. A point saved before narrow FM on 10 m changed, or on 80 m while that band had a drive limit, is marked to be measured again, and the radio doesn't use it until you save it again. <!-- TX -->
 
 ### 4 Receive
 

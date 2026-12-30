@@ -1,6 +1,6 @@
 # full-power: the watts set are the watts that go out
 
-Branch `full-power`, from `stock-day`. State: all five items are written and tested on a computer (`aaf0388fc`, with stock-day of 30 Dec merged in twice: 4 and 73 commits, one conflict, in `meters.c`, both sides kept), the ARM syntax check over the firmware ends with 0 errors. **Nothing here has been on a radio**, no firmware is built, and the drawn screens weren't looked at.
+Branch `full-power`, from `stock-day`. State: all five items are written and tested on a computer (`aaf0388fc`, with stock-day of 30 Dec merged in twice: 4 and 73 commits, one conflict, in `meters.c`, both sides kept), the ARM syntax check over the firmware ends with 0 errors. **Nothing here has been on a radio**, no firmware is built, and the drawn screens weren't looked at. The third review's findings are mended in `stock-day-mend-3` (last section); where a section below says otherwise, that one holds.
 
 ## 1. The 80 m drive limit is out
 - `EEPROMCAL_CAP_80M`, its table and `eepromcal_drive_cap` are gone: 80 m has its step's whole drive, in every mode.
@@ -10,8 +10,8 @@ Branch `full-power`, from `stock-day`. State: all five items are written and tes
 
 ## 2. The heat rule and its two settings
 - "PA throttle from" (store id 637), 40 to 65 C and off, default 50, beside "PA temp limit" (878) in Settings, in the Power panel, over the link and in the app's rows. Off is stored as 66, one past the top as the TX timer does it, not 0: a list with a gap from 0 to 40 would need code of its own in the knob, the link and the app. A stored value that is neither is the default, never off.
-- Step 20 at most from the throttle, 15 a quarter of the way to the limit, 10 half way, back 3 C lower: 50, 55 and 60 at the defaults, as before.
-- **The step-down to the lowest step** was 5 C under the limit whatever else; the brief didn't name it. Now: 5 C under the limit or three quarters of the way, the later of the two (65 at the defaults, as before), and not at all with the throttle off or at the limit or over. So with the throttle off a PA goes from full power straight to the stop at the limit.
+- 15 W at most from the throttle, 10 W from 5 C on, 5 W from 10 C on, back 3 C lower: 50, 55 and 60 at the defaults. In watts on every band, not steps (was steps 20, 15 and 10, which on 80 m held nothing until 60 C).
+- **The step-down to the lowest step** is 5 C under the limit with any throttle, one set at the limit or over too, and not at all with the throttle off: a PA then goes from full power straight to the stop at the limit.
 - Unchanged: transmit stops at the limit, until 6 C under it; an unknown reading refuses the key-up and keeps the hold; the long-sending rule.
 - Tested: every PA temperature from -20 to 71 C under every limit from 40 to 70 and every throttle, off and a bad value.
 
@@ -55,6 +55,24 @@ All of these now have a word (item 3), but for the last two points:
 - FM's top is step 25 where the others have 30. A frequency moved while keyed never raises the drive. A tune, a sweep and a beacon have a step of their own. `swrm.high_vswr_detected` keeps the tuner's floor from raising the step.
 - Not looked at: what a power set over the link or CAT does beyond these.
 
+## The third review's findings (`stock-day-mend-3`)
+1. **The move of 178 and 379** (4d0d10905) runs after the stored settings are read, and only when the EEPROM image passed its check. `test_usercal` makes the start from the source's own order of calls; `test_cplload_glue` has the check on all zeros and a cut read. Load defaults keeps the import's two values (tested), so it makes no correction.
+2. **80 m's own points** (4a6b9c04d) are marked "measure again" with bits of their own in the same word, on a radio that has 10 m's mark too.
+3. **Peek list**: `held_was`, and by a read of the source two more with no line since 9fef6d851: `bc_wait`, `bc_up`, `bc_if` (CAT's broadcast seek) and `raw_rest_f`, `raw_rest_r`. The tool itself needs an image and wasn't run.
+4. **Heat and long sending hold watts** (767463eef): the highest whole step that gives no more than the figure, by the band's curve, range, supply and the user's own points. Where no watts are known, V/UHF too: steps 20, 15 and 10 as before. `test_pwrcap_glue` keys every band, range, mode and table at both supplies. By the table, CW at 13.8 V, W (step):
+
+| Held to | 80 m | 40 m | 20 m | 17 m |
+|---|---|---|---|---|
+| 15 W, range 0 | 14.5 (12) | 14.4 (17) | 14.3 (15) | 15.0 (14) |
+| 10 W | 7.7 (9) | 9.2 (15) | 8.8 (13) | 8.6 (12) |
+| 5 W | 3.3 (7) | 4.2 (12) | 3.7 (11) | 5.0 (11) |
+| 4 W, long sending | 3.3 (7) | 2.8 (11) | 3.7 (11) | 2.6 (10) |
+   - Range 1 on the same bands: 13.3 to 15.0 W, 6.5 to 10.0, 4.1 to 4.3 and 2.6 to 2.9. A whole step is coarse, so 3 W set under the 4 W hold can go out as 2.6 W, and says so. The figure to the tenth would need the hold inside the drive's own sum.
+   - A tune's own step can be over the 5 or 4 W hold: from 60 C, or after long sending, "Tune: wait, PA cooling" comes on 80 m too, as it did on 40 m. 10 m FM by the BK4819 can't be lowered: no "hot" word there now, but the figure still reads "15W (16)" as before (an older test asks for it).
+5. **The last steps on 80 m, range 0**: over the row's end (23 W, position 16.6) the shown watts go on to the 27 W read in FM at step 25 on 16 Dec, the higher of the two runs, and stay there. Chosen over a cap at the last known position, which would be a drive limit on 80 m again. No drive comes from it: the most by watts stays 23 W. What CW gives past that drive isn't known.
+6. Goes with 4: `test_txprotect` has the lowest step 5 C under the limit under every pair of settings. 7. **Bug keyer** (4af46bc58): a dash whose count a stop took closes by itself; `test_cwkeep` stops it at every ms of the closing edge.
+
+Each mend undone or broken once in a copy: 19 of 21 caught; the other two copies did not compile and are broken another way since (the result is in the pull request). `test_pwrwords` does not build on `stock-day` either: its rule looks for `char pw[24];`, the main view has 40.
 ## Next
 1. A second reader: this changes transmit.
 2. The drawn screens: `PMR171_SIM_HELD=57` in front of a `tools/panelsim` main scene draws a hot PA's words; `tools/panelsim/check.py` for the rest (the Power panel has a row more).

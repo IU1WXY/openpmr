@@ -116,9 +116,14 @@ int Pmr171TxProtect_HeldFor(void)
     const txpr_t *p = Pmr171TxProtect_State();
     if (level_cap == 0u)
         return (int)TXPR_OK;
-    return (int)(p->b != NULL && p->duty_cap && !p->hot_idle && !p->hot_keyed && p->b->duty_cap_step <= p->t_cap ? TXPR_PA_DUTY : TXPR_HIGH_TEMP);
+    return (int)(txpr_held_long(p) ? TXPR_PA_DUTY : TXPR_HIGH_TEMP);
 }
-uint8_t Pmr171TxProtect_DutyAhead(uint32_t ms) { return txpr_duty_ahead(Pmr171TxProtect_State(), ms); }
+uint8_t Pmr171TxProtect_DutyAhead(uint32_t hz, uint32_t ms)
+{
+    const txpr_t *p = Pmr171TxProtect_State();
+    const uint8_t s = txpr_duty_ahead(p, ms), w = s != 0u ? Pmr171EepromCal_DwStep(hz, p->b->duty_cap_dw) : 0u;
+    return w != 0u ? w : s;             /* the step of the budget's watts on hz; its own step where they aren't known */
+}
 
 /* fix-374-2: the unkeyed tick's own restore, now: before a set by the computer in the 10 ms after an unkey, so the set
  * comes on top of it. In the main loop, as the tick; keyed, or with a tune's key-up under way, nothing */
@@ -351,12 +356,15 @@ const char *Pmr171TxProtect_Tick(uint32_t ms)
     txpr_tick(p, &in, &out);
     const uint8_t cap_was = level_cap;
     {
-        // pa-derate: the step cap as a level (step s is level 25 - s); step 1, or not in steps: the lowest level
+        // pa-derate: the hold's watts as a step of the band in use, the row's own step where its watts aren't known, V/UHF
+        // too; then as a level (step s is level 30 - s); step 1, or not in steps: the lowest level
         const uint8_t lmin = RadioManagement_PowerLevelMin();
+        const uint8_t by_dw = out.dw_max == TXPR_DW_ANY ? 0u : Pmr171EepromCal_DwStep(freq, out.dw_max);
+        const uint8_t step_max = by_dw != 0u ? by_dw : out.step_max;
         level_cap = (out.power_min || out.hold_next) ? lmin
-                  : out.step_max >= TXPR_POWER_STEPS ? 0u
-                  : (out.step_max <= 1u || RadioManagement_PowerStepSet() == 0u) ? lmin
-                  : (uint8_t)(TXPR_POWER_STEPS - out.step_max);
+                  : step_max >= TXPR_POWER_STEPS ? 0u
+                  : (step_max <= 1u || RadioManagement_PowerStepSet() == 0u) ? lmin
+                  : (uint8_t)(TXPR_POWER_STEPS - step_max);
     }
                                                   // band-drive-2: before the step below, which may call RadioManagement_SetPowerLevel;
                                                   // band-drive-3: unkeyed too, so the next key-up's own call is held (only keyed calls are)
@@ -481,7 +489,8 @@ const char *Pmr171TxProtect_Tick(uint32_t ms)
         long_shown = 1;
         long_ms = ms;
         return Pmr171TxCarrier_FmByChip(freq) ? TXPR_LONG_TX_CHIP_TEXT
-             : RadioManagement_PowerStepSet() != 0u ? TXPR_LONG_TX_TEXT : TXPR_LONG_TX_MIN_TEXT;
+             : RadioManagement_PowerStepSet() == 0u ? TXPR_LONG_TX_MIN_TEXT
+             : Pmr171EepromCal_DwStep(freq, out.dw_max) != 0u ? TXPR_LONG_TX_W_TEXT : TXPR_LONG_TX_TEXT;
     }
     return NULL;
 }

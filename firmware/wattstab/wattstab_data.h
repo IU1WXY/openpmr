@@ -41,3 +41,5 @@ WATTSTAB_BANK2 static const wattstab_band_t wattstab_rows[3][WATTSTAB_BANDS] = {
     { { 66, 71, 81, 88, 99, 109, 121, 135, 151, 164, 210, 0, 0 }, 250, 1582, 0 },   /* 10 m */
   },
 };
+/* The most read over a row's end, in FM: the row, the band, the position in CW terms, 0.01 W. For what is shown, no drive. */
+static const struct { uint8_t row, band, pos; uint16_t cw; } wattstab_over[] = { { 2, 1, 218, 2700 } };

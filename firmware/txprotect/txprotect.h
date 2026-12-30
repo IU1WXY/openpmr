@@ -32,11 +32,12 @@
  * so speech and CW edges into a good load add nothing.  The time never goes over the row's
  * time.  The count in a row takes every result, as before.
  *
- * pa-derate (1.0 list item 23): as the PA temperature nears the limit, the highest step allowed falls in
- * steps (the row's derate points), ahead of the step-down and the trip; and a duty budget: keyed time in
- * the row's sliding window at or over its cap share holds the step at the row's cap step, and at or over
+ * pa-derate (1.0 list item 23): from PA THROTTLE FROM on, the most power allowed falls in
+ * points (the row's derate points), ahead of the step-down and the trip; and a duty budget: keyed time in
+ * the row's sliding window at or over its cap share holds the power at the row's cap, and at or over
  * its stop share refuses the next key-up (TXPR_PA_DUTY) until the share is at or under its clear share.
- * Neither ever unkeys.  Every figure is in the row, to be set from the heat run (pa-safety 3 B).
+ * Both hold watts (dw_max), so that one temperature means the same on every band; the step beside each
+ * (step_max) is for a band whose watts aren't known.  Neither ever unkeys.  Every figure is in the row, to be set from the heat run (pa-safety 3 B).
  *
  * Portable C11, no hardware dependencies, host-tested (test/test_txprotect.c).
  * _Bool, not bool, and no <stdbool.h>: UHSDR has its own `typedef int bool`.
@@ -113,10 +114,12 @@
  * the radio is not in power steps, where a cap is the lowest level. Both start with TXPR_LONG_TX */
 #define TXPR_LONG_TX "LONG TX: "
 #define TXPR_LONG_TX_TEXT TXPR_LONG_TX "STEP 10 AT MOST"
+#define TXPR_LONG_TX_W_TEXT TXPR_LONG_TX "4 W AT MOST"      /* on a band whose watts are known (duty_cap_dw) */
 #define TXPR_LONG_TX_MIN_TEXT TXPR_LONG_TX "POWER TO LOWEST"
 /* join-6: FM the BK4819 makes: the step only caps its own loop, and whether that lowers the power isn't known */
 #define TXPR_LONG_TX_CHIP_TEXT TXPR_LONG_TX "TAKE A BREAK SOON"
 #define TXPR_WATT_PASS_TEXT "WATT READING NOT KNOWN\nV/UHF: LOWEST STEP ONLY"
+#define TXPR_DW_ANY       0xffffu   /* dw_max: nothing held */
 #define TXPR_DERATE_N     3u     /* pa-derate: the temperature cap's points in a row */
 #define TXPR_DUTY_BUCKETS 30u    /* pa-derate: the duty window in this many buckets: keyed time leaves it 29/30 to 1 window later */
 /* review on #299, point 4: the longest duty window, s, whose buckets of 0xffff ms can't saturate (1966 s) */
@@ -170,12 +173,14 @@ typedef struct {
                                   * past it in the window the next result over the threshold trips. 0: no hold */
     uint16_t swr_tune_win_ms;    /* fix-329: that window, sliding: time leaves it no sooner than this after it was added */
     /* pa-derate: every figure below is the heat run's to set (pa-safety 3 B); conservative until then */
-    uint8_t  derate_q[TXPR_DERATE_N];     /* full-power: at or above PA THROTTLE FROM and this many quarters of the way to the limit, ... */
-    uint8_t  derate_step[TXPR_DERATE_N];  /* ... this step at most (0: the point unused) */
+    uint8_t  derate_k[TXPR_DERATE_N];     /* at or above PA THROTTLE FROM and this many degC, rising, ... */
+    uint8_t  derate_dw[TXPR_DERATE_N];    /* ... this power at most, 0.1 W, falling (0: the point unused) ... */
+    uint8_t  derate_step[TXPR_DERATE_N];  /* ... and this step on a band whose watts aren't known */
     uint8_t  derate_hyst_k;      /* unkeyed, a cap rises again at its point less this */
     uint16_t duty_window_s;      /* the duty budget's sliding window, s (0: no duty budget) */
-    uint8_t  duty_cap_pct;       /* keyed this share of the window or more: duty_cap_step at most */
-    uint8_t  duty_cap_step;
+    uint8_t  duty_cap_pct;       /* keyed this share of the window or more: ... */
+    uint8_t  duty_cap_dw;        /* ... this power at most, 0.1 W ... */
+    uint8_t  duty_cap_step;      /* ... and this step on a band whose watts aren't known */
     uint8_t  duty_stop_pct;      /* this share or more: the next key-up refused ... */
     uint8_t  duty_clear_pct;     /* ... until at or under this share */
 } txpr_board_t;
@@ -268,8 +273,9 @@ typedef struct {
     _Bool hold_next;         /* unkeyed: the PA at the step-down's point, so a key-up now starts at the lowest level */
     _Bool watt_pass;         /* keyed: an unknown V/UHF reading passed the watt protection in this TX (vu-uncal) */
     txpr_reason_t tripped;   /* set on the tick a trip happens, else TXPR_OK */
-    uint8_t step_max;        /* pa-derate: the highest step allowed now, keyed or for the next key-up; TXPR_POWER_STEPS: no cap */
-    _Bool long_tx;           /* keyed: step_max is the duty budget's */
+    uint16_t dw_max;         /* pa-derate: the most power allowed now, 0.1 W, keyed or for the next key-up; TXPR_DW_ANY: no cap */
+    uint8_t step_max;        /* and the highest step on a band whose watts aren't known; TXPR_POWER_STEPS: no cap */
+    _Bool long_tx;           /* keyed: the cap is the duty budget's */
     _Bool abort_send;        /* end the senders that keep asking (CW text, the keyer, the digital modes' buffer): a trip,
                               * a key request met by a latch, or unkeyed by any refusal, so nothing keys by itself
                               * once the refusal clears (the duty budget refills); keyed only a latch, never the duty stop */
@@ -314,7 +320,7 @@ typedef struct {
     txpr_reason_t keyup;
     _Bool    watt_pass;      /* vu-uncal: out.watt_pass, held for the rest of the TX */
     uint32_t pass_ms;        /* fix-134-2: keyed this long in this TX (all of dt), for the pass's end */
-    uint8_t  t_cap;          /* pa-derate: the temperature's highest step (TXPR_POWER_STEPS: none) */
+    uint8_t  hot_pts;        /* pa-derate: the row's temperature points reached, 0 none */
     _Bool    duty_cap, duty_stop;    /* the duty budget: at or over the cap share (held while keyed); the stop share */
     uint8_t  duty_i;         /* the bucket now */
     uint32_t duty_ms, duty_part_ms;  /* keyed time in the window, ms; the bucket now's age, ms */
@@ -340,7 +346,10 @@ uint32_t      txpr_pre_drive_ms(uint32_t last_ms, uint32_t now_ms, uint32_t driv
  * otherwise (inside the span, or a stale stamp) 0 */
 uint32_t      txpr_post_drive_ms(uint32_t now_ms, uint32_t drive_ms);
 txpr_reason_t txpr_keyup(const txpr_t *p);   /* the last tick's answer */
-/* wspr-send-2: the step the duty budget would hold a key-up of ms from now to before its end, 0 none */
+/* vu-watts-3: the hold now is the duty budget's alone, not the PA's heat */
+_Bool txpr_held_long(const txpr_t *p);
+/* wspr-send-2: the step the duty budget would hold a key-up of ms from now to before its end (duty_cap_step, with the
+ * watts of duty_cap_dw), 0 none */
 uint8_t txpr_duty_ahead(const txpr_t *p, uint32_t ms);
 const char   *txpr_text(txpr_reason_t r);    /* the status text, as the stock names it */
 /* The last watt trip's message, two lines split by '\n', each at most 32 characters:

@@ -109,6 +109,9 @@ static int vu_if;    /* vu-70-side: 70 cm by the IF path */
 int Pmr171TxCarrier_VuIf(uint32_t hz) { (void)hz; return vu_if; }
 int Pmr171TxCarrier_LeftTick(uint32_t now) { (void)now; return left; }
 float Pmr171EepromCal_CarrierW(uint32_t hz) { (void)hz; return table_w; }
+static uint8_t dw_step;         /* the step 4 W is on this band, 0 none known */
+static uint16_t dw_asked;
+uint8_t Pmr171EepromCal_DwStep(uint32_t hz, uint16_t dw) { (void)hz; dw_asked = dw; return dw_step; }
 static uint32_t win_reads, win_v;      /* window-guard: each keyed supply read, never one in receive */
 void RadioManagement_WindowDrive(uint32_t v10mv) { win_reads++; win_v = v10mv; }
 int Pmr171TxCarrier_CwSignal(void) { return 1; }   /* cw-meter: the carrier on, so no break-in time */
@@ -694,6 +697,10 @@ static void t_long_note(void)
     CHECK(long_run(TXPR_POWER_STEPS - 11u, 11, 0, TXPR_LONG_TX_TEXT) == n, "step 11: the note with the cap");
     CHECK(long_run(TXPR_POWER_STEPS - 10u, 10, 0, NULL) == 0, "step 10: nothing is lowered, no note");
     CHECK(long_run(TXPR_POWER_STEPS - 5u, 5, 1, TXPR_LONG_TX_TEXT) == n, "in watts: the note, whatever the step kept beside them");
+    dw_step = 7;
+    CHECK(long_run(TXPR_POWER_STEPS - 20u, 20, 0, TXPR_LONG_TX_W_TEXT) == n && set_level == TXPR_POWER_STEPS - 7u && dw_asked == 40u, "a band whose watts are known: 4 W, step 7 there, level %u", set_level);
+    CHECK(Pmr171TxProtect_DutyAhead(7100000u, 1000u) == 7u, "the step ahead is the band's too");
+    dw_step = 0;
     by_chip = 1;
     CHECK(long_run(TXPR_POWER_STEPS - 20u, 20, 0, TXPR_LONG_TX_CHIP_TEXT) == n, "FM by the BK4819: no step named");
     by_chip = 0;
