@@ -762,6 +762,7 @@ static void t_tones(void)
                 aprs_sound = k != 2u, keyer_sound = k == 2u;
                 ts.flags2 = k == 0u ? FLAGS2_FM_MODE_DEVIATION_5KHZ : 0u, ts.dmod_mode = k == 1u ? DEMOD_USB : DEMOD_FM, vu_try_on = k != 3u;
                 nev = 0;
+                if (k == 0u) CHECK(Pmr171TxCarrier_VuNo(hz) == TXR_VU_MIC, "%u Hz, wide: told as before, %u", (unsigned)hz, Pmr171TxCarrier_VuNo(hz));
                 CHECK(Pmr171TxCarrier_Key(hz) == 1 && nev == 0u && !Pmr171TxCarrier_Tones(), "%u Hz, case %u: keyed", (unsigned)hz, k);
                 vu_try_on = 1u, keyer_sound = aprs_sound = 0;
             }
