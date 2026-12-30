@@ -15,7 +15,7 @@
 #include "uhsdr_board.h"
 #include "pmr171_bktone_glue.h"
 
-#if defined(PMR171) && PMR171_VU_CHIP_TONES
+#if PMR171_VU_CHIP_TONES
 #include "pmr171_bk4819_glue.h"
 #include "bk4819.h"
 #include "bktone.h"

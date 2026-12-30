@@ -481,7 +481,7 @@ build/test_bktone_off: $(BKT_SRC) bktone/bktone.h meters/vu_open.h | build
 BKTG_SRC = ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_bktone_glue.c
 build/test_bktone_glue: test/test_bktone_glue.c $(wildcard test/bktglue_stub/*.h) $(BKTG_SRC) $(BKTG_SRC:.c=.h) bktone/bktone.c bktone/bktone.h | build
 	cp $(BKTG_SRC) build/bktg_src.c
-	$(CC) $(CFLAGS) -DPMR171 -Itest/bktglue_stub -I$(dir $(BKTG_SRC)) -Ibktone -Ibk4819 -Imeters -DGLUE_SRC='"$(abspath build/bktg_src.c)"' test/test_bktone_glue.c bktone/bktone.c -o $@
+	$(CC) $(CFLAGS) -Itest/bktglue_stub -I$(dir $(BKTG_SRC)) -Ibktone -Ibk4819 -Imeters -DGLUE_SRC='"$(abspath build/bktg_src.c)"' test/test_bktone_glue.c bktone/bktone.c -o $@
 build/test_bktone_on: $(BKT_SRC) bktone/bktone.h meters/vu_open.h | build
 	$(CC) $(CFLAGS) -DPMR171_VU_TRY_AT_START=1 -Itxcarrier -Imeters $(BKT_SRC) -o $@ -lm
 test: run-bktone
