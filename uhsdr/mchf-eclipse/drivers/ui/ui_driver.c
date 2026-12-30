@@ -8810,6 +8810,21 @@ void UiDriver_TaskHandler_MainTasks()
 	        {
 	            UiDriver_DisplayVoltage();
 	        }
+	        {   // Low voltage cutoff, as the stock's: under the level for 60 s of receive, then saved and off as CAT 0x0C's off
+	            static int said = -1;
+	            static char note[32];
+	            const int left = Pmr171Meters_LowVoltLeft(ms, Pmr171Update_Up());
+	            if (left > 0 && left <= 30 && left % 10 == 0 && left != said)
+	            {
+	                snprintf(note, sizeof note, "Low voltage: off in %d s", left);
+	                UiDriver_ShowNote(note);
+	            }
+	            said = left;
+	            if (left == 0)
+	            {
+	                UiDriver_PowerOffRequest();
+	            }
+	        }
 	        UiDriver_HoldNote(Pmr171PttStop_Note());    // the PTT pressed stopped a send and keys nothing: said while it's held
 	        const char *txt = Pmr171TxProtect_Tick(ms); // SWR, PA temperature, battery, TX timer, watchdogs
 	        if (txt != NULL)

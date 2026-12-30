@@ -240,6 +240,7 @@ uint32_t HAL_ADC_GetValue(ADC_HandleTypeDef* hadc)
  * here the supply is the scene's volts (pwmt.voltage in 10 mV steps) and the SWR
  * bridge reads nothing */
 #include "pmr171_meters_glue.h"
+int Pmr171Meters_LowVoltLeft(uint32_t ms, int busy) { (void)ms; (void)busy; return -1; }
 int Pmr171Meters_Tick(uint32_t ms)
 {
     (void)ms;

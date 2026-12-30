@@ -120,7 +120,14 @@ int Pmr171Meters_Tick(uint32_t ms)
     const uint32_t shown = meters_battery_10mv(m->b, m->bat_avg, (uint16_t)ts.voltmeter_calibrate);
     bool changed = pwmt.voltage != shown;
     pwmt.voltage = shown;
-    return changed;   /* the low-battery setting does not act yet */
+    return changed;
+}
+
+int Pmr171Meters_LowVoltLeft(uint32_t ms, int busy)
+{
+    static meters_lowv_t lowv;
+    return meters_lowv_left(&lowv, ms, Pmr171Meters_Supply10mv(), ts.low_power_config,
+                            ts.txrx_mode == TRX_MODE_RX && !ts.powering_down && !busy);
 }
 
 int Pmr171Meters_SwrLive(void)

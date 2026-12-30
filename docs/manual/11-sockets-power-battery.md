@@ -35,7 +35,7 @@ To look after it, Guohetec says:
 - if it sits unused, charge it fully once a month, or it can be damaged;
 - don't throw it in a fire or out with the household waste. Take a worn pack to a battery recycling point.
 
-OpenPMR can switch the radio off when the supply falls below a level you set (Settings › Radio, Low voltage cutoff). It is off to start. The level that is safe for this pack is not known.
+OpenPMR can switch the radio off when the supply falls below a level you set (Settings › Radio, Low voltage cutoff). After a minute of receive under that level, your settings are saved and the radio goes off. The screen says so in the last 30 seconds. Transmitting, or a supply back at the level, starts the minute again. It is off to start. Set above what your pack or supply gives, it switches the radio off a minute after each start, so turn the row off or lower it within that minute. The level that is safe for this pack is not known.
 
 ## On the front
 

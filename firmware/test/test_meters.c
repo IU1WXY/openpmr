@@ -1306,8 +1306,30 @@ static void vu_rows_test(void)
     CHECK(m.pwr.fwd_w < 1.0f, "HF with a row left over: %f", (double)m.pwr.fwd_w);
 }
 
+/* stock-gaps: Low voltage cutoff, 10.0 V set (0x80 | 70) */
+static void test_lowv(void)
+{
+    meters_lowv_t s = { 0, false };
+    const uint8_t on = 0x80 | 70;
+    uint32_t t = 0xFFFFFF00u;                 /* over the tick's end */
+    CHECK(meters_lowv_left(&s, t, 1000, on, true) == -1, "at the level: not counting");
+    CHECK(meters_lowv_left(&s, t, 999, on, true) == 60, "under it: 60 s");
+    CHECK(meters_lowv_left(&s, t + 59999, 999, on, true) == 1 && meters_lowv_left(&s, t + 60000, 999, on, true) == 0, "off at 60 s, not before");
+    CHECK(meters_lowv_left(&s, t + 60001, 999, on, true) == 0, "and stays off");
+    /* a key-up (may false), a good reading, an unknown supply and the row off each start the 60 s again */
+    static const struct { uint32_t v; uint8_t cfg; bool may; } brk[] = { { 999, 0x80 | 70, false }, { 1000, 0x80 | 70, true }, { 0, 0x80 | 70, true }, { 999, 70, true } };
+    for (unsigned i = 0; i < sizeof brk / sizeof brk[0]; i++) {
+        s.on = false;
+        CHECK(meters_lowv_left(&s, t, 999, on, true) == 60, "case %u: counting", i);
+        CHECK(meters_lowv_left(&s, t + 59000, brk[i].v, brk[i].cfg, brk[i].may) == -1, "case %u: broken off", i);
+        CHECK(meters_lowv_left(&s, t + 59080, 999, on, true) == 60 && meters_lowv_left(&s, t + 60000, 999, on, true) == 60, "case %u: 60 s again", i);
+        CHECK(meters_lowv_left(&s, t + 59080 + 60000, 999, on, true) == 0, "case %u: then off", i);
+    }
+}
+
 int main(int argc, char **argv)
 {
+    test_lowv();
     (void)argv;
     say_table = argc > 1;
     if (x1_shown() != 0) { printf("FAIL x1_shown\n"); return 1; }
