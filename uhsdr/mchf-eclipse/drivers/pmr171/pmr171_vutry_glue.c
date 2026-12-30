@@ -10,6 +10,7 @@
 #include "pmr171_vutry_glue.h"
 #ifdef PMR171_CAT
 #include "cat_driver.h"
+#include "pmr171_cat_glue.h"
 #endif
 
 uint8_t pmr171_vu_try;
