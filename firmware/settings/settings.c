@@ -480,7 +480,7 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "The highest SWR a tune keeps as a match (5 % more with the stock search)." },
     { 1013, 8, ST_LIST, ST_F_TX, A, 1, 0, 1, 1, "Hold TUNE", "", "", o_thold, NULL,
       "Outside tuner: with Tuner off, a held TUNE sends about 1 W, then more until it starts, 10 s at most." },
-    { 502, 8, ST_LIST, ST_F_TX, A, 3, 0, 3, 1, "Outside tuner W", "", "", o_oneeds, NULL,
+    { 502, 8, ST_LIST, ST_F_TX, A, 1, 0, 3, 1, "Outside tuner W", "", "", o_oneeds, NULL,
       "The most the carrier may use. It starts at about 1 W and goes up until your tuner starts." },
     { 877, 8, ST_LIST, ST_F_TX, A, 1, 0, 1, 1, "Tuner search", "", "", o_tsearch, NULL,
       "Stock stops at the first SWR within 5 % of the accepted SWR. Long searches on towards 1.2." },
