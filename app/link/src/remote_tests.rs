@@ -507,13 +507,12 @@ fn only_the_volume_and_the_squelch_are_set() {
     let table = include_str!("../../../web/settings-table.js");
     let mut rows = 0;
     for l in table.lines().map(str::trim).filter(|l| l.starts_with('[')) {
-        let f: Vec<&str> = l[1..].splitn(6, ',').collect();
-        let (Some(Ok(id)), Some(name)) = (f.first().map(|x| x.parse::<u16>()), f.get(4)) else { continue };
+        let (Some(Ok(id)), Some(name)) = (l[1..].split(',').next().map(str::parse::<u16>), l.split('"').nth(1)) else { continue };
         rows += 1;
         let ours = REMOTE_ROWS.iter().find(|r| r.0 == id);
         if let Some((_, max)) = ours {
-            assert!(["\"Volume\"", "\"FM squelch\"", "\"Squelch, not FM\""].contains(name), "{id}: {name}");
-            assert!(l.contains(&format!("{name},0,{max},")), "{l}");
+            assert!(["Volume", "FM squelch", "Squelch, not FM"].contains(&name), "{id}: {name}");
+            assert!(l.contains(&format!("\"{name}\",0,{max},")), "{l}");
         }
         for ty in [t::SET_VALUE, t::SET_STEP, 0x89] {
             let ok = remote_rule(false, Level::Tune, ty, &row(id, 1)).is_none();
