@@ -20,7 +20,23 @@ Read from the code of the app before this change, not run against test.16's own 
 - `aprs_pos_parse` reads another station's blanked digits as 0, so its place is a corner of its square, not the middle. As before; not changed here.
 
 ## Tests
-@@TESTS@@
+Counts on f1d0633b2 (code), all passed, on a computer; no radio.
+- New `test_station` (388,870 checks): every field, square, subsquare and tenth each way against `gps_grid` and the page's grid, both sides of each edge, either case, 25 bad grids; the store functions cut out of the FT8 glue: an old station, ids never written, a square or call changed by an older firmware or backup, the link's 4 characters, refused texts change nothing.
+- `test_beacon`: ambiguity 0 to 4 for 49 03.50 N 072 01.75 W, the position used in APRS 1.0.1's chapter on it. The standard's file is not in the repository: the five texts were written from knowledge of it, not checked against the document again.
+- `test_aprs_glue` (321) and its receive-only build (7): a fix, a lost fix, grids of 0, 4, 6 and 8, a bad one, "GPS only", the beacon off, a beacon left on over a restart with a grid of 4. "Restart" there is the glue's state made fresh; a restored backup is covered by the store cases of `test_station`, not by a run of the app's restore.
+- `test_aprsapp` (258): the line's texts, all within 34 characters; distances by a fix, a grid, neither, and "GPS only". One old check changed: with neither fix nor grid the row now says "set your grid", not "no GPS fix" (asked for by the coordinator).
+- `test_settings`, `test_menuwalk`, `test_uiapps`, `test_usbkbd`: the row's top is 20 characters, not 16. `test_acall`, `test_js8_ui`: the new texts. `test_send_glue`, `test_startcall`, `test_js8run`, `test_oproto` and 11 tests that cut the page's glue also pass.
+- App: 1,110 node tests, no failure. `settings-rows-check.py`: 0 failing.
+- Page check: `aprsnone`, `aprs`, `aprsdetail`, `aprsmsgs`, the new `aprsgrid`, `settext`, `set`, `js8` and `main` pass; the first drawing failed (two lines overlapped by 3 pixels) and was mended. The other scenes were not run.
+- ARM syntax: 54 files, 0 errors, for the release, development and receive-only images.
+- Broken copies: 17 of 17 caught, one of them as a hang (the fix not winning leaves the older beacon test waiting for ever).
+- Not run: a linked firmware (queued), so the flash room is not known; the app's Rust tests (`hub_tests.rs` has a new line for id 17026).
+
 
 ## Next
-@@NEXT@@
+The merge check, and the queued build's flash room. At the radio, receive only, TX lock on:
+1. After the update, check Settings › Modes, Station call, grid still shows the call and 4 characters.
+2. Enter a 6-character grid, restart, and check it is still there.
+3. With GPS off, open the APRS tile: the call, the grid and "(grid)", and "about" distances for stations heard.
+4. With a GPS fix: "(GPS)" and plain distances.
+A beacon on the air from a grid keys TX: it needs the owner's word.
