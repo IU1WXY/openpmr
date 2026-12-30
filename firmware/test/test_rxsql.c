@@ -140,6 +140,8 @@ int main(void)
     CHECK(play(6, VOICE, 0, 20, 20) > 0.97, "a voice after a held vowel is cut");
     fresh(); (void)play(6, NOISE, 0, 0, 3);
     CHECK(play(6, HELD, 0, 25, 1.5) > 0.96, "a held vowel is cut");
+    fresh(); (void)play(6, HELD, 0, 25, 0.6);
+    CHECK(play(6, HELD, 0, 25, 1.1) == 1.0, "tuned into a held vowel: cut before 1.7 s");
     /* off: open, whatever comes; on again it learns afresh */
     fresh(); (void)play(6, NOISE, 0, 0, 3);
     CHECK(play(0, NOISE, 0, 0, 1) == 1.0, "0 isn't open");
