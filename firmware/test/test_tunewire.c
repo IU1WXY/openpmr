@@ -296,6 +296,70 @@ static void test_room(void)
     CHECK(T.state == TUN_MATCHED, "%u in the stock search: result %d", acc, T.result);
 }
 
+/* own-tuner-2: a tune on readings by set. low is what comes back of what goes out at about 1 W, fin at the finishing power; under
+ * 0.2 at 1 W and under 0.05 at the finish nothing shows, and the SWR given is the most it can be there, as the raw counts' */
+typedef struct { float low, fin; } rd_t;
+typedef rd_t (*sets_t)(_Bool net, uint8_t sd, uint8_t lm, uint8_t cm);
+static uint8_t po[512][4];      /* the sets in the order they were read: side, L, C, at the finishing power */
+static unsigned n_po;
+static txpr_reason_t p_trip;    /* a trip at the sixth reading */
+static uint16_t of_rho(float r) { const float x = sqrtf(r); return r >= 0.9999f ? METERS_RAW_SWR_MAX : (uint16_t)((1.0f + x) / (1.0f - x) * 100.0f + 0.5f); }
+static void play(const tun_cfg_t *cfg, uint32_t hz, _Bool fresh, sets_t f)
+{
+    tun_port_t port = { yes, NULL, NULL };
+    if (fresh) tun_init(&T, L, cfg, &port); else T.cfg = *cfg;
+    CHECK(tun_start(&T, hz) == TUN_RES_NONE, "start %u", (unsigned)hz);
+    tun_out_t o = { 0 };
+    o.relays = T.relays;
+    unsigned avg = 0, busy = 0;
+    _Bool keyed = 0;
+    n_po = 0;
+    for (unsigned ms = 0; ms < 90000 && T.state == TUN_TUNING; ms += 10) {
+        if (o.relays_changed) busy = 3;
+        const _Bool res = keyed && ++avg >= 5;
+        if (res) avg = 0;
+        uint8_t sd = 0, lm = 0, cm = 0;
+        const _Bool net = tun_decode(L, o.relays, &sd, &lm, &cm);
+        const rd_t r = f(net, sd, lm, cm);
+        const float rho = o.finishing ? r.fin : r.low;
+        const _Bool shows = rho > 0.0f;
+        const unsigned was = T.reads;
+        const tun_in_t in = { .dt_ms = busy ? 0 : 10, .busy_ms = busy ? 10 : 0, .keyed = keyed, .power_is_lowest = 1, .step_known = 1, .reading = res,
+                              .tot_s = 61, .staged = 1, .final = o.finishing, .fwd_w = o.finishing ? 5.0f : 1.0f, .rev_w = rho * (o.finishing ? 5.0f : 1.0f),
+                              .swr_x100 = shows ? of_rho(rho) : o.finishing ? 155 : 250, .tripped = p_trip && T.reads >= 6u ? p_trip : TXPR_OK };
+        const _Bool fin = o.finishing;
+        tun_tick(&T, &in, &o);
+        if (T.reads != was && n_po < N(po)) { po[n_po][0] = net ? sd : 9; po[n_po][1] = lm; po[n_po][2] = cm; po[n_po++][3] = fin; }
+        if (o.restart) avg = 0;
+        const _Bool k = o.key && !busy && T.state == TUN_TUNING;
+        if (busy) busy--;
+        if (k != keyed) avg = 0;
+        keyed = k;
+    }
+}
+static _Bool in_set(uint8_t sd, uint8_t lm, uint8_t cm)
+{
+    uint8_t s, l, c;
+    return tun_decode(L, T.relays, &s, &l, &c) && s == sd && l == lm && c == cm;
+}
+static _Bool says(const char *w) { char b[64]; return !strcmp(tun_said_text(&T, b, sizeof b), w); }
+
+/* four sets show nothing at 1 W and are finished at 2.05 at the best; the fifth, finished at the end, is worse */
+static rd_t s_later(_Bool net, uint8_t sd, uint8_t lm, uint8_t cm)
+{
+    static const float fin[5] = { 0.24f, 0.1185f, 0.22f, 0.23f, 0.19f };
+    if (net && sd == 1u && !cm) for (unsigned i = 0; i < 5u; i++) if (lm == 1u << i) return (rd_t){ 0.0f, fin[i] };
+    return net ? (rd_t){ 0.5f, 0.5f } : (rd_t){ 0.4f, 0.4f };
+}
+static void test_kept(void)
+{
+    tun_cfg_t cfg;
+    tun_cfg_default(&cfg);
+    cfg.accept_x100 = 200; cfg.trip_x100 = 300;
+    play(&cfg, 7100000u, 1, s_later);
+    CHECK(T.state == TUN_MATCHED && !T.over && T.best_swr == 205 && in_set(1, 2, 0) && says("Matched: SWR 2.1"), "a later finish that is worse: result %d, SWR %u, over %d", T.result, T.best_swr, T.over);
+}
+
 /* a made-up outside tuner: with its least power it steps for 1.5 s and then matches; under it nothing happens */
 /* own-tuner: a search played from readings, by set: reflected over forward, rounded from the one of 30 Dec 2026 that gave up
  * after ten sets. Forward as low as it was then (0.1 W on the stock's scale is about 1 W by the raw counts). The sets it
@@ -409,6 +473,7 @@ int main(void)
     over10("160 m", owner160, 0, TSG_NEED_2W5, 500, 2.5);
     test_finish();
     test_room();
+    test_kept();
     test_played();
     test_outside();
     test_ends();

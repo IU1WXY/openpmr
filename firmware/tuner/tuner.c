@@ -744,6 +744,10 @@ static _Bool good_at(const tun_t *t, uint16_t swr, float rho, _Bool fin)
 static void end_search(tun_t *t, tun_result_t above)
 {
     t->phase = P_IDLE;
+    if (t->d_rho < 2.0f && t->d_swr < t->best_swr) {     /* read at the finishing power, and better than the last one kept at 1 W */
+        t->best_side = t->d_side; t->best_li = t->d_li; t->best_ci = t->d_ci; t->best_rho = t->d_rho; t->best_swr = t->d_swr;
+        t->best_fin = 1;
+    }
     _Bool byp_better = t->byp_read && t->byp_rho <= t->best_rho;   /* never a set worse than bypass */
     if (t->got_reading && good_at(t, t->best_swr, t->best_rho, t->best_fin) && !byp_better) {
         uint8_t lm = t->l_sort[t->best_li], cm = t->c_sort[t->best_ci];
@@ -806,7 +810,7 @@ static _Bool fin_begin(tun_t *t)
         t->byp_rho = 1.99f;     /* its reading comes now */
     }
     if (!t->n_tie) return 0;
-    t->fin = 1; t->tie_i = 0; t->d_rho = 2.0f; t->d_swr = TUN_SWR_INF;
+    t->fin = 1; t->tie_i = 0;   /* d_ keeps the best of the finishes before: a later one that is worse never replaces it */
     t->sv_side = t->side; t->sv_li = t->li; t->sv_ci = t->ci;
     tie_go(t);
     return 1;
@@ -898,6 +902,7 @@ tun_result_t tun_start(tun_t *t, uint32_t hz)
     t->low_n = 0;
     t->fin = t->fin_try = t->n_tie = 0;
     t->best_fin = t->byp_fin = 0;
+    t->d_rho = 2.0f; t->d_swr = TUN_SWR_INF;
     t->over = 0;
     t->got_reading = 0;
     t->was_keyed = 0;
@@ -919,6 +924,7 @@ tun_result_t tun_start(tun_t *t, uint32_t hz)
 static void search_from_start(tun_t *t)
 {
     t->trying = 0;
+    t->d_rho = 2.0f; t->d_swr = TUN_SWR_INF;     /* the tried match's finish */
     t->stage = ST_COARSE; t->side = t->lay->first; t->grid = 0; t->li = 0; t->ci = 0;
     t->best_side = t->lay->first; t->best_li = 0; t->best_ci = 0; t->best_swr = TUN_SWR_INF; t->best_rho = 2.0f;
     if (t->cfg.search == TUN_SEARCH_STOCK) { t->stage = ST_STOCK; stock_side(t, stock_first(t)); t->sk_byp = !t->byp_read; }
