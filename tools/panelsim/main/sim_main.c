@@ -603,7 +603,8 @@ static void set_write_check(void)
             if (st_table[r].flags & ST_F_TX)
             {
                 const int32_t w = Pmr171UiApps_RowGet(r), v = w == st_table[r].lo ? st_table[r].hi : st_table[r].lo;
-                if (Pmr171UiApps_RowSetLink(r, v) != 7) sw_fail(r, "a TX row not refused over the link");
+                /* V/UHF transmit is refused with its own reason (3) at any time: a link never turns it on */
+                if (Pmr171UiApps_RowSetLink(r, v) != (r == ST_R_VU_TRY ? 3 : 7)) sw_fail(r, "a TX row not refused over the link");
                 Pmr171UiApps_RowSet(r, v);
                 if (Pmr171UiApps_RowGet(r) != w) sw_fail(r, "a TX row taken while transmitting");
             }
