@@ -2116,7 +2116,7 @@ static void ui_scene(const char* s)
             if (!strcmp(s, "aboutend")) Pmr171UiApps_Key(UK_TURN, false, 9);   /* the knob down past the end: the last row picked, the last rows shown */
             if (!strcmp(s, "aboutpick") || !strcmp(s, "aboutscroll"))   /* about-scroll: the "Source code" row picked, a value the row cuts off */
             {
-                Pmr171UiApps_Key(UK_TURN, false, 8);
+                Pmr171UiApps_Key(UK_TURN, false, 9);
                 steps(!strcmp(s, "aboutpick") ? 10 : 200);   /* then the 50 below: 0.6 s in the start pause, or 2.5 s in: three characters along */
             }
             if (!strcmp(s, "links")) { sim_link_bits[0] = UA_L_UP | UA_L_CONTROL; sim_link_bits[1] = UA_L_UP; }

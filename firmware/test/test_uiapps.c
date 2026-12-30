@@ -660,7 +660,7 @@ static void test_about(void)
     CHECK(o.act == UA_A_NONE && s.about_sel == UA_ABOUT_ROWS - 1u, "about: past the end, nothing");
     o = ua_press(&s, UK_UD, 0, 1, NULL);
     CHECK(o.act == UA_A_DRAW && s.about_sel == UA_ABOUT_ROWS - 2u && s.about_top == UA_ABOUT_ROWS - UA_ABOUT_SHOWN, "about: up arrow picks the row above, list stays");
-    o = ua_press(&s, UK_UD, 0, 7, NULL);
+    o = ua_press(&s, UK_UD, 0, (int)UA_ABOUT_ROWS - 3, NULL);
     CHECK(o.act == UA_A_DRAW && s.about_sel == 1 && s.about_top == 1, "about: up to the first shown row %u %u", s.about_sel, s.about_top);
     o = ua_press(&s, UK_UD, 0, 1, NULL);
     CHECK(o.act == UA_A_DRAW && s.about_sel == 0 && s.about_top == 0, "about: above the first shown row, list follows");

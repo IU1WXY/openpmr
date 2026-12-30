@@ -921,7 +921,7 @@ void ua_first_tx_text(uint16_t v, char out[UA_ABOUT_VALUE])
 {
     const unsigned y = 2000u + (v >> 9), m = (v >> 5) & 15u, d = v & 31u;
     if (v == 0u) snprintf(out, UA_ABOUT_VALUE, "none recorded");
-    else if (ua_first_tx_stamp(y, m, d) != v) snprintf(out, UA_ABOUT_VALUE, "yes, the clock wasn't set");
+    else if (v == UA_FIRST_TX_NO_DATE || ua_first_tx_stamp(y, m, d) != v) snprintf(out, UA_ABOUT_VALUE, "yes, the clock wasn't set");
     else snprintf(out, UA_ABOUT_VALUE, "%04u-%02u-%02u", y, m, d);
 }
 
