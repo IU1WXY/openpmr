@@ -42,6 +42,7 @@
 {"name": "text_send_clear", "expect": "ok", "type": 81, "seq": 15, "frame": "c35a0200510f01029db9", "fields": {"target": 1, "flags": 2, "text": ""}},
 {"name": "text_state_get", "expect": "ok", "type": 83, "seq": 16, "frame": "c35a010053100191af", "fields": {"target": 1}},
 {"name": "text_state", "expect": "ok", "type": 82, "seq": 16, "frame": "c35a0600521001160c00f40077fd", "fields": {"target": 1, "wpm": 22, "queued": 12, "room": 244}},
+{"name": "text_state_stops", "expect": "ok", "type": 82, "seq": 16, "frame": "c35a07005210011600000001ff8308", "fields": {"target": 1, "wpm": 22, "queued": 0, "room": 256, "stops": 255}},
 {"name": "text_send_olivia", "expect": "ok", "type": 81, "seq": 19, "frame": "c35a0400511304014351650e", "fields": {"target": 4, "flags": 1, "text": "CQ"}},
 {"name": "text_state_get_olivia", "expect": "ok", "type": 83, "seq": 20, "frame": "c35a0100531404f033", "fields": {"target": 4}},
 {"name": "text_send_hell", "expect": "ok", "type": 81, "seq": 21, "frame": "c35a040051150501435154b5", "fields": {"target": 5, "flags": 1, "text": "CQ"}},

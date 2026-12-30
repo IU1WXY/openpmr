@@ -92,10 +92,16 @@ c=$(grep -c '^result' "$R/build/merge-check.txt"); m=$(grep -c '^missing result 
 # merge-check lock while its builds run, marks them as its own, and lets it go at its end
 mj=$(nproc); [ "$mj" -gt 4 ] && mj=4; rm -f "$T/stub.log"
 case_ "all pass, calls logged" "pass" "^builds outside the check wait for it: yes" STUB_LOG="$T/stub.log"
-c=$(grep -c "^make -s -j$mj -O -C firmware check test @" "$T/stub.log"); h=$(grep -c '^mclock held, merge check 1$' "$T/stub.log"); f=$(grep -c '^mclock free' "$T/stub.log")
+c=$(grep -c "^make -s -j$mj -O -C firmware NEED_TAGS=1 check test @" "$T/stub.log"); h=$(grep -c '^mclock held, merge check 1$' "$T/stub.log"); f=$(grep -c '^mclock free' "$T/stub.log")
 flock -n "$T/mclock" true && e=free || e=held
 [ "$c $h $f $e" = "1 5 0 free" ] && ck ok "fw lane at -j$mj; the merge-check lock held through its builds, free after" || ck no "fw lane at -j$mj; the merge-check lock held through its builds, free after" "make -j$mj -O lines $c, builds seeing it held $c/$h, free $f, after the check $e (want 1 5 0 free)"
+# the app's tests run once, alone: after the last call of every lane, and not again in the lane that compiles them
+c=$(grep -c '^cargo test' "$T/stub.log"); l=$(grep -n '^cargo test -q --no-fail-fast @app' "$T/stub.log" | cut -d: -f1); w=$(grep -nE '^(node|make|python3|build-uhsdr.sh|cargo test -q --no-run) ' "$T/stub.log" | tail -1 | cut -d: -f1)
+[ "$c" = 2 ] && [ -n "$l" ] && [ "$l" -gt "$w" ] && ck ok "the app's tests run after the lanes" || ck no "the app's tests run after the lanes" "cargo calls $c, the tests at line ${l:-none}, the lanes' last at $w"
 case_ "a failing phase" "FAIL: *swd tests*" "^swd tests rc=1" STUB_FAIL=tools/swd
+case_ "an app test that fails" "FAIL: app cargo tests" "^app cargo tests rc=1" STUB_FAIL="cargo test -q --no-fail-fast"
+grep -q '^1 failed' "$R/build/mc-app-cargo.log" 2>/dev/null && ck ok "its output is in build/mc-app-cargo.log" || ck no "its output is in build/mc-app-cargo.log" "not there"
+case_ "an app that doesn't compile" "FAIL: app cargo build" "^app cargo build rc=1" STUB_FAIL="cargo test -q --no-run"
 # a failing step keeps its output in build/mc-<step>.log, and at most 5 of its failing lines reach the record, their
 # rc= written rc: so the verdict names only the step
 case_ "a failing step's lines reach the record" "FAIL: firmware check test" "^  FAIL test_stub rc:3$" STUB_FAIL="check test" STUB_FAIL_LINE="FAIL test_stub rc=3"

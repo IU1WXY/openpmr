@@ -504,6 +504,7 @@ int oproto_msg_encode(const struct oproto_msg *m, uint8_t *p, size_t cap)
     case OP_TEXT_STATE:
         w8(&w, m->u.text_state.target); w8(&w, m->u.text_state.wpm); w16(&w, m->u.text_state.queued);
         w16(&w, m->u.text_state.room);
+        if (m->u.text_state.has_stops) w8(&w, m->u.text_state.stops);
         break;
     case OP_TEXT_STATE_GET:
         w8(&w, m->u.text_state.target);
@@ -1203,6 +1204,8 @@ int oproto_msg_decode(uint8_t type, const uint8_t *p, size_t n, struct oproto_ms
     case OP_TEXT_STATE:
         m->u.text_state.target = r8(&r); m->u.text_state.wpm = r8(&r); m->u.text_state.queued = r16(&r);
         m->u.text_state.room = r16(&r);
+        m->u.text_state.has_stops = !r.bad && r.i < r.n;   /* CW from radios that count their stops */
+        m->u.text_state.stops = m->u.text_state.has_stops ? r8(&r) : 0u;
         break;
     case OP_TEXT_STATE_GET:
         m->u.text_state.target = r8(&r);
