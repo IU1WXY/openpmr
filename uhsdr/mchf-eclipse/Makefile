@@ -532,7 +532,7 @@ build-fw/%.o: $(PMR171_FW)/%.c
 # flash-room-4: code to sectors 8-9 too, beside the text and tables it reads: every .text.* section of the object
 # renamed into .bank2_text (firmware/include/bank2.h's rule, layout check 5). Only for files none of whose functions
 # is reached from an interrupt handler, reaches the store's erase or program, or has its address taken: so not
-# uiapps.c and keyscreen.c (they reach the store) nor fmapp.c and musicapp.c (reached from the PTT interrupt).
+# keyscreen.c (it reaches the store) nor fmapp.c and musicapp.c (reached from the PTT interrupt).
 # In these files two groups stay in bank 1 (B2_KEEP): chanui_tx_off with what it calls, the channel's TX off, with
 # the TX check that asks it; and what saves a channel, for the channel manager's writers reach the store's erase
 # through the backend's pointers (review-352). The layout check's check 5 fails a build where either lands in 8-9.

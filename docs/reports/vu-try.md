@@ -35,26 +35,16 @@ Antenna at SWR 1.1. The time is from key-down to the end of the key-up; in brack
 | 449.990 MHz | 2.9 W, goes on | 5.8 W, goes on |
 
 - **A mistake in this report's first half, put right:** the 6 W stop isn't late because of the early reading. It adds up 1250 ms, weighted by how far over the limit the power is, so 6 to 9 W still takes about a second.
-- A good radio at 3.3, 4.0 and 4.8 W goes through, with an early reading of 1, 1.4 and 1.98 times. One odd reading of 14 W ends nothing.
-- With the trip at 3 and reflected as assumed, SWR 3.2 ends at 1.2 s or sooner.
+- A good radio at 3.3, 4.0 and 4.8 W goes through, with an early reading of 1, 1.4 and 1.98 times. One odd reading of 14 W ends nothing. With the trip at 3 and reflected as assumed, SWR 3.2 ends at 1.2 s or sooner.
 
 ## 4. Tests
 - **Host, on 4c32bc1dd,** 52 programs, each by itself: 50 passed. `test_undercover` didn't build and `test_usbkbd` failed; both were mended in 02ef81e56, where they, `test_vutry` (6773 checks) and `test_uiapps` (98812) pass. `test_vu_waits` passed on e7b356b15's firmware code.
-- **Web,** the protocol and settings tests: 89 passed on 4c32bc1dd.
-- **New statics check:** none missing. The full host suite and a firmware build weren't run: they are the queue's.
+- **Web,** the protocol and settings tests: 89 passed on 4c32bc1dd. **New statics check:** none missing. The full host suite and a firmware build weren't run: they are the queue's.
 - **Broken copies:** 14, one guard undone in each, in a throwaway copy. A test caught every one: the row's refusal, the page's question, the ▶ rules (3), the knob, the link's keys, the off's unkey, the word cleared while keyed, off in transmit, the hot stop, one reading being enough, the early allowance, 2 m's bias. The knob and the one reading weren't caught at first, so `test_vutry` and `test_vu_open` were sharpened.
 - **Tests changed because they held an old answer:** `test_spur` (narrow FM on 2 m is 87 now, not 76), `test_meters_glue` (446 MHz's SWR is known in the shipped numbers; it failed on 397bd8cf4, mended in e7b356b15), `test_settings` (one row more), `test_usbkbd` (its distance from the keyboard's guard, in lines, grew with `row_set`).
 
 ## 5. For the reviewer, in this order
-1. `pmr171_vutry_glue.c`, whole, and `Pmr171TxSwitch_VuOut`.
-2. `row_set`, `page_set` and `vt_*` in `pmr171_uiapps_glue.c`.
-3. `TXPR_VU_HOT_*` in `txprotect.c`: is 9 W, twice in a row, right with reflected on trust?
-4. `Pmr171TxSwitch_DriveOps`: 2 m's lower bias. `VU2M_CHIP_PA36` is the one word let through the BK4819 driver that isn't the stock's.
-
-## Next
-1. **The panel simulator hasn't passed.** Its build stopped four times on this branch's code; each stop is mended, the last (a helper used before it was declared, in `sim_main.c`) with this report's push. So the ten `vt` scenes have never run, and one may still fail. Run `python -I tools/panelsim/check.py` and read the `vt` and `about` scenes first.
-2. **ARM syntax:** the plain check on 3be282a5f read 80 files and found one error, a missing header in `pmr171_vutry_glue.c`. It is mended in 69bb4ca9f, and that file and `pmr171_uiapps_glue.c` then passed by themselves, plain and `dev`. The whole `armsyn.sh` run, plain and `dev`, `since=562f33bfe`, is still to run on the last commit.
-3. The firmware build, after the radio's rows 13 and 14 have read the two numbers taken on trust.
+(1) `pmr171_vutry_glue.c`, whole, and `Pmr171TxSwitch_VuOut`. (2) `row_set`, `page_set` and `vt_*` in `pmr171_uiapps_glue.c`. (3) `TXPR_VU_HOT_*` in `txprotect.c`: is 9 W, twice in a row, right with reflected on trust? (4) `Pmr171TxSwitch_DriveOps`: 2 m's lower bias. `VU2M_CHIP_PA36` is the one word let through the BK4819 driver that isn't the stock's.
 
 ## 6. Joined for test.17, and Full power (30 Dec 2026, branch `test17`)
 Cut from `vu-17` at da3a093d8. No radio, nothing keyed.
@@ -66,7 +56,6 @@ Cut from `vu-17` at da3a093d8. No radio, nothing keyed.
 - **Flash room,** built on c55865486: 71,012 B free in bank 1, 5,476 over the least.
 - **That build failed its layout check, by a false alarm.** The check follows calls by name, and two files had a function called `apply`: the settings pages' own, in the second bank, and the keys', which writes the store. The settings pages' is `set_value` now. In the built image it calls `st_clamp` and the page's setter through a pointer, nothing else. **The pointer is real:** through it the second bank's code does start a store write, in the batch's image too, and the check doesn't follow pointers. Whether that is allowed is for the review.
 - **Tests:** the 54 host tests whose source differs from `master`: 50 passed on c55865486, and `test_aprs_glue` and `test_vutry` after their mend. The other two, `test_vu_open` and `test_vu_ways`, pass at the 13 sums of steps they are built for and as shipped, on 5359cb78a, as does `test_vu_waits`. Web 89, `usbctl` 229 on the refusals. ARM syntax, 191 files, plain and development: 0 errors. New statics: none missing.
-- **Full power:** built, section 7.
 
 ## 7. Full power (30 Dec 2026, branch `test17`)
 Nothing keyed, no radio. Narrow FM from the microphone alone, by the BK4819's own FM.
@@ -86,8 +75,7 @@ Nothing keyed, no radio. Narrow FM from the microphone alone, by the BK4819's ow
 - **SWR trip at 3, at 10.4 and 6.9 W (model):** with reflected as trusted, a true SWR of 5 ends after 450 ms and 10 after 200. With half its counts, 3, 5 and 10 read 2.09, 2.78 and 3.75, and only 10 ends, after 850 ms.
 - **Model, 12.0 to 14.8 V:** a good radio goes through at every frequency read, with forward reading up to 1.98 times high at first. 5 % over a stop ends within 450 ms.
 - **Not known:** the V/UHF final's heating rate, and where the sensor sits beside it. The first long key-up at full is a bench row: a load, the PA's heat every 5 s, up to 150 s.
+- **The transmit review's mends** (it read 16ec224d4, before Full power): 2 m's sideband and CW went out with four times the driver bias their rows were read with, a quarter since 8ef90a9af; the packet timer's interrupt could come back for ever, e7819b8b9; with the setting off, a keyed move to 2 m snapped the dial back, 1ec07fdd2. Each had a test that failed first.
 - **Tests:** TESTLINE
 
-**For the reviewer, first:** `vu_full_at`, `vu_full_down` and `Pmr171TxCarrier_Reading` in `pmr171_txcarrier_glue.c`; then `txpr_watt_limit_full` and the fast stop in `txprotect.c`; then the gate in `row_set` and `vt_answer` in `pmr171_uiapps_glue.c`.
-
-**Next:** the transmit review, then `tests-needed.md` test 1.
+**For the reviewer, first:** `vu_full_at`, `vu_full_down` and `Pmr171TxCarrier_Reading` in `pmr171_txcarrier_glue.c`; then `txpr_watt_limit_full` and the fast stop in `txprotect.c`; then the gate in `row_set` and `vt_answer` in `pmr171_uiapps_glue.c`. **Next:** a transmit review of this section's code, then `tests-needed.md` test 1.

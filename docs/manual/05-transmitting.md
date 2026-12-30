@@ -66,6 +66,7 @@ What doesn't: SSB and CW on 70 cm, AM, digital modes, FM with the 5 kHz deviatio
 **Read this before you turn it on.** <!-- TX -->
 
 - SWR protection isn't proven on these bands. The radio does watch the SWR and stops when it reads high, but nobody has checked that reading against an outside meter yet. The stock firmware has no SWR protection there at all. <!-- TX -->
+- An SWR of 1.0 on the screen is no proof of a good antenna on these bands. If the part of the radio that reads the SWR has failed, it also shows about 1.0, and the SWR protection does not act. Check the antenna with an outside SWR meter made for the band. <!-- TX -->
 - Use an antenna with an SWR under 1.5 on the frequency you try, or a dummy load made for it. <!-- TX -->
 - Your radio may give more power than the few that were measured. If it does, it stops at about 9 W within half a second, and between 6 and 9 W within about a second. That is for FM, and CW stops the same way over 6 W. In SSB nothing stops short peaks: a radio with four times the power of the one measured would send peaks of about 8 W. All of this is worked out on a computer, not measured. <!-- TX -->
 - If your radio gives much less power than the one measured, SSB may be too weak for the radio to see a bad antenna. <!-- TX -->
