@@ -16,17 +16,17 @@ void Pmr171RxSql_Feed(const float *i, const float *q, uint32_t n, uint32_t fs)
     rxsql_feed(&rxsql_st, (uint32_t)ts.dmod_mode << 24 | band << 16 | ts.filter_path, pmr171_rxsql, am, (float)fs, i, q, n);
 }
 
-bool Pmr171RxSql_Cut(const float *l, const float *r, float *cut_l, float *cut_r, uint32_t n)
+uint8_t Pmr171RxSql_Cut(const float *l, const float *r, float *cut_l, float *cut_r, uint32_t n)
 {
     return rxsql_cut(&rxsql_st, l, r, cut_l, cut_r, n, 384u);   /* 8 ms at 48 kHz */
 }
 
 uint8_t *Pmr171RxSql_Now(void) { return ts.dmod_mode == DEMOD_FM ? &ts.fm_sql_threshold : &pmr171_rxsql; }
 
-bool Pmr171RxSql_Shut(void)
+uint8_t Pmr171RxSql_Shut(void)
 {
     if (ts.txrx_mode != TRX_MODE_RX)
-        return false;
+        return 0;
     if (ts.dmod_mode != DEMOD_FM)
         return pmr171_rxsql != 0 && !rxsql_open(&rxsql_st);
     /* as audio_driver.c mutes FM: with the squelch at 0 it is open, the tone squelch too */

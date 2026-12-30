@@ -1447,7 +1447,7 @@ static void user_cal_move(size_t got)
     const int32_t dv = (int32_t)ts.voltmeter_calibrate - fv, dd = ts.dbm_constant - fd;
     if (dv != 0)
     {
-        pmr171_user_volt = dv > METERS_USER_CAL_MAX ? METERS_USER_CAL_MAX : dv < -METERS_USER_CAL_MAX ? -METERS_USER_CAL_MAX : dv;
+        pmr171_user_volt = dv > PMR171_USER_VOLT_MAX ? PMR171_USER_VOLT_MAX : dv < -PMR171_USER_VOLT_MAX ? -PMR171_USER_VOLT_MAX : dv;
         ts.voltmeter_calibrate = fv;
     }
     if (dd != 0)

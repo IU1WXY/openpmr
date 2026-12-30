@@ -70,6 +70,7 @@ uint16_t Pmr171Meters_Read(uint8_t adc, uint8_t ch)
 
 /* cat-cal-fields: the supply the TX protection checks takes the saved calibration, never one a program set over CAT */
 int32_t pmr171_user_volt;
+_Static_assert(PMR171_USER_VOLT_MAX == METERS_USER_CAL_MAX, "the correction's range");
 static uint16_t volt_cal_saved(void)
 {
 #ifdef PMR171_CAT

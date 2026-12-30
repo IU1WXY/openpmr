@@ -620,7 +620,7 @@ const ConfigEntryDescriptor ConfigEntryInfo[] =
 #endif
     { ConfigEntry_Int32_16, EEPROM_PMR171_USER_RX_FREQ, &pmr171_user_rx_freq, 0, -SPIPLL_USER_MAX, SPIPLL_USER_MAX},
     { ConfigEntry_Int32_16, EEPROM_PMR171_USER_TX_FREQ, &pmr171_user_tx_freq, 0, -SPIPLL_USER_MAX, SPIPLL_USER_MAX},
-    { ConfigEntry_Int32_16, EEPROM_PMR171_USER_VOLT, &pmr171_user_volt, 0, -METERS_USER_CAL_MAX, METERS_USER_CAL_MAX},
+    { ConfigEntry_Int32_16, EEPROM_PMR171_USER_VOLT, &pmr171_user_volt, 0, -PMR171_USER_VOLT_MAX, PMR171_USER_VOLT_MAX},
     { ConfigEntry_Int32_16, EEPROM_PMR171_USER_DBM, &pmr171_user_dbm, 0, -PMR171_USER_DBM_MAX, PMR171_USER_DBM_MAX},
     { ConfigEntry_UInt16, EEPROM_PMR171_BURST_TIME, &pmr171_burst_time, FM_TONE_BURST_DURATION, PMR171_BURST_TIME_MIN, PMR171_BURST_TIME_MAX},
     { ConfigEntry_UInt8, EEPROM_PMR171_GPS_OUT, &pmr171_gps_out, PMR171_GPS_OUT_DEFAULT, 0, 1},

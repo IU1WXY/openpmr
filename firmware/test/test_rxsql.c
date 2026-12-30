@@ -83,6 +83,8 @@ int main(void)
         CHECK(play(6, CARRIER, 0, 20, 60) == 1.0, "tuned to a steady carrier, %g Hz", bw);
         fresh(); (void)play(6, VOICE, 0, 20, 0.7);
         CHECK(play(6, VOICE, 0, 20, 20) > 0.97, "tuned into a voice, %g Hz", bw);
+        fresh(); (void)play(6, VOICE, 0, 20, 0.6);
+        CHECK(play(6, VOICE, 0, 20, 2) == 1.0, "a gap as its first pause teaches the noise, %g Hz", bw);
         /* the setting: a carrier of about 10 dB opens 4, not 14 */
         fresh(); (void)play(4, NOISE, 0, 0, 3);
         CHECK(play(4, CARRIER, 0, 10, 5) > 0.95, "10 dB doesn't open 4");
