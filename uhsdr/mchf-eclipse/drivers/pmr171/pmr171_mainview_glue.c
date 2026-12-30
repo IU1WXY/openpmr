@@ -23,6 +23,7 @@
 #include "pmr171_fault.h"        /* the TX hold after a rescue */
 #include "txrefuse.h"
 #include "pmr171_oproto_glue.h"  /* who holds control (usb-control) */
+#include "bank2.h"
 #pragma weak Pmr171UiKeys_Message   /* panelsim builds the main view without the key map */
 #pragma weak Pmr171UiKeys_Notice
 #pragma weak Pmr171UiKeys_Bar
@@ -293,7 +294,7 @@ static uint8_t ctl_now(void)
                      | (Pmr171Fault_TxHeldShown() ? 4u : 0u));
 }
 
-void Pmr171MainView_Refresh(void)
+BANK2_CODE void Pmr171MainView_Refresh(void)   /* drawing, called in the main loop only (test.17: room in bank 1) */
 {
     if (hidden) return;   /* an apps screen covers the main view */
     const mv_layout_t* m = Pmr171MainView_Layout();

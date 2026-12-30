@@ -42,6 +42,7 @@
 #include "pmr171_chanui_glue.h"
 #include "cw_decoder.h"
 #include "keys.h"
+#include "bank2.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -722,7 +723,7 @@ static int step_red(const uk_row_t* r, int32_t v)
 
 /* One panel row; a value with nothing behind it in this image is marked with a star
  * (the Spectrum panel's rows drive UHSDR's own settings: no star). */
-static void panel_row(const mv_colours_t* c, const uk_panel_t* p, int i, int y)
+static BANK2_CODE void panel_row(const mv_colours_t* c, const uk_panel_t* p, int i, int y)
 {
     char t[36];
     const char* label = p->row[i].label;

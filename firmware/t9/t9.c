@@ -2,6 +2,7 @@
  * t9: predictive text on a phone keypad, portable C11, no allocation. See t9.h. */
 #include "t9.h"
 #include "ita2.h"
+#include "bank2.h"   /* BANK2_CODE: a key pressed, from the keypad screens in the main loop */
 #include <stddef.h>
 #include <string.h>
 
@@ -383,7 +384,7 @@ static bool digit_key(t9_t *t, int key, uint32_t now_ms)
     return true;
 }
 
-bool t9_key(t9_t *t, int key, uint32_t now_ms)
+BANK2_CODE bool t9_key(t9_t *t, int key, uint32_t now_ms)
 {
     t9_tick(t, now_ms);
     if (key >= 0 && key <= 9) return digit_key(t, key, now_ms);
