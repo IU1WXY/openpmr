@@ -267,75 +267,6 @@ static void area(const char* name, uint32_t x, uint32_t y, uint32_t w, uint32_t 
 enum { FEED = 25 };
 extern uint32_t sim_ms;
 extern uint8_t sim_link_bits[2];
-/* vu-try: Settings, Transmit, "V/UHF transmit", and its question.  vtrow: the row picked, off.  vtask: stepped up, the question whole, nothing
- * set.  vtknob, vtlink, vtedge: the knob, a link's RIGHT and the radio's own one begun before the page leave it up and off.  vtyes: the radio's
- * RIGHT begun 2 s after it, on.  vtno, vtout: MENU and 30 s, off.  vtrefused: the refusal's words (87) on the note line. */
-extern uint8_t pmr171_vu_try;
-extern uint32_t sim_right_began;
-static void rs_fail(const char *s, const char *why);
-static void vt_scene(const char *s)
-{
-    steps(100);
-    if (!strcmp(s, "vtrefused"))
-    {
-        if (UiLcdHy28_TextWidth(txr_text(TXR_VU_OFF), 0) > sd.Slayout->full.w) rs_fail(s, "the text is wider than the scope");
-        sim_txprotect_txt = txr_text(TXR_VU_OFF);
-        steps(30);
-        return;
-    }
-    Pmr171UiKeys_Event(false, KEY_MENU);
-    steps(50);
-    if (!strcmp(s, "vtlast"))   /* About, its last row: the last V/UHF transmission's page, every line whole */
-    {
-        Pmr171UiApps_Key(UK_TURN, false, 8);
-        Pmr171UiApps_Key(UK_ENC, false, 0);
-        steps(50);
-        Pmr171UiApps_Key(UK_TURN, false, 20);
-        steps(50);
-        const uint16_t was = pmr171_text_lost;
-        Pmr171UiApps_Key(UK_ENC, false, 0);
-        steps(50);
-        if (pmr171_text_lost != was) rs_fail(s, "a line of the page is cut off");
-        return;
-    }
-    Pmr171UiApps_Key(UK_TURN, false, 7);
-    Pmr171UiApps_Key(UK_ENC, false, 0);
-    Pmr171UiApps_Key(UK_TURN, false, sim_group("Transmit"));
-    Pmr171UiApps_Key(UK_ENC, false, 0);
-    const char *l;
-    for (int i = 0; i < 60 && ((l = Pmr171UiApps_SetSelLabel()) == NULL || strcmp(l, "V/UHF transmit") != 0); i++) { Pmr171UiApps_Key(UK_TURN, false, 1); steps(5); }
-    if ((l = Pmr171UiApps_SetSelLabel()) == NULL || strcmp(l, "V/UHF transmit") != 0) rs_fail(s, "no such row");
-    steps(50);
-    const uint16_t lost = pmr171_text_lost;
-    if (!strcmp(s, "vtrow")) return;
-    Pmr171UiApps_Key(UK_ENC, false, 0);
-    if (Pmr171UiApps_OwnKeysOnly()) rs_fail(s, "the row's edit asks already");
-    Pmr171UiApps_Key(UK_TURN, false, 1);
-    const uint32_t up = sim_ms;
-    steps(50);
-    if (!Pmr171UiApps_OwnKeysOnly() || pmr171_vu_try) rs_fail(s, "stepped up: no question, or on already");
-    if (pmr171_text_lost != lost) rs_fail(s, "the question's text does not fit");
-    if (!strcmp(s, "vtask")) return;
-    int on = 0, stays = 0;
-    if (!strcmp(s, "vtknob")) { for (int i = 0; i < 20; i++) { Pmr171UiApps_Key(UK_TURN, false, i & 1 ? 2 : -1); steps(20); } stays = 1; }
-    else if (!strcmp(s, "vtlink"))
-    {
-        sim_right_began = sim_ms + 2000u;
-        steps(2100);
-        Pmr171UiKeys_FromLink(true);
-        Pmr171UiKeys_Event(false, KEY_RIGHT);
-        Pmr171UiKeys_FromLink(false);
-        stays = 1;
-    }
-    else if (!strcmp(s, "vtedge")) { steps(2000); sim_right_began = up + 500u; Pmr171UiApps_Key(UK_LR, false, 1); stays = 1; }
-    else if (!strcmp(s, "vtyes")) { steps(2000); sim_right_began = sim_ms; Pmr171UiApps_Key(UK_LR, false, 1); on = 1; }
-    else if (!strcmp(s, "vtno")) Pmr171UiApps_Key(UK_MENU, false, 0);
-    else { sim_ms += 31000u; }
-    steps(100);
-    if (Pmr171UiApps_OwnKeysOnly() != (stays != 0)) rs_fail(s, stays ? "the question went" : "the question is still up");
-    if (pmr171_vu_try != on) rs_fail(s, on ? "not on" : "on");
-    if (!Pmr171UiApps_Up() || pmr171_text_lost != lost) rs_fail(s, "the page after it: not back, or its text does not fit");
-}
 
 extern uint8_t pmr171_ft8_mode;
 extern uint32_t sim_utc_ms;
@@ -1304,6 +1235,75 @@ extern int sim_store_closed, sim_store_resets, sim_restarts;
 extern const char *sim_txprotect_txt;
 bool Pmr171UiApps_ResetStoreUp(void);
 static void rs_fail(const char *s, const char *why) { fprintf(stderr, "%s: %s\n", s, why); host_exit(2); }
+/* vu-try: Settings, Transmit, "V/UHF transmit", and its question.  vtrow: the row picked, off.  vtask: stepped up, the question whole, nothing
+ * set.  vtknob, vtlink, vtedge: the knob, a link's RIGHT and the radio's own one begun before the page leave it up and off.  vtyes: the radio's
+ * RIGHT begun 2 s after it, on.  vtno, vtout: MENU and 30 s, off.  vtrefused: the refusal's words (87) on the note line. */
+extern uint8_t pmr171_vu_try;
+extern uint32_t sim_right_began;
+static void vt_scene(const char *s)
+{
+    steps(100);
+    if (!strcmp(s, "vtrefused"))
+    {
+        if (UiLcdHy28_TextWidth(txr_text(TXR_VU_OFF), 0) > sd.Slayout->full.w) rs_fail(s, "the text is wider than the scope");
+        sim_txprotect_txt = txr_text(TXR_VU_OFF);
+        steps(30);
+        return;
+    }
+    Pmr171UiKeys_Event(false, KEY_MENU);
+    steps(50);
+    if (!strcmp(s, "vtlast"))   /* About, its last row: the last V/UHF transmission's page, every line whole */
+    {
+        Pmr171UiApps_Key(UK_TURN, false, 8);
+        Pmr171UiApps_Key(UK_ENC, false, 0);
+        steps(50);
+        Pmr171UiApps_Key(UK_TURN, false, 20);
+        steps(50);
+        const uint16_t was = pmr171_text_lost;
+        Pmr171UiApps_Key(UK_ENC, false, 0);
+        steps(50);
+        if (pmr171_text_lost != was) rs_fail(s, "a line of the page is cut off");
+        return;
+    }
+    Pmr171UiApps_Key(UK_TURN, false, 7);
+    Pmr171UiApps_Key(UK_ENC, false, 0);
+    Pmr171UiApps_Key(UK_TURN, false, sim_group("Transmit"));
+    Pmr171UiApps_Key(UK_ENC, false, 0);
+    const char *l;
+    for (int i = 0; i < 60 && ((l = Pmr171UiApps_SetSelLabel()) == NULL || strcmp(l, "V/UHF transmit") != 0); i++) { Pmr171UiApps_Key(UK_TURN, false, 1); steps(5); }
+    if ((l = Pmr171UiApps_SetSelLabel()) == NULL || strcmp(l, "V/UHF transmit") != 0) rs_fail(s, "no such row");
+    steps(50);
+    const uint16_t lost = pmr171_text_lost;
+    if (!strcmp(s, "vtrow")) return;
+    Pmr171UiApps_Key(UK_ENC, false, 0);
+    if (Pmr171UiApps_OwnKeysOnly()) rs_fail(s, "the row's edit asks already");
+    Pmr171UiApps_Key(UK_TURN, false, 1);
+    const uint32_t up = sim_ms;
+    steps(50);
+    if (!Pmr171UiApps_OwnKeysOnly() || pmr171_vu_try) rs_fail(s, "stepped up: no question, or on already");
+    if (pmr171_text_lost != lost) rs_fail(s, "the question's text does not fit");
+    if (!strcmp(s, "vtask")) return;
+    int on = 0, stays = 0;
+    if (!strcmp(s, "vtknob")) { for (int i = 0; i < 20; i++) { Pmr171UiApps_Key(UK_TURN, false, i & 1 ? 2 : -1); steps(20); } stays = 1; }
+    else if (!strcmp(s, "vtlink"))
+    {
+        sim_right_began = sim_ms + 2000u;
+        steps(2100);
+        Pmr171UiKeys_FromLink(true);
+        Pmr171UiKeys_Event(false, KEY_RIGHT);
+        Pmr171UiKeys_FromLink(false);
+        stays = 1;
+    }
+    else if (!strcmp(s, "vtedge")) { steps(2000); sim_right_began = up + 500u; Pmr171UiApps_Key(UK_LR, false, 1); stays = 1; }
+    else if (!strcmp(s, "vtyes")) { steps(2000); sim_right_began = sim_ms; Pmr171UiApps_Key(UK_LR, false, 1); on = 1; }
+    else if (!strcmp(s, "vtno")) Pmr171UiApps_Key(UK_MENU, false, 0);
+    else { sim_ms += 31000u; }
+    steps(100);
+    if (Pmr171UiApps_OwnKeysOnly() != (stays != 0)) rs_fail(s, stays ? "the question went" : "the question is still up");
+    if (pmr171_vu_try != on) rs_fail(s, on ? "not on" : "on");
+    if (!Pmr171UiApps_Up() || pmr171_text_lost != lost) rs_fail(s, "the page after it: not back, or its text does not fit");
+}
+
 static void rs_scene(const char *s)
 {
     steps(100);
