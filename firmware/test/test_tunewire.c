@@ -35,9 +35,11 @@ static double complex zin(double hz, double complex z, int side, double l_nh, do
     return side == 0 ? z + jl : side == 2 ? 1.0 / (1.0 / z + yc) + jl : 1.0 / (1.0 / (z + jl) + yc);
 }
 static double sum(const uint16_t *v, uint8_t n, uint8_t m) { double s = 0; for (uint8_t i = 0; i < n; i++) if (m & (1u << i)) s += v[i]; return s; }
+static uint8_t dead;             /* coils whose relay is open: all of it comes back */
 static double gamma_of(double hz, double complex z, uint32_t relays)
 {
     uint8_t sd, lm, cm;
+    if (tun_decode(L, relays, &sd, &lm, &cm) && (lm & dead)) return 0.9999;
     if (tun_decode(L, relays, &sd, &lm, &cm)) z = zin(hz, z, sd, sum(L->l_nh, L->n_l, lm), sum(L->c_pf, L->n_c, cm));
     const double g = cabs((z - 50.0) / (z + 50.0));
     return g < 0.9999 ? g : 0.9999;
@@ -59,7 +61,10 @@ static txp_result_t yes(void *c, uint32_t hz) { (void)c; (void)hz; return TXP_OK
 
 /* the relays this tune has read; watts over 2.2 into any other are counted (review of 28 Dec 2026, item 3) */
 static uint32_t seen[1024];
-static unsigned n_seen, n_unread;
+static unsigned n_seen, n_unread, n_left_in, n_dead;      /* readings of a set with a coil already left out; of one or two coils, one of them open, and no capacitor */
+static uint32_t ord;                             /* the sets read, in order, as one number */
+static uint16_t supply = 1300;                   /* 10 mV */
+static _Bool no_open;                            /* the open coils are not looked for: the search as it was */
 static _Bool was_seen(uint32_t r) { for (unsigned i = 0; i < n_seen; i++) if (seen[i] == r) return 1; return 0; }
 typedef struct { unsigned keyed_ms; double most_bad, most, last_g, most_byp, best_ok; unsigned hot; } run_t;   /* most_bad: watts into an SWR over 3 for over 0.1 s */
 
@@ -74,9 +79,11 @@ static run_t tune(double hz, double complex z, const tun_cfg_t *cfg, _Bool stage
     tsg_out_t so = { 0 };
     tun_out_t o = { 0 };
     o.relays = T.relays;
+    if (no_open) T.n_oc = TUN_OPEN_SETS;     /* no room for a set: nothing is compared */
+    ord = 2166136261u;
     if (staged) {
         tsg_init(&G, METERS_PMR171, 2);
-        CHECK(tsg_start(&G, tun_band((uint32_t)hz), 1, 0, TSG_TOP, 1300) == TSG_END_NONE, "stages at %g", hz);
+        CHECK(tsg_start(&G, tun_band((uint32_t)hz), 1, 0, TSG_TOP, supply) == TSG_END_NONE, "stages at %g", hz);
         tsg_unit(&G, NULL, most_w);
         so.step = G.step;
     }
@@ -113,7 +120,15 @@ static run_t tune(double hz, double complex z, const tun_cfg_t *cfg, _Bool stage
             in.fwd_w = si.r.fwd_w; in.rev_w = si.r.rev_w; in.swr_x100 = si.r.swr_x100;
         }
         const unsigned was_n = T.reads;
+        const uint32_t set = o.relays;
+        const uint8_t was_out = T.l_out;
         tun_tick(&T, &in, &o);
+        if (T.reads != was_n) {
+            uint8_t sd, lm, cm;
+            ord = (ord ^ set) * 16777619u;
+            n_left_in += tun_decode(L, set, &sd, &lm, &cm) && (lm & was_out);
+            n_dead += tun_decode(L, set, &sd, &lm, &cm) && (lm & dead) && !cm && __builtin_popcount(lm) <= 2;
+        }
         if (T.reads != was_n && in.reading && (in.rev_w > 0.0f || in.final) && swr(g) < r.best_ok) r.best_ok = swr(g);
         if (o.restart) avg = 0;
         if (o.relays_changed && o.key) r.hot++;
@@ -323,7 +338,7 @@ static void test_room(void)
  * 0.2 at 1 W and under 0.05 at the finish nothing shows, and the SWR given is the most it can be there, as the raw counts' */
 typedef struct { float low, fin; } rd_t;
 typedef rd_t (*sets_t)(_Bool net, uint8_t sd, uint8_t lm, uint8_t cm);
-static uint8_t po[512][4];      /* the sets in the order they were read: side, L, C, at the finishing power */
+static uint8_t po[512][5];      /* the sets in the order they were read: side, L, C, at the finishing power, the coils left out by then */
 static unsigned n_po;
 static _Bool p_climb;           /* the finish loses the set before it is at its power: no reading there is final */
 static txpr_reason_t p_trip;    /* a trip at the sixth reading */
@@ -352,8 +367,9 @@ static void play(const tun_cfg_t *cfg, uint32_t hz, _Bool fresh, sets_t f)
                               .tot_s = 61, .staged = 1, .final = o.finishing && !p_climb, .fwd_w = o.finishing ? 5.0f : 1.0f, .rev_w = rho * (o.finishing ? 5.0f : 1.0f),
                               .swr_x100 = shows ? of_rho(rho) : o.finishing ? 155 : 250, .tripped = p_trip && T.reads >= 6u ? p_trip : TXPR_OK };
         const _Bool fin = o.finishing;
+        const uint8_t was_out = T.l_out;
         tun_tick(&T, &in, &o);
-        if (T.reads != was && n_po < N(po)) { po[n_po][0] = net ? sd : 9; po[n_po][1] = lm; po[n_po][2] = cm; po[n_po++][3] = fin; }
+        if (T.reads != was && n_po < N(po)) { po[n_po][0] = net ? sd : 9; po[n_po][1] = lm; po[n_po][2] = cm; po[n_po][4] = was_out; po[n_po++][3] = fin; }
         if (o.restart) avg = 0;
         const _Bool k = o.key && !busy && T.state == TUN_TUNING;
         if (busy) busy--;
@@ -375,6 +391,32 @@ static rd_t s_bypfin(_Bool net, uint8_t sd, uint8_t lm, uint8_t cm)
 {
     if (!net) return (rd_t){ 0.0f, s_fin };
     return sd == 1u && lm == 4u && !cm ? (rd_t){ 0.04f, 0.04f } : (rd_t){ 0.8f, 0.8f };
+}
+/* a bypass or a set that turns out bad at the finish: all of it back at the most watts a tune gave, by the design's sum (supply +
+ * 12 (1 + reflected) sqrt(watts over the band's full power)), stays under the finals' 30 V at every supply a tune starts at, with
+ * the 7 % either way that a load gives. From 13.8 to 15 V that sum holds the finish under 5 W where it has to; over 15 V 2.5 W does */
+static void test_drain(void)
+{
+    static const struct { double hz, full; const char *name; } band[] = { { 1.85e6, 11.3, "160 m" }, { 3.6e6, 14.3, "80 m" }, { 7.1e6, 18.5, "40 m" }, { 14.2e6, 15.0, "20 m" }, { 18.1e6, 17.6, "17 m" } };
+    static const uint16_t v[] = { 1100, 1320, 1380, 1470, 1500, 1501, 1600, 1680 };
+    tun_cfg_t cfg;
+    tun_cfg_default(&cfg);
+    for (unsigned i = 0; i < N(v); i++) for (unsigned b = 0; b < N(band); b++) {
+        double most = 0;
+        supply = v[i];
+        for (unsigned k = 0; k < 24u; k++) {     /* the watts a step gives: two radios' tables, from 0.7 to 1.65 times */
+            watts_of(k & 1u ? owner160 : owner20);
+            for (unsigned s = 0; s < N(watt); s++) watt[s] *= 0.7 * pow(1.038, k);
+            const run_t r = tune(band[b].hz, k & 2u ? 75 : 108.5, &cfg, 1, 0, 0);     /* bypass: nothing shows at 1 W */
+            if (r.most > most) most = r.most;
+        }
+        const double sum = v[i] / 100.0 + 24.0 * sqrt(most / band[b].full), room = v[i] / 100.0 + 24.0 * sqrt(1.15 * most / band[b].full);
+        CHECK(room <= 30.0, "%s at %.1f V: %.2f W, %.1f V on the drain if the match is lost, %.1f with 7 %% spread", band[b].name, v[i] / 100.0, most, sum, room);
+        CHECK(v[i] <= 1500 ? most > 2.21 : most <= 2.5, "%s at %.1f V: %.2f W at the finish", band[b].name, v[i] / 100.0, most);
+        const double lim = v[i] <= 1500 ? fmin(5.0, tsg_drain_w(tsg_row(METERS_PMR171, 2), tun_band((uint32_t)band[b].hz), v[i])) : 2.5;
+        printf("%s %s %.1f V: %.2f W given, %.1f V; rule %.2f W, %.1f V\n", "drain, all back,", band[b].name, v[i] / 100.0, most, sum, lim, v[i] / 100.0 + 24.0 * sqrt(lim / band[b].full));
+    }
+    supply = 1300;
 }
 static void test_bypfin(void)
 {
@@ -477,6 +519,111 @@ static void test_uncaught(void)
     CHECK(T.state == TUN_MATCHED && !T.over && says("Matched: SWR 1.5"), "after a set over the limit, one within it: over %d", T.over);
 }
 
+/* own-tuner-2: a coil whose relay is open is left out of the tune that finds it */
+static rd_t s_net_open(_Bool net, uint8_t sd, uint8_t lm, uint8_t cm) { (void)sd; (void)lm; (void)cm; return net ? (rd_t){ 1.1f, 1.1f } : (rd_t){ 0.25f, 0.25f }; }
+static rd_t s_coil1(_Bool net, uint8_t sd, uint8_t lm, uint8_t cm)      /* bypass 3.0; the coils with bit 0 or 1 all back; nothing better */
+{
+    (void)sd; (void)cm;
+    return !net ? (rd_t){ 0.25f, 0.25f } : (lm & 3u) ? (rd_t){ 1.1f, 1.1f } : (rd_t){ 0.5f, 0.5f };
+}
+static uint8_t s_dead;
+static rd_t s_long(_Bool net, uint8_t sd, uint8_t lm, uint8_t cm) { (void)sd; return net && (lm & s_dead) ? (rd_t){ 1.1f, 1.1f } : cm ? (rd_t){ 0.5f, 0.5f } : (rd_t){ 0.3f, 0.3f }; }
+static void test_open(void)
+{
+    static const double freqs[] = { 3.6e6, 7.1e6, 14.2e6, 18.1e6, 28.5e6, 50.2e6 };
+    tun_cfg_t cfg;
+    char b[128];
+    unsigned same = 0, found = 0, n = 0, may = 0, wrong = 0, asks = 0;
+    uint32_t q = 777u;
+    watts_of(owner20);
+    /* a radio whose coils all read well: the same sets, in the same order, as without the look for open ones */
+    for (unsigned s = 0; s < 2u; s++) for (unsigned i = 0; i < (s ? 60u : 300u); i++) {
+        tun_cfg_default(&cfg);
+        cfg.search = s ? TUN_SEARCH_LONG : TUN_SEARCH_STOCK;
+        q = q * 1664525u + 1013904223u; const double re = 5.0 * pow(10.0, 2.0 * ((q >> 16) % 1000u) / 1000.0);
+        q = q * 1664525u + 1013904223u; const double im = ((int)((q >> 16) % 601u) - 300);
+        const double f = freqs[i % N(freqs)];
+        no_open = 1; (void)tune(f, re + I * im, &cfg, 1, 0, 0); no_open = 0;
+        const uint32_t before = ord, relays = T.relays;
+        const unsigned reads = T.reads;
+        (void)tune(f, re + I * im, &cfg, 1, 0, 0);
+        same += before == ord && relays == T.relays && reads == T.reads && !T.l_out && !T.oc_asks;
+        n++;
+    }
+    CHECK(same == n, "coils that read well: %u of %u searches as before", same, n);
+    /* one coil open, or two: found in this tune, in no set after that; and used again by the next tune once it works */
+    n_left_in = 0; n = 0;
+    for (unsigned s = 0; s < 2u; s++) for (unsigned k = 0; k < 9u; k++) for (unsigned i = 0; i < 6u; i++) {
+        static const double zr[6] = { 120, 18, 90, 30, 150, 25 }, zi[6] = { 40, 20, -60, -40, 0, 45 };
+        const double f = freqs[i % 3u];
+        tun_cfg_default(&cfg);
+        cfg.search = s ? TUN_SEARCH_LONG : TUN_SEARCH_STOCK; cfg.time_limit_ms = 40000;
+        dead = k == 8u ? 3u : (uint8_t)(1u << k);
+        n_dead = 0;
+        (void)tune(f, zr[i] + I * zi[i], &cfg, 1, 0, 0);
+        uint8_t sd, lm, cm;
+        CHECK(T.state != TUN_MATCHED || !tun_decode(L, T.relays, &sd, &lm, &cm) || !(lm & dead), "coils %02x open: kept with L %02x", dead, lm);
+        CHECK(T.oc_asks <= TUN_OPEN_ASKS, "%u coils asked after", T.oc_asks);
+        wrong += (T.l_out & ~dead) != 0u; asks += T.oc_asks;
+        if ((k < 4u || k == 8u) && n_dead) { may++; found += T.l_out != 0u; }     /* the small ones, 160 to 320 nH, where the search came to one: told on these bands */
+        dead = 0;
+        CHECK(tun_start(&T, (uint32_t)f) == TUN_RES_NONE && T.l_out == 0 && T.nl == 256u, "the next tune has every coil again");
+        n++;
+    }
+    CHECK(!wrong && !n_left_in, "%u coils left out that work, %u readings with one that is left out", wrong, n_left_in);
+    CHECK(found * 10u >= may * 9u, "a small coil open: found in %u of %u", found, may);
+    CHECK(may > 30u, "the small coils: %u tunes", may);
+    printf("open coils: found in %u of %u, %u single readings asked for in %u tunes\n", found, may, asks, n);
+    /* the page's words */
+    tun_cfg_default(&cfg); cfg.accept_x100 = 200;
+    play(&cfg, 7100000u, 1, s_coil1);
+    CHECK(T.l_out == 3u && n_po == 1u + 8u + 8u + 6u + 8u, "the two smallest coils: %02x, %u readings", T.l_out, n_po);
+    CHECK(tun_coils_text(&T, b, sizeof b) && !strcmp(b, "Coils 160, 200 nH not used: they read open in the last tune. The next tune tries them again."), "the page: %s", b);
+    play(&cfg, 7100000u, 1, s_one);
+    CHECK(T.l_out == 0u && !tun_coils_text(&T, b, sizeof b), "no coil open: nothing said");
+    play(&cfg, 7100000u, 1, s_net_open);             /* nothing with the network in reads well: that's no coil */
+    CHECK(T.l_out == 0u, "every set all reflected: %02x left out", T.l_out);
+    /* the long search's third inductance level is 160, 320 and 1100 nH: one reading of the 320 alone tells which of the two not known good is open */
+    for (unsigned k = 0; k < 2u; k++) {
+        cfg.search = TUN_SEARCH_LONG; cfg.accept_x100 = 300;
+        s_dead = k ? 32u : 8u;
+        play(&cfg, 3600000u, 1, s_long);
+        unsigned one = 0, at = 0, after = 0;
+        for (unsigned i = 0; i < n_po; i++) {
+            if (po[i][1] == 8u && !po[i][2] && !one) at = i;
+            one += po[i][1] == 8u && !po[i][2] && i < 20u;
+            after += at && i > at && (po[i][1] & s_dead);
+        }
+        CHECK(T.l_out == s_dead && T.oc_asks == 1u && one == 1u && at == 16u && po[at - 1][1] == 0x29u && !po[at + 1][2] && po[at + 2][2] && !after, "one of two open: out %02x, asked %u, at %u after L %02x, %u readings with it after", T.l_out, T.oc_asks, at, po[at ? at - 1 : 0][1], after);
+    }
+    /* 200 nH: the grid has it only with every coil in, where all may come back. The first line search tells, and starts again without it */
+    s_dead = 2u;
+    play(&cfg, 3600000u, 1, s_long);
+    unsigned first = 0, bad = 0;
+    for (unsigned i = 0; i < n_po; i++) { bad += (po[i][1] & po[i][4]) != 0; if (!first && po[i][4]) first = i; }
+    CHECK(T.l_out == 2u && first > 50u && !bad && !po[first][2] && po[first][1] == T.l_sort[127u * 382u / 1000u], "200 nH open: out %02x from reading %u, L %02x next, %u with it after", T.l_out, first, po[first][1], bad);
+    cfg.search = TUN_SEARCH_STOCK; cfg.accept_x100 = 200;
+    s_dead = 16u;                                    /* 620 nH on 6 m: too far from its neighbours for the first rule; it lies between two that read well */
+    play(&cfg, 50200000u, 1, s_long);
+    CHECK(T.l_out == 16u, "620 nH open on 6 m: out %02x", T.l_out);
+    /* item 4: a stored match with such a coil isn't put in, and isn't lost */
+    tun_port_t port = { yes, NULL, NULL };
+    tun_out_t o;
+    tun_init(&T, L, &cfg, &port);
+    const int a = tun_mem_store(&T, 7100000u, 1, 5, 0x10, 150), c = tun_mem_store(&T, 14200000u, 1, 1, 0x20, 160), d = tun_mem_store(&T, 21200000u, 1, 4, 0x20, 160);
+    const tun_match_t m = T.mem[a];
+    CHECK(tun_mem_pick(&T, 7100000u, NULL) == a && tun_mem_pick(&T, 14200000u, NULL) == c, "stored");
+    play(&cfg, 7100000u, 0, s_coil1);                /* a tune at that match, no better set: it ends at bypass */
+    CHECK(T.l_out == 3u && T.state == TUN_BYPASSED && !memcmp(&T.mem[a], &m, sizeof m), "the match is still stored: %02x, stored %u", T.l_out, T.mem[a].stored);
+    CHECK(tun_recall(&T, 7100010u, &o) == TUN_RES_NO_MATCH && T.state == TUN_BYPASSED && tun_recall(&T, 14200000u, &o) == TUN_RES_NO_MATCH && T.mem[c].stored, "no match with that coil goes in");
+    CHECK(tun_recall(&T, 21200000u, &o) == TUN_RES_RECALLED && T.slot == d, "one without it does");
+    s_best = 0.65f; s_byp = 0.7f;
+    play(&cfg, 21400000u, 0, s_one);                 /* the coils read well again */
+    CHECK(T.l_out == 0u && tun_recall(&T, 7100000u, &o) == TUN_RES_RECALLED && T.slot == a && tun_recall(&T, 14200000u, &o) == TUN_RES_RECALLED, "used again once the coil reads well");
+    play(&cfg, 7100000u, 0, s_one);                  /* no coil open: a tune there takes the old match out, as before */
+    CHECK(!T.mem[a].stored, "a tune with every coil good takes the match in reach out, as before");
+}
+
 /* the end's words are true (review of 30 Dec 2026, finding 5) */
 static void test_words(void)
 {
@@ -541,6 +688,7 @@ static void test_played(void)
         char b[48];
         const char *s = tun_said_text(&T, b, sizeof b);
         CHECK(!strcmp(s, c[k].said) && T.over == c[k].over && (T.state == TUN_MATCHED) == c[k].in, "played %u: \"%s\", over %d, state %d", k, s, T.over, T.state);
+        CHECK(k == 4u ? T.l_out == 0u : T.l_out == 3u, "played %u: coils left out %02x", k, T.l_out);
         CHECK(!side0, "played %u: a set with no capacitors in was searched", k);
     }
 }
@@ -617,6 +765,8 @@ int main(void)
     test_kept();
     test_words();
     test_uncaught();
+    test_open();
+    test_drain();
     test_bypfin();
     test_played();
     test_outside();
