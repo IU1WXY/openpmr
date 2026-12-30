@@ -1009,10 +1009,13 @@ build/test_rxsql_glue: test/test_rxsql_glue.c $(wildcard test/rxsqlglue_stub/*.h
 	awk '/^int32_t Pmr171Cat_RxGet\(/{p=1} p&&/^    case RXP_SQL:/{print} p&&/^}/{exit}' $(RXSQL_D)pmr171_cat_glue.c > build/rxsql_get.c
 	@test "$$(cat build/rxsql_set.c build/rxsql_get.c | grep -c .)" = 2 || { echo "rxsql glue: the squelch's set and read not found in $(RXSQL_D)pmr171_cat_glue.c"; exit 1; }
 	$(CC) $(CFLAGS) -Itest/rxsqlglue_stub -I$(RXSQL_D) -Irxsql -DSQL_SET='"$(abspath build/rxsql_set.c)"' -DSQL_GET='"$(abspath build/rxsql_get.c)"' test/test_rxsql_glue.c $(RXSQL_D)pmr171_rxsql_glue.c rxsql/rxsql.c -lm -o $@
-build/test_usercal: test/test_usercal.c meters/meters.c txprotect/txprotect.c $(EEC) $(SPL) $(RXSQL_D)pmr171_eepromcal_glue.c $(RXSQL_D)pmr171_usercal.h | build
-	awk '/^static void user_cal_move\(/{p=1} p{print} p&&/^}/{exit}' $(RXSQL_D)pmr171_eepromcal_glue.c > build/usercal_move.c
-	@test "$$(grep -c '^    user_cal_move(got);' $(RXSQL_D)pmr171_eepromcal_glue.c)" = 1 || { echo "usercal: the start-up doesn't move the old corrections"; exit 1; }
-	$(CC) $(CFLAGS) -I$(RXSQL_D) -DMOVE_FN='"$(abspath build/usercal_move.c)"' test/test_usercal.c meters/meters.c txprotect/txprotect.c $(EEC) softi2c/softi2c.c $(SPL) -lm -o $@
+build/test_usercal: test/test_usercal.c meters/meters.c txprotect/txprotect.c $(EEC) $(SPL) $(RXSQL_D)pmr171_eepromcal_glue.c $(RXSQL_D)pmr171_usercal.h $(RXSQL_D)../ui/ui_configuration.c $(RXSQL_D)../../src/uhsdr_main.c | build
+	awk '/^static u?int(8|16)_t fac_/{print} /^void Pmr171EepromCal_UserCalMove\(/{p=1} p{print} p&&/^}/{exit}' $(RXSQL_D)pmr171_eepromcal_glue.c > build/usercal_move.c
+	grep '^    fac_ok = ' $(RXSQL_D)pmr171_eepromcal_glue.c > build/usercal_fac.c
+	awk '/^void UiConfiguration_LoadEepromValues\(/{p=1} p&&/^}/{exit} p&&/^    (UiConfiguration_ReadConfigEntries|Pmr171EepromCal_[A-Za-z]+)\(/{print}' $(RXSQL_D)../ui/ui_configuration.c > build/usercal_load.c
+	awk '/^ *(Pmr171EepromCal_LoadTx|UiDriver_Init)\(\);/{print}' $(RXSQL_D)../../src/uhsdr_main.c > build/usercal_main.c
+	@test "$$(cat build/usercal_fac.c build/usercal_main.c | wc -l) $$(grep -c 'UserCalMove();' build/usercal_load.c)" = "3 1" || { echo "usercal: the start-up's calls not found"; exit 1; }
+	$(CC) $(CFLAGS) -I$(RXSQL_D) -DMOVE_FN='"$(abspath build/usercal_move.c)"' -DFAC_LINE='"$(abspath build/usercal_fac.c)"' -DLOAD_CALLS='"$(abspath build/usercal_load.c)"' -DMAIN_CALLS='"$(abspath build/usercal_main.c)"' test/test_usercal.c meters/meters.c txprotect/txprotect.c $(EEC) softi2c/softi2c.c $(SPL) -lm -o $@
 build/test_vox: $(VOX) test/test_vox.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 build/test_audiofx: $(AFX) test/test_audiofx.c audiofx/audiofx.h | build

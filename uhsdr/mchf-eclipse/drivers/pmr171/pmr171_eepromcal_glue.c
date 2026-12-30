@@ -1514,14 +1514,19 @@ static uint16_t pmr171_cpl_held;
  * meter takes them from here, SWR_COUPLING_DEFAULT where none is held (a key-up there is refused, 59) */
 static uint8_t pmr171_cpl_raw[EEPROMCAL_CPL_BANDS];
 
+/* the factory's own two values as LoadTx read them, only from an image that passed its check: all zeros are in range too */
+static uint16_t fac_volt;
+static int16_t fac_dbm;
+static uint8_t fac_ok;
 /* the user's corrections: a value changed on our copy of the factory's (the rows before 30 Dec 2026, an older backup) becomes a
- * correction on top, and the copy is the factory's again. Both are saved together, so a start cut short does it again */
-static void user_cal_move(size_t got)
+ * correction on top, and the copy is the factory's again. Both are saved together, so a start cut short does it again. Called
+ * after the stored settings are read: before that both cells are still 0, and the read would put the old values back */
+void Pmr171EepromCal_UserCalMove(void)
 {
-    uint16_t fv;
-    int16_t fd;
-    if (!Pmr171EepromCal_Loaded() || eepromcal_volt_dbm(pmr171_eepromcal_img, got, &fv, &fd) != EEPROMCAL_OK)
+    if (!fac_ok || !Pmr171EepromCal_Loaded())
         return;   /* nothing imported yet, or no factory value to go back to: as it was */
+    const uint16_t fv = fac_volt;
+    const int16_t fd = fac_dbm;
     const int32_t dv = (int32_t)ts.voltmeter_calibrate - fv, dd = ts.dbm_constant - fd;
     if (dv != 0)
     {
@@ -1554,7 +1559,7 @@ void __attribute__((noinline)) Pmr171EepromCal_LoadTx(void)
     const size_t got_b = Pmr171I2c_EepromReadAt(EEPROMCAL_BLOCK_ADDR, pmr171_hfp_blk, sizeof pmr171_hfp_blk);
     (void)eepromcal_extract_hfp(pmr171_eepromcal_img, got, pmr171_hfp_blk, got_b, model, variant, &pmr171_hfp);
     pmr171_bk_cal_ok = eepromcal_bk_cal(pmr171_eepromcal_img, got, &pmr171_bk_cal) == EEPROMCAL_OK; /* tx-carrier-2 */
-    user_cal_move(got);
+    fac_ok = st == EEPROMCAL_OK && eepromcal_volt_dbm(pmr171_eepromcal_img, got, &fac_volt, &fac_dbm) == EEPROMCAL_OK;
     pmr171_tx_if_raw = 0;
     pmr171_tx_if_st = (uint8_t)eepromcal_tx_if(pmr171_eepromcal_img, got, &pmr171_tx_if_raw, &pmr171_tx_if_hz); /* txif-import */
     (void)eepromcal_fm_pa_levels(pmr171_eepromcal_img, got, pmr171_fm_pa_lvl);   /* txc-fm-digi: all unset unless read */
@@ -1773,5 +1778,5 @@ int Pmr171EepromCal_VuFactor(uint32_t hz, uint8_t step, float *pf)
 DPK_NO(pmr171_eepromcal_img); DPK_NO(pmr171_txcal); DPK_NO(pmr171_hfp); DPK_NO(pmr171_hfp_blk);
 DPK_NO(pmr171_bk_cal); DPK_NO(pmr171_iq_trim); DPK_NO(pmr171_tx_if_raw); DPK_NO(pmr171_tx_if_hz); DPK_NO(pmr171_fm_pa_lvl);
 DPK_NO(pmr171_cpl_raw); DPK_NO(pmr171_txcal_check); DPK_NO(pmr171_txcal_check40); DPK_NO(pmr171_pwr_last);
-DPK_NO(pmr171_pwr_last_set); DPK_NO(win);
+DPK_NO(pmr171_pwr_last_set); DPK_NO(win); DPK_NO(fac_volt); DPK_NO(fac_dbm);
 #endif

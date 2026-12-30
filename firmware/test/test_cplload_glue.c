@@ -20,7 +20,7 @@ static int failures, checks;
 #define EEPROM_PMR171_TX_LEVEL 470u
 #define SWR_COUPLING_DEFAULT 100
 enum { CONFIGSTORE_IN_USE_I2C, CONFIGSTORE_IN_USE_FLASH };
-static void user_cal_move(size_t got) { (void)got; }   /* test_usercal has it */
+static uint16_t fac_volt; static int16_t fac_dbm; static uint8_t fac_ok;   /* the factory's 178 and 379: what is made of them, test_usercal */
 static struct { uint8_t configstore_in_use; } ts = { CONFIGSTORE_IN_USE_FLASH };
 static rfp_board_t pmr171_board;
 
@@ -138,8 +138,16 @@ int main(void)
     CHECK(!pmr171_txcal.ok && pmr171_iq_trim == 0 && pmr171_iq_trim_on == 0u);
     pmr171_board.model = EEPROMCAL_MODEL_PMR171, start();
     CHECK(pmr171_iq_trim == 40);
+    put(178, 104), put(379, 7), start();
+    CHECK(fac_ok == 1u && fac_volt == 104u && fac_dbm == 7);
     chip_len -= 1u, start();
     CHECK(pmr171_iq_trim == 0 && pmr171_iq_trim_on == 0u);
+    CHECK(fac_ok == 0u);
+    /* all zeros are values in range, but no calibration: never the factory's */
+    memset(chip, 0, sizeof chip), chip_len = sizeof chip, start();
+    CHECK(fac_ok == 0u);
+    make_chip(5), put(178, 104), start();       /* another radio's kind of block */
+    CHECK(fac_ok == 0u);
     for (unsigned t = 0; t < sizeof types; t++) {
         /* a new radio: the import never writes 56-58, whatever the chip holds there, and every band has its factor */
         memset(has, 0, sizeof has);

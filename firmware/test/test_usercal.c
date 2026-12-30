@@ -29,16 +29,45 @@ static double lo_hz(const spipll_words_t *w, unsigned ratio)   /* the LO the wor
 int32_t pmr171_user_volt, pmr171_user_dbm;
 static struct { uint32_t voltmeter_calibrate; int32_t dbm_constant; } ts;
 static uint8_t pmr171_eepromcal_img[1400];
-static bool loaded;
+static bool loaded, header;    /* the import has run; the image's header passes (test_cplload_glue: the real check) */
+static size_t got = sizeof pmr171_eepromcal_img;
 static bool Pmr171EepromCal_Loaded(void) { return loaded; }
+void Pmr171EepromCal_UserCalMove(void);
 #include MOVE_FN
+/* a start in the source's own order: uhsdr_main.c's two calls, LoadTx's line on the image, the settings load's calls */
+static struct { uint32_t volt; int32_t dbm, uv, ud; } store;
+static int moves;
+static void Pmr171EepromCal_LoadTx(void)
+{
+    const eepromcal_status_t st = header ? EEPROMCAL_OK : EEPROMCAL_BADARG;
+#include FAC_LINE
+}
+static void UiConfiguration_ReadConfigEntries(bool d, int i)
+{
+    (void)d; (void)i;
+    ts.voltmeter_calibrate = store.volt; ts.dbm_constant = store.dbm; pmr171_user_volt = store.uv; pmr171_user_dbm = store.ud;
+}
+static int UiConfiguration_NeedsDefaultIndex(void) { return 0; }
+static void Pmr171EepromCal_PwrStoreRead(void) { }
+static void Pmr171EepromCal_PwrTabMark(void) { moves++; }
+static void UiDriver_Init(void)
+{
+    const bool load_eeprom_defaults = false;
+#include LOAD_CALLS
+}
+static void switch_on(void)
+{
+    memset(&ts, 0, sizeof ts); pmr171_user_volt = pmr171_user_dbm = 0; fac_ok = 0; fac_volt = 0; fac_dbm = 0;
+#include MAIN_CALLS
+    store.volt = ts.voltmeter_calibrate; store.dbm = ts.dbm_constant; store.uv = pmr171_user_volt; store.ud = pmr171_user_dbm;
+}
 static void word(unsigned id, int v) { pmr171_eepromcal_img[2 * id] = (uint8_t)((unsigned)v >> 8); pmr171_eepromcal_img[2 * id + 1] = (uint8_t)v; }
 /* one start: what the store holds and what it leaves, twice, as the radio is switched on again after its save */
 static void start(int volt, int dbm, int uv, int ud, int volt_to, int dbm_to, int uv_to, int ud_to, int line)
 {
-    ts.voltmeter_calibrate = (uint32_t)volt; ts.dbm_constant = dbm; pmr171_user_volt = uv; pmr171_user_dbm = ud;
+    store.volt = (uint32_t)volt; store.dbm = dbm; store.uv = uv; store.ud = ud;
     for (int k = 0; k < 2; k++) {
-        user_cal_move(sizeof pmr171_eepromcal_img);
+        switch_on();
         CHECK((int)ts.voltmeter_calibrate == volt_to && ts.dbm_constant == dbm_to && pmr171_user_volt == uv_to && pmr171_user_dbm == ud_to, "line %d, start %d: %u %d, user %d %d",
               line, k + 1, (unsigned)ts.voltmeter_calibrate, (int)ts.dbm_constant, (int)pmr171_user_volt, (int)pmr171_user_dbm);
     }
@@ -47,6 +76,7 @@ static void start(int volt, int dbm, int uv, int ud, int volt_to, int dbm_to, in
 static void t_move(void)
 {
     memset(pmr171_eepromcal_img, 0xFF, sizeof pmr171_eepromcal_img);
+    header = true;
     word(178, 104); word(379, -7);
     /* from test.16, which had the two rows: changed there, a correction now; never touched, none */
     loaded = true;
@@ -68,9 +98,20 @@ static void t_move(void)
     word(178, 104); word(379, 101);
     START(110, -4, 0, 0, 110, -4, 0, 0);
     word(379, -7);
-    ts.voltmeter_calibrate = 110; pmr171_user_volt = 0;
-    user_cal_move(700);
-    CHECK(ts.voltmeter_calibrate == 110u && pmr171_user_volt == 0, "a short read moved it");
+    got = 700;
+    START(110, -7, 0, 0, 110, -7, 0, 0);
+    got = sizeof pmr171_eepromcal_img;
+    /* a read that failed its check: nothing moves, whatever it says, zeros too; the next good start does it */
+    header = false;
+    START(110, -4, 0, 0, 110, -4, 0, 0);
+    memset(pmr171_eepromcal_img, 0, sizeof pmr171_eepromcal_img);
+    START(104, -7, 0, 0, 104, -7, 0, 0);
+    header = true; word(178, 104); word(379, -7);
+    START(110, -4, 0, 0, 104, -7, 6, 3);
+    CHECK(moves > 0, "the settings load's own calls didn't run");
+    /* Load defaults keeps the import's own two while the store holds its mark, so no correction comes of the defaults */
+    const eepromcal_store_ids_t ids = { 440, 456, 470, 435 };
+    CHECK(!eepromcal_load_default(&ids, 178, 1, 1) && !eepromcal_load_default(&ids, 379, 1, 1), "Load defaults takes the factory's values");
 }
 
 int main(void)

@@ -1979,6 +1979,8 @@ void UiConfiguration_LoadEepromValues(bool load_freq_mode_defaults, bool load_ee
     }
     // fix-318-3: 10 m's power table points from before #318 (FM there on the direct path) marked once to be measured again
     Pmr171EepromCal_PwrTabMark();
+    // the supply's and the S-meter's factory values the user changed on an older version: corrections on top, once both are read
+    Pmr171EepromCal_UserCalMove();
     // dead-settings-2: a store from before HVOL drove the handset loads it once as 64 (no handset gets louder)
     spkvol_hvol_load(&pmr171_hvol, &pmr171_hvol_mark);
     // KEY-VOLUME: the key beep is on whenever its volume is above 0, as the stock's
