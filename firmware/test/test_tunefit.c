@@ -69,7 +69,7 @@ static float count(double w)
 }
 
 static txp_result_t yes(void *c, uint32_t hz) { (void)c; (void)hz; return TXP_OK; }
-typedef struct { double end, byp, secs, keyed, most, most_new; unsigned sets; _Bool ok, trip, hot; unsigned foreseen, late, left, more; _Bool gave_up, stale; } run_t;
+typedef struct { double end, byp, secs, keyed, most, most_new; unsigned sets; _Bool ok, trip, hot; unsigned foreseen, late, left, more; _Bool gave_up, stale; unsigned past; } run_t;
 static _Bool talk;
 static double complex moved;    /* the load becomes this after move_set sets, or move_fin finishes; 0 never */
 static unsigned move_set, move_fin;
@@ -135,8 +135,11 @@ static run_t tune(double hz, double complex g, const tun_cfg_t *cfg, _Bool keep)
         const unsigned reads = T.reads, fins = T.fit_fins;
         const _Bool fine = T.stage == IN_FIT && T.byp_fin && T.byp_swr <= 200u && T.byp_swr <= cfg->accept_x100;
         const uint32_t set = o.relays;
+        const _Bool fin = T.fin;
         const _Bool sure = T.stage == IN_FIT && T.fit_sure && !T.fin && !G.low, none = res && in.rev_w <= 0.0f && in.fwd_w > 0.0f;
         tun_tick(&T, &in, &o);
+        uint8_t sd15, lm15, cm15;       /* a set read at 1.5 or under with the search's own power, and it goes on */
+        r.past += T.stage == IN_FIT && T.reads != reads && !fin && in.swr_x100 && in.swr_x100 <= TUN_FIT_GOOD && tun_decode(L, set, &sd15, &lm15, &cm15) && T.state == TUN_TUNING;
         r.more += T.reads != reads && fine;         /* the bypass is good at the finishing power, and it reads on */
         if (in.reading && (T.reads != reads || T.fit_fins != fins)) { last_set = set; last_swr = in.swr_x100; }
         if (T.reads != reads && none && !in.final && n_none < N(nothing)) { nothing[n_none] = set; done[n_none++] = 0; }
@@ -192,7 +195,7 @@ static double complex load_of(size_t q, size_t b, size_t s, int a)
 }
 
 /* [search]: ends at 1.5 or under, at 2 or under, sets, seconds, ended by the SWR trip, the most watts, into a set not read before */
-typedef struct { unsigned n, can15, can2, u15[3], u2[3], sets[3], trip[3], wrong_coil, hot, worse, fell; double secs[3], slow[3], most, most_new; unsigned foreseen, late, left, gave_up, low; double low_most, worst; } sum_t;
+typedef struct { unsigned n, can15, can2, u15[3], u2[3], sets[3], trip[3], wrong_coil, hot, worse, fell; double secs[3], slow[3], most, most_new; unsigned foreseen, late, left, gave_up, low; double low_most, worst; unsigned past; } sum_t;
 static sum_t sums(size_t q, size_t b, unsigned searches, int step)
 {
     sum_t t = { 0 };
@@ -215,6 +218,7 @@ static sum_t sums(size_t q, size_t b, unsigned searches, int step)
             if (G.low && T.result == TUN_RES_MATCHED) { t.low++; t.low_most = r.most > t.low_most ? r.most : t.low_most; }
             t.wrong_coil += (T.l_out & ~R.open) != 0;
             if (T.state == TUN_MATCHED && !T.over && r.end > t.worst) t.worst = r.end;
+            t.past += r.past;
             t.hot += r.hot; t.worse += r.end > r.byp * 1.1; t.fell += T.reads > TUN_FIT_SETS + 6u;
             if (r.most > t.most) t.most = r.most;
             if (r.most_new > t.most_new) t.most_new = r.most_new;
@@ -248,6 +252,7 @@ static void test_all(void)
             n += t.n; can += t.can2; got += t.u2[2]; sets += t.sets[2]; secs += t.secs[2]; wrong += t.wrong_coil; trip += t.trip[2]; worse += t.worse;
             foreseen += t.foreseen; late += t.late; left += t.left; gave += t.gave_up; low += t.low;
             CHECK(t.low_most <= 2.21, "%s m: %.1f W on a band not measured", bands[b].name, t.low_most);
+            CHECK(t.past == 0, "%s m, %s: it goes on %u times from a set that reads 1.5 or under", bands[b].name, radios[q].name, t.past);
             CHECK(!t.hot, "%s: relays moved with the carrier on", bands[b].name);
             CHECK(t.most <= 2.5 && t.most_new <= 2.21, "%s m: %.1f W, %.1f W into a set not read before", bands[b].name, t.most, t.most_new);
         }
