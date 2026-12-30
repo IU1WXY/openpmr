@@ -42,7 +42,7 @@ What to know:
 | TX off: pick a region first | TX range is Regional and Region is not set. |
 | TX off: stray signals, 10/6/2 m | TX on 10 m and 6 m is off until you allow it. On 2 m it is said in every mode but FM with the 2.5 kHz deviation: only that one can be [turned on](05-transmitting.md#2-m-and-70-cm-experimental). See [chapter 5](05-transmitting.md#10-m-and-6-m-off-until-you-allow-them). |
 | TX off: Settings, V/UHF transmit | FM on 2 m and 70 cm is an experiment, off until you turn it on at the radio: Settings › Transmit › V/UHF transmit. Read [chapter 5](05-transmitting.md#2-m-and-70-cm-experimental) first. |
-| TX off: FM only on this band, needs mic audio here, narrow FM only here | 2 m and 70 cm transmit only FM, from the microphone, with the 2.5 kHz deviation. |
+| TX off: FM only on this band, needs mic audio here, mic or packet only here, narrow FM only here | 2 m and 70 cm transmit only FM with the 2.5 kHz deviation: from the microphone, or APRS and 1200 baud packets. |
 | TX off: meter not ready, wait | On 2 m and 70 cm. The radio reads its power meter at rest first, about a second after you change to the band. Wait, then press again. If it stays, another transmitter may be near, or the meter may be faulty. |
 | TX off: set off for channel | Turn the channel's TX row on, pick another channel or go to the VFO. |
 | TX off: turn split off to sweep | The SWR sweep doesn't run with split on. |

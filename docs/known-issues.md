@@ -19,7 +19,7 @@ With an outside tuner and plain TUNE on a supply around 12 V, set step 11 or mor
 
 **31. Pairs of weaker signals close to your frequency.** A few kHz either side: on 6 m in CW at about 3.5 W, 35 to 44 dB below; on 20 m in CW, 40 dB below at 2 W and 56 dB below at 15 W. The cause isn't known. <!-- TX -->
 
-**10. 2 m and 70 cm transmit only as an experiment.** It is off until you turn it on at the radio, and it is FM from the microphone only, about 3 to 5 W. SWR protection isn't proven there: the radio watches the SWR, but the reading hasn't been checked against an outside meter. A radio that gives more power than the ones measured can send over 9 W for up to about half a second before it stops. Use an antenna under SWR 1.5 or a dummy load ([how to try it](manual/05-transmitting.md#2-m-and-70-cm-experimental)). <!-- TX -->
+**10. 2 m and 70 cm transmit only as an experiment.** It is off until you turn it on at the radio, and it is FM only, from the microphone or as APRS and 1200 baud packets, about 3 to 5 W. No radio has sent such a packet there yet, and we don't know whether other stations can decode one. SWR protection isn't proven there: the radio watches the SWR, but the reading hasn't been checked against an outside meter. A radio that gives more power than the ones measured can send over 9 W for up to about half a second before it stops. Use an antenna under SWR 1.5 or a dummy load ([how to try it](manual/05-transmitting.md#2-m-and-70-cm-experimental)). <!-- TX -->
 
 **41. The SWR sweep is not yet confirmed on a radio.** In its first runs on one, it drew a flat line. The mend is in, tested on a computer only. If a sweep has no dip where you expect one, check it with TUNE at two or three frequencies. <!-- TX -->
 

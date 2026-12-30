@@ -5,6 +5,7 @@
 ### 2 m and 70 cm: an experiment, off as it comes
 
 - New setting "V/UHF transmit" in Settings › Transmit, off until you turn it on: FM from the microphone with the 2.5 kHz deviation, on 144 to 148 MHz and 435 to 450 MHz, about 3 to 5 W. A sub-tone (CTCSS) you have set goes out under your voice. SWR protection isn't proven there, and the stock firmware has none: use an antenna under SWR 1.5 or a dummy load, and read [chapter 5](docs/manual/05-transmitting.md#2-m-and-70-cm-experimental) first. Tested on a computer. <!-- TX -->
+- APRS beacons, and 1200 baud packets from a program by KISS or from the app, go out on 2 m and 70 cm too once that setting is on, in FM with the 2.5 kHz deviation. No radio has tried them, and we don't know yet whether other stations can decode them: tell us if you try. Before, they were refused there. Tested on a computer. <!-- TX -->
 - It turns on only at the radio, after a page that asks. The app, a CAT program, a backup or a reset can turn it off, never on. It stays as you set it when the radio restarts. Tested on a computer. <!-- TX -->
 - Over 9 W on these bands, two readings in a row end the transmission, about half a second after you key at the latest. Tested on a computer. <!-- TX -->
 - The watts and the SWR have a "~" in front there: they are a guide. ABOUT's last row keeps your last transmission on these bands, on one page you can photograph for us. Tested on a computer. <!-- TX -->
