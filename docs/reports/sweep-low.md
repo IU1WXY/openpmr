@@ -18,8 +18,7 @@
 - **Not known:** how much is the row and how much the antenna's match, since a mismatch changes what the amplifier gives. What settles it: a radio on range 0 into 50 ohms, CW, steps 11, 13 and 16 on 30, 15 and 12 m, with an outside meter. Aram's radio on range 0 would do. The mend doesn't depend on it.
 
 ## 2. Is the same true elsewhere
-- **Watts shown:** no. They come from the counts curve.
-- **Watt protection:** no. It takes the larger of 14.12 times the stock's watts and the curve.
+- **Watts shown and Watt protection:** no. The first come from the counts curve; the second takes the larger of 14.12 times the stock's watts and the curve.
 - **TUNE (the radio's tuner):** its steps come from readings on each range. On range 0 it has none on 60, 30, 15, 12 and 10 m, so there it keys step 1, too little to read. Known before; not changed.
 - **The carrier for an outside tuner:** without your own power table it says "No 7 W step known" on 30, 15 and 12 m, so it sends nothing too low. Not changed.
 - **Power set in watts:** yes, on range 0 on 30, 15, 12, 10 and 60 m. It uses the same rows, so at low settings less may go out than was set, perhaps too little to start an outside tuner. The watts shown while sending are measured. Not changed: the reading in section 1 mends the rows.
@@ -32,10 +31,9 @@
 - One step gives at most twice the last from 2 W up (`tools/watts/readings.txt`), so the climb can touch about 7 W for one reading, some 70 ms, before it comes down.
 - A low Watt protection: past the table's step only under half of it, and down a step over it.
 - An open or a short: reflected counts as forward does, so the climb ends at the same power.
-- A dead forward detector, or watts that fail to read: never past the table's step.
+- A dead forward detector, or watts that fail to read: never past the table's step. 6 m and other models, where the table knows nothing, stay at step 1.
 - Live sweep: keeps to the table's step, since it has no end of its own. On such a band it still ends with "No meter reading".
 - **Time:** 3.1 s keyed with 11 steps, as before; 3.9 s with all 24. From the model at the pace of 29 Dec. The limit stays 6 s.
-- 60 m follows its row. 6 m and other models, where the table knows nothing, stay at step 1.
 
 ## 4. The least forward stays 0.15
 Worked out with the bench curve for both detectors and one trim for both, 43 % (Aram's, published):
@@ -50,7 +48,7 @@ Worked out with the bench curve for both detectors and one trim for both, 43 % (
 At SWR 2 the error is 0.2 to 0.3 low from 1.5 W up, and no less at 5 W. Under about 1.2 W real, what an SWR of 2 sends back doesn't lift the reflected detector off its rest: a perfect load and a 2.0 give the same counts. Taking the rest off can't tell them apart either. So the stock's 0.05 W is not safe to copy, and more power is the only honest way.
 
 ## 5. Tests
-- On e0f22a289, 0 failed: `test_swrsweep`, `test_tuneoff`, `test_tuner_glue`, `test_meters_glue`, `test_meters`, `test_pwrfloor_glue`. On 710266aec, 0 failed: `test_swr_rest`, `test_meters_rest`, `test_txprotect`, `test_pwrcap_glue`, `test_swrchart`, `test_keygate_glue`, `test_tune_glue`, `test_vumode_pre`, `test_txcarrier`.
+- On e0f22a289, 0 failed: `test_swrsweep`, `test_tuneoff`, `test_tuner_glue`, `test_meters_glue`, `test_meters`, `test_pwrfloor_glue`. On 710266aec, 0 failed: `test_swr_rest`, `test_meters_rest`, `test_txprotect`, `test_pwrcap_glue`, `test_swrchart`, `test_keygate_glue`, `test_tune_glue`, `test_vumode_pre`, `test_txcarrier`; and on e0f22a289 nine more that build the meters or this glue.
 - `test_low` runs the old limits first: 25 points unread. With the climb all 25 read, at SWR 1 to 9.
 - Broken copies: 21, all caught, each on a whole copy whose own tests passed: ten of the engine, three of the sweep's glue, six of the step's top, two of the meters' feed. Two (reflected left out, and a climb where the table knows nothing) were missed at first and have a test now.
 - ARM syntax: 21 files, 0 errors, on 710266aec; only tests and docs changed since.
