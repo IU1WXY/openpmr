@@ -1189,6 +1189,10 @@ static bool CwGen_ProcessIambic( float32_t* i_buffer, float32_t* q_buffer, uint3
 			softdds_runIQ( i_buffer, q_buffer, blockSize );
 			ps.hand_sent++;
 			retval = true;
+			if (ps.hand[0].n == 0)
+			{
+				ps.hand[0].up = true;	// a stop took this dash's count (CwGen_HandClear): it closes now, nothing else would end it
+			}
 			if (ps.hand[0].up)
 			{
 				CwGen_CheckPaddleState();	// the hand is past this dash: a dit's tap counts
