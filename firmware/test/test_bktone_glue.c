@@ -25,7 +25,7 @@ void HAL_NVIC_ClearPendingIRQ(IRQn_Type irq) { (void)irq; }
 uint32_t HAL_RCC_GetPCLK1Freq(void) { return 100000000u; }
 uint32_t HAL_RCC_GetHCLKFreq(void) { return 200000000u; }
 
-static int held, holds, lose_at;                     /* the panel; the write that doesn't go out, counted from 1 */
+static int held, holds, lose_at, again;              /* the panel; the write that doesn't go out, counted from 1; the timer runs over once more meanwhile */
 static unsigned nw;
 static uint32_t w[4096];
 void UiLcdHy28_Pmr171_TonesHold(int on) { held = on; holds++; }
@@ -34,7 +34,9 @@ int Pmr171Bk_WriteKeyed(uint8_t reg, uint16_t value, int keyed)
     CHECK(keyed == 1 && held, "a write of %02x with the bus not its own", reg);
     if (nw < 4096u) w[nw] = (uint32_t)reg << 16 | value;
     nw++;
-    return lose_at != 0 && nw == (unsigned)lose_at;
+    const int lost = lose_at != 0 && nw == (unsigned)lose_at;
+    if (lost && again) tim7.SR = TIM_SR_UIF;
+    return lost;
 }
 
 static const IRQn_Type all[] = { SysTick_IRQn, DMA2_Stream2_IRQn, DMA2_Stream6_IRQn, OTG_FS_IRQn, EXTI2_IRQn, PendSV_IRQn };
@@ -140,6 +142,17 @@ int main(void)
     while (i < NB && !Pmr171BkTone_Failed()) bit(i++, 0u);
     CHECK(nw == 7u && tim7.CR1 == 0u && !Pmr171BkTone_Done(), "a write lost: %u writes", nw);
     over(PKTLAST_LOST, "lost");
+    /* the wait for the lost write was longer than a bit: the timer has run over once more, and its interrupt comes back once, not for ever */
+    go(1000u);
+    lose_at = 5; again = 1;
+    for (i = 0; i < NB && !Pmr171BkTone_Failed(); i++) {
+        dwt.CYCCNT = start_at + (i + 1u) * BIT;
+        tim7.SR = TIM_SR_UIF;
+        for (unsigned k = 0; k < 8u && (tim7.SR & TIM_SR_UIF); k++) TIM7_IRQHandler();     /* as the core does while the flag stands */
+        CHECK(tim7.SR == 0u, "bit %u: the interrupt comes back for ever", i);
+    }
+    again = 0;
+    over(PKTLAST_LOST, "lost, and the timer over once more");
     /* cut short from outside, then the next one whole */
     go(1000u);
     for (i = 0; i < 30u; i++) bit(i, 0u);

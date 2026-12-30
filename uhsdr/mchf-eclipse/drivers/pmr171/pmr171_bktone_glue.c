@@ -90,13 +90,17 @@ static int bkt_silence(void)
 void TIM7_IRQHandler(void)
 {
     const uint32_t now = DWT->CYCCNT;
-    if ((TIM7->SR & TIM_SR_UIF) == 0u || bkt_bad)
+    if ((TIM7->SR & TIM_SR_UIF) == 0u)
     {
-        return;                 /* entered twice for one bit (the flag's clear not through yet), or given up: no bit more */
+        return;                 /* entered twice for one bit (the flag's clear not through yet) */
     }
     TIM7->SR = 0;
     (void)TIM7->SR;
     __DSB();
+    if (bkt_bad)
+    {
+        return;                 /* given up: no bit more; the flag cleared first, or this interrupt would come back for ever */
+    }
     bkt_irq = 1;
     int32_t w = BKTONE_END;
     if (bktone_late(&bkt, now))
