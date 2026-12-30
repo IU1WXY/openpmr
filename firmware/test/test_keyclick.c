@@ -42,6 +42,8 @@ static void life(void)
     CHECK(n == 960, "one asked for while one plays adds nothing: %u", n);
     kclk_ask(&k, t / 15u, 0, 0);
     CHECK(play(&k, &t, 100, 0, 0) == 0 && play(&k, &t, 100, 0, 10) == 0, "never at 0, nor once it is turned up after");
+    kclk_ask(&k, t / 15u, 0, 0);
+    CHECK(play(&k, &t, 100, 0, 10) == 0, "a key at 0, turned up at once: nothing");
     kclk_ask(&k, t / 15u, 0, 5);
     CHECK(play(&k, &t, 100, 0, 0) == 0, "turned to 0 before it began: nothing");
     kclk_ask(&k, t / 15u, 1, 10);
