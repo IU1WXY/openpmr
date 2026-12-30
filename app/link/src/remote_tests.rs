@@ -1648,3 +1648,5 @@ fn a_removed_device_and_the_pages_press_unkey_at_once() {
 mod hold;
 #[path = "remote_near_tests.rs"]
 pub mod near;
+#[path = "remote_far_tests.rs"]
+mod away;

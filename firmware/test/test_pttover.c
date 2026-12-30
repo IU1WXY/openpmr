@@ -112,6 +112,9 @@ static int txp_look(uint32_t hz, uint8_t m) { (void)hz; (void)m; return txp_now;
 #undef RadioManagement_Tune
 int Pmr171Oproto_InControl(int p) { return p >= 0 && p < 2; }   /* as the real one: no port (-1) holds nothing */
 int Pmr171Oproto_MenuPort(void) { return 0; }
+int Pmr171UiKeys_KeyLink(void) { return 0; }   /* link-stops: no KEY of an app's here */
+int Pmr171Oproto_KeyPort(void) { return 0; }
+void Pmr171UiKeys_Note(const char *s) { (void)s; }
 bool Pmr171Oproto_PttActive(void) { return app_ptt; }
 void Pmr171Ft8_StationText(char *b, size_t n) { snprintf(b, n, "Q9ABC FN84"); }
 uint32_t Pmr171UiKeys_KeyUpHz(void);

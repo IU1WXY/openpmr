@@ -1548,11 +1548,12 @@ build/test_usbkbd: $(UKB_T) keys/usbkbd.c keys/usbkbd.h test/test_usbkbd.c ../ap
 build/test_kbdask: $(UKB_T) keys/usbkbd.c keys/usbkbd.h test/test_kbdask.c $(foreach g,usbkbd keys uikeys uiapps oproto,$(UKA_D)/pmr171_$(g)_glue.c) $(UKA_D)/pmr171_keys_glue.h opctl/opctl.h | build
 	sed '/^#include/d;/^extern USBH/d' $(UKA_D)/pmr171_usbkbd_glue.c > build/kbdask_kbd.c
 	awk '/^static unsigned key_screen[(]/{k=1} k{print} k&&/^}/{k=0} /^static keys_state_t km_state;/{p=1} /^(void Pmr171Keys_Init|int Pmr171Keys_MenuHeldAtStart|static uint32_t swd_key)[(]/{s=1} p&&!s{print} s&&/^}/{s=0} /^uint32_t Pmr171Keys_Scan/{q=1} q&&/^}/{exit}' $(UKA_D)/pmr171_keys_glue.c > build/kbdask_scan.c
-	awk '/^static struct [{] uint8_t key, is_long;/{p=1} p{print} /^void Pmr171UiKeys_FromLink/{q=1} q&&/^}/{exit}' $(UKA_D)/pmr171_uikeys_glue.c > build/kbdask_queue.c
+	awk '/^static struct [{] uint8_t key, is_long;/{p=1} p{print} /^void Pmr171UiKeys_LinkForget/{q=1} q&&/^}/{exit}' $(UKA_D)/pmr171_uikeys_glue.c > build/kbdask_queue.c
+	awk '/^void Pmr171Keys_LinkForget[(]/{p=1} p{print} p&&/^}/{p=0} /const int32_t lt = Pmr171Oproto_LinkTurn/{q=1; print "static void turn_pass(int32_t d) {"} q{print} q&&/km_link_steps [+]= l;/{print "}"; exit}' $(UKA_D)/pmr171_keys_glue.c > build/kbdask_forget.c
 	awk '/^    while [(]qt != qh[)]/{p=1} p{print} /Pmr171Oproto_Asking[(][)] &&/{q=1} q&&/^#endif/{exit}' $(UKA_D)/pmr171_uikeys_glue.c > build/kbdask_loop.c
 	awk '/^int Pmr171Oproto_PanelKey[(]int allow[)]/{p=1} p{print} p&&/^}/{exit}' $(UKA_D)/pmr171_oproto_glue.c > build/kbdask_panelkey.c
 	awk '/^bool Pmr171UiApps_(Up|Question)[(]void[)]/{print} /^bool Pmr171UiApps_TextOpen[(]void[)]/{p=1} p{print} p&&/^}/{exit}' $(UKA_D)/pmr171_uiapps_glue.c > build/kbdask_text.c
-	$(CC) $(CFLAGS) -Wno-unused-function -Wno-unused-variable -Wno-unused-but-set-variable -Wno-unused-parameter -I$(UKA_D) -Iopctl -Ikeyscreen -Ikeyslot -Icrypt $(MONO_INC) -DKA_KBD='"$(abspath build/kbdask_kbd.c)"' -DKA_SCAN='"$(abspath build/kbdask_scan.c)"' -DKA_QUEUE='"$(abspath build/kbdask_queue.c)"' -DKA_LOOP='"$(abspath build/kbdask_loop.c)"' -DKA_PANELKEY='"$(abspath build/kbdask_panelkey.c)"' -DKA_TEXT='"$(abspath build/kbdask_text.c)"' $(filter %.c %.o,$(filter-out %_glue.c,$^)) -o $@
+	$(CC) $(CFLAGS) -Wno-unused-function -Wno-unused-variable -Wno-unused-but-set-variable -Wno-unused-parameter -I$(UKA_D) -Iopctl -Ikeyscreen -Ikeyslot -Icrypt $(MONO_INC) -DKA_KBD='"$(abspath build/kbdask_kbd.c)"' -DKA_SCAN='"$(abspath build/kbdask_scan.c)"' -DKA_QUEUE='"$(abspath build/kbdask_queue.c)"' -DKA_LOOP='"$(abspath build/kbdask_loop.c)"' -DKA_FORGET='"$(abspath build/kbdask_forget.c)"' -DKA_PANELKEY='"$(abspath build/kbdask_panelkey.c)"' -DKA_TEXT='"$(abspath build/kbdask_text.c)"' $(filter %.c %.o,$(filter-out %_glue.c,$^)) -o $@
 build/test_t9: $(T9) cwtext/ita2.c test/test_t9.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 # typed CW and the ITA2 encoder on the M7 at -Os, and one sender's state
@@ -1599,7 +1600,7 @@ build/test_send_glue: build/audio_bits.h build/tx_source.h test/test_send_glue.c
 	cp $(JS8G_SRC) build/js8g_src.c
 	awk '/case OP_JS8_SEND:/{p=1;print;next} p&&/^    case OP_/{exit} p' $(OPG_SRC) > build/sendg_case.c
 	sed -n '/^#ifdef PMR171_RX_ONLY/{N;/OP_CAPS/{N;N;N;p}}' $(OPG_SRC) > build/sendg_caps.h
-	awk -f test/glue_cut.awk -v re='^static (void wspr_(state|push_here|ctl|poll)[(]|bool wspr_told_on;)' $(OPG_SRC) > build/sendg_wspr.c
+	awk -f test/glue_cut.awk -v re='^static (void (wspr_(state|push_here|ctl|poll)|runs_gone)[(]|bool wspr_told_on;)' $(OPG_SRC) > build/sendg_wspr.c
 	$(CC) $(CFLAGS) -I. $(KEYUP_D) -Wno-sign-compare -Ijs8 -DTX_SOURCE_H='"$(abspath build/tx_source.h)"' -Itest/sendglue_stub -Itxswitch -Itxrefuse -Itxpolicy -Itxprotect -I$(dir $(FT8G_SRC)) -DGLUE_SRC='"$(abspath build/js8g_src.c)"' -DJS8CASE='"$(abspath build/sendg_case.c)"' -DCAPS='"$(abspath build/sendg_caps.h)"' -DWSPRCUT='"$(abspath build/sendg_wspr.c)"' test/test_send_glue.c build/ft8g_src.c $(filter %.c %.o,$(SENDG_LIB)) -Wl,--wrap=js8_build -o $@ -lm
 build/test_acall_glue: test/test_acall_glue.c $(wildcard test/acallglue_stub/*.h) $(AGL_SRC) acall/acall.c t9/t9.c t9/t9_words.c t9/t9_noen.c $(CWT) menuwalk/menuwalk.c settings/settings.c $(UIM) uikeys/uikeys.c txrefuse/txrefuse.c $(TXP) test/pttkey.h $(KEYUP) | build
 	cp $(AGL_SRC) build/agl_src.c
@@ -1695,7 +1696,7 @@ build/test_linkburst_glue: test/test_linkburst_glue.c $(OPG_SRC) $(BTG_SRC) $(OP
 	awk '/^    for \(uint32_t n = 0; rx_tail/{p=1} p{print} p&&/^    }/{exit}' $(BTG_SRC) > build/linkburst_bt.c
 	$(CC) $(CFLAGS) -Imenuwalk -Ikeyslot -Icrypt $(MONO_INC) -DGLUE_FNS='"$(abspath build/linkburst_fns.c)"' -DBT_LOOP='"$(abspath build/linkburst_bt.c)"' $(filter-out $(OPG_SRC) $(BTG_SRC),$(filter %.c %.o,$^)) -o $@
 build/test_linkkeys_glue: test/test_linkkeys_glue.c $(OPG_SRC) $(dir $(OPG_SRC))pmr171_keys_glue.h $(OPR) keys/keys.c | build
-	awk '/^static (void|bool) (keydone_flush|keydone_due_now|link_keys_off|link_keys_hello|link_keys_poll|hold_runs|key_msg|tune_owner_check)\(|^(void|int) Pmr171Oproto_(TuneRefused|KeyTunes)\(/{p=1} p{print} p&&/^}/{p=0}' $(OPG_SRC) > build/linkkeys_fns.c
+	awk '/^static (void|bool) (keydone_flush|keydone_due_now|link_keys_off|link_keys_hello|link_keys_poll|hold_runs|key_msg|tune_owner_check|link_stop|link_key_stop)\(|^(void|int) Pmr171Oproto_(TuneRefused|KeyTunes)\(/{p=1} p{print} p&&/^}/{p=0}' $(OPG_SRC) > build/linkkeys_fns.c
 	$(CC) $(CFLAGS) -I$(dir $(OPG_SRC)) -DGLUE_FNS='"$(abspath build/linkkeys_fns.c)"' test/test_linkkeys_glue.c $(OPR) keys/keys.c -o $@
 
 build/test_streams_glue: test/test_streams_glue.c oproto/oprxaudio.c oproto/oprxaudio.h oproto/opiq.c oproto/opiq.h oproto/vectors.json $(OPG_SRC) $(USBC_SRC) $(OPR) | build

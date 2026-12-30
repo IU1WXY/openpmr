@@ -107,6 +107,11 @@ static const char *vu_mode_no(uint32_t lo, uint32_t hi)
     return txr_text(why);
 }
 
+int Pmr171UiKeys_KeyLink(void);         /* pmr171_uikeys_glue.c */
+int Pmr171Oproto_KeyPort(void);         /* pmr171_oproto_glue.c */
+static int8_t key_port = -1;            /* link-stops: the port whose KEY started it, -1 a hand or a message */
+int Pmr171SwrSweep_KeyPort(void) { return key_port; }
+
 const char *Pmr171SwrSweep_Start(uint32_t lo, uint32_t hi, _Bool live)
 {
     if (Pmr171ChanUi_Scanning()) return "Stop the scan first";   /* review-260h 6: a scan's stop would retune over a step */
@@ -157,6 +162,7 @@ const char *Pmr171SwrSweep_Start(uint32_t lo, uint32_t hi, _Bool live)
     ts.tune_power_level = level;
     last_ms = HAL_GetTick();
     refusals = pmr171_txr_count;
+    key_port = (int8_t)(Pmr171UiKeys_KeyLink() ? Pmr171Oproto_KeyPort() : -1);
     active = changed = true;
     count++;
     if (top <= 1u)

@@ -83,6 +83,8 @@ static void link_keys_off(void) {}
 static void Pmr171Sstv_SessionEnd(int port) { (void)port; }
 static int Pmr171CwText_Cat(void) { return 0; }   /* cat-cwtext: CAT's CW text: test_catptt_glue */
 static void Pmr171WsprTx_LinkGone(int port) { (void)port; }   /* its own test: wsprsend.h */
+static int ended;                       /* link-stops: the port was told its runs end; their own test: test_send_glue.c */
+static void runs_gone(int port) { ended += port == 0; }
 static void Pmr171Aprs_KissClosed(int port) { (void)port; }
 static void Pmr171Menu_SetCancel(void) {}
 static int gone_n, gone_port;               /* the update question the port asked for: what it does is test_fwupdate_glue */
@@ -468,7 +470,9 @@ static void r2_held(uint32_t t0, const char *at)
     pass(t);
     CHECK(byes == 1 && Q.byed && Q.open && ft_op_n == 0, "%s R2: the BYE at the cap taken, the rest waits", at);
     rts.hello = false;                      /* DTR fell: rtsrule_lines, then link_closed */
+    ended = 0;
     port_closed(&ports[0], 0);
+    CHECK(ended == 1, "%s R2: port_closed ends what the port's client started", at);
     CHECK(gone_n == 1 && gone_port == 0, "%s R2: port_closed tells the update question its port went", at);
     CHECK(Q.byed && closes == 1, "%s R2: port_closed leaves the claim's queue ended", at);
     cap_on = hold_on = false;               /* the next pass */
@@ -897,11 +901,13 @@ static void beside(uint32_t t0, const char *at)
         closes = tx_offs = 0;
         while (t - last < 4900u) { host(poll, qn, t += 100); loop1(t); }
         CHECK(closes == 0 && cat_keyed(), "%s beside %d: still open under 5 s", at, stock_cat);
+        ended = 0;
         host(poll, qn, t = last + 4999u);
         loop1(t);
         CHECK(closes == 0, "%s beside %d: open at 4.999 s", at, stock_cat);
         loop1(t = last + 5000u);
         CHECK(closes == 1 && !rts.hello && !keyed_any() && tx_offs == 1, "%s beside %d: closed at 5 s though the CAT sent on, and unkeyed (%d, %d)", at, stock_cat, closes, tx_offs);
+        CHECK(ended == 1, "%s beside %d: 5 s of silence ends what the port's client started (%d)", at, stock_cat, ended);
         host(on, cn, t += 1);
         loop1(t += 1);
         CHECK(cat_keyed(), "%s beside %d: the port is the CAT's again", at, stock_cat);
