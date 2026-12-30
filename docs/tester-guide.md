@@ -2,9 +2,9 @@
 
 This is a test build, not a release. It is OpenPMR, open-source firmware for the Guohetec PMR-171, with companion apps. It is built on UHSDR (GPLv3), and the source for exactly this build is in `source/`. The build's name is on the radio's About page and in its release notes. Please send back what works and what doesn't.
 
-Before you start, read "Going back" below. You need a way to return to the stock firmware before you flash anything. [docs/known-issues.md](https://github.com/picocryptfan/openpmr/blob/master/docs/known-issues.md) lists what is known to be wrong or untested, and the [release notes for test.16](https://github.com/picocryptfan/openpmr/blob/master/docs/public/release-notes-test16.md) say what changed and what has been tried on a radio.
+Before you start, read "Going back" below. You need a way to return to the stock firmware before you flash anything. [docs/known-issues.md](https://github.com/picocryptfan/openpmr/blob/master/docs/known-issues.md) lists what is known to be wrong or untested, and the [release notes for test.17](https://github.com/picocryptfan/openpmr/blob/master/docs/public/release-notes-test17.md) say what changed and what has been tried on a radio.
 
-Before you update, make a backup in the app: in Settings, Read settings then Back up, and in Channels, Read channels then Back up. test.16 is bigger than the versions before it: from test.14 or older, put test.15 on first, or use a USB stick. From test.13 or older, install test.15 and start it once before test.16. That first start moves your settings, key slots and channels to a new place on the chip and keeps them, so don't switch the radio off during it. Going back to test.13 or older afterwards changes your settings (see "Going back").
+Before you update, make a backup in the app: in Settings, Read settings then Back up, and in Channels, Read channels then Back up. From test.16 on, the firmware is bigger than the versions before: from test.14 or older, put test.15 on first, or use a USB stick. From test.13 or older, install test.15 and start it once before test.17. That first start moves your settings, key slots and channels to a new place on the chip and keeps them, so don't switch the radio off during it. Going back to test.13 or older afterwards changes your settings (see "Going back").
 
 If you go back to test.11 later, expect it to start from its defaults, because this build stores more settings than test.11 can read. That comes from the code, not from trying it. The Power meter scale you set for test.11 isn't kept: it starts again at 100 %.
 
@@ -34,7 +34,8 @@ TX lock is on in this build when your radio has no TX lock setting saved, and th
 Transmit has been tried on two radios: mine, into an antenna through a tuner, and a second one on @aramder's bench, mostly into a 50 ohm load. FM and CW have gone out on every HF band from 160 m to 10 m. Voice in SSB hasn't been listened to on another receiver. The release notes list what was seen, when and at what step. Two things you will meet:
 
 - The watts the radio shows come from a curve measured on one PMR-171, where they were within -5 to +6 % of an outside meter from 1 W up, on nine bands. Yours may differ. The SWR reads high into a good load: 1.3 to 2.6 into 50 ohm on a second radio. Trust an outside power and SWR meter, and don't rely on the SWR trip alone. Known issues 1 and 5.
-- 2 m and 70 cm transmit is refused with a reason on screen. <!-- TX -->
+- 2 m and 70 cm transmit is off until you turn on Settings › Transmit › V/UHF transmit, an experiment. SWR protection isn't proven there, so the radio may not stop at a bad SWR: use an antenna you have checked with your own meter, or a dummy load. The [release notes](https://github.com/picocryptfan/openpmr/blob/master/docs/public/release-notes-test17.md) have the watts and what it sends. <!-- TX -->
+- On 80 m a power step can give up to about 1.9 times the watts it gave in test.16. Check your step there. <!-- TX -->
 
 ### Your first key-up
 
@@ -118,7 +119,7 @@ To the stock firmware, by stick: copy the stock `FW-NEW.bin` to the stick and fo
 
 To the last working OpenPMR: install the `FW-NEW.bin` from this folder by stick, or by cable from the app.
 
-To test.15 or test.14 from test.16: your settings, channels and key slots stay, with a few transmit settings on their safe choice, and the older version's faults come back ([test.16 notes](https://github.com/picocryptfan/openpmr/blob/master/docs/public/release-notes-test16.md#going-back)). <!-- TX -->
+To test.16, test.15 or test.14: your settings, channels and key slots stay, with a few transmit settings on their safe choice in test.15 and test.14, and the older version's faults come back. This was tested on a computer ([test.16 notes](https://github.com/picocryptfan/openpmr/blob/master/docs/public/release-notes-test16.md#going-back)). <!-- TX -->
 
 To test.13 or older: the older build starts from your settings and key slots as they were before test.14 or later first moved them, with no message on the radio, so a TX lock set since is gone and a key cleared since is back. It can't save channels. Check the TX lock and your settings after each step; the [test.14 notes](https://github.com/picocryptfan/openpmr/blob/master/docs/public/release-notes-test14.md#if-you-go-back-to-an-older-build) have the steps. <!-- TX -->
 
@@ -159,6 +160,8 @@ New in test.14: are your settings, channels and key slots as they were before th
 New in test.15: how do your AM and FM voice sound to another station? Do your packets, and the radio's own FT8 and JS8 sends, get decoded? Does Hold TUNE work your outside tuner? Do a USB keyboard's keys do what the manual says? <!-- TX -->
 
 New in test.16: does the watts figure match your outside meter? With "TX audio from" on mic, do the radio's own FT8 and JS8 sends get decoded? Does plain DIGI from a program go out? Who hears your WSPR beacon? Are the built-in channel lists right where you are? <!-- TX -->
+
+New in test.17: does a backup from the app, put back, leave every setting and channel as it was? Which bands does the quick tuner search match (Settings › Radio › Tuner search)? Is the SWR sweep's dip where your own meter has it? How do the key click and the squelch outside FM sound? With the V/UHF experiment on, and a matched antenna or a load: what does your meter read, and can anyone decode your APRS? <!-- TX -->
 
 If you have an outside wattmeter, and an antenna matched on the band:
 
