@@ -2,6 +2,7 @@
  * See pmr171_rxsql_glue.h. */
 #include "uhsdr_board.h"
 #include "audio_driver.h"
+#include "radio_management.h"   /* BandInfo */
 #include "pmr171_rxsql_glue.h"
 #include "rxsql.h"
 
