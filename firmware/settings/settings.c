@@ -190,7 +190,7 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "From here power is held to step 20, then 15, 10 and 1 by the limit. Off: only the limit acts." },
     /* vu-try: on only by a second press at the radio's own screen (pmr171_uiapps_glue.c, vt_ask); every other way may only turn it off */
     { 638, 2, ST_LIST, ST_F_TX, A, 1, 0, 1, 1, "V/UHF transmit", "", "", o_vutry, NULL,
-      "Experimental: FM voice on 2 m and 70 cm. It asks first, and turns on only at the radio." },
+      "Experimental: FM, SSB and CW on 2 m, FM on 70 cm. It asks, and turns on only at the radio." },
     /* tx-meter: the forward and reflected readings x this, so the watt limit acts on real watts */
     { 988, 2, ST_NUM, ST_F_TX, A, 1, 50, 5000, 10, "Power meter scale", " %", "", NULL, NULL,
       "The shown watts x this, after the meter's curve. 100: none. An older scale isn't kept." },

@@ -159,7 +159,7 @@ int ua_stage_step(ua_stage_t *t, int band, int height, int *y, int *h);   /* 1: 
 unsigned ua_set_rows(const ua_state_t *s, uint16_t *out);
 /* store-v2-fix-4: Reset store's question, drawn by the glue like the firmware update's */
 #define UA_RS_LINES 3u
-#define UA_VT_LINES 4u
+#define UA_VT_LINES 5u
 extern const char ua_vt_title[], ua_vt_yes[], ua_vt_refused[], ua_vt_here[];   /* vu-try: the V/UHF transmit row's question */
 extern const char *const ua_vt_lines[UA_VT_LINES];
 extern const char ua_rs_title[], ua_rs_yes[], ua_rs_refused[], ua_rs_going[];

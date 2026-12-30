@@ -7,11 +7,6 @@
 #define TXR_SPUR_2M_SHUT   (!VU_OPEN_NOW(VU_2M_SB | VU_2M_FM))
 #endif
 /* vu-open: 70 says FM alone until sideband opens on a band: from then on it is a mode this band is shut in; 80 is then sideband's too */
-#if PMR171_VU_OPEN & VU_2M_SB
-#define SPUR_SAYS "TX off: stray signals, 10/6 m"
-#else
-#define SPUR_SAYS "TX off: stray signals, 10/6/2 m"
-#endif
 #if PMR171_VU_OPEN & (VU_2M_SB | VU_70_SB)
 #define VU_MODE_SAYS "TX off: mode not on this band"
 #else
@@ -99,7 +94,7 @@ static const struct { const char *text; uint8_t screen; } tab[TXR_COUNT] = {
     [TXR_RESCUE_START]    = { "TX off: crashed, turn off and on", 1 },
     [TXR_PTT_LATE]        = { "TX off: PTT on came too late", 1 },
     [TXR_FDV_SHUT]        = { "TX off: 700D shut, use 1600", 1 },   /* sent by no image since freedv-out */
-    [TXR_SPUR]            = { SPUR_SAYS, 1 },   /* spur-guard */
+    [TXR_SPUR]            = { "TX off: stray signals, 10/6/2 m", 1 },   /* spur-guard; 2 m: a mode shut there, with the V/UHF switch off */
     [TXR_NO_POWER]        = { "TX off: no power measured", 0 },   /* tx-guards: the protection shows its own two lines */
     [TXR_VU_LOW]          = { "TX off: too little power here", 0 },   /* vu-join: the protection shows its own two lines */
     [TXR_VU_MIC]          = { VU_MIC_SAYS, 1 },

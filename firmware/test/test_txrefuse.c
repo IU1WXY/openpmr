@@ -165,7 +165,7 @@ int main(void)
     CHECK(txr_wire(TXR_PTT_LATE) == 73 && !strcmp(txr_text(TXR_PTT_LATE), "TX off: PTT on came too late")
           && txr_screen(TXR_PTT_LATE));   /* fix-376 */
     /* spur-guard: 76, and its bands to the hertz */
-    CHECK(txr_wire(TXR_SPUR) == 76 && !strcmp(txr_text(TXR_SPUR), "TX off: stray signals, 10/6 m") && txr_screen(TXR_SPUR));
+    CHECK(txr_wire(TXR_SPUR) == 76 && !strcmp(txr_text(TXR_SPUR), "TX off: stray signals, 10/6/2 m") && txr_screen(TXR_SPUR));
     {
         static const struct { uint32_t hz; int in; } b[] = {
             { 0u, 0 }, { 27999000u, 0 }, { 27999999u, 0 }, { 28000000u, 1 }, { 28500000u, 1 }, { 29700000u, 1 },

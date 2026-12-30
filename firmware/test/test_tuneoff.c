@@ -274,7 +274,7 @@ static void start(int w)
         {   /* spur-guard: a sweep of 10 m or 6 m starts nothing and says why; one across the edge stops at it */
             spur_row = 0;
             const char *a = Pmr171SwrSweep_Start(28000000u, 29700000u, false), *b = Pmr171SwrSweep_Start(50000000u, 54000000u, false);
-            CHECK(a && b && !strcmp(a, "TX off: stray signals, 10/6 m") && !strcmp(b, a) && !Pmr171SwrSweep_Running(),
+            CHECK(a && b && !strcmp(a, "TX off: stray signals, 10/6/2 m") && !strcmp(b, a) && !Pmr171SwrSweep_Running(),
                   "a sweep of 10 m or 6 m starts nothing and says why");
             spur_row = 1;
         }
@@ -572,7 +572,7 @@ static void sweep_10_6(void)
             snprintf(t, sizeof t, "%s, row %s: stop %d, \"%s\", step %u of %u", i ? "6 m" : "10 m", off_row ? "off in it" : "on",
                      (int)w->stop, end ? end : "(none)", PMR171_POWER_STEPS - top_level, top);
             CHECK(w->stop == (off_row ? SWS_STOP_POLICY : SWS_STOP_DONE) && end
-                  && !strcmp(end, off_row ? "TX off: stray signals, 10/6 m" : "Sweep done"), t);
+                  && !strcmp(end, off_row ? "TX off: stray signals, 10/6/2 m" : "Sweep done"), t);
             CHECK((given ? PMR171_POWER_STEPS - top_level > 1u && PMR171_POWER_STEPS - top_level <= top : top_level == 29u) && ups == 1u && (off_row || (w->best_swr == 150u) == !!given), t);
             spur_row = 1;
             tn.lay = real;

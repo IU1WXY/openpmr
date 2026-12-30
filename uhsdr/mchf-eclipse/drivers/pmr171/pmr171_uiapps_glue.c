@@ -3160,7 +3160,7 @@ static void vt_page_draw(void)
     const uint16_t bg = col(c->bg), fg = col(c->fg);
     rect(0, 0, W, FU_LEFT_Y, bg);
     fu_centre(28, ua_vt_title, col(c->red), bg, F17B);
-    for (unsigned i = 0; i < UA_VT_LINES; i++) { fu_centre(52 + 20 * (int)i, ua_vt_lines[i], fg, bg, F11); }
+    for (unsigned i = 0; i < UA_VT_LINES; i++) { fu_centre(48 + 17 * (int)i, ua_vt_lines[i], fg, bg, F11); }
     fu_key_box(128, ua_vt_yes, true, fg, col(c->strip));
     fu_key_box(168, fu_no, false, fg, col(c->strip));
     vt_left_draw();
