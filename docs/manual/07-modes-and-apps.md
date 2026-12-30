@@ -38,7 +38,7 @@ In SSB voice, a change of band puts you on the new band's side, whatever you lef
 | NavTex | yes | no | MODE › NavTex | yes |
 | DSC | yes | no | MODE › DSC | yes on HF; not yet on VHF |
 | SSTV | yes | a picture from the app | MODE; picture armed in the app | yes, Scottie 1; Martin 1, Robot 36 and PD120 not yet <!-- TX --> |
-| APRS and packet | yes | beacons, KISS TNC | the APRS tile, or MODE › APRS | not yet shown <!-- decoder-proof --> <!-- TX --> |
+| APRS and packet | yes | beacons, KISS TNC | the APRS tile, or MODE › APRS | yes, one station's status text; positions not yet <!-- TX --> |
 
 Voice has no decoder: SSB, AM, FM, NFM and plain DIGI (for a computer's own programs) are picked from the same list. The broadcast FM receiver is the RADIO app, not a mode. DMR isn't built yet.
 

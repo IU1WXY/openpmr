@@ -55,7 +55,7 @@ With an outside tuner and plain TUNE on a supply around 12 V, set step 11 or mor
 
 ## Digital modes
 
-**21. Some decoders haven't read a real signal yet.** FT8, FT4, JS8, WSPR, WeFax, CW, PSK31, Olivia 8/250, NavTex, DSC on HF and SSTV (Scottie 1) have. RTTY, APRS, Hellschreiber and DSC on VHF are built and tested on made-up signals, not yet shown on the air ([chapter 7](manual/07-modes-and-apps.md#every-mode)). Of the radio's own digital sends, FT8 and a packet have been keyed on a bench, and no station has been recorded decoding one. <!-- TX -->
+**21. Some decoders haven't read a real signal yet.** FT8, FT4, JS8, WSPR, WeFax, CW, PSK31, Olivia 8/250, NavTex, APRS, DSC on HF and SSTV (Scottie 1) have. RTTY, Hellschreiber and DSC on VHF are built and tested on made-up signals, not yet shown on the air ([chapter 7](manual/07-modes-and-apps.md#every-mode)). Of the radio's own digital sends, FT8 and a packet have been keyed on a bench, and no station has been recorded decoding one. <!-- TX -->
 
 ## The app, channels and keys
 

@@ -68,6 +68,7 @@
 
 ### Digital modes
 
+- APRS receive has read a real station on the air for the first time, on a user's radio with test.13.
 - In the app, a tap on LSB, USB, a mode or a band now does what the same key on the radio does, in every mode with a sideband. LSB tapped in SSTV on 80 m no longer stays on when you go to 20 m. A frequency you type acts as the radio's keypad. The app's dial acts as the radio's knob inside a band, and dragged into another ham band it picks that band's sideband, as a typed frequency does. Other programs work as before. It needs this version on the radio and in the app. Tested on a computer.
 - Picking the side a band already recommends no longer fixes that side for every band. SSTV set to LSB on 80 m used to come up on LSB on 20 m too, where nothing could be read. A side you pick against the recommendation is still kept on every band, through power-off. SSTV and RTTY are the modes this changes. Tested on a computer.
 - In SSTV, a program that sets VFO B's sideband through Hamlib and then switches to VFO B now gets that sideband, and VFO A keeps its own. Before, VFO B could come up on VFO A's side. Tested on a computer.
