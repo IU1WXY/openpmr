@@ -37,7 +37,7 @@ static struct cat_ctx ctx;
 static bool was_connected, cat_ptt_active;
 static enum cat_iface cat_ptt_iface;
 static volatile bool pmr_open;
-static volatile uint8_t ft817_port = CAT_IF_USB;
+static volatile uint8_t ft817_port = CAT_IF_USB, gps_port;
 static enum cat_iface ft817_ptt_iface;
 static volatile uint32_t rx_in_v;
 /* Aram's note 3 on #216: a USB packet can land at any read of rx_in; armed, the next read

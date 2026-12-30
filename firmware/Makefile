@@ -2887,6 +2887,17 @@ build/test_startcall: test/test_startcall.c test/glue_cut.awk $(STCALL_UI) $(STC
 	awk -f test/glue_cut.awk -v re='^static void Pmr171_StartupCall[(]' $(STCALL_UI) >> build/startcall_fn.c
 	$(CC) $(CFLAGS) -DCALL_FN='"$(abspath build/startcall_fn.c)"' test/test_startcall.c -o $@
 
+# stock-small M17: where a GPS sentence goes (GPS_TRANS)
+GPSO_SRC = $(dir $(OPG_SRC))pmr171_cat_glue.c
+GPSO_T = $(if $(wildcard $(GPSO_SRC)),build/test_gpsout)
+test: run-gpsout
+.PHONY: run-gpsout
+run-gpsout: $(GPSO_T)
+	$(if $(GPSO_T),timeout 60 ./build/test_gpsout,@echo "GPS to the computer: skipped, no $(GPSO_SRC)")
+build/test_gpsout: test/test_gpsout.c test/glue_cut.awk $(GPSO_SRC) | build
+	awk -f test/glue_cut.awk -v re='^int Pmr171Cat_GpsLine[(]|^static int ft817_put[(]|^static void rs232_byte[(]|^int Pmr171Cat_BtFeed[(]' $(GPSO_SRC) > build/gpsout_fn.c
+	$(CC) $(CFLAGS) -DGPSO_FN='"$(abspath build/gpsout_fn.c)"' -Icat test/test_gpsout.c -o $@
+
 # swr-rest: PMR171_SWR_REST at 1 beside the same meters at 0 (every other name of that object made local), and the meters' own tests at 1
 SWRR_T = build/test_swr_rest build/test_meters_rest $(if $(MTRG_T),build/test_meters_glue_rest)
 test: run-swrrest

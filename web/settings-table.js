@@ -183,6 +183,7 @@
     [16925,53255,3,1,"GPS",0,1,1,1,"","",["off","on"],"Reads the GPS module for the position, the grid and UTC.",0],
     [16926,53255,3,1,"GPS sets the clock",0,1,1,1,"","",["off","on"],"Sets the clock from GPS UTC while there is a fix. Clock source from GPS turns it on.",0],
     [16927,53255,3,1,"Grid from GPS",0,1,1,1,"","",["off","on"],"Sets the station grid from the GPS position while a fix is held.",0],
+    [16888,53255,3,1,"GPS to computer",0,1,1,1,"","",["off","on"],"Sends the GPS module's sentences to the port that last had CAT. The stock's GPS_TRANS.",0],
     [16928,53255,2,1,"APRS beacon",0,60,1,1," min","off",null,"Sends an APRS position beacon on FM every so many minutes. Off sends none.",0],
     [16929,53255,2,1,"APRS SSID",0,15,1,1,"","",null,"The SSID after the station's call in APRS, 0 to 15.",0],
     [16930,53255,1,1,"APRS path",0,2,1,1,"","",["none","WIDE1-1","WIDE1-1,WIDE2-1"],"The digipeater path the beacon asks for.",0],

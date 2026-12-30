@@ -49,6 +49,7 @@ static int Pmr171Tuner_Busy(void) { return tuning; }
 /* ---- the Bluetooth glue's own text ---- */
 static bt_t bt;
 static uint8_t started = 1;
+static volatile uint8_t gps_port;   /* stock-small M17 */
 static uint32_t now = 100000, bt_in;
 static struct cat_ctx ctx;
 static int gone, kiss_closed, closed, mic_on;

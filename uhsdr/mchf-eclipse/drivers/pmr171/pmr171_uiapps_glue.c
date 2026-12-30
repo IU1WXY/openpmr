@@ -501,6 +501,7 @@ static int32_t row_get(void *ctx, unsigned row)
     case ST_R_GPS:       return pmr171_gps_en;
     case ST_R_GPS_CLOCK: return pmr171_gps_clock;
     case ST_R_GPS_GRID:  return pmr171_gps_grid;
+    case ST_R_GPS_OUT:   return pmr171_gps_out;
     case ST_R_APRS_INT:  return pmr171_aprs_int;
     case ST_R_APRS_SSID: return pmr171_aprs_ssid;
     case ST_R_APRS_PATH: return pmr171_aprs_path;
@@ -1045,6 +1046,7 @@ static int row_set(void *ctx, unsigned row, int32_t v)
     case ST_R_GPS:       pmr171_gps_en = (uint8_t)v; break;
     case ST_R_GPS_CLOCK: pmr171_gps_clock = (uint8_t)v; break;
     case ST_R_GPS_GRID:  pmr171_gps_grid = (uint8_t)v; break;
+    case ST_R_GPS_OUT:   pmr171_gps_out = (uint8_t)v; break;
     case ST_R_APRS_INT:  pmr171_aprs_int = (uint8_t)v; break;
     case ST_R_APRS_SSID: pmr171_aprs_ssid = (uint8_t)v; break;
     case ST_R_APRS_PATH: pmr171_aprs_path = (uint8_t)v; break;

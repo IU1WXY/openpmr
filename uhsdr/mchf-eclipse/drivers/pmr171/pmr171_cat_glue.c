@@ -83,6 +83,7 @@ uhsdr_bool Ft817Cat_CatPttActive(void);
 #ifdef PMR171_BOARD
 #include "pmr171_uart_glue.h"
 #include "pmr171_oproto_glue.h"
+#include "pmr171_aprs_glue.h"      /* pmr171_kiss_tnc */
 #include "pmr171_crypt_glue.h"
 #include "pmr171_bt_glue.h"
 #include "pmr171_nor_glue.h"   /* the SPI NOR, read only */
@@ -168,6 +169,8 @@ static void stock_count(struct stock_at *s, uint8_t b)
 
 /* The link UHSDR's FT-817 driver last took bytes from: its replies go there. */
 static volatile uint8_t ft817_port = CAT_IF_USB;
+/* The link that last sent CAT bytes of either kind: GPS sentences go there (Pmr171Cat_GpsLine); USB until one has. */
+static volatile uint8_t gps_port = CAT_IF_USB;
 struct pmr171_ft817_link pmr171_ft817_link;
 static int ft817_put(enum cat_iface port, uint8_t c, uint32_t at_ms)
 {
@@ -175,7 +178,7 @@ static int ft817_put(enum cat_iface port, uint8_t c, uint32_t at_ms)
         usb_cat_n++;                   /* cat-tx-idle */
     const int r = Ft817Cat_AddDataOn(c, (uint8_t)port, at_ms);
     if (r)                             /* a refused byte doesn't move the replies to its link */
-        ft817_port = (uint8_t)port;
+        ft817_port = gps_port = (uint8_t)port;
     return r;
 }
 /* fix-376: a PTT on that comes late never keys: over 1 s after its last byte came to the radio, or,
@@ -485,6 +488,19 @@ static void glue_send(enum cat_iface iface, const uint8_t *frame, size_t len)
     if (CatDriver_GetInterfaceState() == CAT_CONNECTED && len <= CDC_Tx_Free())
         CDC_Transmit_FS((uint8_t *)frame, (uint16_t)len);
 }
+
+#ifdef PMR171_BOARD
+/* stock-small M17, the stock's GPS_TRANS: a sentence of the GPS module, whole, to the link that last sent CAT bytes. Main
+ * loop. Never into a link our own app has open, nor among KISS's packets: both frame what they send. 1 when it was offered */
+int Pmr171Cat_GpsLine(const uint8_t *line, uint32_t n)
+{
+    const enum cat_iface to = (enum cat_iface)gps_port;
+    if (to != CAT_IF_RS232 && (pmr171_kiss_tnc || (Pmr171Oproto_LinkState(to == CAT_IF_BT ? 1 : 0, NULL) & 1)))
+        return 0;
+    glue_send(to, line, n);
+    return 1;
+}
+#endif
 
 /* ---- helpers --------------------------------------------------------------- */
 /* Same correction as the FT-817 emulation: in digital IQ output mode the host
@@ -1547,6 +1563,7 @@ static uint32_t rs232_last_ms;
 static void rs232_byte(uint8_t b)
 {
     if (rs232_frame) {
+        gps_port = CAT_IF_RS232;
         cat_rx(&ctx, CAT_IF_RS232, &b, 1);
         if (ctx.parser[CAT_IF_RS232].len == 0)
             rs232_frame = false;
@@ -1599,6 +1616,7 @@ int Pmr171Cat_BtFeed(uint8_t b)
     bt_in++;
     static uint8_t bt_off_n;
     const bool off = cat_off_feed(&bt_off_n, b);
+    gps_port = CAT_IF_BT;
     cat_rx(&ctx, CAT_IF_BT, &b, 1);
     if (off && ctx.parser[CAT_IF_BT].len != 0)   /* cat-unkey-3: a PTT off a cut frame before it swallowed */
         glue_ptt_cmd(false);
@@ -1884,6 +1902,7 @@ static void cat_usb_service(void)
             rx_chunk_ms = rx_at[rx_tail];
             rx_tail = (rx_tail + 1) % PMR171_RX_SIZE;
             rx_out++;
+            gps_port = CAT_IF_USB;
             /* a chunk ends at the fall, and where the bytes' arrival changes */
             if (off || n == sizeof(chunk) || rx_out == fall || (rx_tail != head && rx_at[rx_tail] != rx_chunk_ms)) {
                 cat_rx(&ctx, CAT_IF_USB, chunk, n);

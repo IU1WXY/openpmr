@@ -156,8 +156,11 @@ Range (the band, two channels, the channel list), from and to (1-1000), what to 
 | GPS; grid from GPS | off, on | on; on |
 | APRS beacon, SSID, path, symbol; KISS TNC | off or 1-60 min; 0-15; none, WIDE1-1, WIDE1-1,WIDE2-1; car, house, walker, bicycle, truck, boat; off, on | off; 9; WIDE1-1; car; off |
 | GPS sets the clock | off, on | on |
+| GPS to computer | off, on | off |
 
 GPS, FT8, FT4, WSPR, JS8 and logs always keep UTC.
+
+GPS to computer is the stock's GPS_TRANS: with a GPS module in the radio, each sentence it sends (GGA, RMC and VTG, about once a second) goes on to the port that last sent the radio CAT commands: USB, RS-232 or Bluetooth, and USB before any has. A mapping or clock program can read it there. Leave it off for a logging or CAT program on that port, which may take the sentences for a wrong answer. Nothing is sent while the OpenPMR app has the port, or with KISS TNC on (RS-232 still gets them). Not tried on a radio yet.
 
 ### 8 Links
 
@@ -212,7 +215,7 @@ Broadcast FM (off at power-up; PTT or any TX turns it off first), FM station (87
 | HOUR, MINUTE, SECOND | Position and time › Time, with Clock set by hand |
 | DBM_EN | Display › Signal in dBm |
 | EX_SQL (squelch in every mode) | None. Squelch is for FM |
-| GPS_TRANS (passes GPS data to the computer) | None |
+| GPS_TRANS (passes GPS data to the computer) | Position and time › GPS to computer |
 | FW-VERSION; ABOUT | The ABOUT tile |
 | ABOUT › CALLSIGN | Modes › FT8 station |
 

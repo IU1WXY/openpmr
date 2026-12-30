@@ -427,6 +427,8 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "Sets the clock from GPS UTC while there is a fix. Clock source from GPS turns it on." },
     { 543, 6, ST_ONOFF, 0, A, 1, 0, 1, 1, "Grid from GPS", "", "", o_offon, NULL,
       "Sets the station grid from the GPS position while a fix is held." },
+    { 504, 6, ST_ONOFF, 0, A, 1, 0, 1, 1, "GPS to computer", "", "", o_offon, NULL,
+      "Sends the GPS module's sentences to the port that last had CAT. The stock's GPS_TRANS." },
     { 544, 6, ST_NUM, 0, A, 1, 0, 60, 1, "APRS beacon", " min", "off", NULL, NULL,
       "Sends an APRS position beacon on FM every so many minutes. Off sends none." },
     { 545, 6, ST_NUM, 0, A, 1, 0, 15, 1, "APRS SSID", "", "", NULL, NULL,
