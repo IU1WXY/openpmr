@@ -1,6 +1,6 @@
 # 3. Keys and screens
 
-A short press is about 0.5 s. A hold is about 2 s on the stock radio. OpenPMR's key table acts on a long press the same way.
+Hold a key for 1 second and it counts as a long press; let go sooner and it is a short press. On the stock firmware a hold takes about 2 seconds.
 
 ## The keys
 

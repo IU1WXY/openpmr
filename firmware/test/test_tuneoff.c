@@ -39,7 +39,7 @@ void Pmr171Ptt_Press(void) { }
 #define Pmr171Ptt_LinkPress() (Pmr171PttStop_Program(), Pmr171Ptt_Press())   /* pmr171_cwtext_glue.c's, with no text */
 #define __get_IPSR() 0u
 static uint8_t limit_4bits(float v) { return v > 15.0f ? 15 : (uint8_t)v; }
-bool is_splitmode(void) { return false; }
+bool is_splitmode(void) { return split != 0; }
 bool RadioManagement_SwitchTxRx_Possible(void) { return true; }
 int Pmr171TxSwitch_VuSweepRefused(uint32_t lo, uint32_t hi) { (void)lo; (void)hi; return 0; }
 int Pmr171TxSwitch_VuModeSpanRefused(uint32_t lo, uint32_t hi, uint8_t m) { (void)lo; (void)hi; (void)m; return 0; }
@@ -77,7 +77,8 @@ int Pmr171Bt_PttActive(void) { return 0; }
 uhsdr_bool CatDriver_CatPttActive(void);
 void CatDriver_DropPtt(void);
 /* pmr171_pttstop_glue.c's senders: none here */
-_Bool Pmr171Ft8_Sending(void) { return 0; }
+static bool ft8_run;   /* an FT8 run in hand, between its slots */
+_Bool Pmr171Ft8_Sending(void) { return ft8_run; }
 _Bool Pmr171Js8_Sending(void) { return 0; }
 _Bool Pmr171Aprs_Sending(void) { return 0; }
 _Bool Pmr171Olivia_Sending(void) { return 0; }
@@ -368,16 +369,16 @@ static void sweep_power(void)
 {
     const uint8_t t40 = tun_tune_step(tn.lay, 2, 0, 7100000u);
     const struct { uint8_t own, watt; float up; int held; uint8_t top; bool reads; const char *said; bool low; uint16_t dw; } c[] = {
-        { 25, 50, 1.4f, 0,  11,  true,  "Up to 4 W: MENU stops", 0, 0 },   /* 0.01 W times 1.4 a step: 0.25 W at step 11 */
-        { 25, 50, 1.1f, 0,  t40, false, "Up to 4 W: MENU stops", 0, 0 },
-        { 5,  50, 1.4f, 0,  11,  true,  "Up to 4 W: MENU stops", 0, 0 },   /* a fresh radio's step 5: Low power off, the tuner's lowest */
-        { 6,  50, 1.4f, 0,  11,  true,  "Up to 4 W: MENU stops", 1, 0 },    /* sweep-fix: Low power on, a low step set: its own all the same */
-        { 1,  50, 1.4f, 0,  11,  true,  "Up to 4 W: MENU stops", 1, 0 },
+        { 25, 50, 1.4f, 0,  11,  true,  "About 4 W: MENU stops", 0, 0 },   /* 0.01 W times 1.4 a step: 0.25 W at step 11 */
+        { 25, 50, 1.1f, 0,  t40, false, "About 4 W: MENU stops", 0, 0 },
+        { 5,  50, 1.4f, 0,  11,  true,  "About 4 W: MENU stops", 0, 0 },   /* a fresh radio's step 5: Low power off, the tuner's lowest */
+        { 6,  50, 1.4f, 0,  11,  true,  "About 4 W: MENU stops", 1, 0 },    /* sweep-fix: Low power on, a low step set: its own all the same */
+        { 1,  50, 1.4f, 0,  11,  true,  "About 4 W: MENU stops", 1, 0 },
         { 25, 3,  1.4f, 0,  1,   false, "Sweeping, lowest power: MENU stops", 0, 0 },    /* Watt protection under the tune's 4.0 W */
-        { 25, 50, 1.4f, 25, 5,   false, "To step 5: MENU stops", 0, 0 },    /* a hot PA held at step 5 */
+        { 25, 50, 1.4f, 25, 5,   false, "About step 5: MENU stops", 0, 0 },    /* a hot PA held at step 5 */
         { 0,  50, 1.4f, 0,  1,   false, "Sweeping, lowest power: MENU stops", 0, 0 },    /* not in steps */
-        { 25, 50, 1.4f, 0,  11,  true,  "Up to 4 W: MENU stops", 1, 11 },   /* sweep-fix: 1.1 W set, Low power on: its own all the same */
-        { 3,  50, 1.4f, 0,  11,  true,  "Up to 4 W: MENU stops", 1, 100 }, /* 10 W set, the kept step lower */
+        { 25, 50, 1.4f, 0,  11,  true,  "About 4 W: MENU stops", 1, 11 },   /* sweep-fix: 1.1 W set, Low power on: its own all the same */
+        { 3,  50, 1.4f, 0,  11,  true,  "About 4 W: MENU stops", 1, 100 }, /* 10 W set, the kept step lower */
     };
     for (unsigned i = 0; i < sizeof c / sizeof c[0]; i++) {
         clean();
@@ -509,7 +510,7 @@ static void sweep_ends(void)
         refuse_every = how == LOCKED;
         keyup_why = how == KEYUP ? TXR_HOP : TXR_NONE;
         const char *said = Pmr171SwrSweep_Start(7000000u, 7200000u, how != WHOLE);
-        CHECK(!strcmp(said, how != WHOLE ? "Up to 4 W, SWR trip 10: MENU stops" : "Up to 4 W: MENU stops") && !Pmr171SwrSweep_EndText(), said);
+        CHECK(!strcmp(said, how != WHOLE ? "Up to 4 W, SWR trip 10: MENU stops" : "About 4 W: MENU stops") && !Pmr171SwrSweep_EndText(), said);
         const sws_t *w = Pmr171SwrSweep_State();
         if (how == NOTHING) watts = 0.0f;
         if (how != LOCKED && how != KEYUP) UNTIL(w->idx == 5, 300u);
@@ -556,7 +557,7 @@ static void sweep_10_6(void)
             const uint8_t top = Pmr171Tuner_SweepStep(b[i].lo, b[i].hi);
             const char *said = Pmr171SwrSweep_Start(b[i].lo, b[i].hi, false);
             CHECK(top == (given ? 8u : 1u) && Pmr171SwrSweep_Running()
-                  && !strcmp(said, given ? "To step 8: MENU stops" : "Sweeping, lowest power: MENU stops"), said);
+                  && !strcmp(said, given ? "About step 8: MENU stops" : "Sweeping, lowest power: MENU stops"), said);
             const sws_t *w = Pmr171SwrSweep_State();
             UNTIL(w->idx == 5, 3000u);
             if (off_row) spur_row = 0;
@@ -577,7 +578,7 @@ static void sweep_10_6(void)
     CHECK(Pmr171Tuner_SweepStep(7000000u, 10150000u) == 1u, "30 m has no tune step: the whole range would hold step 1");
     refuse_over = 7200000u;
     const char *said = Pmr171SwrSweep_Start(7000000u, 10150000u, false);
-    CHECK(!strcmp(said, "Up to 4 W: MENU stops"), said);
+    CHECK(!strcmp(said, "About 4 W: MENU stops"), said);
     refuse_over = 0;
     level_min = 0; step_kept = 0; watts = a_step = 1.0f; load_swr = 3.0f;
 }
@@ -828,6 +829,7 @@ static void sweep_tuner(void)
     level_min = 0; step_kept = 0; watts = a_step = 1.0f; load_swr = 3.0f;
 }
 
+#include "sweeplink.h"   /* sweep-app: message SWEEP */
 int main(void)
 {
     stops();
@@ -839,6 +841,7 @@ int main(void)
     sweep_over_tune();
     sweep_power_off();
     sweep_tuner();
+    sweep_link();
     routine();
     mid_tick();
     printf("PTT off over a carrier: %d checks, %d failed\n", checks, failed);

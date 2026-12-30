@@ -2135,8 +2135,8 @@ static const char *band_name(void)
 
 static int swr_mk_x = W;   /* the marker line's first x on screen */
 static int swr_at_end = 72;   /* the end of the head's left "at" line, which shares the SWR line's rows */
-static int swr_y(int tenths) { return 196 - (tenths - 10) * 132 / 30; }   /* Y(s) for s up to 4 */
-static int swr_yh(uint16_t v) { return 196 - ((int)(v > 400u ? 400u : v) - 100) * 132 / 300; }   /* the same, x100 */
+/* the row of an SWR x100: 1 to 10 on a log scale, so 1 to 3 takes nearly half the height; over 10 lies on the top line */
+static int swr_yh(uint16_t v) { return 196 - (int)(log10f((float)(v > 1000u ? 1000u : v < 100u ? 100u : v) / 100.0f) * 132.0f + 0.5f); }
 static const sws_t *swr_run(void)   /* the sweep, once one has run on the band shown (swr_band first) */
 {
     const sws_t *w = Pmr171SwrSweep_State();
@@ -2162,13 +2162,13 @@ static void swr_graph(void)
     /* sweep-fix-4: the range swept, which the TX settings can make narrower than the band; the band until one has run */
     const uint32_t lo = w ? w->cfg.lo_hz : s.band_lo, hi = w ? w->cfg.hi_hz : s.band_hi, bw = hi - lo;
     char t[24], f[16];
-    static const int lv[] = { 10, 15, 20, 30, 40 };
-    static const char *const ln[] = { "1", "1.5", "2", "3", "4" };
+    static const uint16_t lv[] = { 100, 150, 200, 300, 500, 1000 };
+    static const char *const ln[] = { "1", "1.5", "2", "3", "5", "10" };
     rect(0, 52, W, 158, bg);
-    for (int i = 0; i < 5; i++)
+    for (int i = 0; i < 6; i++)
     {
-        rect(24, swr_y(lv[i]), 290, 1, col(c->faint));
-        text(23, swr_y(lv[i]) + 3, ln[i], col(c->dim), bg, F10, 2);   /* "1.5" is 23 px in F10: right edge at 23, next to the grid */
+        rect(24, swr_yh(lv[i]), 290, 1, col(c->faint));
+        text(23, swr_yh(lv[i]) + 3, ln[i], col(c->dim), bg, F10, 2);   /* "1.5" is 23 px in F10: right edge at 23, next to the grid */
     }
     const uint32_t hz = ua_swr_marker(&s, lo, hi), mk = hz - lo;
     rect(24 + (int)((uint64_t)mk * 290u / (bw ? bw : 1)), 60, 1, 140, col(c->fg));
@@ -2191,7 +2191,7 @@ static void swr_graph(void)
         }
     }
     else
-        text(160, 134, "No sweep run: the sweep transmits.", col(c->dim), bg, F11, 1);
+        text(160, 122, "No sweep run: the sweep transmits.", col(c->dim), bg, F11, 1);
     snprintf(t, sizeof t, "%lu.%03lu", (unsigned long)(lo / 1000000u), (unsigned long)(lo / 1000u % 1000u));
     text(24, 206, t, col(c->dim), bg, F10, 0);
     snprintf(t, sizeof t, "%lu.%03lu", (unsigned long)(hi / 1000000u), (unsigned long)(hi / 1000u % 1000u));

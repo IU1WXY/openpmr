@@ -4913,7 +4913,7 @@ K1_MIN_LEFT_S = 0.5    # K1 skips the meter read when less than this is left of 
 K4_BREAKIN_S = 0.4     # K4's reserve for the break-in delay when the radio's TX to RX delay can't be read
 K4_MARGIN_S = 0.1      # K4 keeps this much of the hold past its text and break-in: the keyer's rise and tick rounding
 CW_DELAY, CW_DELAY_MAX = 89, 50   # settings row "TX to RX delay" (firmware/settings/settings.c:281), stored 0-50
-CW_TICK_HZ = 1500      # the keyer's tick; its break-in is the stored delay x 50 + 1 ticks (uhsdr cw_gen.c:403, 424)
+CW_TICK_HZ = 1500      # the keyer's tick; its break-in is the stored delay x 60 + 1 ticks (cw_gen.c, CwGen_GetBreakTime)
 K2_WATCH_S = 2.0       # K2 watches this long after each short TUNE press for a key-up
 CW_BANDS = {"40m": 7030000}           # K4's default: in 40 m's CW end (BAND=HZ for any other)
 CW_MIN_S, CW_MAX_S = 3.0, 4.0         # K4's TX on, text and break-in: at least the owner's 3 s; cw_text's default top
@@ -4956,7 +4956,7 @@ def cw_text(wpm, lo=CW_MIN_S, hi=CW_MAX_S):
 
 def k4_breakin(ctx, k, name):
     """The CW keyer's break-in delay in s, from the settings row TX to RX delay by SET_GET (capability bit 10): the
-    stored 0-50 times 50, plus 1, ticks of 1500 a second. None when the image lists no settings, the read fails or
+    stored 0-50 times 60, plus 1, ticks of 1500 a second. None when the image lists no settings, the read fails or
     the row's range isn't 0-50: K4 then keeps K4_BREAKIN_S of the hold for it."""
     what = f"{name}: SET_GET {CW_DELAY}, TX to RX delay (stored, 0-50)"
     if not (ctx.caps or 0) >> 10 & 1:
@@ -4972,7 +4972,7 @@ def k4_breakin(ctx, k, name):
     if (lo, hi) != (0, CW_DELAY_MAX) or not lo <= v <= hi:
         ctx.rec("link", what, f"0-{CW_DELAY_MAX}", f"{v} ({lo}-{hi})", None, f"a {K4_BREAKIN_S} s reserve")
         return None
-    brk = (v * 50 + 1) / CW_TICK_HZ
+    brk = (v * 60 + 1) / CW_TICK_HZ
     ctx.rec("link", what, f"0-{CW_DELAY_MAX}", v, True, f"break-in {brk * 1000:.0f} ms")
     return brk
 

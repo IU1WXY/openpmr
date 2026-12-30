@@ -43,6 +43,8 @@ static volatile bool rd_seen;
 static float rest_w;                 /* reflected in receive, the last result: the detector's rest */
 static uint8_t saved_level, level;   /* the user's tune level; the sweep's own now */
 static uint8_t step_now;             /* its power step, 0 not in steps */
+static uint8_t count;                /* sweep-app: sweeps begun */
+static uint32_t end_ms;              /* sweep-app: the last one's end */
 static uint32_t saved_freq, last_ms;
 static uint32_t refusals;           /* refusals noted before the sweep's key-up: one more since is why it ended */
 static uint8_t cw;          /* 1 while the carrier's CW is set (sws_cw_step) */
@@ -156,6 +158,7 @@ const char *Pmr171SwrSweep_Start(uint32_t lo, uint32_t hi, _Bool live)
     last_ms = HAL_GetTick();
     refusals = pmr171_txr_count;
     active = changed = true;
+    count++;
     if (top <= 1u)
         return live ? "Live sweep, lowest power: MENU stops" : "Sweeping, lowest power: MENU stops";
     static char said[48];   /* 37 characters fit the line */
@@ -249,6 +252,7 @@ void Pmr171SwrSweep_Tick(uint32_t ms)
         Pmr171ChanUi_FreqMoved(df.tune_new, saved_freq);
         df.tune_new = saved_freq;
         active = false;
+        end_ms = ms;
         if (sws_cw_step(&sw, &cw, false, ts.txrx_mode == TRX_MODE_TX) == SWS_CW_BACK)
             mode_back();   /* else on the next tick in RX (PTT refused till then) */
     }
@@ -257,6 +261,14 @@ void Pmr171SwrSweep_Tick(uint32_t ms)
 }
 
 int Pmr171SwrSweep_Running(void) { return active; }
+
+void Pmr171SwrSweep_Stop(void) { if (active) stop_req = true; }
+uint8_t Pmr171SwrSweep_Count(void) { return count; }
+uint32_t Pmr171SwrSweep_RestMs(void)
+{
+    const uint32_t rest = sw.keyed_ms < SWS_PASS_MS ? sw.keyed_ms : SWS_PASS_MS, gone = HAL_GetTick() - end_ms;
+    return active || gone >= rest ? 0u : rest - gone;
+}
 
 /* sweep-fix-2: only while its own carrier is up, so the SWR trip is back the moment that ends, however it ends */
 int Pmr171SwrSweep_Scan(void) { return scan && ts.tune; }
@@ -313,6 +325,22 @@ const char *Pmr171SwrSweep_EndText(void)
     return t;
 }
 
+const char *Pmr171SwrSweep_EndLine(void)   /* the words of pmr171_uiapps_glue.c's swr_end_text */
+{
+    static char t[48];
+    if (sws_running(&sw) || sw.stop == SWS_STOP_NONE)
+        return NULL;
+    if (sw.stop == SWS_STOP_SWR)
+        sws_swr_end(&sw, t, sizeof t);
+    else if (sws_none_read(&sw) && step_now != 0u)
+        snprintf(t, sizeof t, "Too little power to read SWR, step %u", (unsigned)step_now);
+    else if (sws_none_read(&sw))
+        snprintf(t, sizeof t, "Too little power to read an SWR");
+    else
+        return Pmr171SwrSweep_EndText();
+    return t;
+}
+
 #else
 
 const char  *Pmr171SwrSweep_Start(uint32_t lo, uint32_t hi, _Bool live) { (void)lo; (void)hi; (void)live; return "The sweep transmits: off in this receive-only image"; }
@@ -327,5 +355,9 @@ void         Pmr171SwrSweep_PowerOff(void) { }
 _Bool        Pmr171SwrSweep_TakeChanged(void) { return 0; }
 const sws_t *Pmr171SwrSweep_State(void) { return NULL; }
 const char  *Pmr171SwrSweep_EndText(void) { return NULL; }
+void         Pmr171SwrSweep_Stop(void) { }
+uint8_t      Pmr171SwrSweep_Count(void) { return 0; }
+uint32_t     Pmr171SwrSweep_RestMs(void) { return 0; }
+const char  *Pmr171SwrSweep_EndLine(void) { return NULL; }
 
 #endif
