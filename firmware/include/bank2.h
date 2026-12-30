@@ -8,6 +8,8 @@
  * address is taken only where tools/bank2-addr-allow.txt lists it (reviewed by hand), and it
  * is never on the store's path (it doesn't reach Flash_Erase or Flash_Program, nor the channel
  * manager's writers, which reach them through pointers, and they don't reach it): a fetch from bank 2 stalls while the store erases or programs there.
+ * One exception, read by hand (30 Dec 2026): the settings pages' code here saves a row through the page's setter, a pointer.
+ * The setter and the flash writers are in bank 1 and wait there until the bank is idle, so code here goes on only after it.
  * noinline keeps the code where the attribute puts it: inlined into a bank-1 caller, it would
  * be bank-1 code again.
  */

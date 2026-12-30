@@ -3190,6 +3190,11 @@ static void vt_answer(bool yes)
 {
     vt_up = false;
     refused = NULL;
+    if (yes && vt_page > row_get(NULL, ST_R_VU_TRY) + 1)
+    {
+        vt_ask(vt_to);          /* turned off meanwhile, by the app: the first question again */
+        return;
+    }
     if (yes)
     {
         vt_yes = vt_page;

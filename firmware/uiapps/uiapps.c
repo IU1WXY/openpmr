@@ -295,9 +295,9 @@ const char ua_vt_yes[] = "Yes, turn it on";
 /* vu-full: and before its third choice, whatever was said to the first */
 const char ua_vf_title[] = "FULL POWER";
 const char *const ua_vf_lines[UA_VT_LINES] = {
-    "FM alone: 10 W on 2 m, 3 to 7 W",
+    "FM: 10 to 14 W on 2 m, 3 to 9 W",
     "on 70 cm, whatever power is set.",
-    "SWR protection isn't proven: use",
+    "TX may not stop at a bad SWR: use",
     "a dummy load or a good antenna.",
     "Check our watts by another meter.",
 };

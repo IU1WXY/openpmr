@@ -84,7 +84,7 @@ To turn it on, open Settings › Transmit › V/UHF transmit at the radio and pi
 | 442 to 446 MHz | 4 to 5 W | 11 W |
 | 446 to 450 MHz | 6.5 to 7 W | 11 W <!-- TX --> |
 
-These are the highest levels we have measured, all on one radio. Between 435 and 446 MHz the stock firmware sends more. <!-- TX -->
+At 13.8 V expect up to a third more: about 14 W on 2 m and up to 9 W on 70 cm. That part is worked out, not measured. These are the highest levels we have measured, all on one radio. Between 435 and 446 MHz the stock firmware sends more. <!-- TX -->
 
 - It has a page of its own that asks, at the radio, and the yes works as before. Use a dummy load made for the power, or an antenna you know is good on that band. <!-- TX -->
 - The watts on the screen are worked out from one radio. Compare them with your own meter. <!-- TX -->

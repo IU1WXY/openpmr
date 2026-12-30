@@ -259,6 +259,13 @@ static void full(void)
         CHECK(pmr171_vu_try == from && pmr171_vu_full == 0u, "from %d, %d: on %u, full %u", from, (int)v, pmr171_vu_try, pmr171_vu_full);
     }
     CHECK(fulls == f1, "nothing else sets it: %u times", fulls - f1);
+    /* turned off by the app while the second question is up: a yes to that one alone turns nothing on, the first is asked again */
+    start(1); right(now, false); (void)key(UK_TURN, false, 1); now += 2000;
+    CHECK(vt_up && vt_page == 2u && Pmr171UiApps_RowSetLink(ST_R_VU_TRY, 0) == 0, "the second question up, then off");
+    right(now, false);
+    CHECK(vt_up && vt_page == 1u && pmr171_vu_try == 0u && pmr171_vu_full == 0u, "off meanwhile: page %u, on %u, full %u", vt_page, pmr171_vu_try, pmr171_vu_full);
+    now += 1500; (void)key(UK_MENU, false, 0);
+    CHECK(!vt_up && pmr171_vu_try == 0u, "and a no leaves it off");
     start(1); CHECK(text_set(NULL, ST_R_VU_TRY, "full power") != 0 && pmr171_vu_full == 0u, "SET_TEXT");
     /* down: a link's 1 and 0, the page's one step, at once and with no question */
     start(2); CHECK(Pmr171UiApps_RowSetLink(ST_R_VU_TRY, 1) == 0 && pmr171_vu_try == 1u && pmr171_vu_full == 0u, "a link takes it down to on");
