@@ -727,7 +727,7 @@ impl Inner {
         for s in go {
             if s.on && !done.contains(&s.what) {
                 done.push(s.what);
-                self.stop_send(s.what, now);
+                self.stop_send(s.id, s.what, now);
             }
         }
     }
@@ -737,24 +737,27 @@ impl Inner {
         while let Some(i) = self.sends.iter().position(late) {
             let s = self.sends.remove(i);
             if s.on {
-                self.stop_send(s.what, now);
+                self.stop_send(s.id, s.what, now);
             }
         }
     }
-    fn stop_send(&mut self, what: Kind, now: Instant) {
+    /// `id`: who started it. It alone is told: a text it sent an hour ago is still in the list, and its going ends nobody else's.
+    fn stop_send(&mut self, id: u32, what: Kind, now: Instant) {
         if what == Kind::Js8Auto {
             self.replies_due = true;
             self.send_replies_off(now);
         } else {
             let (ty, p) = what.stop();
             self.hub_send(ty, &p);
-            self.tell_stop(None, ty, &p);
+            if self.clients.get(&id).map_or(false, |c| c.role == Role::Local) {
+                self.reply(id, ty, 0, &p);
+            }
         }
     }
     /// A stop that went to the radio, told to this computer's other clients in its own words. The radio says nothing of one that
     /// comes between two words of a text, and a page that hands a text over in pieces would send the next (web/link.js, halt).
-    fn tell_stop(&mut self, from: Option<u32>, ty: u8, p: &[u8]) {
-        let l: Vec<u32> = self.clients.iter().filter(|(id, c)| c.role == Role::Local && Some(**id) != from).map(|(id, _)| *id).collect();
+    fn tell_stop(&mut self, from: u32, ty: u8, p: &[u8]) {
+        let l: Vec<u32> = self.clients.iter().filter(|(id, c)| c.role == Role::Local && **id != from).map(|(id, _)| *id).collect();
         for id in l {
             self.reply(id, ty, 0, p);
         }
@@ -809,13 +812,14 @@ impl Inner {
         }
         let answered = |s: &Started| !s.taken && s.seq == f.seq && s.what.answer() == f.ty && (live || s.what == Kind::Js8Auto);
         if let Some(mut s) = self.sends.iter().position(answered).map(|i| self.sends.remove(i)) {
-            self.sends.retain(|o| o.what != s.what);
+            // another's start of the kind still on its way keeps its place: its own answer makes it the one
+            self.sends.retain(|o| o.what != s.what || (o.id != s.id && !o.taken && now.saturating_duration_since(o.at) < REPLY_WAIT));
             s.taken = true;
             if s.what == Kind::Js8Auto {
                 self.replies_due = false; // one set for the radio: what this client asked for replaced what was left on
             }
             if s.on && s.over {
-                self.stop_send(s.what, now);
+                self.stop_send(s.id, s.what, now);
             } else if s.on {
                 self.sends.push(s);
             }
@@ -1457,7 +1461,7 @@ impl Inner {
                 }
                 let seq = self.forward(id, &f, now);
                 if is_stop(ty, &f.payload) && !matches!(ty, t::PTT | t::TUNER_CTL) {
-                    self.tell_stop(Some(id), ty, &f.payload);
+                    self.tell_stop(id, ty, &f.payload);
                 }
                 if stops {
                     self.stop_from_afar(id, now);

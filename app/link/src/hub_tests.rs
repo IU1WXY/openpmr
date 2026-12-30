@@ -1144,6 +1144,34 @@ fn a_stop_is_told_to_the_other_clients_here() {
     assert_eq!(told(&page, t::TEXT_SEND), vec![vec![1, 2]]);
 }
 
+/// A program that sent RTTY an hour ago goes while the page sends CW: the page isn't told of a stop.
+#[test]
+fn a_client_that_goes_ends_nobody_elses_text() {
+    let (_c, hub, mut radio, page) = setup(CONTROL, Box::new(allow_all));
+    let other = Got::attach(&hub, Role::Local);
+    other.send(&hub, t::TEXT_SEND, 9, &[2, 1, b'R']);
+    radio.serve(&hub);
+    page.send(&hub, t::TEXT_SEND, 10, &[1, 1, b'C', b'Q']);
+    radio.serve(&hub);
+    lock(&page.frames).clear();
+    other.send(&hub, t::BYE, 11, &[]);
+    assert_eq!(lock(&page.frames).iter().filter(|f| f.ty == t::TEXT_SEND).count(), 0);
+}
+
+/// Two programs start a send of the same kind before the radio has answered the first: the second's is stopped as it goes.
+#[test]
+fn a_second_start_on_its_way_is_not_forgotten() {
+    let (_c, hub, mut radio, page) = setup(CONTROL, Box::new(allow_all));
+    let other = Got::attach(&hub, Role::Local);
+    page.send(&hub, t::TEXT_SEND, 9, &[3, 1, b'A']);
+    other.send(&hub, t::TEXT_SEND, 10, &[3, 1, b'B']);
+    radio.serve(&hub);
+    let seen = radio.seen.len();
+    other.send(&hub, t::BYE, 11, &[]);
+    radio.serve(&hub);
+    assert!(radio.seen[seen..].iter().any(|f| f.ty == t::TEXT_SEND && f.payload == [3, 2]), "the second's text is stopped");
+}
+
 /// The hub's list of what needs no lend against the radio's own (`oproto_needs_control`, read from its source): the
 /// same stops on both sides, and no message the hub lets through as a read that the radio wants control for.
 #[test]
