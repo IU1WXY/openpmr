@@ -246,7 +246,7 @@ static void sweep_link(void)
     /* a bad antenna: over the scale, drawn to the end; and no change at all: the mark */
     two_links();
     load_swr = 30.0f;
-    Pmr171SwrSweep_Reading(0.0f, 0.01f);      /* the detector's rest, read in receive */
+    Pmr171SwrSweep_Reading(0.0f, 0.01f, 0.0f, false);      /* the detector's rest, read in receive */
     ask(0, OPROTO_SWEEP_START);
     LUNTIL(!Pmr171SwrSweep_Running(), 3000u);
     for (int i = 0; i < 6; i++) link_pass();

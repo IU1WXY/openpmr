@@ -271,7 +271,11 @@ int Pmr171Meters_UpdatePowerAndVSWR(void)
     Pmr171TxProtect_Carrier(steady && carrier_due(m, tx_hz), meters_fwd_none(m->b, m->pwr.fwd_count),
                             (ts.tune || m->pwr.swr_fault) && meters_rev_seen(m->b, swrm.sensor_null, m->pwr.rev_count));   /* tx-guards */
     Pmr171TxProtect_SwrResult(m->trip_swr, m->trip_fwd_w, m->trip_fwd_x1_w, m->pwr.fwd_x1_w);
-    Pmr171SwrSweep_Reading(m->pwr.fwd_w, m->pwr.rev_w);
+    /* sweep-low: forward by its counts too: a band trim near 0 hides it from trip_fwd_w. NaN stays */
+    const float rev_real = meters_real_w(m->b, swrm.sensor_null, m->pwr.rev_count), fwd_real = meters_real_w(m->b, swrm.sensor_null, m->pwr.fwd_count);
+    const float real = rev_real > fwd_real ? rev_real : fwd_real;
+    Pmr171SwrSweep_Reading(m->pwr.fwd_w, m->pwr.rev_w, real > m->trip_fwd_w ? real : m->trip_fwd_w,
+                           !meters_fwd_none(m->b, m->pwr.fwd_count));
     Pmr171Tuner_Reading(m->pwr.fwd_w, m->pwr.rev_w);
     if (!settling)      /* vu-join: the drive stays as keyed, at its lowest level, until the detector has settled */
         Pmr171TxCarrier_Reading(m->loop_fwd_w, m->loop_fit_w);   /* txc-fm-digi-2: the FM power loop; fm-10m: the stock's F, x1;
