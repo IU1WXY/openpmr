@@ -1166,7 +1166,7 @@ static void t_vuwatts(void)
     /* a hold in the key-up: wide FM ends, speech goes down with it; a limit set lower the same */
     for (unsigned k = 0; k < 4u; k++) {
         vu_dw_set = 35u, ts.dmod_mode = k & 1u ? DEMOD_USB : DEMOD_FM;
-        CHECK(Pmr171TxCarrier_Key(440000000u) == 0 && txc_vuf_on && !Pmr171TxCarrier_VuLow() && ts.tx_power_factor > 0.0f, "keyed");
+        CHECK(Pmr171TxCarrier_Key(440000000u) == 0 && txc_vuf_on && !Pmr171TxCarrier_VuChip() && !Pmr171TxCarrier_VuLow() && ts.tx_power_factor > 0.0f, "keyed");
         const float f0 = ts.tx_power_factor;
         tick_ms += 200u, Pmr171TxCarrier_Reading(1.0f, 1.0f);
         if (k < 2u) held_level = PMR171_POWER_STEPS - 10u; else watt_lim = 2u;
@@ -1867,11 +1867,11 @@ int main(void)
             CHECK(Pmr171TxCarrier_VuW(446000000u, 25, &raised) == 5.0f && Pmr171TxCarrier_VuW(446600000u, 1, &raised) == 3.0f, "another aim, or 600 kHz off: not that reading");
             for (unsigned k = 0; k < 2u; k++) {
                 for (unsigned i = 0; i < 256u; i++) fm_lvl[i] = k ? 3 : 0;
-                CHECK(Pmr171TxCarrier_Key(446000000u) == 0 && !Pmr171TxCarrier_VuLow(), "keyed again: not low yet");
+                CHECK(Pmr171TxCarrier_Key(446000000u) == 0 && Pmr171TxCarrier_VuChip() && !Pmr171TxCarrier_VuLow(), "keyed again: not low yet");
                 for (unsigned i = 0; i < TXC_VU_STUCK; i++) Pmr171TxCarrier_Reading(k ? 0.01f : w[txc_vu.level], 0.0f);
                 CHECK(Pmr171TxCarrier_VuLow(), "case %u: low", k);
                 Pmr171TxCarrier_Abort(rx_tune);
-                CHECK(!Pmr171TxCarrier_VuLow() && Pmr171TxCarrier_VuW(446000000u, 1, &raised) == 3.95f, "unkeyed: over, and the last good reading stays");
+                CHECK(!Pmr171TxCarrier_VuLow() && !Pmr171TxCarrier_VuChip() && Pmr171TxCarrier_VuW(446000000u, 1, &raised) == 3.95f, "unkeyed: over, and the last good reading stays");
             }
             for (unsigned i = 0; i < 256u; i++) fm_lvl[i] = 3;
             CHECK(Pmr171TxCarrier_Key(446000000u) == 0, "keyed");

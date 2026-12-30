@@ -175,6 +175,10 @@ static float chip_w(uint32_t hz, unsigned level)
 /* the reflected detector's own counts a watt: 0 as the number in the file has it, else this many times forward's, whatever the number says */
 static float rev_true;
 
+/* vu-try: how high forward reads for its first settle time, held so to its end (the worst for a good radio), 1 not at all: row 30, 2 m, x1.98.
+ * Whether 70 cm does by the BK4819's own FM isn't known: it is tried there too, where the meter's row gives no settle time */
+static float peak = 1.0f;
+
 /* one steady key-up of at most ms: a tick each 10 ms, a meter result each 50.  unit: the watts of this radio over the bench's */
 static run_t key_up(uint32_t hz, unsigned s, uint8_t step, float unit, float swr, uint8_t threshold, uint8_t limit_w, uint8_t tot_s, unsigned ms)
 {
@@ -188,7 +192,7 @@ static run_t key_up(uint32_t hz, unsigned s, uint8_t step, float unit, float swr
     txpr_t p;
     txpr_out_t out = { 0 };
     txpr_in_t in = { .temp_known = 1, .temp_c = 30, .bat_known = 1, .bat_10mv = 1200, .freq_hz = hz, .swr_threshold = threshold, .tot_s = tot_s,
-                     .temp_limit_c = 70, .dt_ms = 10, .watt_w = limit_w, .vu_row = 1, .swr_fwd_w = 1.0f };
+                     .temp_limit_c = 70, .dt_ms = 10, .watt_w = limit_w, .vu_row = 1, .swr_fwd_w = 1.0f, .vu_chip = chip != 0 };
     run_t r = { 0 };
     unsigned since = 0;
     txpr_init(&p, TXPR_PMR171, 2u);
@@ -207,7 +211,9 @@ static run_t key_up(uint32_t hz, unsigned s, uint8_t step, float unit, float swr
         in.clock++;
         in.swr_new = r.ms % 50u == 0u;
         if (in.swr_new) {
-            const float cf = count_of(m, w), cr = 60.0f + w * rho * rho * (rev_true > 0.0f ? rev_true * (hz < 300000000u ? VU2M_FWD_LINE : VU70_FWD_LINE) : m->rev_counts_w);
+            const int first = r.ms - 50u < VU2M_SETTLE;
+            in.watt_early = first && m->settle_ms != 0u && peak > 1.0f;
+            const float cf = count_of(m, first ? w * peak : w), cr = 60.0f + w * rho * rho * (rev_true > 0.0f ? rev_true * (hz < 300000000u ? VU2M_FWD_LINE : VU70_FWD_LINE) : m->rev_counts_w);
             meters_power_t pw = { 0 };
             meters_power_vu(m, 10.0f, cf, cr, &pw);
             const float stop = meters_vu_stop_w(m, cf);
@@ -288,11 +294,29 @@ static void t_radios(void)
             const run_t r = key_up(hz[i], S_FM, 1u, unit[u], 1.1f, 3u, 20u, 60u, 8000u);
             const float w = unit[u] * chip_w(hz[i], 0u);
             CHECK(r.end <= TXC_VU_CAP_W || r.why == (unsigned)TXPR_WATT_HIGH, "%u Hz, x%.2f: %.2f W goes on, %u", (unsigned)hz[i], (double)unit[u], (double)r.end, r.why);
-            if (w >= 1.8f * TXC_VU_CAP_W) CHECK(r.why == (unsigned)TXPR_WATT_HIGH && r.ms <= 600u, "%u Hz, x%.2f: %.2f W ends after %u ms", (unsigned)hz[i], (double)unit[u], (double)w, r.ms);
+            if (w >= 1.8f * TXC_VU_CAP_W) CHECK(r.why == (unsigned)TXPR_WATT_HIGH && r.ms <= 400u, "%u Hz, x%.2f: %.2f W ends after %u ms", (unsigned)hz[i], (double)unit[u], (double)w, r.ms);
             if (b->pa36 != 0u && w < b->least_w) CHECK(r.why == (unsigned)TXPR_VU_LOW && r.ms <= 1000u, "%u Hz, x%.2f: too weak to see a bad antenna: %u after %u ms", (unsigned)hz[i], (double)unit[u], r.why, r.ms);
             for (unsigned k = 0; k < 2u && w >= b->least_w; k++) {
                 const run_t a = key_up(hz[i], S_FM, 1u, unit[u], k ? 10.0f : 3.2f, 3u, 20u, 60u, 8000u);
                 CHECK((a.why == (unsigned)TXPR_VSWR_HIGH || a.why == (unsigned)TXPR_WATT_HIGH) && a.ms <= 1200u, "%u Hz, x%.2f, SWR %s: %u after %u ms", (unsigned)hz[i], (double)unit[u], k ? "10" : "3.2", a.why, a.ms);
+            }
+        }
+}
+
+/* vu-try: a good radio at 3.3 and 4.8 W goes through with the early peak and without; one over 9 W ends soon either way */
+static void t_peak(void)
+{
+    static const uint32_t hz[] = { 144010000u, 146520000u, 147990000u, 435000000u, 440000000u, 446000000u, 449990000u };
+    for (unsigned i = 0; i < sizeof hz / sizeof hz[0]; i++)
+        for (unsigned pk = 0; pk < 3u && may(hz[i], S_FM); pk++) {
+            static const float x[3] = { 1.0f, 1.4f, 1.98f }, ok[] = { 3.3f, 4.0f, 4.8f }, hot[] = { 9.5f, 13.0f, 19.0f };
+            for (unsigned k = 0; k < 3u; k++) {
+                peak = x[pk];
+                const run_t g = key_up(hz[i], S_FM, 1u, ok[k] / chip_w(hz[i], 0u), 1.1f, 3u, 20u, 60u, 8000u);
+                CHECK(g.why == 0u, "%u Hz, %.1f W, a peak of x%.2f: ended by %u after %u ms", (unsigned)hz[i], (double)ok[k], (double)peak, g.why, g.ms);
+                const run_t h = key_up(hz[i], S_FM, 1u, hot[k] / chip_w(hz[i], 0u), 1.1f, 3u, 20u, 60u, 8000u);
+                CHECK(h.why == (unsigned)TXPR_WATT_HIGH && h.ms <= (hot[k] > 18.0f ? 100u : 400u), "%u Hz, %.1f W, a peak of x%.2f: %u after %u ms", (unsigned)hz[i], (double)hot[k], (double)peak, h.why, h.ms);
+                peak = 1.0f;
             }
         }
 }
@@ -314,6 +338,7 @@ int main(int argc, char **argv)
 #if PMR171_VU_OPEN >= 1
     t_keyups();
     t_radios();
+    t_peak();
 #endif
     printf("vu open, step %d: %d failed\n", (int)PMR171_VU_OPEN, fails);
     return fails != 0;

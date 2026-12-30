@@ -484,6 +484,18 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
         p->watt_wait_ms = in->swr_new ? 0u : wgap;
         /* vu-join: a settling detector's result with the most it reads too high taken off: over is over, under says nothing */
         const float fo = own_w(b, in), fw = in->watt_early ? fo / TXPR_EARLY_HIGH : fo;
+        if (p->latch == TXPR_OK && in->swr_new && in->vu_chip) {   /* vu-try: TXPR_VU_HOT_X.  NaN counts below, as ever */
+            const float hot = in->watt_early || p->out_ms < TXPR_VU_HOT_MS ? in->fwd_w / TXPR_VU_HOT_HIGH : in->fwd_w;
+            p->hot_n = hot > TXPR_VU_HOT_X * (float)b->vu_watt_cap_w ? (uint8_t)(p->hot_n + 1u) : 0u;
+            if (p->hot_n >= TXPR_VU_HOT_N) {
+                p->hot_n = 0;
+                p->latch = TXPR_WATT_HIGH;
+                p->watt_limit = lim;
+                p->watt_vu = vu;
+                p->watt_timed = 0;
+                p->watt_read_dw = !(hot < 99.9f) ? 999u : (uint16_t)(hot * 10.0f + 0.5f);
+            }
+        }
         if (p->latch == TXPR_OK && in->swr_new && !(in->watt_early && fw <= (float)lim)) {
             /* vu-uncal (the owner, 17 Dec 2026): until the V/UHF meter factor is measured, an unknown reading on
              * V/UHF passes at the lowest step only, with the SWR trip on and live (its forward over the meter's
@@ -585,6 +597,7 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
     if (!keyed) {
         p->watt_pass = 0;
         p->pass_ms = 0;
+        p->hot_n = 0;
     }
     out->watt_pass = keyed && p->watt_pass;
 

@@ -307,6 +307,8 @@ int Pmr171TxCarrier_VuTryOff(uint32_t hz)
     return Pmr171TxCarrier_VuNarrow(hz) && Pmr171RfPath_GetVariant(&v) && txc_vu_try_off(Pmr171TxSwitch_Model(), v.a, hz);
 }
 
+int Pmr171TxCarrier_VuChip(void) { return txc_keyed && txc_key_vu == TXC_VU_CHIP; }
+
 /* vu-2m-numbers: a band keyed by the BK4819's own FM alone (70 cm), asked for something else: the reason that names what, 0 none */
 static uint8_t vu_no(const txc_in_t *in, uint32_t hz)
 {

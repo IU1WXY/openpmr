@@ -103,6 +103,15 @@
                                   * neither adds to the tune's SWR
                                   * count nor resets it, and doesn't reset its watt count; over the watt limit it adds */
 #define TXPR_EARLY_HIGH 1.8f          /* vu-join: a settling forward detector read at most x1.76 (watt_early) */
+/* vu-try: a radio that gives far more than the one read, on the two paths by the BK4819's own FM (vu_chip).  The time over the limit alone lets
+ * 9.5 W out for 0.8 s and 19 W for 0.4.  There two results in a row over TXPR_VU_HOT_X times the V/UHF cap (9 W) end the key-up.  Just
+ * after the drive goes on forward read up to 1.98 times what it settled at (row 30, 2 m); whether 70 cm does the same by this path isn't
+ * known, so on both a result with reads from that time counts only when it is over with TXPR_VU_HOT_HIGH taken off: a good radio at
+ * 4.8 W then reads 9.5 and goes on.  Under 9 W the time over the limit ends it as before */
+#define TXPR_VU_HOT_X     1.5f
+#define TXPR_VU_HOT_HIGH  2.0f
+#define TXPR_VU_HOT_MS    320u   /* VU2M_SETTLE, one result's reads and the tick they are taken at */
+#define TXPR_VU_HOT_N     2u
 #define TXPR_WATT_TEXT_MAX 64u   /* txpr_watt_text's buffer: two lines of up to 32 and the '\n' */
 #define TXPR_WATT_READ_NONE 0xffffu   /* watt_read_dw: the reading was not known (NaN) */
 /* fix-134-2: how long an unknown V/UHF reading passes the watt protection, from the key-up; then it trips.
@@ -229,6 +238,7 @@ typedef struct {
     uint32_t bat_10mv;
     uint32_t freq_hz;        /* the TX frequency; 0: unknown */
     _Bool    lowest_step;    /* vu-uncal: the power is at the step table's step 1 now (txpr_lowest_step); 0 outside the steps */
+    _Bool    vu_chip;        /* vu-try: keyed on 2 m or 70 cm by the BK4819's own FM: two results over TXPR_VU_HOT_X times the cap end it */
     _Bool    watt_early;     /* vu-join: this result holds reads of a forward detector still settling (meters_vu_t's settle_ms):
                               * its forward reads up to TXPR_EARLY_HIGH too high, and so its SWR too low.  Still over a limit with
                               * that taken off, it counts as over; else the watt limit and the SWR trip take nothing from it */
@@ -303,6 +313,7 @@ typedef struct {
     uint32_t tune_win_open, tune_win_now;
     uint8_t  tune_win_i;
     uint8_t  watt_count;     /* results in a row over the watt limit */
+    uint8_t  hot_n;          /* vu-try: and far over it (TXPR_VU_HOT_X) */
     float    watt_dose_ms;   /* watt-weighted: the weighted time over the watt limit, ms (not cleared at unkey: it fades) */
     uint8_t  watt_dose_n;    /* watt-weighted-2: results that added to it since it was last 0 */
     uint32_t watt_wait_ms;   /* watt-weighted: keyed, since the last result */

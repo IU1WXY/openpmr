@@ -105,6 +105,7 @@ float Pmr171TxCarrier_FmLowW(void) { return fm_low_w; }
 static int left;   /* vu-join: V/UHF carrier off never heard */
 static int vu_low;
 int Pmr171TxCarrier_VuLow(void) { return vu_low; }
+int Pmr171TxCarrier_VuChip(void) { return 0; }   /* vu-try: test_vu_open has its rule */
 static int vu_if;    /* vu-70-side: 70 cm by the IF path */
 int Pmr171TxCarrier_VuIf(uint32_t hz) { (void)hz; return vu_if; }
 int Pmr171TxCarrier_LeftTick(uint32_t now) { (void)now; return left; }
@@ -743,7 +744,8 @@ static void t_vu_rows(void)
             CHECK(m->trip_fwd_w > 10.2f && m->trip_fwd_w < 10.8f && swrm.fwd_pwr == m->pwr.fwd_w && swrm.fwd_pwr > 10.42f && swrm.fwd_pwr < 10.46f && swrm.vswr == 1.0f, "watts %f, limit %f", (double)swrm.fwd_pwr, (double)m->trip_fwd_w);
         } else
             CHECK(m->trip_fwd_w != m->trip_fwd_w && pmr171_txlast.swr_x100 > 200u, "case %u: %f W, SWR %u", c, (double)m->trip_fwd_w, (unsigned)pmr171_txlast.swr_x100);
-        CHECK(!Pmr171Meters_VuKnown(146520000u) && !Pmr171Meters_VuKnown(446000000u) && !Pmr171Meters_VuKnown(222000000u), "case %u: a key-up allowed with reflected not measured", c);
+        /* vu-try: reflected on both bands is taken on trust as forward's line (vu_open.h, VU_TRUST), so this board's rows are known; setting 638 is what shuts them */
+        CHECK(Pmr171Meters_VuKnown(146520000u) == (c == 0) && Pmr171Meters_VuKnown(446000000u) == (c == 0) && !Pmr171Meters_VuKnown(222000000u), "case %u: the meter known on another board, or off both bands", c);
         meters_txlast_key(&pmr171_txlast, false, 3000, dial_hz, 25);
     }
     board.a = 2, board_known = 1, pmr171_rfpath_model = METERS_PMR171, dial_hz = was, ts.txrx_mode = mode, pmr171_meter_scale = scale;
