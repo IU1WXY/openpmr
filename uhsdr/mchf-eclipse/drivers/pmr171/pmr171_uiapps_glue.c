@@ -463,6 +463,7 @@ static int32_t row_get(void *ctx, unsigned row)
     case ST_R_PWR_W:     return Pmr171EepromCal_PwrSetDw(RadioManagement_GetTXDialFrequency());              /* pwr-watts: 0.1 W, 0 steps */
     case ST_R_WATT:      return pmr171_watt_w;
     case ST_R_PA_TEMP:   return pmr171_pa_temp_limit;
+    case ST_R_PA_THROTTLE: return pmr171_pa_throttle;
     case ST_R_METER_SCALE: return pmr171_meter_scale;   /* tx-meter */
     case ST_R_PT_SLOT:   return pt_slot;                /* pwr-table: which point the next two rows show */
     case ST_R_PT_POINT:  return pt_point;
@@ -962,6 +963,7 @@ static int row_set(void *ctx, unsigned row, int32_t v)
         pmr171_watt_w = (uint8_t)v;
         break;
     case ST_R_PA_TEMP:   pmr171_pa_temp_limit = (uint8_t)v; break;   /* pa-temp-limit: 40-70 degC */
+    case ST_R_PA_THROTTLE: pmr171_pa_throttle = (uint8_t)v; break;   /* full-power: 40-65 degC, 66 off */
     case ST_R_METER_SCALE: pmr171_meter_scale = (uint16_t)v; break;   /* tx-meter: the meters read it at their next result */
     case ST_R_PT_SLOT:   pt_slot = (uint8_t)v; pt_edit_on = 0u; break;   /* pwr-table; another point drops a half edit */
     case ST_R_PT_POINT:  pt_point = (uint8_t)v; pt_edit_on = 0u; break;

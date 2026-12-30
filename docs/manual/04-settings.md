@@ -82,6 +82,7 @@ Most rows here are amber. VOX, the TX compressor and the TX bass, treble and EQ 
 | 100 % means 20 W | off, on: a program's power percent as watts, 0.2 W each, or as steps | off |
 | Watt protection | 1-50 W, one limit for every band, always on; VHF and UHF stop at 6 W at most | 20 W |
 | PA temp limit | 40-70 °C | 70 |
+| PA throttle from | 40-65 °C, off | 50 |
 | Power meter scale | 50-5000 % | 100 |
 | 10 m and 6 m TX ([what it's for](05-transmitting.md#tx-range-and-region)) | off, on | off |
 | SWR trip | 2-10, never off | 3 |

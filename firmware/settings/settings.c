@@ -47,6 +47,8 @@ static const st_opt_t o_region[] ST_BANK2 = { "not set", "IARU region 1", "IARU 
                                               "Canada", "United States", "" };   /* txp_region_t */
 static const st_opt_t o_tot[] ST_BANK2 = { "40 s", "41 s", "42 s", "43 s", "44 s", "45 s", "46 s", "47 s", "48 s", "49 s", "50 s", "51 s", "52 s", "53 s", "54 s", "55 s", "56 s", "57 s", "58 s", "59 s", "60 s",
     "off", "2 min", "3 min", "5 min", "10 min", "" };   /* 437, from 40: tx-timer-long */
+static const st_opt_t o_thr[] ST_BANK2 = { "40 C", "41 C", "42 C", "43 C", "44 C", "45 C", "46 C", "47 C", "48 C", "49 C", "50 C", "51 C", "52 C", "53 C", "54 C", "55 C", "56 C", "57 C", "58 C", "59 C", "60 C", "61 C", "62 C", "63 C", "64 C", "65 C",
+    "off", "" };   /* 637, from 40: full-power */
 static const st_opt_t o_tunepwr[] ST_BANK2 = { "30", "29", "28", "27", "26", "25", "24", "23", "22", "21", "20", "19", "18", "17", "16", "15", "14", "13", "12", "11", "10", "9", "8", "7", "6",
     "5", "4", "3", "2", "1", "as TX power", "" };   /* steps-30: the level index is 30 - step, 30 keep the TX step */
 static const st_opt_t o_pwrby[] ST_BANK2 = { "Watts", "Steps", "" };   /* pmr171_pwr_by */
@@ -179,7 +181,10 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "Always on: over this, TX stops. It acts at the shown watts or sooner. VHF/UHF: 6 W at most." },
     /* pa-temp-limit: beside the SWR trip and the watt limit (the owner, 16 Dec 2026) */
     { 878, 2, ST_NUM, ST_F_TX, A, 1, 40, 70, 1, "PA temp limit", " C", "", NULL, NULL,
-      "At this, transmit stops. 5 C under it, power drops to step 1. Key-up again from 6 C under it." },
+      "At this PA heat transmit stops, until the PA is 6 C cooler. PA throttle from cuts power before." },
+    /* full-power: beside it (the owner, 30 Dec 2026: "Throttle at 50. But both needs setting in the menu") */
+    { 637, 2, ST_LIST, ST_F_TX, A, 1, 40, 66, 1, "PA throttle from", "", "", o_thr, NULL,
+      "From here power is held to step 20, then 15, 10 and 1 by the limit. Off: only the limit acts." },
     /* tx-meter: the forward and reflected readings x this, so the watt limit acts on real watts */
     { 988, 2, ST_NUM, ST_F_TX, A, 1, 50, 5000, 10, "Power meter scale", " %", "", NULL, NULL,
       "The shown watts x this, after the meter's curve. 100: none. An older scale isn't kept." },

@@ -75,7 +75,7 @@ enum st_row {
     ST_R_BEEP, ST_R_BEEP_HZ, ST_R_AF_VOL, ST_R_VOL_MAX, ST_R_HVOL, ST_R_LINEOUT, ST_R_BASS, ST_R_TREBLE,    /* 2 Sound */
     ST_R_EQ500, ST_R_EQ1K, ST_R_EQ2K, ST_R_BT_VOL, ST_R_BT_MIC, ST_R_BT_MUSIC,
     ST_R_TXLOCK, ST_R_TXRANGE, ST_R_REGION, ST_R_SWR,                                  /* 3 Transmit */
-    ST_R_WATT, ST_R_PA_TEMP, ST_R_METER_SCALE, ST_R_PWR_W, ST_R_PWR_PCT, ST_R_PWR_BY, ST_R_SPUR_TX,
+    ST_R_WATT, ST_R_PA_TEMP, ST_R_PA_THROTTLE, ST_R_METER_SCALE, ST_R_PWR_W, ST_R_PWR_PCT, ST_R_PWR_BY, ST_R_SPUR_TX,
 #ifdef PMR171_DEV_BIAS
     ST_R_DEV_BIAS,   /* bias-offset: the firmware-pmr171-devbias test image only */
 #endif

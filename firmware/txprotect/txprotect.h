@@ -84,6 +84,12 @@
 #define TXPR_TEMP_MIN     40u    /* PA TEMP LIMIT, degC (thermal-review section 4) */
 #define TXPR_TEMP_MAX     70u    /* nothing above 70 until the measurements in thermal-review section 5 */
 #define TXPR_TEMP_DEFAULT 70u
+/* PA THROTTLE FROM (full-power, the owner, 30 Dec 2026): the PA temperature the power is held back from, degC; over the
+ * highest: off, only the PA TEMP LIMIT acts */
+#define TXPR_THROTTLE_MIN     40u
+#define TXPR_THROTTLE_MAX     65u
+#define TXPR_THROTTLE_OFF     66u
+#define TXPR_THROTTLE_DEFAULT 50u
 /* tx-guards: a steady carrier whose drive must give a clear forward reading, and neither detector shows one: results in a
  * row for this long, from the first of them, trip. A blocked signal (a stuck filter relay, a broken cable before the
  * meter) and a dead forward detector read the same, so the words name both. No setting, as the SWR trip has none */
@@ -110,7 +116,6 @@
 /* join-6: FM the BK4819 makes: the step only caps its own loop, and whether that lowers the power isn't known */
 #define TXPR_LONG_TX_CHIP_TEXT TXPR_LONG_TX "TAKE A BREAK SOON"
 #define TXPR_WATT_PASS_TEXT "WATT READING NOT KNOWN\nV/UHF: LOWEST STEP ONLY"
-#define TXPR_DERATE_ROOM_C 25    /* full-power: room temperature, degC: at a limit this low the points would be the limit itself */
 #define TXPR_DERATE_N     3u     /* pa-derate: the temperature cap's points in a row */
 #define TXPR_DUTY_BUCKETS 30u    /* pa-derate: the duty window in this many buckets: keyed time leaves it 29/30 to 1 window later */
 /* review on #299, point 4: the longest duty window, s, whose buckets of 0xffff ms can't saturate (1966 s) */
@@ -145,7 +150,7 @@ typedef struct {
     int16_t  temp_min_c, temp_max_c;   /* outside: unknown */
     int16_t  temp_limit_max_c;   /* PA TEMP LIMIT's ceiling on this model: the setting never goes past it */
     uint8_t  temp_clear_k;       /* hot until at or below the limit less this */
-    uint8_t  temp_drop_k;        /* keyed, at or above the limit less this: the lowest step */
+    uint8_t  temp_drop_k;        /* keyed, at or above the limit less this: the lowest step (txprotect.c drop_at) */
     uint16_t bat_min_10mv, bat_max_10mv;  /* outside: unknown */
     uint16_t bat_low_on_10mv;    /* at or below: low */
     uint16_t bat_low_off_10mv;   /* at or above: no longer low */
@@ -164,7 +169,7 @@ typedef struct {
                                   * past it in the window the next result over the threshold trips. 0: no hold */
     uint16_t swr_tune_win_ms;    /* fix-329: that window, sliding: time leaves it no sooner than this after it was added */
     /* pa-derate: every figure below is the heat run's to set (pa-safety 3 B); conservative until then */
-    uint8_t  derate_k[TXPR_DERATE_N];     /* at or above temp_limit_max_c less this, degC (a lower limit: less in proportion), ... */
+    uint8_t  derate_q[TXPR_DERATE_N];     /* full-power: at or above PA THROTTLE FROM and this many quarters of the way to the limit, ... */
     uint8_t  derate_step[TXPR_DERATE_N];  /* ... this step at most (0: the point unused) */
     uint8_t  derate_hyst_k;      /* unkeyed, a cap rises again at its point less this */
     uint16_t duty_window_s;      /* the duty budget's sliding window, s (0: no duty budget) */
@@ -250,6 +255,7 @@ typedef struct {
                               * rest beside it is a blocked or dead forward detector, whose SWR may stay the last one */
     uint8_t  watt_w;         /* the watt protection, TXPR_WATT_MIN-MAX W, every band, always on (watt-protect) */
     uint8_t  temp_limit_c;   /* PA TEMP LIMIT, TXPR_TEMP_MIN-MAX degC; out of range: refused, the row's ceiling acts */
+    uint8_t  throttle_c;     /* full-power: PA THROTTLE FROM, TXPR_THROTTLE_MIN-MAX degC or _OFF; anything else: the default */
 } txpr_in_t;
 
 typedef struct {

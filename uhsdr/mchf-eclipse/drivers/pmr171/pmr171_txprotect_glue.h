@@ -24,6 +24,8 @@ extern uint8_t pmr171_tot_timer;
 extern uint8_t pmr171_watt_w;
 /* EEPROM_PMR171_PA_TEMP_LIMIT: PA TEMP LIMIT, degC, TXPR_TEMP_MIN-MAX, default TXPR_TEMP_DEFAULT (pa-temp-limit) */
 extern uint8_t pmr171_pa_temp_limit;
+/* EEPROM_PMR171_PA_THROTTLE: PA THROTTLE FROM, TXPR_THROTTLE_MIN-MAX degC, TXPR_THROTTLE_OFF off (full-power) */
+extern uint8_t pmr171_pa_throttle;
 /* acall-trip: every trip while keyed counted, and its txpr_reason_t, so a run on the TEXT sender (A-CALL) ends on
  * any of them; pmr171_txr_count counts refusals and only the watt trip (every trip is pushed to the links:
  * Pmr171TxRefuse_Trip, trip-push) */

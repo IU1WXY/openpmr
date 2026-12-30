@@ -31,11 +31,11 @@ static const txpr_board_t rows[] = {
       100000000u, { 1801, 1751 }, { 1799, 1749 }, 25, 1250, 8, 250, 6,
       10,     /* fix-133-tune: the top of VSWR-THRESHOLD's range (2-10), not measured: for the owner to confirm */
       TXPR_TUNE_HOLD_MS, TXPR_TUNE_WIN_MS,   /* fix-329: plain TUNE's 2 s in 10 s (the owner's yes to question 99) */
-      /* pa-derate, conservative until the heat run (pa-safety 3 B) sets them: from 20, 15 and 10 degC under a PA
-       * TEMP LIMIT of 70 steps 20, 15 and 10 at most, back 3 degC under, all nearer in proportion under a lower limit
-       * (full-power: at 40 from 6, 5 and 3 degC under it); 300 s window: from 50 % keyed step 10 at most,
+      /* pa-derate, conservative until the heat run (pa-safety 3 B) sets them; full-power: from PA THROTTLE FROM (setting
+       * 637, 50 degC unless set) step 20 at most, a quarter of the way to the PA TEMP LIMIT 15, half way 10 (50, 55 and
+       * 60 at the defaults), back 3 degC under; 300 s window: from 50 % keyed step 10 at most,
        * from 80 % the next key-up refused, until 60 % */
-      { 20, 15, 10 }, { 20, 15, 10 }, 3, PMR171_DUTY_WINDOW_S, 50, 10, 80, 60 },
+      { 0, 1, 2 }, { 20, 15, 10 }, 3, PMR171_DUTY_WINDOW_S, 50, 10, 80, 60 },
 };
 
 const txpr_board_t *txpr_board(uint8_t model, uint8_t variant)
@@ -175,22 +175,39 @@ static float own_w(const txpr_board_t *b, const txpr_in_t *in)
     return in->vu_row && in->freq_hz >= b->vu_from_hz && in->fwd_w <= cap && in->shown_w > 0.0f ? in->shown_w : in->fwd_w;
 }
 
-/* full-power: degrees under the limit in force tlim, as many at the row's highest limit: a lower limit has the points
- * nearer to it in proportion, down to none at room temperature, so a cool PA is never held at any limit */
-static int32_t derate_under(const txpr_board_t *b, int16_t tlim, int32_t k)
+/* full-power: the PA's degrees q quarters of the way from the throttle to the limit in force, rounded to the limit's side */
+static int16_t heat_at(int16_t from, int16_t tlim, uint8_t q)
 {
-    const int32_t all = b->temp_limit_max_c - TXPR_DERATE_ROOM_C, now = tlim - TXPR_DERATE_ROOM_C;
-    return all <= 0 || now >= all ? k : now <= 0 ? 0 : k * now / all;      /* whole degrees, rounded to the limit's side */
+    return (int16_t)(from + ((tlim - from) * q + 3) / 4);
 }
 
-/* pa-derate: the highest step at temp_c under the limit in force tlim: the lowest of the row's points reached */
-static uint8_t derate(const txpr_board_t *b, int16_t tlim, int16_t temp_c)
+/* full-power: PA THROTTLE FROM in force, degC; INT16_MAX: off, or set at or over the limit, so only the limit acts. A value
+ * that is neither a temperature nor off is the default's: a bad store never turns the throttle off */
+static int16_t throttle(const txpr_in_t *in, int16_t tlim)
+{
+    const uint8_t v = in->throttle_c;
+    const int16_t from = v == TXPR_THROTTLE_OFF ? INT16_MAX : v >= TXPR_THROTTLE_MIN && v <= TXPR_THROTTLE_MAX ? v : TXPR_THROTTLE_DEFAULT;
+    return from < tlim ? from : INT16_MAX;
+}
+
+/* pa-derate: the highest step at temp_c: the lowest of the row's points reached */
+static uint8_t derate(const txpr_board_t *b, int16_t from, int16_t tlim, int16_t temp_c)
 {
     uint8_t cap = TXPR_POWER_STEPS;
-    for (unsigned i = 0; i < TXPR_DERATE_N; i++)
-        if (b->derate_step[i] && b->derate_step[i] < cap && temp_c >= tlim - derate_under(b, tlim, b->derate_k[i]))
+    for (unsigned i = 0; from != INT16_MAX && i < TXPR_DERATE_N; i++)
+        if (b->derate_step[i] && b->derate_step[i] < cap && temp_c >= heat_at(from, tlim, b->derate_q[i]))
             cap = b->derate_step[i];
     return cap;
+}
+
+/* the lowest step from here: temp_drop_k under the limit, never before three quarters of the way to it (full-power: a
+ * throttle near the limit has its three steps first); nowhere without a throttle */
+static int16_t drop_at(const txpr_board_t *b, int16_t from, int16_t tlim)
+{
+    if (from == INT16_MAX)
+        return INT16_MAX;
+    const int16_t q = heat_at(from, tlim, 3), k = (int16_t)(tlim - b->temp_drop_k);
+    return q > k ? q : k;
 }
 
 /* pa-derate: the duty budget's window in TXPR_DUTY_BUCKETS buckets: keyed time goes to the bucket now, and a
@@ -335,11 +352,12 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
     const _Bool tlim_ok = in->temp_limit_c >= TXPR_TEMP_MIN && in->temp_limit_c <= TXPR_TEMP_MAX;
     const int16_t tlim = !b ? 0 : (tlim_ok && in->temp_limit_c < b->temp_limit_max_c)
                                   ? (int16_t)in->temp_limit_c : b->temp_limit_max_c;
+    const int16_t from = b ? throttle(in, tlim) : INT16_MAX, drop = b ? drop_at(b, from, tlim) : INT16_MAX;   /* full-power */
     const _Bool bat_ok = b && in->bat_known &&
                          in->bat_10mv >= b->bat_min_10mv && in->bat_10mv <= b->bat_max_10mv;
 
     if (!keyed)   /* band-drive-3: at the keyed step-down's point, so the next key-up starts at the lowest level */
-        p->hot_idle = temp_ok && in->temp_c >= tlim - b->temp_drop_k;
+        p->hot_idle = temp_ok && in->temp_c >= drop;
     /* the bounds, with their hysteresis; an unknown reading leaves the state */
     if (temp_ok) {
         if (in->temp_c >= tlim)
@@ -349,13 +367,11 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
     }
     /* pa-derate: the temperature's cap falls at once; unkeyed, it rises again at derate_hyst_k under its point */
     if (temp_ok) {
-        const uint8_t hot_cap = derate(b, tlim, in->temp_c);
+        const uint8_t hot_cap = derate(b, from, tlim, in->temp_c);
         if (hot_cap < p->t_cap)
             p->t_cap = hot_cap;
         else if (!keyed) {
-            /* full-power: nearer too at a lower limit, but a degree is left between falling and rising */
-            const int32_t near_k = derate_under(b, tlim, b->derate_hyst_k), hyst = near_k < 2 && b->derate_hyst_k > 1u ? 2 : near_k;
-            const uint8_t cool_cap = derate(b, tlim, (int16_t)(in->temp_c + (hyst ? hyst - 1 : 0)));
+            const uint8_t cool_cap = derate(b, from, tlim, (int16_t)(in->temp_c + (b->derate_hyst_k ? b->derate_hyst_k - 1 : 0)));
             if (cool_cap > p->t_cap)
                 p->t_cap = cool_cap;
         }
@@ -555,7 +571,7 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
             p->latch = TXPR_VU_LOW;
         if (p->latch != TXPR_OK)
             out->tripped = p->latch;
-        if (temp_ok && in->temp_c >= tlim - b->temp_drop_k)
+        if (temp_ok && in->temp_c >= drop)
             p->hot_keyed = 1;        /* the lowest step for the rest of this transmission */
     }
 

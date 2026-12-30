@@ -510,7 +510,7 @@ static void test_ee(void)
     /* review of #347, point 2: what may transmit and which link may control, never this way: TX lock, TX range, Region,
      * the CAT sandbox (315 is CAT's IQ frequency, not it), RTS PTT, RS-232, USB to the PC, USB control */
     static const uint16_t never[] = { 169, 490, 433, 409, 438, 436, 817,
-        426, 673, 878, 437,             /* the SWR trip, watt protection, PA temperature limit, TX timer */
+        426, 673, 878, 637, 437,        /* the SWR trip, watt protection, PA temperature limit and throttle, TX timer */
         506, 507, 675, 678, 685,        /* VOX and its level, A-CALL's mode, the first and last slot's on */
         544, 548 };                     /* the APRS beacon, the KISS TNC */
     for (unsigned k = 0; k < sizeof never / sizeof never[0]; k++)
