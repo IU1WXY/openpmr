@@ -149,6 +149,10 @@ typedef struct {
     float    lo_g, hi_g;       /* the watts at the band's weak and strong end, over the curve's */
     const txc_vuc_t *curve;    /* rising, n rows */
     uint8_t  n;
+    /* vu-try, TXC_VU_CHIP alone: the one 0x36 word it keys at, never another (0: by the level, txc_fm_pa36), and how far step 10's channel 1 is
+     * shifted down for it.  Such a row is there only while its step is open and the user's switch is on: the band's other row answers else */
+    uint16_t pa36;
+    uint8_t  bias;
 } txc_vu_t;
 typedef struct {
     uint8_t level, top, own, n, capped;
@@ -161,6 +165,10 @@ typedef struct {
  * IF path's, not ready, refuses every sound (57) */
 const txc_vu_t *txc_vu_row(uint8_t model, uint8_t variant, uint32_t hz, int narrow);
 const txc_vu_t *txc_vu_band(uint8_t model, uint8_t variant, uint32_t hz);   /* narrow FM's */
+/* vu-try: narrow FM from the microphone would key at hz with the user's switch (vu_try_on) on, and it is off: the refusal names the switch */
+int     txc_vu_try_off(uint8_t model, uint8_t variant, uint32_t hz);
+/* the 0x36 word of a level on row b: a one-level row's own, whatever the level; -1 as txc_fm_pa36 */
+int32_t txc_vu_pa36(const txc_vu_t *b, int level, uint16_t pct, uint8_t model_b, int region_itu);
 int     txc_vu_narrow(const txc_in_t *in);              /* 1: narrow FM with the microphone's sound */
 int     txc_vu_ready(const txc_vu_t *b);                /* 1: its drive rule may key; 0 without a row, or with numbers out of bounds */
 float   txc_vu_target_w(uint8_t step);                  /* 0 outside 1-TXC_FMPL_TOP */

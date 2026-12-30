@@ -225,8 +225,14 @@ unsigned Pmr171TxSwitch_DriveOps(txsw_op_t *ops)
     /* HF from the radio's own calibration (tx-cal) and the bias table (bias-offset), VHF/UHF as before */
     rfp_variant_t v;
     const uint8_t a = Pmr171RfPath_GetVariant(&v) ? (uint8_t)v.a : TXSW_ANY_VARIANT;   /* not known: no row */
-    return latch.keyed ? txsw_drive_bias(row(), latch.key_hz, Pmr171EepromCal_TxBandIndex(latch.key_hz, NULL), &pmr171_txcal,
+    const unsigned n = latch.keyed ? txsw_drive_bias(row(), latch.key_hz, Pmr171EepromCal_TxBandIndex(latch.key_hz, NULL), &pmr171_txcal,
                                          a, bias_pick(), ops) : 0u;
+    const txc_vu_t *b = n != 0u && txsw_band(row(), latch.key_hz) == TXSW_VU ? vu_rule(latch.key_hz) : NULL;
+    if (b != NULL && b->bias != 0u)
+    {
+        txsw_drive_less(ops, n, b->bias);       /* vu-try: 2 m, as it was read */
+    }
+    return n;
 }
 
 uint8_t Pmr171TxSwitch_BiasPct(uint32_t hz)

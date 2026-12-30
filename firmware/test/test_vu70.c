@@ -116,7 +116,7 @@ static void t_rows(void)
     }
     /* the meter's row: read as itself where it was read, never under the line at the stop */
     const meters_vu_t *m = meters_vu_if(METERS_PMR171, 2u, 446000000u), *c = meters_vu_band(METERS_PMR171, 2u, 446000000u);
-    CHECK(m && c && m != c && c->fwd == NULL && c->settle_ms == 0u && m->settle_ms == 250u && !meters_vu_known(m) && meters_vu_if(METERS_PMR171, 2u, 146520000u) == meters_vu_band(METERS_PMR171, 2u, 146520000u)
+    CHECK(m && c && m != c && c->fwd == NULL && c->settle_ms == 0u && m->settle_ms == 250u && !meters_vu_known(m) && meters_vu_if(METERS_PMR171, 2u, 146520000u) != NULL && meters_vu_if(METERS_PMR171, 2u, 146520000u) != meters_vu_band(METERS_PMR171, 2u, 146520000u)     /* vu-try: 2 m has a row a path too */
           && meters_vu_if(METERS_PMR171, 2u, 429999999u) == NULL && meters_vu_if(METERS_PMR171, 1u, 446000000u) == NULL, "the meter's rows");
     if (m && c) {
         CHECK(fabsf(meters_vu_fwd_w(m, 101.0f) - 1.45f) < 1e-3f && fabsf(meters_vu_fwd_w(m, 122.0f) - 2.13f) < 1e-3f && fabsf(meters_vu_fwd_w(m, 226.0f) - 5.45f) < 1e-3f, "the counts read");

@@ -738,7 +738,7 @@ UNKB_F = ../uhsdr/mchf-eclipse
 .PHONY: run-unknown-board
 test: run-unknown-board
 run-unknown-board: $(UNKB_T)
-	$(if $(UNKB_T),timeout 300 ./build/test_unknown_board,@echo "unknown board: skipped, no $(RM_SRC)")
+	$(if $(UNKB_T),timeout 300 ./build/test_unknown_board && timeout 300 ./build/test_unknown_board on,@echo "unknown board: skipped, no $(RM_SRC)")
 build/test_unknown_board: build/tx_source.h test/test_unknown_board.c txcarrier/txcarrier.c txcarrier/txcarrier.h $(BK) $(SIP) test/unkboard_policy.c test/unkboard_forced.c test/unkboard.h test/test_txrxswitch.c $(wildcard test/txpglue_stub/*.h) $(RM_SRC) $(TXPG_SRC) $(TXRX_G).c $(TXRX_G).h $(TXSW) $(EEC) $(EXP) $(RFP) $(BRD) rfpath/rfp_relays.c $(TXP) pttpin/pttpin.c txrefuse/txrefuse.c rfpath/bandfollow.h FORCE_UNKB $(SPL) | build
 	awk 'NR==FNR{print; next} /^static bool RadioManagement_MuteWait\(/||/^void RadioManagement_SwitchTxRx\(/{p=1;n++} p{print} p&&/^}/{p=0} END{exit n!=2}' build/tx_source.h $(RM_SRC) > build/unkboard_rm.c
 	awk '/^static (bool tx_refused|volatile uint32_t tx_offs);/{print} /^(void|bool) RadioManagement_(Request_(TxOn|TxOnLine|TxOnCat|TxOnPaddle|TxOnVox|TxOnKeyboard)|Tune)\([^;]*$$/{p=1;n++} p{print} p&&/^}/{p=0} END{exit n!=7}' $(RM_SRC) > build/unkboard_ask.c
@@ -2580,7 +2580,7 @@ run-txcglue: $(TXCG_T)
 VU_IN = -DTXC_VU_70_CHIP_READY=1u -DPMR171_VU_FM_IF=1 -DPMR171_VU_SB_SOUND=1
 # and the switch off, on the numbers of before anything was read, which those tests were written on: a number typed into vu_bench.h, or a step
 # opened, is for test_vu_open_own and test_vu_ways_own, not for them
-VU_WAS = -DPMR171_VU_OPEN=0 -DVU70_CHIP_REV_LINE=0.0f -DVU70_CHIP_LEAST_W=3.0f -DVU70_HZ_CHIP=432000000u -DVU2M_REV_LINE=0.0f -DVU2M_LEAST_W=2.0f \
+VU_WAS = -DPMR171_VU_OPEN=0 -DPMR171_VU_TRY_AT_START=1 -DVU70_CHIP_REV_LINE=0.0f -DVU70_CHIP_LEAST_W=3.0f -DVU70_HZ_CHIP=432000000u -DVU2M_REV_LINE=0.0f -DVU2M_LEAST_W=2.0f \
     -DVU70_REV_LINE=0.0f -DVU70_LEAST_W=3.0f -DVU70_SETTLE=250u
 build/test_txcarrier build/test_txcarrier_hold build/test_txc_glue build/test_vu2m build/test_vu70 build/test_vu70g build/test_vu70g2 \
     build/test_txrxswitch build/test_txrxswitch_dev build/test_txrxswitch_70 build/test_txrxswitch_on: CFLAGS += $(VU_IN) $(VU_WAS)
@@ -2620,9 +2620,9 @@ build/test_txrxswitch_on: build/test_txrxswitch
 # vu-open: the one switch at each of its steps, on made-up bench numbers (test/vu_made.inc): what is refused, and key-ups through the drive
 # rule, the meter and the protection; the switch glue wide open; the hold under the top; and, for each number the switch waits on
 # (vu_open.h), a build with that one alone left as nobody has read it, which must stop and say its name
-VU_MADE = -include test/vu_made.inc
+VU_MADE = -include test/vu_made.inc -DPMR171_VU_TRY_AT_START=1
 VUO_SRC = test/test_vu_open.c txcarrier/txcarrier.c txswitch/txswitch.c txrefuse/txrefuse.c txprotect/txprotect.c $(TXP)
-VUO_N = 0 1 2 3 4 5 6 7
+VUO_N = 0 1 2 3 4 5 6 7 8 9 15
 VUO_T = $(VUO_N:%=build/test_vu_open%)
 # and the switch as it stands in the file, on the file's own numbers alone
 VUO_OWN = build/test_vu_open_own
@@ -2657,9 +2657,9 @@ build/test_txrxswitch_open: build/test_txrxswitch
 test_vu_waits: | build
 	@sh test/vu_waits.sh "$(CC) $(CFLAGS) -Itxcarrier" "$(VUO_SRC) $(MTR) $(BK) $(SIP)"
 build/test_txswitch_70: $(TXSW) test/test_txswitch.c | build
-	$(CC) $(CFLAGS) -DTXSW_VU_70_OPEN=0x3Fu $^ -o $@
+	$(CC) $(CFLAGS) $(VU_WAS) -DTXSW_VU_70_OPEN=0x3Fu $^ -o $@
 build/test_txswitch_2m: $(TXSW) test/test_txswitch.c | build
-	$(CC) $(CFLAGS) -DTXSW_VU_2M_OPEN=0x3Fu $^ -o $@
+	$(CC) $(CFLAGS) $(VU_WAS) -DTXSW_VU_2M_OPEN=0x3Fu $^ -o $@
 build/test_txc_glue: test/test_txc_glue.c $(wildcard test/txcglue_stub/*.h) $(TXCG_SRC) $(TXCG_INC)pmr171_pll_glue.c $(RM_SRC) txcarrier/txcarrier.c txswitch/txswitch.c $(BK) $(SIP) $(SPL) | build
 	cp $(TXCG_SRC) build/txcg_src.c
 	awk '/^bool RadioManagement_Tune\(bool tune\)$$/{p=1} p{print} p&&/^}/{exit}' $(RM_SRC) > build/txcg_rmtune.c

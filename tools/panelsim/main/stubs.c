@@ -297,6 +297,7 @@ int Pmr171TxCarrier_Faulted(void) { return 0; }                  /* tx-carrier-2
 int32_t Pmr171TxCarrier_CwOffset(uint32_t hz) { (void)hz; return 0; }   /* bandpath-fix part 3: no CW carrier offset */
 int32_t Pmr171TxCarrier_CwRxOffset(void) { return 0; }      /* fix-130-1: the receiver's CW offset; the sim draws the dial */
 int32_t Pmr171TxCarrier_CwShownOffset(void) { return 0; }   /* fix-130-1: the screen shows the dial */
+int Pmr171TxCarrier_VuTryOff(uint32_t hz) { (void)hz; return 0; }   /* vu-try */
 int Pmr171TxCarrier_IfRefused(uint32_t hz) { (void)hz; return 0; }   /* txif-import: the TX IF taken as loaded */
 uint8_t pmr171_spur_tx;   /* spur-guard: off, as the radio's default */
 int Pmr171TxCarrier_SpurRefused(uint32_t hz) { return (!pmr171_spur_tx && txr_spur(hz)) || txr_spur_shut(hz); }

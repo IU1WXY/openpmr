@@ -5,6 +5,8 @@
  * 1: 70 cm, narrow FM from the microphone, by the BK4819's own FM, from VU70_HZ_CHIP up.
  * 2: 2 m, LSB and USB from the microphone, by the IF path.
  * 4: 70 cm, the same.
+ * 8: 2 m, narrow FM from the microphone, by the BK4819's own FM at the one level read (vu-try).
+ * vu-try: whatever the sum, nothing keys on either band until the user turns setting 638 on (vu_try_on); it ships off.
  * In no step, each with a lock of its own below: FM by the IF path, and sideband from another sound than the microphone's.  CW, AM and
  * data are in no step either (txswitch.c, VU_MODES).  Nor are the higher limits (the 6 W stop is one number for both bands today) and
  * the SWR sweep (TXSW_VU_SWEEP_OPEN). */
@@ -14,10 +16,22 @@
 #define VU_70_FM 1
 #define VU_2M_SB 2
 #define VU_70_SB 4
+#define VU_2M_FM 8
 #ifndef PMR171_VU_OPEN
-#define PMR171_VU_OPEN 0
+#define PMR171_VU_OPEN (VU_70_FM | VU_2M_FM)
 #endif
-_Static_assert(PMR171_VU_OPEN >= 0 && PMR171_VU_OPEN <= 7, "PMR171_VU_OPEN: 0 to 7");
+_Static_assert(PMR171_VU_OPEN >= 0 && PMR171_VU_OPEN <= 15, "PMR171_VU_OPEN: 0 to 15");
+
+/* vu-try: the user's own switch, setting 638 as it is in force now: 1 opens the steps above, 0 leaves both bands as they were before any step.
+ * Written in one place, pmr171_vutry_glue.c, and never while a key-up on either band is out: turning it off ends that first.  Weak, so that
+ * each program that has any of the files that ask it has the one word.  Its start: 0 in every image; the tests that look behind it say 1 */
+#ifndef PMR171_VU_TRY_AT_START
+#define PMR171_VU_TRY_AT_START 0
+#endif
+#include <stdint.h>
+extern uint8_t vu_try_on;
+__attribute__((weak)) uint8_t vu_try_on = PMR171_VU_TRY_AT_START;
+#define VU_OPEN_NOW(bits) ((PMR171_VU_OPEN & (bits)) != 0 && vu_try_on == 1u)
 
 /* FM by the IF path: with the 5 kHz deviation, from the computer, APRS and packets, all FM on 2 m, and 430 MHz to VU70_HZ_CHIP.  Its
  * stray signals are 6 to 8 dB over the stock's in FM on 2 m, at 2 to 3.5 W, and 17 dB or more on 70 cm (rows 26 and 27, and the stock's of 28 Dec 2026) */
@@ -31,14 +45,20 @@ _Static_assert(PMR171_VU_OPEN >= 0 && PMR171_VU_OPEN <= 7, "PMR171_VU_OPEN: 0 to
 
 /* Every number a step waits on: the bit, its name (vu_bench.h), what it holds while nobody has read it, the bench row that gives it, and
  * 1 once the bench has confirmed it as it stands.  With that bit the build stops while one still holds the old number and has no 1.
+ * VU_TRUST in that place: NOT read, taken on trust as forward's own line (two detectors alike).  Forward's number typed in for reflected
+ * without that word stops the build too (VU_PAIRS), so each such number is named here, by itself, until a row reads it.
  * test_vu_waits has the names and bits a second time and tries each; docs/reports/vu-open.md names each. */
+#define VU_TRUST 2
 #define VU_WAITS(X) \
-    X(VU_70_FM, VU70_CHIP_REV_LINE, 0.0f, "row 13", 0) \
+    X(VU_70_FM, VU70_CHIP_REV_LINE, 0.0f, "row 13", VU_TRUST) \
     X(VU_70_FM, VU70_CHIP_LEAST_W, 3.0f, "row 13, worked out", 0) \
     X(VU_70_FM, VU70_HZ_CHIP, 432000000u, "row 42", 0) \
     X(VU_70_FM, VU70_HOLD, 0u, "row 46", 1) \
     X(VU_70_FM, VU70_EDGE_W, 0.0f, "row 42, level 0 at VU70_HZ_CHIP", 0) \
     X(VU_70_FM, VU70_EDGE_HZ, 0u, "row 42, the frequency of VU70_EDGE_W", 0) \
+    X(VU_2M_FM, VU2M_CHIP_REV_LINE, 0.0f, "row 14", VU_TRUST) \
+    X(VU_2M_FM, VU2M_CHIP_LEAST_W, 0.0f, "row 14, worked out", 0) \
+    X(VU_2M_FM, VU2M_CHIP_W, 0.0f, "row 48", 0) \
     X(VU_2M_SB, VU2M_REV_LINE, 0.0f, "row 14", 0) \
     X(VU_2M_SB, VU2M_LEAST_W, 2.0f, "row 14, worked out", 0) \
     X(VU_2M_SB, VU2M_TONES_READ, 0u, "row 43", 0) \
@@ -56,6 +76,7 @@ _Static_assert(PMR171_VU_OPEN >= 0 && PMR171_VU_OPEN <= 7, "PMR171_VU_OPEN: 0 to
  * 6 W stop leaves no room for */
 #define VU_PAIRS(X) \
     X(VU_70_FM, VU70_CHIP_REV_LINE, VU70_FWD_LINE, VU70_CHIP_LEAST_W) \
+    X(VU_2M_FM, VU2M_CHIP_REV_LINE, VU2M_FWD_LINE, VU2M_CHIP_LEAST_W) \
     X(VU_2M_SB, VU2M_REV_LINE, VU2M_FWD_LINE, VU2M_LEAST_W) \
     X(VU_70_SB, VU70_REV_LINE, VU70_FWD_LINE, VU70_LEAST_W)
 
@@ -71,6 +92,7 @@ _Static_assert(PMR171_VU_OPEN >= 0 && PMR171_VU_OPEN <= 7, "PMR171_VU_OPEN: 0 to
     X(VU_70_FM, VU70_FM_LOW_DBM, 3.50f, VU70_FM_STOCK_DBM, "row 42, 440.000") \
     X(VU_70_FM, VU70_FM_446_DBM, 3.95f, VU70_FM_STOCK_DBM, "row 3, 446.000") \
     X(VU_70_FM, VU70_FM_449_DBM, 2.92f, VU70_FM_STOCK_DBM, "row 45, 449.990") \
+    X(VU_2M_FM, VU2M_FM_146_DBM, VU2M_CHIP_W, VU2M_FM_STOCK_DBM, "row 48, 146.520") \
     X(VU_2M_SB, VU2M_SB_WEAK_DBM, 0.32f, VU2M_SB_STOCK_DBM, "the three key-ups asked after row 42, 146.520") \
     X(VU_2M_SB, VU2M_SB_1W_DBM, 1.18f, VU2M_SB_STOCK_DBM, "row 27, 146.520") \
     X(VU_2M_SB, VU2M_SB_3W_DBM, 2.99f, VU2M_SB_STOCK_DBM, "28 Dec 2026, 146.520") \

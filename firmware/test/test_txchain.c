@@ -49,6 +49,7 @@ static int Pmr171TxCarrier_SpurRefused(uint32_t hz) { (void)hz; return on[S_SPUR
 static int Pmr171TxCarrier_Faulted(void) { return on[S_FAULT]; }
 static int Pmr171TxCarrier_IfRefused(uint32_t hz) { (void)hz; return on[S_IF]; }
 static int Pmr171TxSwitch_VuRefused(uint32_t hz) { (void)hz; return on[S_VU]; }
+static int Pmr171TxCarrier_VuTryOff(uint32_t hz) { (void)hz; return 0; }
 static int Pmr171TxCarrier_FmHiRefused(uint32_t hz) { (void)hz; return on[S_FMHI]; }
 static int Pmr171TxCarrier_FmIqRefused(uint32_t hz) { (void)hz; return on[S_FMIQ]; }
 static uint8_t Pmr171TxCarrier_VuNo(uint32_t hz) { (void)hz; return on[S_VUNO] ? TXR_VU_MIC : 0u; }

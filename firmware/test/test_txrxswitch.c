@@ -196,6 +196,7 @@ static int Pmr171Fault_TxHeld(void) { return 0; }
 static int Pmr171ChanUi_TxOff(void) { return 0; }
 static int Pmr171TxCarrier_Faulted(void) { return 0; }
 static int Pmr171TxCarrier_IfRefused(uint32_t hz) { (void)hz; return 0; }
+static int Pmr171TxCarrier_VuTryOff(uint32_t hz) { (void)hz; return 0; }
 static int Pmr171TxCarrier_FmHiRefused(uint32_t hz) { (void)hz; return 0; }
 static int Pmr171TxCarrier_FmIqRefused(uint32_t hz) { (void)hz; return 0; }   /* fix-318-4 */
 static uint8_t Pmr171TxCarrier_VuNo(uint32_t hz) { (void)hz; return 0; }

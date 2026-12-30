@@ -212,7 +212,7 @@ static int txc_fill(txc_in_t *in, uint32_t hz)
                                                                  : Pmr171EepromCal_BandIndex(hz));
         txc_fill_b = v.b;
         txc_fill_itu = plan_itu();
-        in->pa36_fm_hi = txc_fm_pa36(txc_fill_lvl, TXC_FMPL_START, txc_fill_b, txc_fill_itu);
+        in->pa36_fm_hi = txc_vu_pa36(vu_row_in(in, hz), txc_fill_lvl, TXC_FMPL_START, txc_fill_b, txc_fill_itu);     /* vu-try: 2 m's one word */
     }
     /* tx-review-5 finding 1: the exciter's mirror from the model table, and CLK2's offset by it
      * (tx-review-4 finding 1: CLK2 follows our own TX DSP's translation, by the stock's rule) */
@@ -297,6 +297,14 @@ int Pmr171TxCarrier_IfRefused(uint32_t hz)
 int Pmr171TxCarrier_SpurRefused(uint32_t hz)
 {
     return (pmr171_spur_tx == 0u && txr_spur(hz)) || txr_spur_shut(hz);
+}
+
+/* vu-try: 1 where the key-up asked for now would go out by the BK4819's own FM on 2 m or 70 cm, and only setting 638 stands in the way: its reason
+ * is then the switch (87), not what the band says to everything while it is shut (76, 57).  It refuses nothing by itself */
+int Pmr171TxCarrier_VuTryOff(uint32_t hz)
+{
+    rfp_variant_t v;
+    return Pmr171TxCarrier_VuNarrow(hz) && Pmr171RfPath_GetVariant(&v) && txc_vu_try_off(Pmr171TxSwitch_Model(), v.a, hz);
 }
 
 /* vu-2m-numbers: a band keyed by the BK4819's own FM alone (70 cm), asked for something else: the reason that names what, 0 none */
@@ -726,7 +734,7 @@ int Pmr171TxCarrier_Key(uint32_t hz)
         txc_fmpl_b = txc_fill_b;
         txc_fmpl_itu = txc_fill_itu;
         txc_fmpl_36 = in.pa36_fm_hi;
-        txc_vu_start(&txc_vu, txc_fill_lvl, vu ? Pmr171TxSwitch_VuLeastW(hz) : 0.0f);
+        txc_vu_start(&txc_vu, kb != NULL && kb->pa36 != 0u ? 0 : txc_fill_lvl, vu ? Pmr171TxSwitch_VuLeastW(hz) : 0.0f);
         txc_vu_now.w = 0.0f;
         txc_vu_on = (uint8_t)(vu != 0);
         txc_fmpl_on = 1;
@@ -787,7 +795,7 @@ void Pmr171TxCarrier_Reading(float fwd_w, float fit_w)
             txc_vu.level = txc_vu.top = 0u;
         }
         const uint8_t lvl = txc_vu_next(&txc_vu, vu_target_w(), fwd_w);
-        const int32_t w = txc_fm_pa36(lvl, 100u, txc_fmpl_b, txc_fmpl_itu);
+        const int32_t w = txc_vu_pa36(vu_row(txc_key_hz), lvl, 100u, txc_fmpl_b, txc_fmpl_itu);     /* vu-try: on 2 m always the one level read */
         if (w >= 0 && w != txc_fmpl_36 && Pmr171Bk_WriteKeyed(0x36, (uint16_t)w, 1) == 0)
         {
             txc_fmpl_36 = w;    /* a failed write: the next result tries again */
@@ -969,7 +977,7 @@ void Pmr171TxCarrier_Unkey(int part)
 static int vu_band_moved(uint32_t hz)
 {
     const txc_vu_t *b = vu_row(hz);
-    return (b != NULL) != (txc_key_vu != TXC_VU_NONE) || (txc_vuf_on && b != NULL && b->band != txc_key_band);
+    return (b != NULL) != (txc_key_vu != TXC_VU_NONE) || (txc_key_vu != TXC_VU_NONE && b != NULL && b->band != txc_key_band);     /* vu-try: by the BK4819's own FM too: 2 m's one word means nothing on 70 cm */
 }
 
 /* fix-318 (review-318 item 1): keyed, a move to where FM needs the other path (direct or the IF, txc_fm_hi)
@@ -985,7 +993,7 @@ static int txc_path_moved(uint32_t hz)
 /* vu-70-mend: the BK4819's own FM back to level 0; 1: that write didn't go out, so the carrier may not move */
 static int vu_level_0(void)
 {
-    const int32_t w = txc_fm_pa36(0, 100u, txc_fmpl_b, txc_fmpl_itu);
+    const int32_t w = txc_vu_pa36(vu_row(txc_key_hz), 0, 100u, txc_fmpl_b, txc_fmpl_itu);
     if (w < 0 || (w != txc_fmpl_36 && Pmr171Bk_WriteKeyed(0x36, (uint16_t)w, 1) != 0))
     {
         return 1;

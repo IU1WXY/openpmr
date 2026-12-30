@@ -6,6 +6,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
+#include "bk4819.h"
 #include "meters.h"
 #include "txcarrier.h"
 #include "txpolicy.h"
@@ -19,12 +20,13 @@ static int fails, say;
 
 enum { S_FM, S_USB, S_LSB, S_WIDE, S_FMPC, S_USBPC, S_CW, S_AM, S_DIGI, S_N };     /* the three that open first; PC: from the computer */
 static const char *const sound[S_N] = { "narrow FM", "USB", "LSB", "wide FM", "computer's FM", "computer's USB", "CW", "AM", "data" };
-#define ON(bit) ((PMR171_VU_OPEN & (bit)) != 0)
+#define HAS(bit) ((PMR171_VU_OPEN & (bit)) != 0)      /* the words are the image's */
+#define ON(bit) (HAS(bit) && vu_try_on == 1u)         /* vu-try: and what keys is the user's switch's too: off, nothing at any sum */
 
 /* what the steps say may key, said here a second time: nothing else, whatever the sum */
 static int may(uint32_t hz, unsigned s)
 {
-    if (hz >= 144000000u && hz <= 148000000u) return (s == S_USB || s == S_LSB) && ON(2);
+    if (hz >= 144000000u && hz <= 148000000u) return s == S_FM ? ON(8) : (s == S_USB || s == S_LSB) && ON(2);
     if (hz >= 430000000u && hz <= 450000000u) return s == S_FM ? hz >= VU70_HZ_CHIP && ON(1) : (s == S_USB || s == S_LSB) && ON(4);
     return 0;
 }
@@ -60,7 +62,7 @@ static void t_refusals(void)
             open += (unsigned)keys;
             if (keys != may(h, s)) { CHECK(0, "%u Hz, %s: %u", (unsigned)h, sound[s], no(h, s)); return; }
         }
-    CHECK((open != 0u) == (PMR171_VU_OPEN != 0), "%u places open", open);
+    CHECK((open != 0u) == ON(15), "%u places open", open);
     for (unsigned i = 0; i < sizeof hz / sizeof hz[0]; i++)
         for (unsigned s = 0; s < S_N; s++) {
             const int two = hz[i] < 300000000u, fm = s == S_FM || s == S_WIDE || s == S_FMPC, high = hz[i] >= VU70_HZ_CHIP;
@@ -70,45 +72,55 @@ static void t_refusals(void)
             /* and the words are true.  A mode the band is shut in: 70.  FM on 2 m, or on 70 cm by the IF path: 70 too, or, where narrow FM keys, what
              * stands in the way (80, 81), the sound over all of 70 cm; 57 where the band has nothing ready for it.  Sideband from the computer: 80 where the microphone's keys */
             const unsigned says = !fm ? (s == S_USBPC && ON(two ? 2 : 4) ? 80u : 70u)
-                : two ? (ON(2) ? 70u : 76u)
+                : two ? (ON(8) ? (s == S_WIDE ? 81u : 80u) : ON(2) ? 70u : 76u)
                 : s == S_FM ? (ON(4) && !high ? 70u : 57u)
                 : ON(1) && high ? (s == S_WIDE ? 81u : 80u) : ON(4) ? (s == S_FMPC ? 80u : 70u) : 57u;
             CHECK(is == says, "%u Hz, %s: says %u, not %u", (unsigned)hz[i], sound[s], is, says);
         }
     /* each path has its own numbers, as the file has them */
     const txc_vu_t *chip = txc_vu_row(6u, 2u, 446000000u, 1);
-    CHECK(chip->least_w == VU70_CHIP_LEAST_W && meters_vu_band(METERS_PMR171, 2u, 446000000u)->rev_counts_w == VU70_CHIP_REV_LINE, "the BK4819's own on 70 cm");
+    CHECK(chip->least_w == VU70_CHIP_LEAST_W && meters_vu_band(METERS_PMR171, 2u, 446000000u)->rev_counts_w == VU70_CHIP_REV_LINE
+          && meters_vu_band(METERS_PMR171, 2u, 146520000u)->rev_counts_w == VU2M_CHIP_REV_LINE, "the BK4819's own on 70 cm and 2 m");
     CHECK(meters_vu_if(METERS_PMR171, 2u, 446000000u)->rev_counts_w == VU70_REV_LINE && meters_vu_if(METERS_PMR171, 2u, 146520000u)->rev_counts_w == VU2M_REV_LINE
           && meters_vu_if(METERS_PMR171, 2u, 446000000u)->settle_ms == VU70_SETTLE, "the IF path's meters");
     static const uint32_t ends[] = { 144000000u, 148000000u, 430000000u, 450000000u };
     for (unsigned i = 0; i < 4u; i++)
         CHECK(meters_vu_if(METERS_PMR171, 2u, ends[i])->settle_ms == txc_vuf_settle_ms(ends[i]) && txc_vuf_settle_ms(ends[i]) == (i < 2u ? VU2M_SETTLE : VU70_SETTLE),
               "%u Hz: the drive rule waits %u ms, the meter %u", (unsigned)ends[i], (unsigned)txc_vuf_settle_ms(ends[i]), meters_vu_if(METERS_PMR171, 2u, ends[i])->settle_ms);
-    CHECK(txc_vu_row(6u, 2u, 146520000u, 0)->least_w == VU2M_LEAST_W && (!ON(4) || txc_vu_row(6u, 2u, 446000000u, 0)->least_w == VU70_LEAST_W), "the IF path's least");
+    CHECK(txc_vu_row(6u, 2u, 146520000u, 0)->least_w == (ON(8) && !ON(2) ? VU2M_CHIP_LEAST_W : VU2M_LEAST_W) && (!ON(4) || txc_vu_row(6u, 2u, 446000000u, 0)->least_w == VU70_LEAST_W), "the IF path's least");
     const txsw_row_t *r = txsw_row(TXSW_PMR171, 2u);
     CHECK(txsw_vu_mode_refused(r, 143990000u, TXP_MODE_USB) && txsw_vu_mode_refused(r, 451000000u, TXP_MODE_CW), "beside the bands: 70 at every step");
     CHECK(no(143990000u, S_FM) == 57u && no(429990000u, S_FM) == 57u && no(451000000u, S_FM) == 57u, "FM beside the bands: 57");
     CHECK(txsw_vu_sweep_refused(r, 144000000u, 148000000u) && txsw_vu_sweep_refused(r, 430000000u, 450000000u), "the SWR sweep: shut at every step");
-    CHECK(!strcmp(txr_text(TXR_VU_MODE), ON(6) ? "TX off: mode not on this band" : "TX off: FM only on this band")
-          && !strcmp(txr_text(TXR_VU_MIC), ON(6) ? "TX off: needs mic audio here" : "TX off: 70 cm needs mic audio")
-          && !strcmp(txr_text(TXR_SPUR), ON(2) ? "TX off: stray signals, 10/6 m" : "TX off: stray signals, 10/6/2 m"), "70 says %s, 80 %s", txr_text(TXR_VU_MODE), txr_text(TXR_VU_MIC));
+    CHECK(!strcmp(txr_text(TXR_VU_MODE), HAS(6) ? "TX off: mode not on this band" : "TX off: FM only on this band")
+          && !strcmp(txr_text(TXR_VU_MIC), HAS(14) ? "TX off: needs mic audio here" : "TX off: 70 cm needs mic audio")
+          && !strcmp(txr_text(TXR_SPUR), HAS(2) ? "TX off: stray signals, 10/6 m" : "TX off: stray signals, 10/6/2 m"), "70 says %s, 80 %s", txr_text(TXR_VU_MODE), txr_text(TXR_VU_MIC));
     for (int k = TXR_NONE + 1; k < TXR_COUNT; k++) CHECK(strlen(txr_text((txr_reason_t)k)) <= TXR_TEXT_MAX, "too long for its line: %s", txr_text((txr_reason_t)k));
-    CHECK(txr_spur(28500000u) && txr_spur(50100000u) && !txr_spur_shut(28500000u) && txr_spur(146520000u) == !ON(2), "10 m and 6 m as before");
+    CHECK(txr_spur(28500000u) && txr_spur(50100000u) && !txr_spur_shut(28500000u) && txr_spur(146520000u) == !ON(10), "10 m and 6 m as before");
 }
 
 /* each lock by itself, whatever the others say: a key-up has to pass them all, so one gone would not show above */
 static void t_locks(void)
 {
     const txsw_row_t *r = txsw_row(TXSW_PMR171, 2u);
-    CHECK(txc_vu_ready(txc_vu_row(6u, 2u, 146520000u, 0)) == ON(2) && txc_vu_ready(txc_vu_row(6u, 2u, 146520000u, 1)) == ON(2), "2 m's row");
+    CHECK(txc_vu_ready(txc_vu_row(6u, 2u, 146520000u, 0)) == ON(10) && txc_vu_ready(txc_vu_row(6u, 2u, 146520000u, 1)) == ON(10), "2 m's rows");
+    CHECK((txc_vu_row(6u, 2u, 146520000u, 1)->path == TXC_VU_CHIP) == ON(8), "2 m's narrow FM: the BK4819's own row alone, and only once it is on");
+    for (uint32_t h = 143995000u; h <= 451000000u; h += 5000u)
+        if (txc_vu_try_off(6u, 2u, h) != (vu_try_on != 1u && ((HAS(8) && h >= 144000000u && h <= 148000000u) || (HAS(1) && h >= VU70_HZ_CHIP && h <= 450000000u)))) { CHECK(0, "%u Hz: the switch is the reason: %d", (unsigned)h, txc_vu_try_off(6u, 2u, h)); break; }
+    CHECK(!txc_vu_try_off(6u, 3u, 146520000u) && !txc_vu_try_off(5u, 2u, 446000000u), "another board: never the switch");
+    /* 2 m keys at one word, whatever level is asked; 70 cm by its level; and the driver takes no other word but the stock's */
+    for (int l = 0; ON(8) && l <= 7; l++)
+        CHECK(txc_vu_pa36(txc_vu_row(6u, 2u, 146520000u, 1), l, 100u, 2u, 1) == (int32_t)VU2M_CHIP_PA36 && txc_vu_pa36(txc_vu_row(6u, 2u, 446000000u, 1), l, 100u, 2u, 1) == txc_fm_pa36(l, 100u, 2u, 1), "level %d", l);
+    for (uint32_t w = 0; w <= 0xFFFFu; w++)
+        if (bk4819_tx_value_is_stock(0x36, (uint16_t)w) != ((w & 0xFFF8u) == 0xFFB8u || (w & 0xFFF8u) == 0xFF90u || w == VU2M_CHIP_PA36)) { CHECK(0, "the driver and 0x36 %x", (unsigned)w); break; }
     CHECK(txc_vu_ready(txc_vu_row(6u, 2u, 446000000u, 1)) == ON(1) && txc_vu_ready(txc_vu_row(6u, 2u, VU70_HZ_CHIP, 1)) == ON(1), "the BK4819's own row on 70 cm");
     CHECK(txc_vu_ready(txc_vu_row(6u, 2u, 430010000u, 0)) == ON(4) && txc_vu_ready(txc_vu_row(6u, 2u, 430010000u, 1)) == ON(4), "70 cm's IF rows");
     CHECK((txc_vu_row(6u, 2u, 446000000u, 0)->path == TXC_VU_IF) == ON(4), "and at 446 MHz");
-    CHECK(txsw_vu_unknown(r, 146520000u) == !ON(2) && txsw_vu_unknown(r, 446000000u) == !ON(5), "the confirm switch, a bit a band");
+    CHECK(txsw_vu_unknown(r, 146520000u) == !ON(10) && txsw_vu_unknown(r, 446000000u) == !ON(5), "the confirm switch, a bit a band");
     /* each band's values known by its own bits alone: at one shut nothing is ready to switch */
     for (uint32_t h = 144000000u; h <= 450000000u; h += h == 148000000u ? 282000000u : 1000000u)
-        CHECK(((txsw_missing(r, h) & (1u << TXSW_K_DAC_VU)) == 0u) == (h < 300000000u ? ON(2) : ON(5)), "%u Hz: values missing %x", (unsigned)h, (unsigned)txsw_missing(r, h));
-    CHECK(txr_spur_shut(146520000u) == !ON(2) && txr_spur_shut(144000000u) == !ON(2) && txr_spur_shut(148000000u) == !ON(2) && !txr_spur_shut(446000000u), "2 m's stray signals");
+        CHECK(((txsw_missing(r, h) & (1u << TXSW_K_DAC_VU)) == 0u) == (h < 300000000u ? ON(10) : ON(5)), "%u Hz: values missing %x", (unsigned)h, (unsigned)txsw_missing(r, h));
+    CHECK(txr_spur_shut(146520000u) == !ON(10) && txr_spur_shut(144000000u) == !ON(10) && txr_spur_shut(148000000u) == !ON(10) && !txr_spur_shut(446000000u), "2 m's stray signals");
     for (uint8_t m = 0; m < TXP_MODE_COUNT; m++) {
         const int sb = m == TXP_MODE_USB || m == TXP_MODE_LSB, fm = m == TXP_MODE_FM;
         CHECK(txsw_vu_mode_refused(r, 146520000u, m) == !(fm || (sb && ON(2))) && txsw_vu_mode_refused(r, 446000000u, m) == !(fm || (sb && ON(4))), "the mode table, mode %u", m);
@@ -121,9 +133,9 @@ static void t_locks(void)
             const txc_refuse_t f = txc_refused(&in);
             in.mode = TXC_SSB;
             const txc_refuse_t s = txc_refused(&in);
-            CHECK((f == TXC_NK_VU || f == TXC_NK_VU_MIC || f == TXC_NK_VU_NARROW) && (f == TXC_NK_VU_MIC) == ((k >> 1) && i > 0u) && (s == TXC_NK_VU_MIC) == (k >> 1), "%u Hz by the IF path, case %u: FM %d, sideband %d", (unsigned)at[i], k, (int)f, (int)s);
+            CHECK((f == TXC_NK_VU || f == TXC_NK_VU_MIC || f == TXC_NK_VU_NARROW) && (f == TXC_NK_VU_MIC) == ((k >> 1) && (i > 0u || ON(8))) && (s == TXC_NK_VU_MIC) == (k >> 1), "%u Hz by the IF path, case %u: FM %d, sideband %d", (unsigned)at[i], k, (int)f, (int)s);
         }
-    CHECK(!strcmp(txp_reason(TXP_REFUSED_VU_MODE), ON(6) ? "V/UHF: mode shut" : "V/UHF: FM only"), "the policy's short text: %s", txp_reason(TXP_REFUSED_VU_MODE));
+    CHECK(!strcmp(txp_reason(TXP_REFUSED_VU_MODE), HAS(6) ? "V/UHF: mode shut" : "V/UHF: FM only"), "the policy's short text: %s", txp_reason(TXP_REFUSED_VU_MODE));
 }
 
 #if PMR171_VU_OPEN >= 1
@@ -145,8 +157,14 @@ static float along(const uint32_t *at, const float *w, unsigned n, uint32_t hz)
     while (i < n - 1u && hz > at[i]) i++;
     return hz >= at[i] ? w[i] : w[i - 1u] * powf(w[i] / w[i - 1u], (float)(hz - at[i - 1u]) / (float)(at[i] - at[i - 1u]));
 }
+/* vu-try: 2 m has one level, read at 146.520 alone.  MADE UP: its two ends as by the IF path */
 static float chip_w(uint32_t hz, unsigned level)
 {
+    if (hz < 300000000u) {
+        static const uint32_t e[3] = { 144010000u, 146520000u, 147990000u };
+        static const float g[3] = { VU2M_LO_G, 1.0f, VU2M_HI_G };
+        return VU2M_CHIP_W * along(e, g, 3u, hz);
+    }
     static const uint32_t at[7] = { 430010000u, 432010000u, 433000000u, 435000000u, 440000000u, 446000000u, 449990000u }, up[3] = { 442000000u, 446000000u, 449990000u };
     static const float low[7] = { 5.45f, 5.27f, 5.12f, 4.763f, 3.50f, 2.13f, 1.45f };
     static const float add[8][3] = { { 1.0f, 1.0f, 1.0f }, { 1.58f, 1.81f, 2.014f }, { 2.68f, 2.68f, 3.462f }, { 3.24f, 3.24f, 4.503f },
@@ -176,7 +194,7 @@ static run_t key_up(uint32_t hz, unsigned s, uint8_t step, float unit, float swr
     txpr_init(&p, TXPR_PMR171, 2u);
     for (unsigned t = 0; t < 10u; t++) { in.clock++; txpr_tick(&p, &in, &out); }
     CHECK(out.keyup == TXPR_OK, "%u Hz: refused by the protection, %d", (unsigned)hz, (int)out.keyup);
-    txc_vu_start(&lv, 7, b->least_w);
+    txc_vu_start(&lv, b->pa36 != 0u ? 0 : 7, b->least_w);      /* as the glue: one level has nowhere to climb */
     if (!chip) {
         const float aim = txc_vuf_aim_w(b, hz, ask, 0);
         txc_vuf_start(&f, b, hz, txc_vuf_first(b, &was, hz, 0u, aim, 0), aim, 0);
@@ -220,7 +238,7 @@ static void t_keyups(void)
             const txc_vu_t *b = txc_vu_row(6u, 2u, hz[i], s == S_FM);
             const int chip = b->path == TXC_VU_CHIP;
             /* a level under the least is held where the next would pass 5 W (VU70_HOLD): 2.70 W */
-            const float least = chip && VU70_HOLD ? TXC_VU_TOP_W / TXC_VU_UP : b->least_w, can = chip ? 9.0f : txc_vuc_w(b, txc_vuf_top(b, hz[i])) * txc_vuf_gain(b, hz[i]);
+            const float least = chip && VU70_HOLD && b->pa36 == 0u ? TXC_VU_TOP_W / TXC_VU_UP : b->least_w, can = b->pa36 != 0u ? chip_w(hz[i], 0u) : chip ? 9.0f : txc_vuc_w(b, txc_vuf_top(b, hz[i])) * txc_vuf_gain(b, hz[i]);
             const float low = chip ? chip_w(hz[i], 0u) : 0.0f;      /* the BK4819's lowest level: nothing goes under it, so near the edge a strong radio is a little over 5 W, never at 6 */
             walked++;
             for (uint8_t step = 1; step <= 25u; step += 12u)
@@ -256,7 +274,27 @@ static void t_keyups(void)
         }
     unsigned want = 0;
     for (unsigned i = 0; i < sizeof hz / sizeof hz[0]; i++) want += (unsigned)(may(hz[i], S_FM) + may(hz[i], S_USB));
-    CHECK(walked == want && want >= 3u, "%u kinds of key-up walked, of %u", walked, want);
+    CHECK(walked == want && want >= 3u - (HAS(7) == 0), "%u kinds of key-up walked, of %u", walked, want);
+}
+
+/* vu-try: a radio 3 and 6 dB colder and hotter than the one read, and a bad antenna, with reflected as forward's line has it: narrow FM */
+static void t_radios(void)
+{
+    static const uint32_t hz[] = { 144010000u, 146520000u, 147990000u, 435000000u, 440000000u, 446000000u, 449990000u };
+    static const float unit[] = { 0.251f, 0.501f, 1.0f, 1.995f, 3.981f };
+    for (unsigned i = 0; i < sizeof hz / sizeof hz[0]; i++)
+        for (unsigned u = 0; u < 5u && may(hz[i], S_FM); u++) {
+            const txc_vu_t *b = txc_vu_row(6u, 2u, hz[i], 1);
+            const run_t r = key_up(hz[i], S_FM, 1u, unit[u], 1.1f, 3u, 20u, 60u, 8000u);
+            const float w = unit[u] * chip_w(hz[i], 0u);
+            CHECK(r.end <= TXC_VU_CAP_W || r.why == (unsigned)TXPR_WATT_HIGH, "%u Hz, x%.2f: %.2f W goes on, %u", (unsigned)hz[i], (double)unit[u], (double)r.end, r.why);
+            if (w >= 1.8f * TXC_VU_CAP_W) CHECK(r.why == (unsigned)TXPR_WATT_HIGH && r.ms <= 600u, "%u Hz, x%.2f: %.2f W ends after %u ms", (unsigned)hz[i], (double)unit[u], (double)w, r.ms);
+            if (b->pa36 != 0u && w < b->least_w) CHECK(r.why == (unsigned)TXPR_VU_LOW && r.ms <= 1000u, "%u Hz, x%.2f: too weak to see a bad antenna: %u after %u ms", (unsigned)hz[i], (double)unit[u], r.why, r.ms);
+            for (unsigned k = 0; k < 2u && w >= b->least_w; k++) {
+                const run_t a = key_up(hz[i], S_FM, 1u, unit[u], k ? 10.0f : 3.2f, 3u, 20u, 60u, 8000u);
+                CHECK((a.why == (unsigned)TXPR_VSWR_HIGH || a.why == (unsigned)TXPR_WATT_HIGH) && a.ms <= 1200u, "%u Hz, x%.2f, SWR %s: %u after %u ms", (unsigned)hz[i], (double)unit[u], k ? "10" : "3.2", a.why, a.ms);
+            }
+        }
 }
 #endif
 
@@ -264,10 +302,18 @@ int main(int argc, char **argv)
 {
     (void)argv;
     say = argc > 1;
+    /* the user's switch off: every answer is step 0's, at any sum; then on */
+    vu_try_on = 0u;
+    t_refusals();
+    t_locks();
+    vu_try_on = 2u;             /* no value but 1 is on */
+    t_locks();
+    vu_try_on = 1u;
     t_refusals();
     t_locks();
 #if PMR171_VU_OPEN >= 1
     t_keyups();
+    t_radios();
 #endif
     printf("vu open, step %d: %d failed\n", (int)PMR171_VU_OPEN, fails);
     return fails != 0;

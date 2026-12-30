@@ -35,7 +35,7 @@ enum { PA, PB };
                                            receive (8 Dec 2026); written as expander bits, not by the relay driver */
 #endif
 #ifndef PMR171_VU_CONFIRM
-#define PMR171_VU_CONFIRM   (((PMR171_VU_OPEN & VU_2M_SB) ? 1 : 0) | ((PMR171_VU_OPEN & (VU_70_FM | VU_70_SB)) ? 2 : 0))   /* vu-open: a bit a band, 1 2 m, 2 70 cm: 0 refuses it (57) */
+#define PMR171_VU_CONFIRM   (((PMR171_VU_OPEN & (VU_2M_SB | VU_2M_FM)) ? 1 : 0) | ((PMR171_VU_OPEN & (VU_70_FM | VU_70_SB)) ? 2 : 0))   /* vu-open: a bit a band, 1 2 m, 2 70 cm: 0 refuses it (57) */
 #endif
 #ifndef PMR171_SKIP_FLAG
 #define PMR171_SKIP_FLAG    1           /* known: 0x24033d80 reads 0 keyed (we never skip): the stock's keyed HF reads, 8 Dec 2026 */
@@ -124,9 +124,11 @@ txsw_refuse_t txsw_refused(const txsw_row_t *r, uint32_t hz)
 }
 
 #define VU_CONFIRM_70_HZ 300000000u     /* the V/UHF path from here up is 70 cm's (n_paths above) */
+/* vu-try: the row's bits, none while the user's switch is off */
+static uint8_t vu_conf(const txsw_row_t *r) { return vu_try_on == 1u ? r->vu_confirm : 0u; }
 unsigned txsw_vu_unknown(const txsw_row_t *r, uint32_t hz)
 {
-    return (r != NULL && txsw_band(r, hz) == TXSW_VU && (!(r->vu_confirm & (hz < VU_CONFIRM_70_HZ ? 1u : 2u)) || !(r->known & K(TXSW_K_DAC_VU)))) ? 1u : 0u;
+    return (r != NULL && txsw_band(r, hz) == TXSW_VU && (!(vu_conf(r) & (hz < VU_CONFIRM_70_HZ ? 1u : 2u)) || !(r->known & K(TXSW_K_DAC_VU)))) ? 1u : 0u;
 }
 
 /* vu-join: the modes each V/UHF band keys in, the one place that says so.  To open a mode on a band, add its M() to the
@@ -157,7 +159,8 @@ static unsigned vu_mode_open(const txsw_row_t *r, uint32_t lo, uint32_t hi, uint
         return 0u;
     for (unsigned i = 0; i < sizeof vu_modes / sizeof vu_modes[0]; i++)
         if (vu_modes[i].model == r->model && (vu_modes[i].variant == TXSW_ANY_VARIANT || vu_modes[i].variant == r->variant)
-                && lo >= vu_modes[i].lo_hz && hi <= vu_modes[i].hi_hz && (vu_modes[i].modes & M(mode)))
+                && lo >= vu_modes[i].lo_hz && hi <= vu_modes[i].hi_hz && (vu_modes[i].modes & M(mode))
+                && (mode == TXP_MODE_FM || vu_try_on == 1u))        /* vu-try: the user's switch off: FM's row alone, as before any step */
             return 1u;
     return 0u;
 }
@@ -204,7 +207,7 @@ uint32_t txsw_missing(const txsw_row_t *r, uint32_t hz)
         need |= K(TXSW_K_DAC_VU);           /* no path known here: both bands' values */
     /* vu-open: a confirmed band's values are known on that band alone, not on the other */
     const uint8_t of = b != TXSW_VU ? 3u : hz < VU_CONFIRM_70_HZ ? 1u : 2u;
-    const uint32_t other = r->vu_confirm != 0u && (r->vu_confirm & of) != of ? need & K(TXSW_K_DAC_VU) : 0u;
+    const uint32_t other = r->vu_confirm != 0u && (vu_conf(r) & of) != of ? need & K(TXSW_K_DAC_VU) : 0u;
     return (need & ~r->known) | other;
 }
 
@@ -548,7 +551,7 @@ unsigned txsw_cal_refused(const txsw_row_t *r, uint32_t hz, uint8_t band_index, 
     if (b == TXSW_HF)
         return txsw_hf_cal(r, band_index, c, v) < 0 ? 1u : 0u;
     if (b == TXSW_VU)
-        return (!r->vu_confirm || vu_cal(r, band_index, c, v) < 0) ? 1u : 0u;
+        return (!vu_conf(r) || vu_cal(r, band_index, c, v) < 0) ? 1u : 0u;
     return 0u;
 }
 /* step 10's two values at hz: v[0] channel 1, v[1] channel 2; -1 refused */
@@ -567,6 +570,13 @@ static unsigned drive_put(const uint8_t v[2], txsw_op_t *ops)
     n = put(ops, n, TXSW_OP_DAC, 1, 0, 0, v[0]);
     n = put(ops, n, TXSW_OP_DAC, 2, 0, 0, v[1]);                     /* 0x0806cf58 */
     return n;
+}
+/* vu-try: channel 1 of a drive just made, lowered for a band read with less bias (txc_vu_t.bias) */
+void txsw_drive_less(txsw_op_t *ops, unsigned n, uint8_t shift)
+{
+    for (unsigned i = 0; i < n; i++)
+        if (ops[i].kind == TXSW_OP_DAC && ops[i].a == 1u)
+            ops[i].v = (uint16_t)(ops[i].v >> shift);
 }
 unsigned txsw_drive_cal(const txsw_row_t *r, uint32_t hz, uint8_t band_index, const txsw_cal_t *c,
                         txsw_op_t *ops)

@@ -29,6 +29,7 @@ Numbers in `firmware/meters/vu_bench.h`, lists in `vu_open.h`. The bench reads, 
 | 1 | `VU70_HOLD`, 0: confirmed | 46 | 1 for nothing: 2.7 to 3 W stands, SWR 2 shows from about 2.1 | level 0 just under the least: level 1 follows, 4.7 W at 442 MHz (read) |
 | 1 | `VU70_EDGE_W`, 4.763 W: level 0 at `VU70_HZ_CHIP` itself: in | 42 | a stretch stays shut that needn't | key-ups at the edge end at the 6 W stop at 13.8 V |
 | 1 | `VU70_EDGE_HZ`, 435000000 Hz, in: the frequency `VU70_EDGE_W` and `VU70_FM_EDGE_DBM` were read at, typed in digits | 42 | the build stops unless it is `VU70_HZ_CHIP` | the same |
+| 8 | `VU2M_CHIP_REV_LINE`, `VU2M_CHIP_LEAST_W`, `VU2M_CHIP_W`, and the stray signal `VU2M_FM_146_DBM` | 14, 48 | [vu-try.md](vu-try.md) | the same |
 | 2 | `VU2M_REV_LINE`, 0 counts a watt | 14 | as bit 1's | as bit 1's |
 | 2 | `VU2M_LEAST_W`, 2.0 W | 14, worked out | 79 ("too little power here") where the drive is short | as bit 1's |
 | 2 | `VU2M_TONES_READ`, 0 | 43 | sideband opens unseen | - |

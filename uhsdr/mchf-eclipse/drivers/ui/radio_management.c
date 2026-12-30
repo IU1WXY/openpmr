@@ -1935,7 +1935,7 @@ void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
 #ifdef PMR171_CAT
             CatDriver_DropPtt();
 #endif
-            why = TXR_SPUR; // 76
+            why = Pmr171TxCarrier_VuTryOff(tune_new) ? TXR_VU_OFF : TXR_SPUR; // 76; vu-try: 87 where setting 638 alone is in the way
         }
         else if (Pmr171TxCarrier_Faulted()) // tx-review-4 finding 2: an unkey's BK4819 write never went out: no key-up until a restart
         {
@@ -1962,7 +1962,7 @@ void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
 #ifdef PMR171_CAT
             CatDriver_DropPtt();
 #endif
-            why = TXR_VU_UNKNOWN; // 57 to the links, its text on the screen
+            why = Pmr171TxCarrier_VuTryOff(tune_new) ? TXR_VU_OFF : TXR_VU_UNKNOWN; // 57 to the links, its text on the screen; vu-try: or 87
         }
         else if ((vu_no = Pmr171TxCarrier_VuNo(tune_new)) != 0) // vu-2m-numbers: 70 cm but narrow FM from the microphone: what stops it, by name
         {

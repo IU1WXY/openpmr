@@ -176,8 +176,9 @@ int main(void)
             CHECK(txr_spur(b[i].hz) == b[i].in && txr_spur_shut(b[i].hz) == (b[i].in && b[i].hz > 100000000u));
     }
     /* vu-2m-numbers: 70 cm's two causes, each its own code and words */
-    CHECK(txr_wire(TXR_VU_MIC) == 80 && !strcmp(txr_text(TXR_VU_MIC), "TX off: 70 cm needs mic audio") && txr_screen(TXR_VU_MIC));
-    CHECK(txr_wire(TXR_VU_NARROW) == 81 && !strcmp(txr_text(TXR_VU_NARROW), "TX off: 70 cm: narrow FM only") && txr_screen(TXR_VU_NARROW));
+    CHECK(txr_wire(TXR_VU_MIC) == 80 && !strcmp(txr_text(TXR_VU_MIC), "TX off: needs mic audio here") && txr_screen(TXR_VU_MIC));
+    CHECK(txr_wire(TXR_VU_NARROW) == 81 && !strcmp(txr_text(TXR_VU_NARROW), "TX off: narrow FM only here") && txr_screen(TXR_VU_NARROW));
+    CHECK(txr_wire(TXR_VU_OFF) == 87 && txr_screen(TXR_VU_OFF) && !strcmp(txr_text(TXR_VU_OFF), "TX off: Settings, V/UHF transmit"));      /* vu-try */
     /* vu-watts-3: the Watt protection under what V/UHF needs: both figures, never a need rounded down to the limit */
     CHECK(txr_wire(TXR_VU_REST) == 85 && txr_screen(TXR_VU_REST) && !strcmp(txr_text(TXR_VU_REST), "TX off: meter not ready, wait") && txr_wire((txr_reason_t)TXR_AT(84)) == 0);
     CHECK(txr_wire(TXR_VU_WATT) == 83 && txr_screen(TXR_VU_WATT) && !strcmp(txr_text(TXR_VU_WATT), "TX off: watt limit too low here"));

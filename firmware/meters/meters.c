@@ -304,13 +304,14 @@ void meters_power_scaled(const meters_board_t *b, float fwd_avg, float rev_avg,
  * 70 cm from 2.2 to 6.9 W.  Reflected stayed at its rest, so its slope is not known: 0 */
 static const meters_vuc_t vu_2m_fwd[] = { VU2M_FWD };
 static const meters_vu_t vu_rows[] = {
-    { METERS_PMR171, 2u, 144000000u, 148000000u, VU2M_FWD_LINE, VU2M_REV_LINE, VU2M_SETTLE, vu_2m_fwd, sizeof vu_2m_fwd / sizeof vu_2m_fwd[0] },
+    { METERS_PMR171, 2u, 144000000u, 148000000u, VU2M_FWD_LINE, VU2M_CHIP_REV_LINE, VU2M_SETTLE, vu_2m_fwd, sizeof vu_2m_fwd / sizeof vu_2m_fwd[0] },     /* vu-try: the BK4819's own FM */
     { METERS_PMR171, 2u, 430000000u, 450000000u, VU70_FWD_LINE, VU70_CHIP_REV_LINE, 0u, NULL, 0u },
 };
 
 /* vu-70-side: 70 cm by the IF path (vu_bench.h) */
 static const meters_vuc_t vu_70_fwd[] = { VU70_FWD };
 static const meters_vu_t vu_if_rows[] = {
+    { METERS_PMR171, 2u, 144000000u, 148000000u, VU2M_FWD_LINE, VU2M_REV_LINE, VU2M_SETTLE, vu_2m_fwd, sizeof vu_2m_fwd / sizeof vu_2m_fwd[0] },
     { METERS_PMR171, 2u, VU70_HZ_A, VU70_HZ_END, VU70_FWD_LINE, VU70_REV_LINE, VU70_SETTLE, vu_70_fwd, sizeof vu_70_fwd / sizeof vu_70_fwd[0] },
 };
 

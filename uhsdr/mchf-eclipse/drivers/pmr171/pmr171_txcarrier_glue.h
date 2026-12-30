@@ -15,6 +15,7 @@ int      Pmr171TxCarrier_PathMoved(uint32_t hz);   /* fix-318-3: keyed, 1 when F
 int      Pmr171TxCarrier_IfRefused(uint32_t hz);
 /* spur-guard: 1 when hz, the frequency that would go out, is on 10 m or 6 m with the "10 m and 6 m TX" row off, or on 2 m (TXR_SPUR). */
 int      Pmr171TxCarrier_SpurRefused(uint32_t hz);
+int Pmr171TxCarrier_VuTryOff(uint32_t hz);   /* vu-try: 1: only setting 638, off, stops the key-up asked for now (87) */
 extern uint8_t pmr171_spur_tx;             /* EEPROM_PMR171_SPUR_TX, that row: 1 allows it, 0 (the default) not */
 int32_t  Pmr171TxCarrier_CwOffset(uint32_t hz);   /* bandpath-fix part 3: the CW carrier's offset from the dial */
 int32_t  Pmr171TxCarrier_CwRxOffset(void);      /* fix-130-1: the receiver's CW offset from the dial (txc_cw_rx_offset) */

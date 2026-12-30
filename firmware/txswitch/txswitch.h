@@ -96,6 +96,7 @@ txsw_refuse_t txsw_refused(const txsw_row_t *r, uint32_t hz);
 /* tx-vu: 1 when hz is on the VHF/UHF path and its drive values are not confirmed (TXSW_K_DAC_VU not
  * known, or vu_confirm 0): the key-up's own reason (txrefuse's TXR_VU_UNKNOWN), never a guessed value. */
 unsigned txsw_vu_unknown(const txsw_row_t *r, uint32_t hz);
+void txsw_drive_less(txsw_op_t *ops, unsigned n, uint8_t shift);     /* vu-try: channel 1 of ops shifted right */
 /* fix-333-2, vu-join: 1 when hz is on the VHF/UHF path and mode (a txp_mode_t) isn't open on that band: the one table
  * is txswitch.c's vu_modes, a row a band, FM only today (only FM's keyed drive was read there: eepromcal_vup_factor).
  * The key-up is refused (txrefuse's TXR_VU_MODE, 70); a mode set while keyed is refused (RadioManagement_SetDemodMode,
