@@ -102,6 +102,19 @@ bool Pmr171UiKeys_Queued(void)
     return qt != qh;
 }
 
+/* link-stops: the app's keys and turns still queued go, a hand's stay in order */
+void Pmr171UiKeys_LinkForget(void)
+{
+    uint8_t n = qt;
+    for (uint8_t i = qt; i != qh; i = (uint8_t)((i + 1u) & 7u))
+        if (!q[i].link)
+        {
+            q[n] = q[i];
+            n = (uint8_t)((n + 1u) & 7u);
+        }
+    qh = n;
+}
+
 static void limits(void)
 {
     const rfp_tune_limits_t l = Pmr171Tune_Limits();

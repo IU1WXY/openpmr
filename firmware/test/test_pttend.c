@@ -19,6 +19,10 @@
 void Pmr171WsprTx_Stop(void);
 int wspr_stops;
 void Pmr171WsprTx_Stop(void) { wspr_stops++; }   /* wspr-send-2: a program's stop ends a beacon */
+void Pmr171Keyer_LinkStop(void);
+static int keyer_stops, run_ends[2];
+void Pmr171Keyer_LinkStop(void) { keyer_stops++; }   /* link-stops: its own test: test_keyer_glue.c */
+static void runs_gone(int port) { run_ends[port]++; }     /* its own test: test_send_glue.c */
 void Pmr171WsprTx_LinkGone(int port);
 void Pmr171WsprTx_LinkGone(int port) { (void)port; }   /* its own test: wsprsend.h */
 #include "pttpin.h"
@@ -208,9 +212,10 @@ static void app_send(int port, uint8_t type, bool on)
     m.type = type;
     if (type == OP_PTT) m.u.ptt.on = on;
     P = &ports[port];
-    const int s0 = wspr_stops;
+    const int s0 = wspr_stops, k0 = keyer_stops;
     vox_stop(&m);
     CHECK(on || type == OP_BYE || wspr_stops > s0, "the app's stop, message %02X, ends a beacon too", type);
+    CHECK(on || type == OP_BYE || keyer_stops == k0 + 1, "the app's stop, message %02X, ends a KEYER clip too", type);   /* PTT on: test_linkburst_glue.c */
     ctl_msg(&P->link, 1, &m, now_ms);
 }
 /* the Bluetooth mic: the module's own frames into btmod.c, whose key-up and unkey the glue takes */
@@ -345,7 +350,9 @@ static void ends(void)
     END(MIC, "a retune TX lock refuses, the lock gone again", (tx_lock = true, retune(14300000u), tx_lock = false));
     END(MIC, "TX lock on and off in one pass", (tx_lock = true, RadioManagement_Pmr171TxRecheck(), tx_lock = false));
     END(APP, "ESC, let go", (key(APP, false), stop_any()));
+    const int e0 = run_ends[0], e1 = run_ends[1];
     END(APP, "the take-back key", key_in(OPCTL_KEY_REFUSE, now_ms, false, now_ms));
+    CHECK(run_ends[0] > e0 && run_ends[1] > e1, "the take-back key ends both ports' runs, both in control here (%d, %d)", run_ends[0] - e0, run_ends[1] - e1);
     END(CAT, "a trip", (key(CAT, false), RadioManagement_SwitchTxRx(TRX_MODE_RX, false)));
     /* the Bluetooth mic's ends that are no release */
     END(BT_MIC, "its time-out", (bt.tot_ms = now_ms - bt.t_key));

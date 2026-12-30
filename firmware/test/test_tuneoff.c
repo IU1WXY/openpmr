@@ -10,6 +10,9 @@
 #define TUNEOFF
 #define main tuner_glue_main
 #include "test_tuner_glue.c"
+void Pmr171Keyer_LinkStop(void);
+static int keyer_stops;
+void Pmr171Keyer_LinkStop(void) { keyer_stops++; }   /* link-stops: its own test: test_keyer_glue.c */
 #undef main
 #include <stdint.h>
 #include "pttpin.h"
@@ -205,7 +208,9 @@ static void app(uint8_t on)
 {
     const struct oproto_msg m = { .type = OP_PTT, .u.ptt.on = on };
     if (on) { link_ptt = true; run_app(OPCTL_TX_ON); return; }
+    const int k0 = keyer_stops;
     vox_stop(&m);
+    CHECK(keyer_stops == k0 + 1, "the app's PTT off ends a KEYER clip, with no key-up of its own held");
     if (link_ptt) { link_ptt = false; run_app(OPCTL_TX_OFF); }   /* opctl.c: nothing to let go of, nothing asked */
 }
 static void before(int p)       /* RTS up since before the carrier, its key-up refused then: it holds nothing */
@@ -829,6 +834,9 @@ static void sweep_tuner(void)
     level_min = 0; step_kept = 0; watts = a_step = 1.0f; load_swr = 3.0f;
 }
 
+static int sw_key = -1;                  /* link-stops: the port whose KEY a screen has now, -1 a hand */
+int Pmr171UiKeys_KeyLink(void) { return sw_key >= 0; }
+int Pmr171Oproto_KeyPort(void) { return sw_key >= 0 ? sw_key : 0; }   /* the last KEY's port stands after it */
 #include "sweeplink.h"   /* sweep-app: message SWEEP */
 int main(void)
 {
