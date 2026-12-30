@@ -114,6 +114,19 @@ static void test_link_forget(void)
         else CHECK(after == 0);
         if (!hand && !dbl) CHECK(before == (at > 140));                    /* one that had acted has */
     }
+    /* with no link in control the glue forgets every pass: a hand's press, short, long or double, comes through as without it */
+    for (int dt = 5; dt <= 10; dt += 5) for (int len = 40; len <= 1400; len += 340) {
+        keys_state_t s; keys_dbl_t d;
+        keys_init(&s); keys_dbl_init(&d);
+        int n = 0; keys_ev_kind_t kind = KEYS_EV_NONE;
+        for (int t = 0; t < 2500; t += dt) {
+            keys_event_t ev = keys_step_src(&s, &keys_default_timing, t < len ? B : 0, 0, 0, (uint16_t)dt);
+            ev = keys_double(&d, &s, ev, M, KEYS_DOUBLE_MS, (uint16_t)dt);
+            if (ev.kind != KEYS_EV_NONE) { n++; kind = ev.kind; }
+            keys_link_forget(&s, &d);
+        }
+        CHECK(n == 1 && kind == (len > 1020 ? KEYS_EV_LONG : KEYS_EV_SHORT));
+    }
     /* the app's key under a hand's: the hand's press stays; one pressed again right after is a new press */
     keys_state_t s; keys_dbl_t d;
     keys_init(&s); keys_dbl_init(&d);

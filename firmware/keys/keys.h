@@ -85,6 +85,7 @@ typedef struct {
     uint8_t active, long_sent;
     uint32_t panel;        /* keys_step_src: keys whose latest press had the panel's own key down */
     uint8_t link_out;      /* keys_step_src: the link's keys left out since the take-back key */
+    uint32_t link;         /* keys_step_src: the last scan's keys that were the link's alone */
     uint32_t repeat;       /* the codes that repeat while held, set by the caller (keys_init: none) */
     uint16_t rep_ms;       /* time since the long or the last repeat */
 } keys_state_t;

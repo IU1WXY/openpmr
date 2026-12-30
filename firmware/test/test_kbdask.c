@@ -375,6 +375,10 @@ static void taken_back(void)
     Pmr171Keys_LinkForget();
     queue_poll();
     CHECK(got_n == 2 && got_link == 0 && got_k == UK_LR, "taken back: a hand's two are given, %d, %d as an app's", got_n, got_link);
+    /* no link in control: link_keys_poll forgets every pass, and the radio's own key still gives its press */
+    start(); zero(); front = 1ul << KEY_BAND;
+    for (int i = 0; i < 20; i++) { if (i == 12) front = 0; pass(10); Pmr171Keys_LinkForget(); }
+    CHECK(got_n == 1 && got_link == 0, "a hand's key with no link in control: %d given", got_n);
     /* the knob's key as the app holds it, taken back in the scan */
     km_state.stable = km_state.last_raw = 1ul << KEY_BAND; km_state.panel = 0; km_state.active = KEY_BAND;
     km_link_scan = PMR171_LINK_BUSY;

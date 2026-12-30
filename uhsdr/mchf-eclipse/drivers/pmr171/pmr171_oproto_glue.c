@@ -1846,6 +1846,8 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
         if (P->ctl.access != OPA_CONTROL) {
             Pmr171WsprTx_LinkGone((int)(P - ports));   /* given back, though it may ask again in this pass */
             runs_gone((int)(P - ports));
+            (void)Pmr171Tuner_Stop((int)(P - ports));  /* its tune and its SWR sweep, as at streams_off */
+            sweep_gone((int)(P - ports));
         }
         if (P->ctl.access == OPA_CONTROL) {
             ft8_push_state();
