@@ -222,8 +222,9 @@ int main(void)
                 set(md[m].mode, md[m].wide);
                 pmr171_spur_tx = (uint8_t)on;
                 const int want = edge[i].in == 2 ? 0 : on || !edge[i].in;
-                /* vu-try: 2 m's narrow FM is stopped by setting 638 alone, off as it ships, and says so (87) */
-                want_why = edge[i].in == 2 && md[m].mode == DEMOD_FM && !md[m].wide && (PMR171_VU_OPEN & VU_2M_FM) ? TXR_VU_OFF : TXR_SPUR;
+                /* vu-try, vu-modes: on 2 m narrow FM, LSB, USB and CW are stopped by setting 638 alone, off as it ships, and say so (87) */
+                const bool fm = md[m].mode == DEMOD_FM && !md[m].wide, sb = md[m].mode == DEMOD_USB || md[m].mode == DEMOD_LSB || md[m].mode == DEMOD_CW;
+                want_why = edge[i].in == 2 && ((fm && (PMR171_VU_OPEN & VU_2M_FM)) || (sb && (PMR171_VU_OPEN & VU_2M_SB))) ? TXR_VU_OFF : TXR_SPUR;
                 const int got = key_by(by_line, edge[i].hz);
                 want_why = TXR_SPUR;
                 CHECK(got == want, "%s at %lu Hz, row %s: %d, want %d", md[m].nm, (unsigned long)edge[i].hz, on ? "on" : "off", got, want);

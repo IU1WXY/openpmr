@@ -117,6 +117,7 @@ static uint16_t dw_asked;
 uint8_t Pmr171EepromCal_DwStep(uint32_t hz, uint16_t dw) { (void)hz; dw_asked = dw; return dw_step; }
 static uint32_t win_reads, win_v;      /* window-guard: each keyed supply read, never one in receive */
 void RadioManagement_WindowDrive(uint32_t v10mv) { win_reads++; win_v = v10mv; }
+int Pmr171TxCarrier_CwYoung(void) { return 0; }    /* vu-modes */
 int Pmr171TxCarrier_CwSignal(void) { return 1; }   /* cw-meter: the carrier on, so no break-in time */
 static int by_chip;
 int Pmr171TxCarrier_FmByChip(uint32_t hz) { (void)hz; return by_chip; }   /* join-6: FM the BK4819 makes */

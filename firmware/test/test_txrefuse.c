@@ -154,7 +154,7 @@ int main(void)
           && txr_screen(TXR_FDV_SHUT));   /* flash-700d */
     CHECK(txr_wire(TXR_TUNER_WAIT) == 62 && !strcmp(txr_text(TXR_TUNER_WAIT), "TX off: tuner relays busy") && txr_screen(TXR_TUNER_WAIT));
     /* fix-333-2: V/UHF in a mode other than FM: 70 (TXR_AT: master's relay-gate holds 63), its own text */
-    CHECK(txr_wire(TXR_VU_MODE) == 70 && !strcmp(txr_text(TXR_VU_MODE), "TX off: FM only on this band") && txr_screen(TXR_VU_MODE));
+    CHECK(txr_wire(TXR_VU_MODE) == 70 && !strcmp(txr_text(TXR_VU_MODE), "TX off: mode not on this band") && txr_screen(TXR_VU_MODE));
     /* sweep-split: the SWR sweep with split on, 71, on the screen; 63 and 70 keep their codes */
     CHECK(txr_wire(TXR_SWEEP_SPLIT) == 71 && !strcmp(txr_text(TXR_SWEEP_SPLIT), "TX off: turn split off to sweep")
           && txr_screen(TXR_SWEEP_SPLIT) && txr_wire(TXR_TUNER_RELAYS) == 63 && txr_wire(TXR_VU_MODE) == 70);
@@ -165,7 +165,7 @@ int main(void)
     CHECK(txr_wire(TXR_PTT_LATE) == 73 && !strcmp(txr_text(TXR_PTT_LATE), "TX off: PTT on came too late")
           && txr_screen(TXR_PTT_LATE));   /* fix-376 */
     /* spur-guard: 76, and its bands to the hertz */
-    CHECK(txr_wire(TXR_SPUR) == 76 && !strcmp(txr_text(TXR_SPUR), "TX off: stray signals, 10/6/2 m") && txr_screen(TXR_SPUR));
+    CHECK(txr_wire(TXR_SPUR) == 76 && !strcmp(txr_text(TXR_SPUR), "TX off: stray signals, 10/6 m") && txr_screen(TXR_SPUR));
     {
         static const struct { uint32_t hz; int in; } b[] = {
             { 0u, 0 }, { 27999000u, 0 }, { 27999999u, 0 }, { 28000000u, 1 }, { 28500000u, 1 }, { 29700000u, 1 },

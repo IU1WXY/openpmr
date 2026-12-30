@@ -26,7 +26,7 @@ static const char *const sound[S_N] = { "narrow FM", "USB", "LSB", "wide FM", "c
 /* what the steps say may key, said here a second time: nothing else, whatever the sum */
 static int may(uint32_t hz, unsigned s)
 {
-    if (hz >= 144000000u && hz <= 148000000u) return s == S_FM ? ON(8) : (s == S_USB || s == S_LSB) && ON(2);
+    if (hz >= 144000000u && hz <= 148000000u) return s == S_FM ? ON(8) : (s == S_USB || s == S_LSB || s == S_CW) && ON(2);
     if (hz >= 430000000u && hz <= 450000000u) return s == S_FM ? hz >= VU70_HZ_CHIP && ON(1) : (s == S_USB || s == S_LSB) && ON(4);
     return 0;
 }
@@ -106,8 +106,17 @@ static void t_locks(void)
     CHECK(txc_vu_ready(txc_vu_row(6u, 2u, 146520000u, 0)) == ON(10) && txc_vu_ready(txc_vu_row(6u, 2u, 146520000u, 1)) == ON(10), "2 m's rows");
     CHECK((txc_vu_row(6u, 2u, 146520000u, 1)->path == TXC_VU_CHIP) == ON(8), "2 m's narrow FM: the BK4819's own row alone, and only once it is on");
     for (uint32_t h = 143995000u; h <= 451000000u; h += 5000u)
-        if (txc_vu_try_off(6u, 2u, h) != (vu_try_on != 1u && ((HAS(8) && h >= 144000000u && h <= 148000000u) || (HAS(1) && h >= VU70_HZ_CHIP && h <= 450000000u)))) { CHECK(0, "%u Hz: the switch is the reason: %d", (unsigned)h, txc_vu_try_off(6u, 2u, h)); break; }
-    CHECK(!txc_vu_try_off(6u, 3u, 146520000u) && !txc_vu_try_off(5u, 2u, 446000000u), "another board: never the switch");
+        if (txc_vu_try_off(6u, 2u, h, 1) != (vu_try_on != 1u && ((HAS(8) && h >= 144000000u && h <= 148000000u) || (HAS(1) && h >= VU70_HZ_CHIP && h <= 450000000u)))) { CHECK(0, "%u Hz: the switch is the reason: %d", (unsigned)h, txc_vu_try_off(6u, 2u, h, 1)); break; }
+    for (uint32_t h = 143995000u; h <= 451000000u; h += 5000u)     /* vu-modes: and by the IF path, 2 m and 70 cm each by its own step */
+        if (txc_vu_try_off(6u, 2u, h, 0) != (vu_try_on != 1u && ((HAS(2) && h >= 144000000u && h <= 148000000u) || (HAS(4) && h >= 430000000u && h <= 450000000u)))) { CHECK(0, "%u Hz: the switch, by the IF path", (unsigned)h); break; }
+    for (uint8_t md = 0; md < TXP_MODE_COUNT; md++) {
+        const int sb = md == TXP_MODE_LSB || md == TXP_MODE_USB;
+        CHECK(txsw_vu_try_mode(r, 146520000u, md) == (HAS(2) && (sb || md == TXP_MODE_CW)) && txsw_vu_try_mode(r, 446000000u, md) == (HAS(4) && sb)
+              && !txsw_vu_try_mode(r, 143990000u, md) && !txsw_vu_try_mode(NULL, 146520000u, md), "mode %u, whatever the switch", md);
+        CHECK(txsw_vu_mode_refused(r, 146520000u, md) == !(md == TXP_MODE_FM || (ON(2) && (sb || md == TXP_MODE_CW)))
+              && txsw_vu_mode_refused(r, 446000000u, md) == !(md == TXP_MODE_FM || (ON(4) && sb)), "mode %u: CW on 2 m alone", md);
+    }
+    CHECK(!txc_vu_try_off(6u, 3u, 146520000u, 1) && !txc_vu_try_off(5u, 2u, 446000000u, 1) && !txc_vu_try_off(6u, 3u, 146520000u, 0), "another board: never the switch");
     /* 2 m keys at one word, whatever level is asked; 70 cm by its level; and the driver takes no other word but the stock's */
     for (int l = 0; ON(8) && l <= 7; l++)
         CHECK(txc_vu_pa36(txc_vu_row(6u, 2u, 146520000u, 1), l, 100u, 2u, 1) == (int32_t)VU2M_CHIP_PA36 && txc_vu_pa36(txc_vu_row(6u, 2u, 446000000u, 1), l, 100u, 2u, 1) == txc_fm_pa36(l, 100u, 2u, 1), "level %d", l);
@@ -123,7 +132,7 @@ static void t_locks(void)
     CHECK(txr_spur_shut(146520000u) == !ON(10) && txr_spur_shut(144000000u) == !ON(10) && txr_spur_shut(148000000u) == !ON(10) && !txr_spur_shut(446000000u), "2 m's stray signals");
     for (uint8_t m = 0; m < TXP_MODE_COUNT; m++) {
         const int sb = m == TXP_MODE_USB || m == TXP_MODE_LSB, fm = m == TXP_MODE_FM;
-        CHECK(txsw_vu_mode_refused(r, 146520000u, m) == !(fm || (sb && ON(2))) && txsw_vu_mode_refused(r, 446000000u, m) == !(fm || (sb && ON(4))), "the mode table, mode %u", m);
+        CHECK(txsw_vu_mode_refused(r, 146520000u, m) == !(fm || ((sb || m == TXP_MODE_CW) && ON(2))) && txsw_vu_mode_refused(r, 446000000u, m) == !(fm || (sb && ON(4))), "the mode table, mode %u", m);
     }
     /* the carrier's own, on a path that is open: FM by the IF in no step, and no sound but the microphone's in sideband */
     static const uint32_t at[] = { 146520000u, 430010000u, 446000000u };

@@ -153,6 +153,7 @@ static int Pmr171EepromCal_VuFactor(uint32_t hz, uint8_t s, float *p) { (void)hz
 static int Pmr171EepromCal_PwrWBad(uint32_t hz) { (void)hz; return 0; }
 static int Pmr171EepromCal_PwrTableBad(uint32_t hz) { (void)hz; return 0; }
 static int vu_narrow = 1;
+static int Pmr171TxCarrier_VuTryOff(uint32_t hz) { (void)hz; return 0; }
 static int Pmr171TxCarrier_VuNarrow(uint32_t hz) { (void)hz; return vu_narrow; }    /* vu-70-side */
 static unsigned Pmr171TxCarrier_Refused(uint32_t hz) { (void)hz; return 0; }
 static int vu_held;      /* vu-watts-3: the txpr_reason_t of a hold under what V/UHF needs */
@@ -197,7 +198,6 @@ static int Pmr171Fault_TxHeld(void) { return 0; }
 static int Pmr171ChanUi_TxOff(void) { return 0; }
 static int Pmr171TxCarrier_Faulted(void) { return 0; }
 static int Pmr171TxCarrier_IfRefused(uint32_t hz) { (void)hz; return 0; }
-static int Pmr171TxCarrier_VuTryOff(uint32_t hz) { (void)hz; return 0; }
 static int Pmr171TxCarrier_FmHiRefused(uint32_t hz) { (void)hz; return 0; }
 static int Pmr171TxCarrier_FmIqRefused(uint32_t hz) { (void)hz; return 0; }   /* fix-318-4 */
 static uint8_t Pmr171TxCarrier_VuNo(uint32_t hz) { (void)hz; return 0; }

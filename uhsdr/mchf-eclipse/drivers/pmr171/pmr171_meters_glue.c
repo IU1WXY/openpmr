@@ -213,12 +213,14 @@ float Pmr171Meters_SwrGateW(void)
  * with 0.3 s or more of silence. In the main loop, at each read. */
 #define CARRIER_WATCH_W     3.0f    /* under this by the table there is no guard: at low drive radios differ too much */
 #define CARRIER_SUPPLY_MIN  1100u   /* 10 mV, the running average: under it the watts are not the table's */
+static uint8_t cw_read_gap;      /* vu-modes: what this read's one question said: a gap in the keying since the last */
 static int carrier_steady(void)
 {
 #ifdef PMR171_RX_ONLY
     return 0;
 #else
     const int gap = Pmr171TxCarrier_CwGap();     /* asked every read, so one from before the key-up never counts */
+    cw_read_gap = gap != 0;
     if (ts.txrx_mode != TRX_MODE_TX || ts.dvmode || Pmr171TxCarrier_JustMoved())
         return 0;
     if (ts.tune)
@@ -273,6 +275,22 @@ int Pmr171Meters_UpdatePowerAndVSWR(void)
      * reading for the drive rule, which would drop to its lowest level and stay there, and the watt limit takes that off it */
     early |= ts.txrx_mode == TRX_MODE_TX && m->vu_row != NULL && HAL_GetTick() - Pmr171TxProtect_DriveMs() < m->vu_row->settle_ms;
     m->vu_early = early != 0;
+    /* vu-modes: CW on V/UHF is judged with the key down alone, however many dots a result takes; a failed read goes on to be counted */
+    static meters_cw_t cw_reads;
+    const bool cw = m->keyed && m->vu_row != NULL && ts.dmod_mode == DEMOD_CW && !ts.tune && !ts.dvmode;
+    m->vu_young = cw && Pmr171TxCarrier_CwYoung();
+    if (!cw)
+        cw_reads = (meters_cw_t){ 0 };
+    else if (fwd != METERS_READ_FAILED && rev != METERS_READ_FAILED) {
+        const int take = meters_cw_read(&cw_reads, m->vu_row, fwd, cw_read_gap != 0, Pmr171TxCarrier_CwSignal() != 0);
+        if (take == METERS_CW_NOTHING) {    /* early and under every limit: it adds nothing, clears nothing, and the watchdog sees it */
+            Pmr171TxProtect_Carrier(0, 0, 0);
+            Pmr171TxProtect_WattEarly(1);
+            Pmr171TxProtect_SwrResult(1.0f, 0.0f, 0.0f, 0.0f);
+        }
+        if (take != METERS_CW_TAKE)
+            return false;
+    }
     if (!meters_feed_pwr_trip(m, fwd, rev, swrm.sensor_null, coupling, trim, trim_other))
         return false;
     Pmr171TxProtect_WattEarly(early);

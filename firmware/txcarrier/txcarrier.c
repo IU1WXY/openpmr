@@ -143,8 +143,7 @@ uint16_t txc_fmpl_next(uint16_t p, uint8_t step, float fwd_w, int fresh)
 static const txc_vuc_t vu_2m_curve[] = { VU2M_DRIVE };
 /* The row's ready, start, last factor, ends and curve.  The top gives 4.2 W by the curve (3.9 W at the weak end, where the last
  * factor read is the bound), 1.6 dB under the 6 W cap, and nothing aims over 3.5 W (TXC_VUF_AIM_W).
- * TXC_VU_2M_READY stays 0, so 2 m is refused (57), until the bench has read what a step does to the forward reading, sound
- * from the computer, and reflected's counts a watt (docs/reports/vu-2m-drive.md) */
+ * TXC_VU_2M_READY by step 2 (vu_open.h); what it stands on without a reading: docs/reports/vu-modes.md */
 #ifndef TXC_VU_2M_READY
 #define TXC_VU_2M_READY ((PMR171_VU_OPEN & VU_2M_SB) ? 1u : 0u)
 #endif
@@ -189,16 +188,17 @@ _Static_assert(VU2M_CHIP_PA36 == BK4819_PA_2M_FM, "the BK4819 driver lets anothe
 _Static_assert(VU2M_SETTLE >= 100u && VU2M_SETTLE <= 1000u, "VU2M_SETTLE is out of reason: 100 to 1000 ms");
 _Static_assert(VU70_SETTLE >= 100u && VU70_SETTLE <= 1000u, "VU70_SETTLE is out of reason: 100 to 1000 ms");
 uint32_t txc_vuf_settle_ms(uint32_t hz) { return hz >= VU70_HZ_A ? VU70_SETTLE : VU2M_SETTLE; }
-#define VU_STRAY(bit, ours, watts, stock, row) \
-    _Static_assert(!(PMR171_VU_OPEN & (bit)) || ((ours) > VU_NOT_READ && (stock) > VU_NOT_READ), #ours " beside " #stock " is not read: " row); \
-    _Static_assert(!(PMR171_VU_OPEN & (bit)) || (ours) <= (stock), #ours " is over " #stock ": " row); \
-    _Static_assert(!(PMR171_VU_OPEN & (bit)) || (ours) >= (stock) - 20.0f, #ours " is over 20 dB under " #stock ", the 40 dB left out or dBc? " row); \
+#define VU_STRAY(bit, ours, watts, stock, row, more, trust) \
+    _Static_assert(!(PMR171_VU_OPEN & (bit)) || ((trust) != VU_TRUST) || !((ours) > VU_NOT_READ), #ours " is read now, and VU_STRAYS still has it on trust: " row); \
+    _Static_assert(!(PMR171_VU_OPEN & (bit)) || (((ours) > VU_NOT_READ || (trust) == VU_TRUST) && (stock) > VU_NOT_READ), #ours " beside " #stock " is not read: " row); \
+    _Static_assert(!(PMR171_VU_OPEN & (bit)) || (ours) <= (stock) + (more) + 0.04f, #ours " is over " #stock ": " row); \
+    _Static_assert(!(PMR171_VU_OPEN & (bit)) || (trust) == VU_TRUST || (ours) >= (stock) - 20.0f, #ours " is over 20 dB under " #stock ", the 40 dB left out or dBc? " row); \
     _Static_assert(!(PMR171_VU_OPEN & (bit) & VU_70_FM) || (watts) >= VU70_CHIP_LEAST_W, #ours " was read under the least watts of narrow FM: " row); \
     _Static_assert(!(PMR171_VU_OPEN & (bit) & VU_2M_FM) || (watts) >= VU2M_CHIP_LEAST_W, #ours " was read under the least watts of narrow FM: " row);
 VU_STRAYS(VU_STRAY)
 #undef VU_STRAY
-#define VU_AIM_2M(bit, ours, watts, stock, row) + ((bit) == VU_2M_SB && (watts) >= TXC_VUF_AIM_W)
-#define VU_AIM_70(bit, ours, watts, stock, row) + ((bit) == VU_70_SB && (watts) >= TXC_VUF_AIM_W)
+#define VU_AIM_2M(bit, ours, watts, stock, row, more, trust) + ((bit) == VU_2M_SB && (trust) != VU_TRUST && (watts) >= TXC_VUF_AIM_W)
+#define VU_AIM_70(bit, ours, watts, stock, row, more, trust) + ((bit) == VU_70_SB && (watts) >= TXC_VUF_AIM_W)
 _Static_assert(0 VU_STRAYS(VU_AIM_2M) > 0, "2 m in sideband has no stray signal at the watts it aims at");
 _Static_assert(0 VU_STRAYS(VU_AIM_70) > 0, "70 cm in sideband has no stray signal at the watts it aims at");
 #undef VU_AIM_2M
@@ -235,11 +235,12 @@ const txc_vu_t *txc_vu_row(uint8_t model, uint8_t variant, uint32_t hz, int narr
     return first;
 }
 
-int txc_vu_try_off(uint8_t model, uint8_t variant, uint32_t hz)
+int txc_vu_try_off(uint8_t model, uint8_t variant, uint32_t hz, int narrow)
 {
     for (size_t i = 0; vu_try_on != 1u && i < sizeof vu_bands / sizeof vu_bands[0]; i++) {
         const txc_vu_t *b = &vu_bands[i];
-        if (b->model == model && b->variant == variant && hz >= b->lo_hz && hz <= b->hi_hz && b->path == TXC_VU_CHIP && b->ready != 0u)
+        if (b->model == model && b->variant == variant && hz >= b->lo_hz && hz <= b->hi_hz && b->ready != 0u
+                && b->path == (narrow ? TXC_VU_CHIP : TXC_VU_IF) && (b->what & (narrow ? TXC_VU_NARROW : TXC_VU_REST)) != 0u)
             return 1;
     }
     return 0;

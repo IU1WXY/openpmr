@@ -103,6 +103,7 @@ void txsw_drive_less(txsw_op_t *ops, unsigned n, uint8_t shift);     /* vu-try: 
  * #311), so the radio stays keyed in the mode it keyed in.  A V/UHF frequency in no row, or a mode out of range: 1.
  * 0 on HF, off the paths, or with no row. */
 unsigned txsw_vu_mode_refused(const txsw_row_t *r, uint32_t hz, uint8_t mode);
+unsigned txsw_vu_try_mode(const txsw_row_t *r, uint32_t hz, uint8_t mode);   /* vu-modes */
 /* fix-333-11: 1 when any V/UHF frequency of r from lo to hi (either order) is refused in mode: the same table over a span */
 unsigned txsw_vu_mode_refused_span(const txsw_row_t *r, uint32_t lo, uint32_t hi, uint8_t mode);
 /* vu-70-mend: 1 when any V/UHF frequency of r from lo to hi is shut for the SWR sweep, whatever modes are open there (TXSW_VU_SWEEP_OPEN) */

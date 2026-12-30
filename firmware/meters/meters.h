@@ -373,6 +373,7 @@ typedef struct {
         uint8_t tail, run;
         bool ok;
     } vu_rest;
+    bool vu_young;                 /* vu-modes: in CW, this result was read while forward may still read high (METERS_VU_YOUNG_HIGH), set by the glue */
     bool vu_early;                 /* vu-join: this result holds a read from the row's settle_ms, set by the glue */
     uint8_t pwr_fail;              /* meter-reads: failed reads in the average's window */
     uint8_t adc1_hist;             /* meter-reads: the last 8 battery and NTC pairs, bit set: failed */
@@ -387,6 +388,21 @@ typedef struct {
 
 void meters_set_range(meters_t *m, uint8_t range);     /* full-power: the shown watts by the power range in use */
 void meters_init(meters_t *m, uint8_t model, uint8_t variant);
+/* vu-modes: which reads of a CW key-up on V/UHF count (docs/reports/vu-modes.md).  A result is METERS_PWR_SAMPLES reads, 10 ms apart, and a dot at
+ * 20 words a minute lasts 60: a result with the gap in it reads too few watts, and reflected power that falls under METERS_VU_REV_REST reads as
+ * none.  So a read is taken only with the key down since the read before it, and a result adds up over as many dots as it needs.
+ * gap: a block without the carrier since the last read; on: the last block had it.
+ * TAKE: feed the read.  SKIP: leave it out.  NOTHING: a result's worth left out since the last one: the protection is told a result that says
+ * nothing, so its watchdog sees the meter run.  A read in a gap is taken all the same when it is the second in a row with power on forward (the
+ * carrier is out whatever the keyer says), and with the key down now after METERS_CW_PART dots too short to hold a whole read */
+#define METERS_CW_PART 20u
+enum { METERS_CW_TAKE = 0, METERS_CW_SKIP, METERS_CW_NOTHING };
+typedef struct { uint8_t off, part; bool hot; } meters_cw_t;
+int meters_cw_read(meters_cw_t *c, const meters_vu_t *v, float fwd_count, bool gap, bool on);
+/* forward reads high for the row's settle_ms after the carrier comes on, and a dot is over before that.  The SWR the trip takes from such a result
+ * has this much taken off forward: 1.5, the most seen after a step (TXC_VUF_HIGH; one first result read 1.76) */
+#define METERS_VU_YOUNG_HIGH 1.5f
+float meters_vu_young_swr(float swr, float swr_max);
 /* vu-70fm-rest: the radio's own rest is read on v's band: until then a key-up there is refused */
 bool meters_vu_rested(const meters_t *m, const meters_vu_t *v);
 float meters_swr_gate_w(const meters_power_t *p);

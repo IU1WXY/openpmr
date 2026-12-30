@@ -679,6 +679,30 @@ static float vu_rev_use(meters_t *m, float fwd_avg, float rev_avg)
     return s / m->vu_rev_n;
 }
 
+int meters_cw_read(meters_cw_t *c, const meters_vu_t *v, float fwd_count, bool gap, bool on)
+{
+    const bool power = gap && !(meters_vu_stop_w(v, fwd_count) < METERS_VU_SWR_MIN_W), again = power && c->hot;
+    c->hot = power;
+    if (!gap)
+        c->part = 0;
+    else if (on && c->part < METERS_CW_PART)
+        c->part++;
+    if (!gap || again || (on && c->part >= METERS_CW_PART))
+        return METERS_CW_TAKE;
+    if (++c->off < METERS_PWR_SAMPLES)
+        return METERS_CW_SKIP;
+    c->off = 0;
+    return METERS_CW_NOTHING;
+}
+
+float meters_vu_young_swr(float swr, float swr_max)
+{
+    if (!(swr > 1.0f) || !(swr < swr_max))
+        return swr;
+    const float q = (swr - 1.0f) / (swr + 1.0f) * sqrtf(METERS_VU_YOUNG_HIGH), s = q < 1.0f ? (1.0f + q) / (1.0f - q) : swr_max;
+    return s < swr_max ? s : swr_max;
+}
+
 bool meters_pwr_failing(const meters_t *m)
 {
     return m->pwr_bad;
@@ -716,7 +740,7 @@ bool meters_feed_pwr_trip(meters_t *m, uint16_t fwd_count, uint16_t rev_count,
         meters_power_vu(m->vu_row, m->b->swr_max, fa, vu_rev_use(m, fa, ra), &m->pwr);
         m->pwr.fwd_count = fc;              /* the key-up's record keeps the result's own */
         m->pwr.rev_count = rc;
-        m->trip_swr = m->pwr.swr;           /* the trip takes every result */
+        m->trip_swr = m->vu_young ? meters_vu_young_swr(m->pwr.swr, m->b->swr_max) : m->pwr.swr;           /* the trip takes every result */
         m->pwr.swr_none = m->vu_early || (ra < METERS_VU_REV_SURE && m->vu_rev_n < METERS_VU_REV_FIRST);
         if (m->pwr.swr_none)
             m->pwr.swr = 1.0f;

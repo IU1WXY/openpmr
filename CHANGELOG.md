@@ -8,6 +8,7 @@
 - It turns on only at the radio, after a page that asks. The app, a CAT program, a backup or a reset can turn it off, never on. It stays as you set it when the radio restarts. Tested on a computer. <!-- TX -->
 - Over 9 W on these bands, two readings in a row end the transmission, about half a second after you key at the latest. Tested on a computer. <!-- TX -->
 - The watts and the SWR have a "~" in front there: they are a guide. ABOUT's last row keeps your last transmission on these bands, on one page you can photograph for us. Tested on a computer. <!-- TX -->
+- V/UHF, experimental, off until turned on in Settings: LSB and USB from the microphone and CW now transmit on 2 m too, at about 2 W. Near the bottom of the band our strongest stray signal read up to 1.8 dB over the stock's. On 70 cm these modes stay shut.
 
 ### Transmit and protection
 
