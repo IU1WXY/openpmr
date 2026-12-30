@@ -32,6 +32,7 @@
 #include "pmr171_acall_glue.h"   /* the A-CALL app (acall) */
 #include "pmr171_keyer_glue.h"   /* the KEYER app (keyer-ui) */
 #include "keyerapp.h"
+#include "bank2.h"   /* BANK2_CODE: the pages' drawing (flash-room-7) */
 #include "pmr171_hop_glue.h"   /* the HFSS app: Pmr171Hop_Screen, _Ui */
 #include "pmr171_chanui_glue.h"
 #include "pmr171_chan_glue.h"   /* store-v2-fix-4: Reset store */
@@ -1691,7 +1692,7 @@ static void gps_dot(int deg10, int r, int sz, uint16_t c)
     const float a = (float)deg10 * 0.0017453293f;
     rect(GP_CX + (int)lrintf((float)r * sinf(a)) - sz / 2, GP_CY - (int)lrintf((float)r * cosf(a)) - sz / 2, sz, sz, c);
 }
-static void gps_body(void)
+static BANK2_CODE void gps_body(void)
 {
     const mv_colours_t *c = C();
     const uint16_t bg = col(c->bg), fg = col(c->fg), dim = col(c->dim), faint = col(c->faint), amb = col(c->amb);
@@ -1802,7 +1803,7 @@ static void ap_line(int y, const char *l, uint16_t lc, const char *r, uint16_t r
     if (rw) text(W - 6, base, r, rc, bg, F11, 2);
     text(8, base, fit(l, F11, W - 14 - (rw ? rw + 10 : 0), v, sizeof v), lc, bg, F11, 0);
 }
-static void aprs_body(void)
+static BANK2_CODE void aprs_body(void)
 {
     const mv_colours_t *c = C();
     const uint16_t bg = col(c->bg), fg = col(c->fg), dim = col(c->dim), faint = col(c->faint), amb = col(c->amb), pan = col(c->panel);
@@ -2205,7 +2206,7 @@ static void swr_hz(char *t, size_t n, uint32_t hz)   /* "432.175.000": mv_fmt_fr
     snprintf(t, n, "%lu.%03lu.%03lu", (unsigned long)(hz / 1000000u), (unsigned long)(hz / 1000u % 1000u), (unsigned long)(hz % 1000u));
 }
 
-static void swr_graph(void)
+static BANK2_CODE void swr_graph(void)
 {
     const mv_colours_t *c = C();
     const uint16_t bg = col(c->bg);
@@ -2301,7 +2302,7 @@ static const char *swr_end_text(void)
     return t;
 }
 
-static void draw_swr(void)
+static BANK2_CODE void draw_swr(void)
 {
     const mv_colours_t *c = C();
     const uint16_t bg = col(c->bg);
@@ -2569,7 +2570,7 @@ static void bottom_keys(void)
     }
 }
 
-static void draw_page(void)
+static BANK2_CODE void draw_page(void)
 {
     const mv_colours_t *c = C();
     rect(0, 0, W, 240, col(c->bg));
