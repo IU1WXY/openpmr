@@ -114,7 +114,7 @@
     constructor(send, ask) { this.send = send; this.ask = ask; this.words = []; this.nextAt = 0; this.busyUntil = 0; this.t = times(20); this.forget(); }
     setSpeed(wpm, eff) { this.t = times(wpm, eff); }
     // nothing known of what the radio holds: base its last word of that, given the text since, seq the message not answered yet
-    forget() { this.base = null; this.given = ''; this.since = 0; this.seq = null; this.gaveAt = -Infinity; this.saidAt = -Infinity; this.heldAt = null; this.waits = false; }
+    forget() { this.base = null; this.given = ''; this.since = 0; this.seq = null; this.gaveAt = -Infinity; this.saidAt = -Infinity; this.heldAt = null; this.waits = false; this.top = 0; }
     // the shortest time the keyer needs for n characters gone from the total it held last, the one it was in left out
     need(total, left, wpm) {
       const gone = this.given.slice(Math.max(0, this.given.length - total), this.given.length - left), t = times(Math.max(5, wpm || 20));
@@ -127,16 +127,19 @@
       if (!ts) { this.rq = null; this.forget(); return false; }
       if (now === undefined) { this.rq = { queued: ts.queued, room: ts.room, wpm: ts.wpm }; return false; }
       if (this.seq !== null && ts.seq !== undefined && ts.seq !== this.seq && now - this.gaveAt < Sender.ANSWER) return false;   // said before it had the last word
-      const total = this.base ? this.base.queued + this.since : 0, wpm = Math.max(ts.wpm || 0, this.base ? this.base.wpm || 0 : 0);
-      const cut = !!this.base && !this.waits && total > ts.queued && this.need(total, ts.queued, wpm) > (now - this.base.at) * 1.25 + Sender.SLACK;
+      // a send keeps the speed it began with, while the radio reports its setting: the highest one since it began
+      const total = this.base ? this.base.queued + this.since : 0, wpm = this.top = Math.max(ts.wpm || 0, this.top);
+      // a stop leaves nothing of what was there: the queue then holds no more than what was given since
+      const cut = !!this.base && !this.waits && total > ts.queued && ts.queued <= this.since && this.need(total, ts.queued, wpm) > (now - this.base.at) * 1.25 + Sender.SLACK;
       this.rq = { queued: ts.queued, room: ts.room, wpm: ts.wpm };
       this.seq = null; this.since = 0; this.saidAt = now;
-      this.base = { queued: ts.queued, wpm: ts.wpm, at: now };
+      this.base = { queued: ts.queued, wpm, at: now };
       if (!ts.queued) { this.waits = false; this.heldAt = null; this.given = ''; } else if (this.heldAt === null) this.heldAt = now;
       return cut;
     }
     // the radio went off the air: true when it still held text, by its last word and the clock
     offAir(now) {
+      this.top = 0;   // the next send takes the setting as it is then
       if (this.waits) return false;
       if (!this.rq) return now < this.busyUntil - Sender.SLACK && (this.words.length > 0 || now - this.gaveAt < Sender.ANSWER);
       const b = this.base;

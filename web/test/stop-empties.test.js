@@ -82,6 +82,14 @@ test('a text nobody stops goes out whole: a slow page, a slow line, a word that 
   }
 });
 
+test('the speed turned down at the radio in a text: its keyer keeps the one it began with, and the text goes out whole', () => {
+  for (const [from, to] of [[60, 5], [40, 10], [30, 10], [20, 5]]) for (let at = 500; at < 9000; at += 370) {
+    const r = rig({ wpm: from }, TEXT);
+    r.run(at); r.k.wpm = to; r.run(120000);
+    assert.equal(r.k.keyed.map(k => k[1]).join('').trim(), TEXT, `${from} to ${to} wpm at ${at} ms`);
+  }
+});
+
 test('after a stop of its own the next text waits for the old one to be gone, then goes out whole', () => {
   for (const gap of [0, 30, 200, 1000]) {
     const r = rig({}, TEXT);
