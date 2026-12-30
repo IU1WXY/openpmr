@@ -24,32 +24,32 @@ Lessons every session needs (one line each; add, don't remove):
 - Stock flash use (from the SWD backup): sector 0 bootloader, 1-9 app (`0x08020000`-`0x08133480`), 10-13 erased, 14-15 config and calibration (`0x081C0000` on). Our firmware never erases or writes sectors 0, 14 or 15.
 - The stock app is linked at `0x08020000` behind Guohetec's own bootloader; upstream UHSDR H7 links at `0x08060000`. Anything flashed must match the bootloader actually on the radio.
 
-Last pull request merged: #567
+Last pull request merged: #570
 
 Outside decisions read to: 27 Nov 2026
 
-## Pick up here (30 Dec 2026 11:23 UTC)
+## Pick up here (30 Dec 2026 15:47 UTC)
 
-My last message: 30 Dec 2026, about 05:31 UTC (the Nexus list kept until Monday 4 January, with the picks; try the tuner on five bands, then sweep them again when I say so). Answers: `~/.local/state/openpmr/owner-questions.md`.
+My last message: 30 Dec 2026, about 15:32 UTC; before it about 05:31 UTC (the Nexus list kept until Monday 4 January, with the picks; try the tuner on five bands, then sweep them again when I say so). Answers: `~/.local/state/openpmr/owner-questions.md`.
 
 - **The goal I set on 28 Dec**: the radio off the ST-Link and ready for the final tests of 1.0 by 5 January, and the remote link in 1.0. Plan by day: `~/.local/state/openpmr/week-28dec.md`. From 29 Dec nothing new or missing is squeezed into 1.0 unless it's important or quick, except the SWR sweep in the app; nothing new from 31 December.
 - **Nothing gets lost**: every open pull request, branch, brief and held feature is one line in the guides' `projects/openpmr-register.md`; `tools/before-job.sh` is run before each brief; a timer checks the register every 6 hours. The dated calendar is a private page built by `projects/openpmr-calendar.py`.
 - **Order of the work** (30 Dec, my words: "What the stock does comes before extras"): 1 the watts and the radio's own tuner; 2 what the stock does and ours doesn't; 3 listening and tuning from away; 4 our page in Dashboard, then sending from away; extras after. Where the stock does something badly, ours does it better, whatever the size of the change. Nothing begun is stopped half way.
-- **Off the ST-Link**: #488 merged; every reading compared came out the same by the probe and by USB. The rota over USB passed on 29 Dec (SSTV, RTTY, WSPR, slowest read 4.4 s, none missed) and runs on as the day over USB (`rota/usb/day.sh`; results in `reviews/no-stlink-2.md` after it). Then a day with the ST-Link unplugged.
-- **Remote link**: listens, tunes and stops a sending (#487, #504). What the app starts ends when the app or its link goes (#550, merged 30 Dec). `far-send`, sending from away with the radio's TX lock as the guard, after our page. Pairing between two real computers: `reviews/review-pair-near.md`.
-- **The direct line from anywhere** (peer to peer, no server or relay, pairing at home only): merged 30 Dec (#529 in #553), off in every build. Before Linux is switched on: a run from a phone network, the words, my yes. The real radio on it, listening and tuning only with TX locked, starts only when I say in the chat that I'm ready.
-- **Our page inside Dashboard**: drafts #522, #525, #542 and #545 (every page and key, sending too, TX lock as the guard). Dashboard tried it on 30 Dec with the pretended radio: a typed CW text went back on the air after a stop. At work: `page-mend-6`, that first, in the companion app too, then `master` in. Next: a reader, one merge check, a second try. Messages: `handoffs/line.md`. Shared logbook right after 1.0.
+- **Off the ST-Link**: #488 merged; every reading compared came out the same by the probe and by USB. The rota over USB passed on 29 Dec and runs on as the day over USB (`rota/usb/day.sh`; results in `reviews/no-stlink-2.md` after it). Then a day with the ST-Link unplugged.
+- **Remote link**: listens, tunes and stops a sending (#487, #504); what the app starts ends when the app or its link goes (#550), a text's rest too (#570, merged 30 Dec). `far-send`, sending from away with the radio's TX lock as the guard, after our page.
+- **The direct line from anywhere** (peer to peer, no server or relay, pairing at home only): merged, off in every build. Listening and tuning was tried on a real radio on 30 Dec, 35 minutes: it held; one minute of stalls, cause not known. Not tried: a change of networks, 20 s without one. That waits until the changes I asked for are in: `page-face`, `fall-fine`. Before Linux is switched on: that rest, the words, my yes.
+- **Our page, the same in Dashboard and in our app** (30 Dec): `page-face` at work: 24 named keys at the right, no number side, Settings over the whole picture, no Menu key, a lighter page (drawings: `briefs/page-face/`). Then `fall-fine`: a fine waterfall made by the computer with the radio, and nothing late after a stall. Under them drafts #522, #525, #542 and #545 (every page and key, sending too): a transmit reader, then one merge check. Messages: `handoffs/line.md`. Shared logbook right after 1.0.
 - **V/UHF transmit** (no release candidate without it, question 185): merged switched off (`PMR171_VU_OPEN`); a band opens only once its bench rows are read. 70 cm FM is nearest, 435 to 450 MHz: 3.1 W at 12 V, 5.6 W at 14.8 V, strays clean (29 Dec). Left: row 13, my radio's meter at rest, `vu-factor`, then O1 to O3. 2 m FM waits on row 48, 2 m sideband on row 47. Results: `docs/reports/vu-rows-28dec.md`; list: `paused-for-vuhf.md`; rows: `ten/vubench-rows-11.md`.
 - **The SWR sweep**: #526, #544 and `sweep-low` (#548, merged 30 Dec: climbs by measured power). 30, 15 and 12 m once more on a radio, with my yes. Then `sweep-matched`: the band with the tuner out, then in, on one chart. 10 m is refused by its own switch.
 - **What has worked on a radio**: `docs/reports/function-record.md` and the table in `stock-gaps-list.md`. Listening runs: `listen-check/` (`table.txt`, `looks-table.txt`). A group for what needs a key-up comes next.
-- **What the stock does and ours didn't** (`docs/reports/stock-gaps-list.md`): merged 30 Dec as #567, with #471 and #554 to #566 in it. 18 of the 23 missing functions are in; 2 m and 70 cm transmit, phone FT8, the network socket and DMR are the bigger ones left. Seen on a radio the same day: watts, both tuners, squelch in every mode, channel levels, hopping, the app's noise controls, decoding ahead of NR. Left: one hop in 24 is skipped; squelch at 6 stays open on noise in LSB and CW; the frequency correction, RIT and XIT heard by day; the bug keyer by hand. Then the rest of the comparison (`openpmr-register.md`).
+- **What the stock does and ours didn't** (`docs/reports/stock-gaps-list.md`): merged 30 Dec as #567: 18 of the 23 missing functions are in; 2 m and 70 cm transmit, phone FT8, the network socket and DMR are the bigger ones left. A further one: no key plays the key click (`key-click`, at work). Seen on a radio on 30 Dec: watts, both tuners, squelch, channel levels, hopping, noise controls, the lights, the FT-817 commands, the pages that open by keys. Left: the bug keyer by hand, the ways to send (`looks-2`, part B), then the rest of the comparison (`openpmr-register.md`).
 - **Fable**: on Monday 4 Jan I get a handoff for an outside read of the project (`~/.local/state/openpmr/fable/`, a timer at 10:00Z wakes the session); it starts on my word, and nothing it proposes is built without my yes.
 - **Other programs**: Nexus was read (`docs/reports/nexus-study.md`): FT2's cycle must be 3.75 s before #5 merges; its APRS and RTTY tests can run on ours. Test Studio by @pe2six reads our released test.16 and decodes FT8 in it, 3 of 3; ideas sent (pe2six/PMR171-Test-Studio#1). Our Hamlib driver changes are sent (Hamlib/Hamlib#2473): watch for answers. The list of what Nexus has and we don't comes back to me on Monday 4 January.
 - **Other pull requests**: my own-TX scripts' rest (`own-tx-6/NEXT.md`, by 4 Jan); #470, two checks by hand left; #465, waits on @IU1WXY's two corrections.
 - **test.16 is out** (26 Dec 00:18Z): tag `v1.0-beta1-test.16` on 44b4e45cc (#437), files in `~/Work/rc/1.0-beta1-test.16/`. test.14 can't take it by cable: test.15 first, or a USB stick.
-- **Radio**: a development image of 991ef35b6 (what #567 merged, but for tests and docs), TX lock on, "Outside tuner W" at 7 W, the decoder rota over USB between tests. Not heard on the air yet: RTTY and APRS. Way back: `b12-run/recover.sh`.
+- **Radio**: a development image of dbc2b7e06 (`tuner-fit`), TX lock on, "Outside tuner W" at 7 W, the decoder rota over USB between tests. Not heard on the air yet: RTTY and APRS. Way back: `b12-run/recover.sh`.
 - **10 m and 6 m** (@aramder's bench, #411): on 10 m a line at half the carrier (`reviews/ten-cause.md`), near full power only at 29.3 to 29.7 MHz; on 6 m the IF at 49.950 MHz, 24.6 dB down. Both stay off by default.
-- **Own TX**: power and tuner tests on 40, 80, 20 and 17 m go on without asking, up to full power while SWR is under 2 (my yes, 30 Dec). 5 to 20 W come out right on 80, 20 and 17 m, 5 and 10 W on 40 m, by the radio's own meter; Hold TUNE starts an outside tuner on all four. At work: `tuner-fit`, the radio's own tuner working out the antenna from a few readings. A test stops only for heat, supply, SWR that stays at 10 or more, a carrier that won't end or a lost connection. Every other band needs my yes; `mode-send.stop` stays.
+- **Own TX**: power and tuner tests on 40, 80, 20 and 17 m, and short key-ups for the ways to send (5 W, 3 s), go on without asking while SWR is under 2 (my yes, 30 Dec). 5 to 20 W come out right by the radio's own meter; Hold TUNE starts an outside tuner on all four. At work: `tuner-fit` (#569), the radio's own tuner working out the antenna from a few readings, and a truer SWR at low power. A test stops only for heat, supply, SWR that stays at 10 or more, a carrier that won't end or a lost connection. Every other band needs my yes; `mode-send.stop` stays.
 - **The computer**: all four cores, balanced profile, under 100 °C is fine (29 Dec); every command is held to 5 GB by `~/.local/bin/claude-job-cap`; heavy runs go through `~/.local/state/openpmr/tools/heavy.sh`, two side by side under 98 °C (heat in `heat.log`); a merge check gets the larger share (`CAPPED_WEIGHT`).
 - **The chat** runs in tmux (`tmux -L claude attach`) with Remote Control; `openpmr-chat-keep.timer` starts it again when it stops (`touch ~/.local/state/openpmr/chat-keep/off` keeps it stopped). Never start it a second time.
 - **Logs**: under `~/.local/state/openpmr/`: briefs, reviews, runs, `paths.md`. What is left for 1.0: `reviews/release-audit-7.md`. Facebook posts `fb-post-test13.txt` to `-test16.txt`: I post them myself.
@@ -82,41 +82,26 @@ My last message: 30 Dec 2026, about 05:31 UTC (the Nexus list kept until Monday 
 - (23 Dec) "Phone app will be 1.3".
 - (23 Dec) SAFETY: no `tx-row` or `steptable` on an image with #364's floor until their low-step part is written (a tool that asks for step 1 could drive at up to step 14, about 4 W). `usbctl` checks the Low power row on every pass and is reviewed (#367).
 - (23 Dec) Small questions go in `~/.local/state/openpmr/feedback-questions.md` for a brainstorm or sitting; important ones at once: "don't be afraid to store questions for feedback . but you don't need to tell me every time".
-- (23 Dec) At most 6 job agents at once, whatever the usage; builds run in the user unit openpmr-builds (8 GB cap).
-- (23 Dec, decided for the owner) Autosave turns a full settings page over by itself at a quiet moment in receive.
 - (23 Dec) USB and Bluetooth may restart or update the radio ("BT connections are very close. I'd allow it"); networking no, until 1.2 puts a consent screen before it.
 - (23 Dec) "Anything received over radio is not private": the listener may keep messages on the owner's PC; only word choice and totals are published.
 - (23 Dec) "if I'm doubt, think like I do, okay?": small behaviour choices are decided, then told. Still asked: merges, releases, anything public, key-ups, anything irreversible or costing data, money or privacy.
 - (23 Dec) "I don't care about iPhone"; Android first. (4 Dec) "Mac and iPhone will not be a big priority for us".
-- (23 Dec) Picking CW after FT8 stays on the current frequency (from "cw mode switch shouldn't bring it to 7030").
 - (23 Dec) "The computer and phone app should be one in the same. The min difference is ui"; USB and Bluetooth on both.
 - (23 Dec) "If the licence is not stated you can use it." Name the source; a licence that forbids it is out.
 - (23 Dec) Release plan: only what a stable release needs now, ideas in `~/.local/state/openpmr/ideas.md`; 1.1 USB stick storage, 1.2 networking; later Bluetooth keyboard, own bootloader.
 - (23 Dec) High priority, the radio usable without the ST-Link: "my biggest rush is to get this to a place the stlink isn't needed".
-- (22 Dec, @aramder's terms) Merge batches: base current master, one merge commit per member at the approved head, empty remerge-diff, one full check.
-- (21 Dec) SPI NOR isn't fitted on this unit: NOR work stops (#252). The app's Power key sends only the short press.
 - (21 Dec) The app is a dashboard: "Almost like a cleaner and better version of the radios screen."
 - (21 Dec) Web app public at https://picocryptfan.github.io/openpmr/ (branch `gh-pages`; `~/.local/state/openpmr/tools/pages-push.sh` after each merge). Owed: a README link.
 - (21 Dec) A full-role remote user keying with voice: "TX audio from" switches to USB audio and back (#247); ways to switch the radio off are refused.
-- (21 Dec) The USB plan (#237) goes ahead in full; internet remote stays parked, last.
 - (21 Dec) A paired full-role remote user may change TX lock, TX range, watt limit, SWR trip and TX timer, each shown on the radio (#237).
 - (26 Dec) 2 m and 70 cm transmit must work before any release candidate ("a deal breaker"), with a real power control on 2 m, not a fixed 9 W. 1.0 is frozen: new ideas go to 1.1.
-- (21 Dec) VHF/UHF: @aramder's top-step readings on a dummy load before the 6 W cap moves toward 10 W.
-- (21 Dec) Control and flashing fully over USB; "The direct network connection via the Ethernet port will be later". User PA bias settings after 1.0. No 31 Dec date in public docs.
 - (21 Dec) We have the PA photos: never ask for them or gate on them.
 - (21 Dec) Hamlib commits and pull requests: no mention of AI help, no generated-with line. Driver fixes and the split bug go to Hamlib once they pass.
 - (15 Dec) Public files say @picocryptfan, never a first name. @aramder is credited for the TX findings; that private repository is never named.
 - (15 Dec) The master ruleset is on (id 29605225): pull request and code-owner review, merge commits only, admin bypass for emergencies.
 - (15 Dec) JS8 tactical and Subspace answers: "Yes to all your recommendations but do not forget any of the features we left out for now.  Do not lose them !!!!!" (`docs/deferred-features.md`).
-- (15 Dec) CommStat's internet backbone: "Allow it to be turned on with a warning" (off by default); auto-replies off by default; JS8Spotter features high priority.
-- (15 Dec) UHSDR parts and app layout: "Yes to your recommendations unless I specifically specify a change".
-- (10 Dec) No H/L power range: "I just want the pa setting".
-- (9 Dec) Power shows as steps until watts are measured: "Do one to 25." (21 Dec added 26 to 30, red.)
-- (6 Dec) "our goal is also to be able to use the radio 100% remotely": an update over the link needs no key, a 5 s notice any key cancels.
 - (6 Dec) The truck computer runs Linux.
 - (5 Dec) "Make it seamless for the user. Always."
-- (3 Dec) "Yeah leave sota out".
-- (3 Dec) "I think we will hold off on USB flashing until we can do it via an app on the phone or PC".
 - Older decisions: `docs/status-archive.md`; the lines taken out on 23 Dec 2026 are kept word for word outside this repository, with the points still to settle.
 
 ## Parked
