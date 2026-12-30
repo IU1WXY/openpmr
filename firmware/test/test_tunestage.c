@@ -460,7 +460,7 @@ static void test_outside(void)
         low(); low(); res(0.3f, 900); res(0.3f, 900); res(0.9f, 900); res(0.9f, 900); tab7(9);
         wres(60, 1.0f, 900);
         if (m) wres(4, 1.0f, 150);
-        const float d = tsg_drain_w(t.row, b2, v / 100.0f);
+        const float d = tsg_drain_w(t.row, b2, v);
         const uint16_t was = o.dw;
         CHECK(was && o.key && o.stage == (m ? TSG_MATCH : TSG_MORE), "band %u, %u: stage %u", b2, v, o.stage);
         CHECK(tsg_limit_w(&t) <= d, "band %u, %u: limit %.2f W over %.2f", b2, v, tsg_limit_w(&t), d);
