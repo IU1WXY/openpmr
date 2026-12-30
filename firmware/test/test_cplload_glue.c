@@ -138,6 +138,10 @@ int main(void)
     CHECK(!pmr171_txcal.ok && pmr171_iq_trim == 0 && pmr171_iq_trim_on == 0u);
     pmr171_board.model = EEPROMCAL_MODEL_PMR171, start();
     CHECK(pmr171_iq_trim == 40);
+    put(583, 128), start();   /* the stock's "off", read as a word */
+    CHECK(pmr171_iq_trim == 0 && pmr171_iq_trim_on == 0u);
+    put(583, 40), start();
+    CHECK(pmr171_iq_trim == 40 && pmr171_iq_trim_on == 1u);
     put(178, 104), put(379, 7), start();
     CHECK(fac_ok == 1u && fac_volt == 104u && fac_dbm == 7);
     chip_len -= 1u, start();

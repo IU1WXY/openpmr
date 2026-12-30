@@ -1186,7 +1186,7 @@ int main(void)
         CHECK(eepromcal_tx_if(img, sizeof img, &raw, NULL) == EEPROMCAL_BADARG);
     }
     {   /* stock-gaps: the transmit I/Q trim, id 583, 16 bits signed; made-up values */
-        static const struct { uint16_t raw; int16_t t; int ok; } c[] = { { 0, 0, 1 }, { 40, 40, 1 }, { 128, 128, 1 }, { 0xFF81, -127, 1 },
+        static const struct { uint16_t raw; int16_t t; int ok; } c[] = { { 0, 0, 1 }, { 40, 40, 1 }, { 127, 127, 1 }, { 128, 0, 1 }, { 0xFF81, -127, 1 },
             { 0xFF80, 0, 1 }, { 129, 0, 0 }, { 0xFF7F, 0, 0 }, { 0xFFFF, 0, 0 }, { 0x8000, 0, 0 } };
         int16_t t;
         memset(img, 0, sizeof img);

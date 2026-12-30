@@ -262,8 +262,9 @@ eepromcal_status_t eepromcal_volt_dbm(const uint8_t *img, size_t len, uint16_t *
 #define EEPROMCAL_TX_IF_MAX   200000000u
 eepromcal_status_t eepromcal_tx_if(const uint8_t *img, size_t len, uint32_t *raw, uint32_t *hz);
 /* The unit's trim of the transmit I/Q balance, store +0x2dc, the CAT 0x64 value: the stock (0x080349e0) sets the translated
- * path's I gain to 1 + v and its Q gain to 1 - v, v = id 583 x 5 / 2731. *t: -127 to 128, 0 no trim. EEPROMCAL_OUT_OF_RANGE
- * (*t 0) outside -128 to 128 or 0xFFFF (never written); -128 is the stock's own "off": OK, 0. Read only. */
+ * path's I gain to 1 + v and its Q gain to 1 - v, v = id 583 x 5 / 2731. *t: -127 to 127, 0 no trim. EEPROMCAL_OUT_OF_RANGE
+ * (*t 0) outside -128 to 128 or 0xFFFF (never written). -128 is the stock's own "off", and so is 128: its call (0x08047310)
+ * takes the low byte alone, signed. Both OK, 0. Read only. */
 #define EEPROMCAL_IQ_TRIM_ID  583u
 #define EEPROMCAL_IQ_TRIM_MAX 128
 eepromcal_status_t eepromcal_iq_trim(const uint8_t *img, size_t len, int16_t *t);

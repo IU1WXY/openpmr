@@ -827,7 +827,7 @@ eepromcal_status_t eepromcal_iq_trim(const uint8_t *img, size_t len, int16_t *t)
     {
         return EEPROMCAL_OUT_OF_RANGE;
     }
-    *t = v == -EEPROMCAL_IQ_TRIM_MAX ? 0 : v;
+    *t = v == -EEPROMCAL_IQ_TRIM_MAX || v == EEPROMCAL_IQ_TRIM_MAX ? 0 : v;   /* the stock takes the low byte, signed: 128 is its -128 */
     return EEPROMCAL_OK;
 }
 
