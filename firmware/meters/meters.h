@@ -208,13 +208,22 @@ bool meters_rev_seen(const meters_board_t *b, uint8_t sensor_null, float rev_cou
 
 /* Thresholds: answers only. */
 bool meters_low_battery(uint32_t battery_10mv, uint8_t low_power_config); /* bit 7 on, bits 0-6 + 30 in 0.1 V */
-/* The low voltage cutoff, as the stock's (0x08056728): seconds left of the 60 before the radio goes off, 0 off now,
- * -1 not counting. It counts only while may (in receive, nothing in hand) and the supply is known (not 0) and under the
- * level; anything else starts the 60 s again. Ours, not the stock's: so does a key or a knob (touched_ms, its tick) while the
- * supply is over METERS_LOWV_HOLD_10MV, so that a radio in use, or one with the level set over its supply, can be set right. */
+/* The low voltage cutoff: seconds left of the 60 before the radio goes off, 0 off now, -1 not counting. As the stock's (0x08056728)
+ * it counts in receive, with the supply under the level; the stock begins the 60 s again at each key-up, so that with FT8 or any
+ * repeated send a flat pack was never switched off. Ours counts the time under the level: held while keyed, while something is in
+ * hand (may false) or the supply isn't known (0), and begun again only once the supply is back at the level.
+ * A key or a knob (touched_ms, its tick) puts the end off by METERS_LOWV_TOUCH_MS, no more, and not at METERS_LOWV_HOLD_10MV or under.
+ * A level or a switch changed while the radio runs, with the supply under it already, counts only after the supply has once been at
+ * it: a setting written from afar can't switch the radio off. The one the radio starts with counts at once. */
 #define METERS_LOWV_MS 60000u
+#define METERS_LOWV_TOUCH_MS 10000u
 #define METERS_LOWV_HOLD_10MV 550u    /* the restart without saving is at 5.5 V: a key doesn't hold the radio on down to it */
-typedef struct { uint32_t since; bool on; } meters_lowv_t;
+typedef struct {
+    uint32_t last, under;   /* the tick of the last look; the ms counted so far */
+    uint8_t cfg;            /* the setting at the last look */
+    bool on;                /* counting at the last look */
+    bool seen, unmet;       /* cfg holds one; it was changed to a level the supply hasn't been at since */
+} meters_lowv_t;
 int meters_lowv_left(meters_lowv_t *s, uint32_t ms, uint32_t battery_10mv, uint8_t low_power_config, bool may,
                      uint32_t touched_ms);
 /* The PA temperature limit: firmware/txprotect, from the PA TEMP LIMIT setting (pa-temp-limit). */

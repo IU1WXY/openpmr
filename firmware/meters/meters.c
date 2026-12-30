@@ -379,18 +379,35 @@ bool meters_low_battery(uint32_t battery_10mv, uint8_t low_power_config)
 int meters_lowv_left(meters_lowv_t *s, uint32_t ms, uint32_t battery_10mv, uint8_t low_power_config, bool may,
                      uint32_t touched_ms)
 {
-    if (!may || battery_10mv == 0 || !meters_low_battery(battery_10mv, low_power_config)) {
-        s->on = false;
+    const uint32_t gone = s->on ? ms - s->last : 0u, touched = ms - touched_ms;
+    s->last = ms;
+    s->on = false;
+    if (!s->seen) {
+        s->seen = true;
+        s->cfg = low_power_config;
+    }
+    if (battery_10mv == 0)
+        return -1;
+    const bool low = meters_low_battery(battery_10mv, low_power_config);
+    if (s->cfg != low_power_config) {
+        if (low && !meters_low_battery(battery_10mv, s->cfg))
+            s->unmet = true;
+        s->cfg = low_power_config;
+    }
+    if (!low)
+        s->unmet = false;
+    if (!low || s->unmet) {
+        s->under = 0;
         return -1;
     }
-    if (!s->on) {
-        s->on = true;
-        s->since = ms;
-    }
-    if (battery_10mv > METERS_LOWV_HOLD_10MV && ms - touched_ms < ms - s->since)
-        s->since = touched_ms;
-    const uint32_t t = ms - s->since;
-    return t >= METERS_LOWV_MS ? 0 : (int)((METERS_LOWV_MS - t + 999u) / 1000u);
+    if (!may)
+        return -1;
+    s->on = true;
+    s->under = gone >= METERS_LOWV_MS - s->under ? METERS_LOWV_MS : s->under + gone;
+    uint32_t left = METERS_LOWV_MS - s->under;
+    if (battery_10mv > METERS_LOWV_HOLD_10MV && touched < METERS_LOWV_TOUCH_MS && left < METERS_LOWV_TOUCH_MS - touched)
+        left = METERS_LOWV_TOUCH_MS - touched;
+    return (int)((left + 999u) / 1000u);
 }
 
 bool meters_swr_trip(const meters_board_t *b, float swr, uint8_t threshold, uint8_t *count)

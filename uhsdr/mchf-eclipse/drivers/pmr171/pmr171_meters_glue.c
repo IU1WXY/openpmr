@@ -125,7 +125,7 @@ int Pmr171Meters_Tick(uint32_t ms)
 
 int Pmr171Meters_LowVoltLeft(uint32_t ms, int busy, uint32_t touched_ms)
 {
-    static meters_lowv_t lowv;
+    static meters_lowv_t lowv;   /* never while powering_down: asked once */
     return meters_lowv_left(&lowv, ms, Pmr171Meters_Supply10mv(), ts.low_power_config,
                             ts.txrx_mode == TRX_MODE_RX && !ts.powering_down && !busy, touched_ms);
 }

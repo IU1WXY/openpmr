@@ -8856,7 +8856,7 @@ void UiDriver_TaskHandler_MainTasks()
 	        {
 	            UiDriver_DisplayVoltage();
 	        }
-	        {   // Low voltage cutoff, as the stock's: under the level for 60 s of receive, then saved and off as CAT 0x0C's off
+	        {   // Low voltage cutoff: under the level for 60 s of receive in all, then saved and off (meters.h)
 	            static int said = -1;
 	            static char note[32];
 	            const int left = Pmr171Meters_LowVoltLeft(HAL_GetTick(), Pmr171Update_Up(), ui_input_ms);

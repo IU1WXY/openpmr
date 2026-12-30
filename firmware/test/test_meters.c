@@ -1307,32 +1307,60 @@ static void vu_rows_test(void)
 }
 
 /* stock-gaps: Low voltage cutoff, 10.0 V set (0x80 | 70) */
+#define LV(at, v, c, may, touch) meters_lowv_left(&s, t + (at), v, c, may, t + (uint32_t)(touch))
 static void test_lowv(void)
 {
-    meters_lowv_t s = { 0, false };
     const uint8_t on = 0x80 | 70;
-    uint32_t t = 0xFFFFFF00u;                 /* over the tick's end */
-    CHECK(meters_lowv_left(&s, t, 1000, on, true, t - 5000) == -1, "at the level: not counting");
-    CHECK(meters_lowv_left(&s, t, 999, on, true, t - 5000) == 60, "under it: 60 s");
-    CHECK(meters_lowv_left(&s, t + 59999, 999, on, true, t - 5000) == 1 && meters_lowv_left(&s, t + 60000, 999, on, true, t - 5000) == 0, "off at 60 s, not before");
-    CHECK(meters_lowv_left(&s, t + 60001, 999, on, true, t - 5000) == 0 && meters_lowv_left(&s, t + 63000, 999, on, true, t - 5000) == 0, "and stays off");
-    /* a key or a knob starts it again, at any time in the 60 s; one from before the count doesn't; not at 5.5 V or less */
-    s.on = false;
-    CHECK(meters_lowv_left(&s, t, 999, on, true, t - 1) == 60 && meters_lowv_left(&s, t + 59000, 999, on, true, t - 1) == 1, "touched before it: counts on");
-    CHECK(meters_lowv_left(&s, t + 59500, 999, on, true, t + 59400) == 60 && meters_lowv_left(&s, t + 119399, 999, on, true, t + 59400) == 1
-          && meters_lowv_left(&s, t + 119400, 999, on, true, t + 59400) == 0, "touched: 60 s from there, then off");
-    s.on = false;
-    CHECK(meters_lowv_left(&s, t, 550, on, true, t - 1) == 60 && meters_lowv_left(&s, t + 60000, 550, on, true, t + 59000) == 0
-          && meters_lowv_left(&s, t + 60000, 551, on, true, t + 59000) == 59, "at 5.5 V no key holds it on");
-    /* a key-up (may false), a good reading, an unknown supply and the row off each start the 60 s again */
-    static const struct { uint32_t v; uint8_t cfg; bool may; } brk[] = { { 999, 0x80 | 70, false }, { 1000, 0x80 | 70, true }, { 0, 0x80 | 70, true }, { 999, 70, true } };
-    for (unsigned i = 0; i < sizeof brk / sizeof brk[0]; i++) {
-        s.on = false;
-        CHECK(meters_lowv_left(&s, t, 999, on, true, t - 5000) == 60, "case %u: counting", i);
-        CHECK(meters_lowv_left(&s, t + 59000, brk[i].v, brk[i].cfg, brk[i].may, t - 5000) == -1, "case %u: broken off", i);
-        CHECK(meters_lowv_left(&s, t + 59080, 999, on, true, t - 5000) == 60 && meters_lowv_left(&s, t + 60000, 999, on, true, t - 5000) == 60, "case %u: 60 s again", i);
-        CHECK(meters_lowv_left(&s, t + 59080 + 60000, 999, on, true, t - 5000) == 0, "case %u: then off", i);
+    const uint32_t t = 0xFFFFFF00u;                 /* over the tick's end */
+    meters_lowv_t s = { 0 };
+    CHECK(LV(0, 1000, on, true, -20000) == -1, "at the level: not counting");
+    CHECK(LV(0, 999, on, true, -20000) == 60, "under it: 60 s");
+    CHECK(LV(59999, 999, on, true, -20000) == 1 && LV(60000, 999, on, true, -20000) == 0, "off at 60 s, not before");
+    CHECK(LV(60001, 999, on, true, -20000) == 0 && LV(63000, 999, on, true, -20000) == 0, "and stays off");
+    /* a flat pack from the start: the level the radio starts with counts at once */
+    s = (meters_lowv_t){ 0 };
+    CHECK(LV(0, 999, on, true, -20000) == 60 && LV(60000, 999, on, true, -20000) == 0, "flat at the start: off after 60 s");
+    /* FT8 on a flat pack: 15 s keyed, 15 s of receive: the time in receive adds up, however many key-ups */
+    s = (meters_lowv_t){ 0 };
+    int left = 0;
+    uint32_t at = 0;
+    for (; at < 200000u; at += 10u) {
+        const bool rx = at / 15000u % 2u == 0u;
+        left = LV(at, rx ? 999 : 900, on, rx, -20000);
+        if (left == 0) break;
+        CHECK(rx ? left > 0 && left <= 60 : left == -1, "at %u ms: %d", (unsigned)at, left);
     }
+    CHECK(left == 0 && at >= 105000u && at <= 106000u, "repeated sends: off after 60 s of receive in all, at %u ms", (unsigned)at);
+    /* held, not begun again: a key-up, a supply not known. Begun again: the supply back at the level, the row off */
+    static const struct { uint32_t v; uint8_t cfg; bool may, again; } brk[] = { { 999, 0x80 | 70, false, false }, { 0, 0x80 | 70, true, false },
+        { 1000, 0x80 | 70, true, true }, { 1000, 0x80 | 70, false, true } };
+    for (unsigned i = 0; i < sizeof brk / sizeof brk[0]; i++) {
+        s = (meters_lowv_t){ 0 };
+        CHECK(LV(0, 999, on, true, -20000) == 60 && LV(50000, 999, on, true, -20000) == 10, "case %u: counting", i);
+        CHECK(LV(50010, brk[i].v, brk[i].cfg, brk[i].may, -20000) == -1 && LV(90000, brk[i].v, brk[i].cfg, brk[i].may, -20000) == -1, "case %u: not counting", i);
+        CHECK(LV(90010, 999, on, true, -20000) == (brk[i].again ? 60 : 10), "case %u: then", i);
+        CHECK(LV(100010, 999, on, true, -20000) == (brk[i].again ? 50 : 0), "case %u: and on", i);
+    }
+    /* a key or a knob puts the end off by 10 s, begins nothing again, and holds nothing on at 5.5 V */
+    s = (meters_lowv_t){ 0 };
+    CHECK(LV(0, 999, on, true, -1) == 60 && LV(30000, 999, on, true, 29999) == 30, "touched early: the count as it was");
+    CHECK(LV(59000, 999, on, true, 58000) == 9 && LV(61000, 999, on, true, 60500) == 10 && LV(70499, 999, on, true, 60500) == 1
+          && LV(70500, 999, on, true, 60500) == 0, "touched at the end: 10 s from there");
+    CHECK(LV(71000, 551, on, true, 70900) == 10 && LV(71000, 550, on, true, 70900) == 0, "at 5.5 V no key holds it on");
+    /* a level over the supply, or the switch, written while it runs: nothing, until the supply has been at it once */
+    static const struct { uint8_t was, now; } ch[] = { { 70, 0x80 | 70 }, { 0x80 | 60, 0x80 | 70 }, { 0x80 | 60, 0x80 | 126 }, { 0, 0x80 | 126 } };
+    for (unsigned i = 0; i < sizeof ch / sizeof ch[0]; i++) {
+        s = (meters_lowv_t){ 0 };
+        CHECK(LV(0, 950, ch[i].was, true, -20000) == -1, "change %u: the supply over the old one", i);
+        CHECK(LV(5, 0, ch[i].now, true, -20000) == -1, "change %u: written with the supply not known", i);
+        for (uint32_t k = 10u; k < 200000u; k += 1000u)
+            CHECK(LV(k, 950, ch[i].now, k / 10000u % 2u == 0u, -20000) == -1, "change %u: written from afar, at %u ms", i, (unsigned)k);
+        CHECK(LV(200000, 1560, ch[i].now, true, -20000) == -1 && LV(200010, 950, ch[i].now, true, -20000) == 60
+              && LV(260010, 950, ch[i].now, true, -20000) == 0, "change %u: once met, it counts", i);
+    }
+    /* and one that was counting already isn't stopped by another level the supply is under too */
+    s = (meters_lowv_t){ 0 };
+    CHECK(LV(0, 950, on, true, -20000) == 60 && LV(30000, 950, 0x80 | 75, true, -20000) == 30 && LV(60000, 950, 0x80 | 66, true, -20000) == 0, "still under: counts on");
 }
 
 int main(int argc, char **argv)

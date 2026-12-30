@@ -904,15 +904,20 @@ static void t_lowv(void)
     CHECK(Pmr171Meters_LowVoltLeft(1000u, 0, 0u) == -1, "the shown supply low, the real one good: not counting");
     Pmr171Meters_State()->battery_10mv = 999u;
     CHECK(Pmr171Meters_LowVoltLeft(1000u, 0, 0u) == 60 && Pmr171Meters_LowVoltLeft(31000u, 0, 0u) == 30, "counting in receive");
-    CHECK(Pmr171Meters_LowVoltLeft(31000u, 1, 0u) == -1 && Pmr171Meters_LowVoltLeft(32000u, 0, 0u) == 60, "an update's question starts it again");
+    CHECK(Pmr171Meters_LowVoltLeft(31000u, 1, 0u) == -1 && Pmr171Meters_LowVoltLeft(32000u, 0, 0u) == 30, "an update's question holds it");
     ts.txrx_mode = TRX_MODE_TX;
     CHECK(Pmr171Meters_LowVoltLeft(90000u, 0, 0u) == -1 && Pmr171Meters_LowVoltLeft(99000u, 0, 0u) == -1, "never while transmitting");
     ts.txrx_mode = TRX_MODE_RX;
-    CHECK(Pmr171Meters_LowVoltLeft(100000u, 0, 0u) == 60 && Pmr171Meters_LowVoltLeft(160000u, 0, 0u) == 0, "60 s after the unkey: off");
-    CHECK(Pmr171Meters_LowVoltLeft(160000u, 0, 159000u) == 59, "a key at 159 s: 60 s from there");
+    CHECK(Pmr171Meters_LowVoltLeft(100000u, 0, 0u) == 30 && Pmr171Meters_LowVoltLeft(130000u, 0, 0u) == 0, "60 s of receive in all: off");
+    CHECK(Pmr171Meters_LowVoltLeft(130000u, 0, 129000u) == 9, "a key at 129 s: 10 s from there");
     ts.powering_down = 1;
     CHECK(Pmr171Meters_LowVoltLeft(160001u, 0, 0u) == -1, "asked once");
     ts.powering_down = 0;
+    /* a level over the supply, written over a link while it runs */
+    Pmr171Meters_State()->battery_10mv = 1380u;
+    CHECK(Pmr171Meters_LowVoltLeft(170000u, 0, 0u) == -1, "a good supply");
+    ts.low_power_config = 0x80 | 126;
+    CHECK(Pmr171Meters_LowVoltLeft(171000u, 0, 0u) == -1 && Pmr171Meters_LowVoltLeft(300000u, 0, 0u) == -1, "15.6 V written at 13.8 V: the radio stays on");
     ts.low_power_config = 0;
     ts.txrx_mode = rx;
     pwmt.voltage = shown;
