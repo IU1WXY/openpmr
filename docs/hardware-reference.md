@@ -431,8 +431,11 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   third when its argument isn't zero, and its one caller read passes zero (read in code). The
   stock's test page `0x0805d3b0` steps the capacitors alone with the first, the inductors alone
   with the second and both banks with the third and fourth (read in code). So the second has no
-  capacitors in, and the third and fourth are the two sides (inferred). Which of them is the
-  antenna side: not known.
+  capacitors in, and the third and fourth are the two sides (inferred). The third has the
+  capacitors on the antenna's side of the inductors, the fourth on the radio's side (inferred:
+  the only one of four arrangements that explains 321 SWR readings of one radio's settings on
+  80, 40 and 20 m; the same fit has the inductors about 1.25 and the capacitors 1.15 to 1.30
+  times the table's values, which supports the units; `docs/reports/tuner-fit.md`).
   Start-up pulses all 20 relays once: relays 0-3 to 1 1 0 1, relays 4-19 to 0 (row 45,
   high). Confirm by SWD.
 - **Exp 6: source latch and tuner coils share it** (tuner-4, static reading of the stock).

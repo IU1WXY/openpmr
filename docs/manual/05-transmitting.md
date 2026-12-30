@@ -229,7 +229,9 @@ The radio's tuner is off by default. A short press of TUNE switches it on and of
 - A coil whose relay reads open is left out of that tune. "Tuner state" in Settings names it, and the next tune tries it again.
 - Keep the supply at 13.8 V or less when you hold TUNE. <!-- TX -->
 
-On board variant 2 the radio's own tuner searches at about 1 W (2.2 W at most). It then reads the best settings again at up to 5 W, and keeps one only if that SWR is good enough. An antenna that looks good by itself at 1 W gets one such reading too. At up to 5 W the meter can't show an SWR under about 1.5. With "Tuner accepts SWR" at 1.5, the long search therefore keeps a setting that shows no reflected power, if its SWR can be 1.6 at most. Set under about 1.7, either search may still find no match in its time. With "Tuner search" on Long, set "Tuner time limit" to 40 s. On another board variant it tunes at the lowest power step. <!-- TX -->
+With "Tuner search" on Quick, the default, the tuner reads your antenna without the tuner and then through two or three settings. From those it works out what the antenna is, and which setting matches it. It goes there, checks the SWR, and corrects itself if the reading says otherwise. By our sums that takes 5 to 7 settings and 2 to 3 seconds. If the readings make no sense together, or there's no match after 14 settings, it goes on as Long does, within your "Tuner time limit". Quick has only been tested on a computer so far. <!-- TX -->
+
+On board variant 2 the radio's own tuner searches at about 1 W (2.2 W at most). It then reads the best settings again at up to 5 W, and keeps one only if that SWR is good enough. An antenna that looks good by itself at 1 W gets one such reading too. At up to 5 W the meter can't show an SWR under about 1.5. With "Tuner accepts SWR" at 1.5, the quick and long searches therefore keep a setting that shows no reflected power, if its SWR can be 1.6 at most. Set under about 1.7, any search may still find no match in its time. With "Tuner search" on Long, set "Tuner time limit" to 40 s. On another board variant it tunes at the lowest power step. <!-- TX -->
 
 ### An outside automatic tuner
 
