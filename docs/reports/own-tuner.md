@@ -10,7 +10,6 @@ Marks: **R** read in the stock's code, **F** read in ours or in a record, **S** 
 ## What is in
 | Item | Change | Commit |
 |---|---|---|
-| 1 | `tune-wire` (#471) merged in: 35 commits, 5 files in conflict (changelog, `Makefile`, `check.py`, `sim_main.c`, the tuner glue). Both sides kept | 6e76bcdff |
 | 3 | The searches use 0xC, then 0x0. 0x8 stays in the table as side 0, only so that matches stored with it still mean the same | 9f0008d9e |
 | 4 | The stock search stops at SWR 2.0, or at the user's limit when that is lower. A bypass over that is searched too | 9f0008d9e |
 | 4 | Nothing within the user's limit: the best set stays when its SWR is 90 % of the bypass's or less, and 8.0 at most. It is stored only under the SWR trip's cap, as a recall asks | 9f0008d9e |
