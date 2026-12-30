@@ -1945,6 +1945,7 @@ int         Pmr171Tuner_EndWords(const char *t) { (void)t; return 0; }
 int         Pmr171Tuner_Busy(void) { return 0; }
 int         Pmr171Tuner_Asked(void) { return 0; }
 int         Pmr171Tuner_SweepWait(void) { return 0; }
+int         Pmr171Tuner_SourceCode(uint8_t code) { (void)code; return 0; }   /* expander 7's receive code links the switch's writer in; no relay moves here */
 uint8_t     Pmr171Tuner_SweepStep(uint32_t lo, uint32_t hi) { (void)lo; (void)hi; return 1; }
 uint8_t     Pmr171Tuner_SweepMost(uint32_t lo, uint32_t hi, uint8_t top) { (void)lo; (void)hi; return top; }
 uint8_t     Pmr171Tuner_SweepWatts(uint32_t hz, uint8_t step) { (void)hz; (void)step; return 0; }
