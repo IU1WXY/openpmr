@@ -5,7 +5,6 @@
 #ifndef RELAYTRY_H
 #define RELAYTRY_H
 
-#include <stdbool.h>
 #include <stdint.h>
 
 #define RT_LEN       12u      /* both ways */
@@ -31,15 +30,15 @@ typedef struct {
 /* A request: u8 flags, u8 0, u16 times (0: hold), u32 the pattern, u32 the pattern between two times. Bits as the
  * tuner's: 0-3 the configuration, 4-11 the coils, 12-19 the capacitors. The same request again only keeps it alive.
  * idle: receiving, no tune, no sweep, no relay given up. */
-int rt_ask(relaytry_t *t, const uint8_t p[RT_LEN], uint32_t now, bool idle, uint32_t bypass);
+int rt_ask(relaytry_t *t, const uint8_t p[RT_LEN], uint32_t now, _Bool idle, uint32_t bypass);
 /* Each tick. taken: something else needs the relays or the transmitter. quiet: every relay in place and settled.
  * True: the hold ended in this tick. */
-bool rt_tick(relaytry_t *t, uint32_t now, bool taken, bool quiet);
+_Bool rt_tick(relaytry_t *t, uint32_t now, _Bool taken, _Bool quiet);
 uint32_t rt_want(const relaytry_t *t);
 /* The glue's drive of one coil relay: 1 start it now, -1 let go now, 0 nothing to do */
-int rt_drive(relaytry_t *t, uint32_t now, bool quiet);
-bool rt_blocks(const relaytry_t *t);   /* no key-up */
+int rt_drive(relaytry_t *t, uint32_t now, _Bool quiet);
+_Bool rt_blocks(const relaytry_t *t);   /* no key-up */
 /* u8 state, u8 why, u16 times done, u32 the relays as last pulsed, u16 ms left / 10, u8 driven, u8 failed */
-void rt_answer(const relaytry_t *t, uint32_t now, bool quiet, uint32_t latched, uint8_t failed, uint8_t out[RT_LEN]);
+void rt_answer(const relaytry_t *t, uint32_t now, _Bool quiet, uint32_t latched, uint8_t failed, uint8_t out[RT_LEN]);
 
 #endif

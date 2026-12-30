@@ -837,11 +837,16 @@ static int32_t set_get(unsigned ctl)
     return row >= 0 ? Pmr171UiApps_RowGet((unsigned)row) : 0;
 }
 
-/* dead-keys: R/X's RIT into UHSDR (heard at once, as CAT's); XIT is read at the next key-up */
+/* dead-keys: R/X's RIT into UHSDR, from the key, the panel, CAT and the app; XIT is read at the next key-up.
+ * rit-heard: heard at once. The dial stands still, so the receiver is asked for here (as scan_retune does) and the main
+ * loop (STATE_UPDATE_FREQUENCY) moves it; it moved only with the next turn of the dial. In TX nothing is asked: the
+ * return to receive tunes with RIT in. */
 static void rx_apply(void)
 {
     ts.rit_value = uk_rx_rit_steps(&st.rx);
     ts.dial_moved = 1;
+    if (ts.txrx_mode == TRX_MODE_RX)
+        ts.tune_freq_req = RadioManagement_Dial2TuneFrequency(df.tune_new, TRX_MODE_RX);
 }
 
 static void panel_load(void)

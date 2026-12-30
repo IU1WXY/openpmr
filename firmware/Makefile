@@ -1926,6 +1926,20 @@ build/test_preamp_glue: $(PREG_C) $(PREG_CAT) $(PREG_UA) $(PREG_UK) settings/set
 	awk '/^static void rx_follow_poll\(/{p=1} p{print} p&&/^}/{exit}' $(PREG_UK) > build/preg_follow.c
 	$(CC) $(CFLAGS) $(foreach d,CTL_CASES:ctl GET_CASES:get CAT_FNS:cat ROW_GET:rowget ROW_SET:rowset PAGE_FN:page FOLLOW_FN:follow,-D$(word 1,$(subst :, ,$(d)))='"$(abspath build/preg_$(word 2,$(subst :, ,$(d))).c)"') $(PREG_C) -o $@
 
+# rit-heard: RIT moves the receiver with the dial still (rx_apply, SetRit and the main loop's own question)
+RITG_UI ?= $(dir $(CATG_SRC))../ui/ui_driver.c
+RITG_T = $(if $(wildcard $(PREG_UK)),build/test_rit_glue)
+test: run-rit-glue
+.PHONY: run-rit-glue
+run-rit-glue: $(RITG_T)
+	$(if $(RITG_T),timeout 300 ./build/test_rit_glue,@echo "rit glue: skipped, no $(PREG_UK)")
+build/test_rit_glue: test/test_rit_glue.c $(UIM) uikeys/uikeys.c uikeys/uikeys.h $(PREG_UK) $(RITG_UI) | build
+	awk '/^static void rx_apply\(void\)/{p=1} p{print} p&&/^}/{exit}' $(PREG_UK) > build/ritg_apply.c
+	awk '/^void Pmr171UiKeys_SetRit\(/{p=1} p{print} p&&/^}/{exit}' $(PREG_UK) > build/ritg_set.c
+	awk '/^[ \t]*else if \(df\.temp_factor_changed /{sub(/^[ \t]*else if/, "||"); print}' $(RITG_UI) > build/ritg_loop.c
+	@test "$$(grep -c 'ts.tune_freq != ts.tune_freq_req' build/ritg_loop.c)" = 1 || { echo "rit glue: the main loop's question not found in $(RITG_UI)"; exit 1; }
+	$(CC) $(CFLAGS) $(foreach d,APPLY_FN:apply SET_FN:set LOOP_ASKS:loop,-D$(word 1,$(subst :, ,$(d)))='"$(abspath build/ritg_$(word 2,$(subst :, ,$(d))).c)"') test/test_rit_glue.c $(UIM) uikeys/uikeys.c -o $@
+
 TUNG_T = $(if $(and $(wildcard $(TUNG_SRC)),$(wildcard $(TXPRG_SRC)),$(wildcard $(MTRG_SRC))),build/test_tune_glue)
 test: run-tune-glue
 run-tune-glue: $(TUNG_T)

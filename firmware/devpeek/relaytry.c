@@ -1,4 +1,5 @@
 /* See relaytry.h. */
+#include <stdbool.h>
 #include "relaytry.h"
 #include <string.h>
 
