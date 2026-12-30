@@ -7871,7 +7871,11 @@ static void UiAction_ChangeRxFilterOrFmToneBurst()
 		if(ts.fm_tone_burst_mode != FM_TONE_BURST_OFF)	 	// is tone burst mode enabled?
 		{
 			ads.fm_conf.tone_burst_active = 1;					// activate the tone burst
+#ifdef PMR171_BOARD
+			ts.fm_tone_burst_timing = ts.sysclock + pmr171_burst_time;	// the stock's L-Time, 0.5 to 3 s
+#else
 			ts.fm_tone_burst_timing = ts.sysclock + FM_TONE_BURST_DURATION;	// set the duration/timing of the tone burst
+#endif
 		}
 	}
 }

@@ -126,6 +126,7 @@ Preamp B only keeps RF gain at 48 or less. Back on A, RF gain stays where B left
 | CW: decoder threshold; decoder block | 1000-50000 in 500; 8-128 | 32000; 88 |
 | CW: break-in | shown, not a choice: semi | semi |
 | FM: squelch, deviation, TX tone, RX tone, tone burst | 0-20; 2.5, 5 kHz; off, 67.0-254.1 Hz; off, 1750, 2135 Hz | 12; factory; off |
+| Tone burst length (the stock's L-Time) | 500-3000 ms in 10 ms | 1000 ms |
 | FT8 TX watchdog; FT8 station (call and grid, text) | 1-30 min; text | 6 min; none |
 | JS8 INFO text (what INFO sends from the JS8 screen) | text, 30 characters | the radio's model and OPENPMR |
 | All JS8 speeds (hear Normal, Fast, Turbo and Slow at once; sending stays on the speed you picked) | off, on | on |

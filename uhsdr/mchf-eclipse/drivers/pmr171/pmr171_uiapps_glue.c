@@ -632,6 +632,7 @@ static int32_t row_get(void *ctx, unsigned row)
     case ST_R_FM_TONE_TX:    return (int32_t)ts.fm_subaudible_tone_gen_select;
     case ST_R_FM_TONE_RX:    return (int32_t)ts.fm_subaudible_tone_det_select;
     case ST_R_FM_BURST:      return ts.fm_tone_burst_mode;
+    case ST_R_FM_BURST_T:    return pmr171_burst_time;
     case ST_R_CW_PRACTICE:   return pmr171_cw_practice;   /* settings-move-8 */
     case ST_R_FT8:           return pmr171_ft8_mode;
     case ST_R_FT8_WD:        return pmr171_ft8_wd;
@@ -890,6 +891,7 @@ static int row_set(void *ctx, unsigned row, int32_t v)
         ts.fm_subaudible_tone_det_select = (uint32_t)v;
         AudioManagement_CalcSubaudibleDetFreq(fm_subaudible_tone_table[v]);
         break;
+    case ST_R_FM_BURST_T:    pmr171_burst_time = (uint16_t)v; break;   /* read when a burst starts */
     case ST_R_FM_BURST:      /* a TX row: any burst under way stopped, the mode loaded */
         ts.fm_tone_burst_mode = (uint8_t)v;
         ads.fm_conf.tone_burst_active = 0;

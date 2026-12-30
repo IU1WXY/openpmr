@@ -98,11 +98,11 @@ static const uk_panel_t panels[UK_PANELS] UK_BANK2 = {
     [UK_P_CW] = { "CW keyer", UK_BAND, UK_ROWS(4) {
         NUM("Speed", " WPM", 5, 48, 1, 22, CW, CWP_SPEED), OPT("Keyer", o_key, 0, CW, CWP_KEY),
         NUM("Pitch", " Hz", 400, 2000, 10, 600, CW, CWP_STF), OPT("Break-in", o_bkin, 0, NONE, 0) } },
-    /* dead-keys: SPLIT held, the stock's T-CTSS, R-CTSS and L-Voice: the FM panel's tone items and
-     * Settings' FM tone burst; the stock's L-Time has nothing behind it (UHSDR's burst is a fixed 1 s) */
-    [UK_P_CTCSS] = { "CTCSS", UK_SPLIT, UK_ROWS(3) {
+    /* dead-keys: SPLIT held, the stock's T-CTSS, R-CTSS L-Voice and L-Time: the FM panel's tone items,
+     * Settings' FM tone burst and, since stock-small M15, its length (10 ms units, as the stock's) */
+    [UK_P_CTCSS] = { "CTCSS", UK_SPLIT, UK_ROWS(4) {
         NUM("TX tone", "", 0, 56, 1, 0, MENU, UK_MENU_TONE_TX), NUM("RX tone", "", 0, 56, 1, 0, MENU, UK_MENU_TONE_RX),
-        OPT("Tone burst", o_burst, 0, SET, UK_SET_BURST) } },
+        OPT("Tone burst", o_burst, 0, SET, UK_SET_BURST), NUM("Burst length", "0 ms", 50, 300, 1, 100, SET, UK_SET_BURST_T) } },
     /* dead-keys: RF held, the stock's USB or SDR; the line in jack's gain (Settings 79): since usb-gain-fix USB TX
      * takes the computer's level, so the row is the line in gain alone (settings-app-fix) */
     [UK_P_USBA] = { "USB audio", UK_RF, UK_ROWS(2) {
@@ -154,7 +154,7 @@ int32_t uk_spec_from_uhsdr(unsigned ctl, int32_t u)
 
 unsigned uk_set_key(unsigned ctl)
 {
-    static const uint16_t key[UK_SETS] = { 372, 303, 436, 79, 673, 490, 313, 426, 437, 878, 566, 567, 568 };   /* Line out level, FM tone burst, USB to the PC, Line in gain;
+    static const uint16_t key[UK_SETS] = { 372, 303, 508, 436, 79, 673, 490, 313, 426, 437, 878, 566, 567, 568 };   /* Line out level, FM tone burst and its length, USB to the PC, Line in gain;
                                                                     * keys-ind: Watt protection (watt-protect), TX range, Tune power;
                                                                     * menus-fix: SWR trip, TX timer, PA temp limit, Antenna tuner, Auto tune at SWR, Tuner accepts SWR */
     return ctl < UK_SETS ? key[ctl] : 0u;

@@ -199,7 +199,7 @@ A panel is a short list of settings a key opens. Turn the knob to pick a row. Pr
 | Spectrum | BW hold | Span (48 to 1.5 kHz), Range (5 dB/div to 3 S/div), Waterfall speed. A change of Span or Range redraws the spectrum, then the panel over it. |
 | DSP | DSP | NR, NR type (spectral or LMS), NR strength, NB, NB threshold, Auto notch, Manual notch, Notch, Notch width, TONE |
 | Power | PA | Power (0.1-20 W, a new radio starts at 5 W; a step, 1-30, on a band with no power table or with Power set by on Steps; 26-30 show red), Watt protection (1-50 W, default 20), TX range, Tune power, SWR trip, TX timer, PA temp limit, Antenna tuner, Auto tune at SWR, Tuner accepts SWR. The last six are the same settings as in Settings, not copies. |
-| CTCSS | SPLIT hold | TX tone, RX tone, Tone burst (off, 1750 Hz, 2135 Hz) |
+| CTCSS | SPLIT hold | TX tone, RX tone, Tone burst (off, 1750 Hz, 2135 Hz), Burst length (500 to 3000 ms) |
 | USB audio | RF hold | Format (receive audio, or I/Q for SDR), Line in gain |
 | RIT and XIT | R/X hold | RIT and XIT, plus or minus 1200 Hz in 20 Hz steps |
 | CW keyer | Modes list, CW, ▶ | Speed (5-48 wpm), Keyer (iambic, reversed, straight), Pitch, Break-in |

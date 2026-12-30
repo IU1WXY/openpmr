@@ -322,6 +322,8 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "FM receive stays muted unless a signal carries this CTCSS tone; off hears every signal." },
     { 303, 4, ST_LIST, ST_F_TX, A, 1, 0, 2, 1, "FM tone burst", "", "", o_burst, NULL,
       "A short tone at the start of each FM transmission, to open a repeater." },
+    { 508, 4, ST_NUM, ST_F_TX, A, 10, 50, 300, 1, "Tone burst length", " ms", "", NULL, NULL,
+      "How long the FM tone burst lasts. The stock's L-Time, which shows a tenth of it. 1000 by default." },
     /* settings-move-8: CW practice and break-in. ST_KEY_NONE + 6 and + 7 and id 562 were FreeDV's: never used again (freedv-out) */
     { 489, 4, ST_ONOFF, 0, A, 1, 0, 1, 1, "CW practice", "", "", o_offon, NULL,
       "The paddles sound the sidetone in CW and nothing transmits: TX is refused while it is on." },   /* dead-settings */
@@ -384,7 +386,7 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     { ST_KEY_NONE + 37, 4, ST_ONOFF, 0, ST_M_NONE, 1, 0, 1, 1, "CW 3 Goertzel", "", "", o_offon, NULL,
       "The CW decoder uses three Goertzel detectors in place of one. Off by default." },
     { ST_KEY_NONE + 38, 4, ST_ONOFF, 0, A, 1, 0, 1, 1, "CW tune helper", "", "", o_offon, NULL,
-      "Key 7 held on the main screen tunes onto the carrier, in AM, CW and PSK31. On by default." },
+      "Hold 7 on the main screen to tune onto the carrier, in AM, CW and PSK31. On by default." },
     { ST_KEY_NONE + 39, 4, ST_ONOFF, 0, A, 1, 0, 1, 1, "CW decoder LED", "", "", o_offon, NULL,
       "Shows the CW decoder's signal LED. On by default." },
     /* menu-out-fix-7 */
@@ -428,7 +430,7 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     { 543, 6, ST_ONOFF, 0, A, 1, 0, 1, 1, "Grid from GPS", "", "", o_offon, NULL,
       "Sets the station grid from the GPS position while a fix is held." },
     { 504, 6, ST_ONOFF, 0, A, 1, 0, 1, 1, "GPS to computer", "", "", o_offon, NULL,
-      "Sends the GPS module's sentences to the port that last had CAT. The stock's GPS_TRANS." },
+      "Passes the GPS module's sentences on to the port that last had CAT. The stock's GPS_TRANS." },
     { 544, 6, ST_NUM, 0, A, 1, 0, 60, 1, "APRS beacon", " min", "off", NULL, NULL,
       "Sends an APRS position beacon on FM every so many minutes. Off sends none." },
     { 545, 6, ST_NUM, 0, A, 1, 0, 15, 1, "APRS SSID", "", "", NULL, NULL,

@@ -174,7 +174,7 @@ static void test_tx(void)
                        || r == ST_R_PA_TEMP   /* pa-temp-limit */
                        || r == ST_R_MIC_SRC || r == ST_R_MIC_GAIN || r == ST_R_LINE_GAIN
                        || r == ST_R_RX_MODEL || r == ST_R_CW_PITCH || r == ST_R_CW_DELAY
-                       || r == ST_R_FM_DEV || r == ST_R_FM_TONE_TX || r == ST_R_FM_BURST
+                       || r == ST_R_FM_DEV || r == ST_R_FM_TONE_TX || r == ST_R_FM_BURST || r == ST_R_FM_BURST_T
                        || r == ST_R_FT8_WD || r == ST_R_OLIVIA_PAIR || r == ST_R_OLIVIA_CENTRE
                        || r == ST_R_FT8_STATION || r == ST_R_ACL_MODE   /* acall */
                        || r == ST_R_PTT_RTS || (r >= ST_R_TUNER_ON && r <= ST_R_TUNER_CLEAR)   /* settings-g89; tuner-memory: the clear row */
@@ -329,7 +329,7 @@ static void test_fork(void)
         { ST_R_CW_DELAY, "EEPROM_CW_RX_DELAY", 0, 50, 40, 0, "" },
         { ST_R_CW_DECODER, "EEPROM_CW_DECODER_ENABLE", 0, 1, 1, 0, "" }, { ST_R_FM_SQL, "EEPROM_FM_SQUELCH_SETTING", 0, 20, 1, 0, "open" },   /* settings-move-6 */
         { ST_R_FM_TONE_TX, "EEPROM_FM_SUBAUDIBLE_TONE_GEN", 0, 56, 1, 0, "" }, { ST_R_FM_TONE_RX, "EEPROM_FM_SUBAUDIBLE_TONE_DET", 0, 56, 1, 0, "" },
-        { ST_R_FM_BURST, "EEPROM_FM_TONE_BURST_MODE", 0, 2, 1, 0, "" },
+        { ST_R_FM_BURST, "EEPROM_FM_TONE_BURST_MODE", 0, 2, 1, 0, "" }, { ST_R_FM_BURST_T, "EEPROM_PMR171_BURST_TIME", 50, 300, 10, 0, "" },
         { ST_R_CW_THRESH, "EEPROM_CW_DECODER_THRESH", 1000, 50000, 1, 0, "" },   /* settings-move-7: past int16 */
         { ST_R_FT8, "EEPROM_PMR171_FT8", 0, 8, 1, 0, "" }, { ST_R_FT8_WD, "EEPROM_PMR171_FT8_WD", 1, 30, 1, 0, "" },
         { ST_R_OLIVIA_PAIR, "EEPROM_PMR171_OLIVIA_PAIR", 0, 15, 1, 0, "" }, { ST_R_OLIVIA_CENTRE, "EEPROM_PMR171_OLIVIA_CENTRE", 500, 2500, 1, 0, "" },
@@ -794,7 +794,7 @@ static void test_uk_set_rows(void)
             n++;
         }
     }
-    CHECK(n == 4, "dead-keys");
+    CHECK(n == 5, "dead-keys");   /* the burst's length since stock-small M15 */
 }
 
 /* small-fixes: the daylight and seconds rows, and the clock as shown */
