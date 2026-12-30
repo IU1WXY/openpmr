@@ -870,7 +870,7 @@ uk_out_t uk_press(uk_state_t *s, unsigned key, int is_long, int arg)
     o.panel = is_long ? e->lp : e->sp;
     o.arg = arg;
     o.tx = (uint8_t)(is_long && e->ltx);
-    if (key == UK_NUM && is_long && (arg < 1 || arg > 4)) { o.act = UK_A_NONE; o.tx = 0; }
+    if (key == UK_NUM && is_long && (arg < 1 || arg > 4)) { o.act = e->l == UK_A_AUTOCALL && arg == 7 ? UK_A_SNAP : UK_A_NONE; o.tx = 0; }
 #ifdef PMR171_RX_ONLY
     if (o.tx) { s->msg = UK_MSG_TX; return o; }   /* the receive-only image: nothing sends */
 #endif
@@ -941,7 +941,7 @@ static const uk_pair_t bar_keydir[] = {{"knob", "move"}, {"MENU", "close"}};
 /* menus-fix: MENU held, a row per key, short ; held (docs/manual/03-keys-and-screens.md) */
 const uk_pair_t uk_keydir[] = {
     {"Knob", "step; hold: Apps"}, {"MENU", "Apps; hold: this list"}, {"Up Down", "tune; hold: x10"},
-    {"Left Right", "1 step; hold: scan"}, {"0-9", "freq; hold 1-4: TX A-CALL"}, {"MODE", "Modes; hold: its page"},
+    {"Left Right", "1 step; hold: scan"}, {"0-9", "freq; hold 1-4: TX A-CALL"}, {"7", "hold: onto a carrier"}, {"MODE", "Modes; hold: its page"},
     {"BAND", "bands; hold: channels"}, {"BW", "width; hold: Spectrum"}, {"A/B", "swap; hold: A to B"},
     {"SPLIT", "split; hold: CTCSS"}, {"AF", "Audio; hold: mute"}, {"RF", "RF, IF; hold: USB audio"},
     {"R/X", "RIT, XIT; hold: offsets"}, {"NR", "NR; hold: display"}, {"DSP", "DSP; hold: DSP off, on"},

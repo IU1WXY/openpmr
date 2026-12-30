@@ -49,6 +49,7 @@ enum uk_act {
     UK_A_TONE_BURST,    /* channel mode's BW held: the FM tone burst (in FM), else the next RX filter */
     UK_A_SPLIT,         /* SPLIT pressed: split on or off (the glue's glue_set_split, the other VFO for TX) */
     UK_A_TX_LOCK,       /* PA held (keys-ind): arg 1 TX off (the TX lock setting on), 0 TX on; the glue sets the row */
+    UK_A_SNAP,          /* 7 held, the stock's: tune onto the carrier in the passband (snap_start, pmr171_uikeys_glue.c) */
     UK_A_PANEL_EDIT,    /* menus-fix: a panel's row entered or left (uk_state_t.edit), arg the row */
     UK_ACTS
 };

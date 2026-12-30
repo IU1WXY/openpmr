@@ -162,6 +162,14 @@ static void test_map(void)
     uk_init(&s, 100000, 2000000000u);
     uk_out_t o = uk_press(&s, UK_NUM, 1, 5);
     CHECK(o.act == UK_A_NONE && o.tx == 0 && s.entry_on == 0);
+    for (int d = 0; d <= 9; d++) {   /* 7 held: onto the carrier, receive only (the stock's) */
+        o = uk_press(&s, UK_NUM, 1, d);
+        CHECK((o.act == UK_A_SNAP) == (d == 7) && o.tx == (d >= 1 && d <= 4) && s.entry_on == 0);
+    }
+    o = uk_press(&s, UK_NUM, 0, 7);
+    CHECK(o.act == UK_A_ENTRY);   /* pressed: a digit, as before */
+    o = uk_press(&s, UK_NUM, 1, 7);
+    CHECK(o.act == UK_A_SNAP && !s.entry_on);
     o = uk_press(&s, UK_NUM, 1, 4);
     CHECK(o.act == UK_A_AUTOCALL && o.tx == 1 && s.entry_on == 0);
     CHECK(uk_map(UK_SCREENS, 0) == NULL && uk_map(0, UK_KEYS) == NULL);

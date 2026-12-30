@@ -2862,6 +2862,18 @@ build/test_fftwin: test/test_fftwin.c test/glue_cut.awk $(UISPEC_SRC) | build
 	awk -f test/glue_cut.awk -v re='^static void UiSpectrum_FFTWindowFunction[(]' $(UISPEC_SRC) > build/fftwin_fn.c
 	$(CC) $(CFLAGS) -DFFTWIN='"$(abspath build/fftwin_fn.c)"' test/test_fftwin.c -o $@ -lm
 
+# stock-small M8: key 7 held, the snap onto a carrier: UHSDR's own sums (ui_spectrum.c) and the key's start (pmr171_uikeys_glue.c)
+SNAP_UK = $(dir $(OPG_SRC))pmr171_uikeys_glue.c
+SNAP_T = $(if $(wildcard $(UISPEC_SRC)),build/test_snap)
+test: run-snap
+.PHONY: run-snap
+run-snap: $(SNAP_T)
+	$(if $(SNAP_T),timeout 60 ./build/test_snap,@echo "carrier snap: skipped, no $(UISPEC_SRC)")
+build/test_snap: test/test_snap.c test/glue_cut.awk $(UISPEC_SRC) $(SNAP_UK) | build
+	awk -f test/glue_cut.awk -v re='^void UiSpectrum_CalculateSnap[(]' $(UISPEC_SRC) > build/snap_fn.c
+	awk -f test/glue_cut.awk -v re='^static const char [*]snap_start[(]' $(SNAP_UK) >> build/snap_fn.c
+	$(CC) $(CFLAGS) -DSNAP_FN='"$(abspath build/snap_fn.c)"' test/test_snap.c -o $@ -lm
+
 # swr-rest: PMR171_SWR_REST at 1 beside the same meters at 0 (every other name of that object made local), and the meters' own tests at 1
 SWRR_T = build/test_swr_rest build/test_meters_rest $(if $(MTRG_T),build/test_meters_glue_rest)
 test: run-swrrest

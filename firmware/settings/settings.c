@@ -384,7 +384,7 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     { ST_KEY_NONE + 37, 4, ST_ONOFF, 0, ST_M_NONE, 1, 0, 1, 1, "CW 3 Goertzel", "", "", o_offon, NULL,
       "The CW decoder uses three Goertzel detectors in place of one. Off by default." },
     { ST_KEY_NONE + 38, 4, ST_ONOFF, 0, A, 1, 0, 1, 1, "CW tune helper", "", "", o_offon, NULL,
-      "Tune until the yellow line is in the centre of the green box: right on the CW signal. On by default." },
+      "Key 7 held on the main screen tunes onto the carrier, in AM, CW and PSK31. On by default." },
     { ST_KEY_NONE + 39, 4, ST_ONOFF, 0, A, 1, 0, 1, 1, "CW decoder LED", "", "", o_offon, NULL,
       "Shows the CW decoder's signal LED. On by default." },
     /* menu-out-fix-7 */

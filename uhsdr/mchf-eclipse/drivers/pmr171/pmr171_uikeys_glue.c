@@ -39,6 +39,7 @@
 #include "rxpanel.h"
 #include "pmr171_nb.h"
 #include "pmr171_chanui_glue.h"
+#include "cw_decoder.h"
 #include "keys.h"
 #include <stdio.h>
 #include <string.h>
@@ -268,6 +269,23 @@ static void tune_to(uint64_t hz)
     Pmr171ChanUi_FreqMoved(df.tune_new, (uint32_t)hz);   /* chan-txoff (review-251b R1): a typed frequency, only a real move */
     df.tune_new = (uint32_t)hz;
     UiDriver_FrequencyUpdateLOandDisplay(true);
+}
+
+/* 7 held (the stock's, and UHSDR's snap): the spectrum code averages 10 passes of the strongest signal in the passband
+ * (UiSpectrum_CalculateSnap) and tunes there. As the stock: AM, SAM, CW while a dot or dash is heard, and PSK31 */
+static const char *snap_start(void)
+{
+    if (ts.txrx_mode != TRX_MODE_RX)
+        return "Not while sending";
+    if (!(ts.dmod_mode == DEMOD_AM || ts.dmod_mode == DEMOD_SAM || ts.dmod_mode == DEMOD_CW
+          || (ts.dmod_mode == DEMOD_DIGI && ts.digital_mode == DigitalMode_BPSK)))
+        return "7 held tunes in AM, CW and PSK31";
+    if (!cw_decoder_config.snap_enable)
+        return "CW tune helper is off in Settings";
+    sc.n = 0;
+    sc.since = ts.sysclock;
+    sc.snap = true;
+    return "Tuning onto the carrier";
 }
 
 uint8_t Pmr171UiKeys_BandMode(uint32_t hz)
@@ -1365,6 +1383,7 @@ static void apply(unsigned key, uint8_t kind, int arg, uint8_t row, uint8_t slot
     case UK_A_VFO_MEM:     UiDriver_Pmr171Action(P171_UA_VFOMEM); break;
     case UK_A_DISPLAY:     UiDriver_Pmr171Action(P171_UA_DISPLAY); break;
     case UK_A_METER:       Pmr171MainView_NextMeter(); break;
+    case UK_A_SNAP:        st.msg = snap_start(); break;
     case UK_A_POWER_OFF:   break;   /* keys-fix: the power glue switches off at 3 s; nothing before */
     case UK_A_TUNER:       st.msg = Pmr171Tuner_Key(0); break;   /* TUNE: the tuner on or off, or stops a tune */
     case UK_A_TUNE_TX:     /* long TUNE: a tune (the stock's), or stops one; tune-outside: or the outside tuner's carrier */

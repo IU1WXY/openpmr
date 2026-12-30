@@ -163,7 +163,7 @@
     [4131,53253,3,1,"Digital on Mode",0,1,1,1,"","",["off","on"],"On by default. Off: the Mode key skips the digital modes; digital channels still come back in them.",0],
     [16814,53253,3,1,"CW noise cut",0,1,1,1,"","",["off","on"],"The CW decoder's noise canceller. On by default.",0],
     [4132,53253,1,1,"CW spike cut",0,2,1,1,"","",["off","spike","short"],"The CW decoder's spike canceller or short-pulse canceller. Off by default.",0],
-    [4134,53253,3,1,"CW tune helper",0,1,1,1,"","",["off","on"],"Tune until the yellow line is in the centre of the green box: right on the CW signal. On by default.",0],
+    [4134,53253,3,1,"CW tune helper",0,1,1,1,"","",["off","on"],"Key 7 held on the main screen tunes onto the carrier, in AM, CW and PSK31. On by default.",0],
     [4135,53253,3,1,"CW decoder LED",0,1,1,1,"","",["off","on"],"Shows the CW decoder's signal LED. On by default.",0],
     [16938,53254,1,1,"Scan range",0,2,1,1,"","",["the band","two channels","channels list"],"What a scan covers in VFO mode: the band, between the two channels below, or your channels list.",0],
     [16939,53254,2,1,"Scan from channel",1,1000,1,1,"","",null,"The first channel of a scan between two channels.",0],

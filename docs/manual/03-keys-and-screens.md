@@ -13,7 +13,7 @@ This is the main screen's key table. Other screens use the same keys differently
 | MENU | The Apps grid. | A list of what every key does, press and hold. Turn to read it, press MENU to close it. |
 | Up, down | Tunes. | Ten steps at each repeat while held. |
 | Left, right | One tuning step. | Scan. |
-| 0-9 | Frequency entry. | Keys 1 to 4: A-CALL sends that slot's stored text. The other keys do nothing on a hold. <!-- TX --> |
+| 0-9 | Frequency entry. | Keys 1 to 4: A-CALL sends that slot's stored text. 7: tunes onto the carrier you hear. The other keys do nothing on a hold. <!-- TX --> |
 | MODE | The Modes list. | The mode's own settings. |
 | BAND | The band list. | Channel mode. |
 | BW | Opens the filter width for the knob. Each press steps through every width the mode allows, then Custom, then back to the narrowest. | The Spectrum panel. |
@@ -31,6 +31,8 @@ This is the main screen's key table. Other screens use the same keys differently
 | Power | Cycles the meter shown, on a channel too. | Powers the radio off. |
 
 Volume 0 mutes the radio, and holding AF brings the last volume back. Keys 1 to 4 held send A-CALL slots 1 to 4; the other four slots are on the A-CALL screen and a USB keyboard. Some holds have not been seen on a radio yet. <!-- TX -->
+
+Key 7 held tunes the dial onto the strongest signal inside the filter, to the hertz, in about a second. It works in AM, in PSK31 and in CW, where it listens only while a dot or dash is heard. If it hears nothing for 5 seconds it leaves the dial alone. Tune close first: it can't see past the filter's edges. Not seen on a radio yet.
 
 A USB keyboard on the radio's USB-A port has the stock firmware's keys:
 

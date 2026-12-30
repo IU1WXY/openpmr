@@ -543,6 +543,8 @@ extern AudioDriverBuffer adb;
 typedef struct SnapCarrier
 {
     bool	snap;
+    uint8_t	n;		// spectrum passes read since the key
+    uint32_t	since;		// ts.sysclock at the key
 } SnapCarrier;
 
 extern SnapCarrier sc;
