@@ -738,6 +738,7 @@ static unsigned seven_bad(const uint16_t *t, uint8_t watt, _Bool order)
 /* tune-wire: both tuners by stages: a made-up radio (the owner's 20 m watts, x 0.72) and antenna */
 static double s_most;          /* watts */
 static double w_gain = 1;      /* of the watts asked for, what goes out */
+static double w_less = 1;      /* of what w20 says a step gives, what goes out */
 static unsigned s_avg, s_keyed, s_first;
 static int s_restarts;
 static unsigned s_floor;           /* keyed passes where the watts table's floor isn't the stage's step on the air */
@@ -771,7 +772,7 @@ static void s_pass(double g)
     s_restarts = restarts;
     if (k) {
         const unsigned st = 30u - ts.power_level;
-        const double w = dws ? w_air / 10.0 * w_gain : w20[st <= 30u ? st : 30u], n = sqrt(234.0 * 234.0 + 488.0 * 488.0 * w) - 234.0, m = sqrt(234.0 * 234.0 + 488.0 * 488.0 * w * g * g) - 234.0;   /* the detectors' bend (swr-law) */
+        const double w = dws ? w_air / 10.0 * w_gain : w20[st <= 30u ? st : 30u] * w_less, n = sqrt(234.0 * 234.0 + 488.0 * 488.0 * w) - 234.0, m = sqrt(234.0 * 234.0 + 488.0 * 488.0 * w * g * g) - 234.0;   /* the detectors' bend (swr-law) */
         if (!s_keyed) s_first = st;
         s_keyed += 10;
         if (w > s_most) s_most = w;
@@ -806,14 +807,18 @@ static void t_stages_keyup(void)
         (void)Pmr171Tuner_LinkStart(0);
         for (unsigned i = 0; i < 1500u; i++) s_pass(0.2);
         OCHECK(tn.result == TUN_RES_BYPASS_OK && keyups == 1u, "key-up of %u ms, own tuner, a good antenna: result %d", kup, tn.result);
+        for (unsigned fin = 0; fin < 2u; fin++) {       /* swr-law: 0.8 W shows an SWR of 2: no more power than that. A limit of 1.5 with 0.7 W: the finish, 2.5 W at most */
         s_wait(31000); s_idle(); pmr171_tuner_on = 1; s_load = 12.5;     /* SWR 4: it has to search */
+        const uint8_t acc = pmr171_tuner_accept;
+        if (fin) { pmr171_tuner_accept = 15; w_less = 0.9; }
         for (unsigned i = 0; i < 100u; i++) s_pass(0);
         (void)Pmr171Tuner_LinkStart(0);
         for (unsigned i = 0; i < 100u || (i < 6000u && (tuning || pend_start)); i++) s_pass(0);
         OCHECK(said && !strncmp(said, "Matched: SWR ", 13) && Pmr171Tuner_EndWords(said), "key-up of %u ms, own tuner: said %s", kup, said ? said : "nothing");
-        OCHECK(tn.result == TUN_RES_MATCHED && keyups >= 3u && s_most > 2.2 && s_most <= 5.0 && s_gamma() <= 0.52 && ts.txrx_mode != TRX_MODE_TX,
-               "key-up of %u ms, own tuner, SWR 4: result %d, %u key-ups, %.1f W, reflected %.2f", kup, tn.result, keyups, s_most, s_gamma());
-        s_load = 0; s_wait(31000);
+        OCHECK(tn.result == TUN_RES_MATCHED && keyups >= 3u && (fin ? s_most > 1.2 && s_most <= 2.5 : s_most <= 1.0) && s_gamma() <= (fin ? 0.21 : 0.335) && ts.txrx_mode != TRX_MODE_TX,
+               "key-up of %u ms, own tuner, SWR 4, finish %u: result %d, %u key-ups, %.1f W, reflected %.2f", kup, fin, tn.result, keyups, s_most, s_gamma());
+        pmr171_tuner_accept = acc; w_less = 1; s_load = 0; s_wait(31000);
+        }
     }
     kup = 160;
     s_idle(); o_hold();
@@ -825,15 +830,15 @@ static void t_stages_keyup(void)
     s_idle(); pmr171_tuner_on = 1; s_load = 12.5;
     for (unsigned i = 0; i < 100u; i++) s_pass(0);
     (void)Pmr171Tuner_LinkStart(0);
-    for (unsigned i = 0; i < 200u || (i < 400u && ts.txrx_mode != TRX_MODE_TX); i++) s_pass(0);
+    for (unsigned i = 0; i < 60u || (i < 400u && ts.txrx_mode != TRX_MODE_TX); i++) s_pass(0);      /* swr-law: the whole search now takes under 2 s here */
     const _Bool up = tuning && ts.txrx_mode == TRX_MODE_TX;
     s_held = 28; held_level = 28; ts.power_level = 28;     /* step 2 */
     for (unsigned i = 0; i < 40u; i++) s_pass(0);
     OCHECK(said && Pmr171Tuner_EndWords(said), "own tuner: its end words known");
     OCHECK(up && !tuning && said && strstr(said, "PA cooling"), "a held level, own tuner: said %s", said ? said : "nothing");
     s_held = 0; held_level = 0; s_load = 0; kup = 0; s_wait(31000);
-    /* the own tuner and a forward meter that stands still, nothing reflected: the table holds it to about 5 W, and every tune ends */
-    static const struct { uint16_t tab; unsigned top; } st[] = { { 0, TSG_TOP }, { 70, 15 } };
+    /* the own tuner and a forward meter that stands still, nothing reflected: the table holds it to 2.5 W, and every tune ends */
+    static const struct { uint16_t tab; unsigned top; } st[] = { { 0, TSG_TOP }, { 70, 12 } };
     for (unsigned k = 0; k < 2u; k++) for (unsigned q = 0; q < 3u; q++) {
         s_idle(); pmr171_tuner_on = 1; s_load = 12.5; pmr171_tuner_search = (uint8_t)q; w_gives = st[k].tab;
         for (unsigned i = 0; i < 100u; i++) s_pass(0);
@@ -863,10 +868,22 @@ static void t_stages_watts(void)
         o_hold();
         OCHECK(!c[k].up || (said && !strcmp(said, c[k].up)), "watts %u: said %s", k, said ? said : "nothing");
         for (unsigned i = 0; i < 1200u; i++) s_pass(0.4);
-        OCHECK(keyups == 1u && s_most <= c[k].most + 0.01 && s_most >= c[k].most * 0.95 && said && !strncmp(said, k == 6u ? "Tuned: 0.8 W, SWR under" : "No better: ", k == 6u ? 23u : 11u),
+        OCHECK(keyups == 1u && s_most <= c[k].most + 0.01 && s_most >= c[k].most * 0.95 && said && !strncmp(said, "No better: ", 11),      /* k 6 too since swr-law: 0.8 W shows that 2.33 is over 2, which was "under 2.6" */
                "watts %u: %u ms, %.2f W at most for %.1f: %s", k, s_keyed, s_most, c[k].most, said ? said : "nothing");
         OCHECK(w_wrong == 0u && w_end_tx == 0u && w_ends == (w_moves != 0u) && ts.power_level == MY && ts.tune_power_level == user && (w_moves != 0u) == (k != 6u),
                "watts %u: %u moves, %u wrong, ended %u times, %u keyed; level %u", k, w_moves, w_wrong, w_ends, w_end_tx, ts.power_level);
+        s_wait(31000);
+    }
+    /* swr-law: the carrier an antenna gets that stays as it is, power and time, as before the law at every SWR over 2 (measured on
+     * 7c07d1520 with these detectors). At 2 or under about 1 W now says so, and it ends there; the straight line went up to 2.5 to 6.5 W for it */
+    static const struct { double s; double w; unsigned ms; const char *end; } as[] = {
+        { 1.2, 0.79, 1350, "Tuned: " }, { 1.6, 0.79, 1350, "Tuned: " }, { 1.9, 0.79, 1350, "Tuned: " },
+        { 2.1, 6.5, 5400, "No better: " }, { 2.35, 6.5, 5400, "No better: " }, { 2.8, 6.5, 5400, "No better: " },
+        { 3.5, 6.5, 7400, "No match: " }, { 5.0, 6.5, 7400, "No match: " }, { 8.0, 6.5, 7400, "No match: " }, { 12.0, 6.5, 6600, "No match: " } };
+    for (unsigned k = 0; k < sizeof as / sizeof as[0]; k++) {
+        s_idle(); ts.power_level = MY; w_gives = 70; w_held = TUN_OUT_FULL; w_gain = 1; o_hold();
+        for (unsigned i = 0; i < 1300u; i++) s_pass((as[k].s - 1) / (as[k].s + 1));
+        OCHECK(fabs(s_most - as[k].w) < 0.06 && s_keyed == as[k].ms && said && !strncmp(said, as[k].end, strlen(as[k].end)), "SWR %.2f that stays: %.2f W, %u ms, %s", as[k].s, s_most, s_keyed, said ? said : "nothing");
         s_wait(31000);
     }
     /* the tuner of 30 Dec 2026: SWR 2.35, starts at 5 W */
@@ -956,11 +973,11 @@ static void t_stages(void)
     now_ms += 10u; Pmr171Tuner_OutTick1ms();
     OCHECK(before == 0 && pins_low > 0, "stages: SysTick puts the pins low at 10 s, not before");
     s_wait(100);
-    s_idle(); pmr171_tuner_on = 1;                  /* the radio's own: a good antenna is read at about 1 W, then once at the finish (own-tuner-2) */
+    s_idle(); pmr171_tuner_on = 1;                  /* the radio's own: a good antenna is read at about 1 W, and that settles it (swr-law) */
     for (unsigned i = 0; i < 100u; i++) s_pass(0);
     OCHECK(Pmr171Tuner_LinkStart(0) == 0, "stages: the radio's own tune starts");
     for (unsigned i = 0; i < 1500u; i++) s_pass(0.2);
-    OCHECK(keyups == 1u && tn.reads == 2u && s_first == 5u && s_most > 2.2 && s_most <= 5.0 && tn.result == TUN_RES_BYPASS_OK && !sg_on && ts.txrx_mode != TRX_MODE_TX,
+    OCHECK(keyups == 1u && tn.reads == 1u && s_first == 5u && s_most <= 1.0 && tn.result == TUN_RES_BYPASS_OK && !sg_on && ts.txrx_mode != TRX_MODE_TX,
            "stages, own tuner: %u key-ups from step %u, %.1f W, result %d", keyups, s_first, s_most, tn.result);
     OCHECK(s_mixed == 0u, "stages: %u results of two steps", s_mixed);
     s_wait(100); t_stages_keyup();

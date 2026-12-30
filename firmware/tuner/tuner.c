@@ -649,7 +649,6 @@ static _Bool stock_next(tun_t *t)
 /* ---- tuner-fit: the readings name the antenna, and the antenna names the set (tunefit.h). This only picks the sets: they are
  * keyed, read, finished and ended as every search's. */
 static uint16_t aim_x100(const tun_t *t);
-static _Bool settled(const tun_t *t);
 static void open_leave(tun_t *t, uint8_t out);
 static _Bool next_cand(tun_t *t);
 
@@ -720,7 +719,7 @@ static _Bool fit_next(tun_t *t)
     if (fit_leave(t, t->fit.open)) { b = fit_bank(t); tfit_solve(&t->fit, &b); }
     const float g = fit_pick(t, &b);
     const _Bool good = t->best_swr <= aim_x100(t) || (t->best_rho <= 0.0f && !t->best_fin);
-    if (t->best_swr <= TUN_FIT_GOOD && settled(t)) return 0;
+    if (t->best_swr <= TUN_FIT_GOOD && t->best_swr <= aim_x100(t)) return 0;
     if (t->fit_low && t->best_rho <= 0.0f && t->fit_hone < TUN_FIT_HONE && tfit_hone(&t->fit, &b, &s)) {
         t->fit_hone++; t->fit_sure = 0;
         fit_set(t, s.side, s.lm, s.cm);
@@ -1068,10 +1067,12 @@ static void fin_take(tun_t *t)
 }
 
 /* The reading at about 1 W settles it, as an SWR or as the most it can be: no finish, so no more power than the search's. The finish is
- * for what 1 W leaves open: sets the long search has as equals, and a bound over the limit where the band gives little power */
+ * for what 1 W leaves open: sets the long search has as equals, a bound over the limit where the band gives little power, and a set
+ * with others read since: the antenna, or an outside tuner, may have moved, so it is read again before it is called a match */
 static _Bool settled(const tun_t *t)
 {
-    return t->best_swr <= (t->cfg.search == TUN_SEARCH_LONG ? TUN_FIT_GOOD : aim_x100(t));
+    return t->best_swr <= (t->cfg.search == TUN_SEARCH_LONG ? TUN_FIT_GOOD : aim_x100(t))
+        && t->relays == tun_pattern(t->lay, t->best_side, t->l_sort[t->best_li], t->c_sort[t->best_ci]);
 }
 
 static void end_or_finish(tun_t *t, const tun_in_t *in, tun_result_t above)
