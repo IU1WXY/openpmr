@@ -2864,6 +2864,63 @@ build/test_fftwin: test/test_fftwin.c test/glue_cut.awk $(UISPEC_SRC) | build
 	awk -f test/glue_cut.awk -v re='^static void UiSpectrum_FFTWindowFunction[(]' $(UISPEC_SRC) > build/fftwin_fn.c
 	$(CC) $(CFLAGS) -DFFTWIN='"$(abspath build/fftwin_fn.c)"' test/test_fftwin.c -o $@ -lm
 
+# stock-small M8: key 7 held, the snap onto a carrier: UHSDR's own sums (ui_spectrum.c) and the key's start (pmr171_uikeys_glue.c)
+SNAP_UK = $(dir $(OPG_SRC))pmr171_uikeys_glue.c
+SNAP_T = $(if $(wildcard $(UISPEC_SRC)),build/test_snap)
+test: run-snap
+.PHONY: run-snap
+run-snap: $(SNAP_T)
+	$(if $(SNAP_T),timeout 60 ./build/test_snap,@echo "carrier snap: skipped, no $(UISPEC_SRC)")
+build/test_snap: test/test_snap.c test/glue_cut.awk $(UISPEC_SRC) $(SNAP_UK) | build
+	awk -f test/glue_cut.awk -v re='^void UiSpectrum_CalculateSnap[(]' $(UISPEC_SRC) > build/snap_fn.c
+	awk -f test/glue_cut.awk -v re='^static const char [*]snap_start[(]' $(SNAP_UK) >> build/snap_fn.c
+	$(CC) $(CFLAGS) -DSNAP_FN='"$(abspath build/snap_fn.c)"' test/test_snap.c -o $@ -lm
+
+# stock-small M18: the call sign on the start-up screen
+STCALL_T = $(if $(wildcard $(UISPEC_SRC)),build/test_startcall)
+STCALL_UI = $(dir $(OPG_SRC))../ui/ui_driver.c
+STCALL_F8 = $(dir $(OPG_SRC))pmr171_ft8_glue.c
+test: run-startcall
+.PHONY: run-startcall
+run-startcall: $(STCALL_T)
+	$(if $(STCALL_T),timeout 60 ./build/test_startcall,@echo "start-up call: skipped, no $(STCALL_UI)")
+build/test_startcall: test/test_startcall.c test/glue_cut.awk $(STCALL_UI) $(STCALL_F8) | build
+	awk -f test/glue_cut.awk -v re='^void Pmr171Ft8_StationText[(]' $(STCALL_F8) > build/startcall_fn.c
+	awk -f test/glue_cut.awk -v re='^static void Pmr171_StartupCall[(]' $(STCALL_UI) >> build/startcall_fn.c
+	$(CC) $(CFLAGS) -DCALL_FN='"$(abspath build/startcall_fn.c)"' test/test_startcall.c -o $@
+
+GPSO_SRC = $(dir $(OPG_SRC))pmr171_cat_glue.c
+# stock-small M21: ABOUT's first transmission
+FTX_SRC = $(dir $(OPG_SRC))pmr171_uiapps_glue.c
+FTX_T = $(if $(wildcard $(FTX_SRC)),build/test_firsttx)
+test: run-firsttx
+.PHONY: run-firsttx
+run-firsttx: $(FTX_T)
+	$(if $(FTX_T),timeout 60 ./build/test_firsttx,@echo "first transmission: skipped, no $(FTX_SRC)")
+build/test_firsttx: test/test_firsttx.c test/glue_cut.awk $(FTX_SRC) | build
+	awk -f test/glue_cut.awk -v re='^void Pmr171About_TxPoll[(]' $(FTX_SRC) > build/firsttx_fn.c
+	$(CC) $(CFLAGS) -DFTX_FN='"$(abspath build/firsttx_fn.c)"' test/test_firsttx.c -o $@
+
+# stock-small M19: the broadcast radio by CAT
+BCST_T = $(if $(wildcard $(GPSO_SRC)),build/test_broadcast)
+test: run-broadcast
+.PHONY: run-broadcast
+run-broadcast: $(BCST_T)
+	$(if $(BCST_T),timeout 60 ./build/test_broadcast,@echo "broadcast by CAT: skipped, no $(GPSO_SRC)")
+build/test_broadcast: test/test_broadcast.c test/glue_cut.awk $(GPSO_SRC) cat/cat_proto.c | build
+	awk -f test/glue_cut.awk -v re='^static void glue_broadcast[(]|^static void broadcast_poll[(]' $(GPSO_SRC) > build/broadcast_fn.c
+	$(CC) $(CFLAGS) -DBCST_FN='"$(abspath build/broadcast_fn.c)"' -Icat -Ifmapp test/test_broadcast.c cat/cat_proto.c -o $@
+
+# stock-small M17: where a GPS sentence goes (GPS_TRANS)
+GPSO_T = $(if $(wildcard $(GPSO_SRC)),build/test_gpsout)
+test: run-gpsout
+.PHONY: run-gpsout
+run-gpsout: $(GPSO_T)
+	$(if $(GPSO_T),timeout 60 ./build/test_gpsout,@echo "GPS to the computer: skipped, no $(GPSO_SRC)")
+build/test_gpsout: test/test_gpsout.c test/glue_cut.awk $(GPSO_SRC) | build
+	awk -f test/glue_cut.awk -v re='^int Pmr171Cat_GpsLine[(]|^static int ft817_put[(]|^static void rs232_byte[(]|^int Pmr171Cat_BtFeed[(]' $(GPSO_SRC) > build/gpsout_fn.c
+	$(CC) $(CFLAGS) -DGPSO_FN='"$(abspath build/gpsout_fn.c)"' -Icat test/test_gpsout.c -o $@
+
 # swr-rest: PMR171_SWR_REST at 1 beside the same meters at 0 (every other name of that object made local), and the meters' own tests at 1
 SWRR_T = build/test_swr_rest build/test_meters_rest $(if $(MTRG_T),build/test_meters_glue_rest)
 test: run-swrrest

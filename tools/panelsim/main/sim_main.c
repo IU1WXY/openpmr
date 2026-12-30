@@ -27,6 +27,7 @@
 #include "pmr171_modekey_glue.h"   /* decoders-mode: Pmr171ModeKey_Now */
 #include "uiapps.h"
 #include "pmr171_uikeys_glue.h"
+#include "pmr171_ft8_glue.h"
 #include "pmr171_uiapps_glue.h"
 #include "pmr171_chanui_glue.h"
 #include "pmr171_uimodes_glue.h"
@@ -305,12 +306,12 @@ static void set_write_check(void)
         ST_R_AGC, ST_R_AGC_THRESH, ST_R_NB, ST_R_NB_TIME, ST_R_NR, ST_R_NR_TYPE, ST_R_LMS_GAIN, ST_R_NOTCH_W,
         ST_R_EDGE_SSB_LO, ST_R_EDGE_SSB_HI, ST_R_EDGE_CW_LO, ST_R_EDGE_CW_HI, ST_R_BAND_PULL, ST_R_OOB_KEEP, ST_R_RX_MODEL,
         ST_R_CW_SPEED, ST_R_CW_KEYER_MODE, ST_R_CW_WEIGHT, ST_R_CW_PITCH, ST_R_CW_ST_GAIN, ST_R_CW_PADDLE_REV, ST_R_CW_DELAY,
-        ST_R_CW_DECODER, ST_R_FM_SQL, ST_R_FM_DEV, ST_R_FM_TONE_TX, ST_R_FM_TONE_RX, ST_R_FM_BURST,
+        ST_R_CW_DECODER, ST_R_FM_SQL, ST_R_FM_DEV, ST_R_FM_TONE_TX, ST_R_FM_TONE_RX, ST_R_FM_BURST, ST_R_FM_BURST_T,
         ST_R_CW_THRESH, ST_R_FT8, ST_R_FT8_WD, ST_R_OLIVIA_PAIR, ST_R_OLIVIA_CENTRE, ST_R_DECODER, ST_R_WEFAX_LPM, ST_R_WEFAX_IOC,   /* settings-move-7: the value alone, no side effect */
         ST_R_CW_PRACTICE,
         ST_R_USB_SDR, ST_R_RS232, ST_R_PTT_RTS, ST_R_FAN_TEMP, ST_R_FAN_AUTO, ST_R_TUNER_ON, ST_R_TUNER_AUTO, ST_R_TUNER_ACCEPT,
         ST_R_TUNE_HOLD, ST_R_TUNER_SEARCH, ST_R_TUNER_TIME, ST_R_TUNER_STEPS, ST_R_LOWV_ON, ST_R_LOWV_AT,
-        ST_R_GPS, ST_R_GPS_CLOCK, ST_R_GPS_GRID, ST_R_APRS_INT, ST_R_APRS_SSID, ST_R_APRS_PATH, ST_R_APRS_SYM, ST_R_KISS, ST_R_USB_CONTROL,
+        ST_R_GPS, ST_R_GPS_CLOCK, ST_R_GPS_GRID, ST_R_GPS_OUT, ST_R_APRS_INT, ST_R_APRS_SSID, ST_R_APRS_PATH, ST_R_APRS_SYM, ST_R_KISS, ST_R_USB_CONTROL,
         ST_R_CRYPT, ST_R_CRYPT_SLOT, ST_R_CRYPT_RX, ST_R_OWN_ID, ST_R_TARGET_ID, ST_R_HOP_ON, ST_R_HOP_SET, ST_R_HOP_START, ST_R_HOP_END,
         ST_R_HOP_STEP, ST_R_HOP_FIRST, ST_R_HOP_LAST, ST_R_HOP_RATE, ST_R_HOP_PATTERN, ST_R_HOP_TIME, ST_R_HOP_HOLD };   /* settings-g7-10: group 7, the value alone */   /* settings-g89: the value alone, read where it is used */   /* settings-move-8: FreeDV through its panel's setter */
     for (unsigned k = 0; k < sizeof moved; k++)
@@ -2115,7 +2116,7 @@ static void ui_scene(const char* s)
             if (!strcmp(s, "aboutend")) Pmr171UiApps_Key(UK_TURN, false, 9);   /* the knob down past the end: the last row picked, the last rows shown */
             if (!strcmp(s, "aboutpick") || !strcmp(s, "aboutscroll"))   /* about-scroll: the "Source code" row picked, a value the row cuts off */
             {
-                Pmr171UiApps_Key(UK_TURN, false, 8);
+                Pmr171UiApps_Key(UK_TURN, false, 9);
                 steps(!strcmp(s, "aboutpick") ? 10 : 200);   /* then the 50 below: 0.6 s in the start pause, or 2.5 s in: three characters along */
             }
             if (!strcmp(s, "links")) { sim_link_bits[0] = UA_L_UP | UA_L_CONTROL; sim_link_bits[1] = UA_L_UP; }
@@ -2320,6 +2321,7 @@ int main(int argc, char** argv)
         memcpy(osc_ok.b + __builtin_offsetof(OscillatorInterface_t, isPresent), &present, sizeof present);
         osc = &osc_ok.o;
         sim_translate_hz = 6000;
+        (void)Pmr171Ft8_SetStation((const uint8_t *)"K1ABC FN42", 10);   /* the call sign beside the name (stock-small M18) */
     }
     if (lsbtr) { extern volatile int32_t sim_translate_hz; sim_translate_hz = -12000; }
     UiDriver_StartUpScreenInit();

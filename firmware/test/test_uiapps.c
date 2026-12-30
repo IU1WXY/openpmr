@@ -601,7 +601,7 @@ static void test_about_pace(void)
 
 static void test_about(void)
 {
-    ua_about_t in = { "1.0-beta1-test.6", "22f9adf8", "", "Dec  7 2026 15:40:00", NULL, { 0x00390021u, 0x3438510Au, 0x30363630u }, UA_CAL_KEPT };
+    ua_about_t in = { "1.0-beta1-test.6", "22f9adf8", "", "Dec  7 2026 15:40:00", NULL, { 0x00390021u, 0x3438510Au, 0x30363630u }, UA_CAL_KEPT, 0 };
     ua_about_row_t r[UA_ABOUT_ROWS];
     memset(r, 0x55, sizeof r);
     CHECK(ua_about_rows(&in, r) == UA_ABOUT_ROWS, "about: row count");
@@ -611,7 +611,18 @@ static void test_about(void)
     CHECK(!strcmp(r[4].value, "not known: receive only"), "about: no board %s", r[4].value);
     CHECK(!strcmp(r[5].label, "Serial number") && !strcmp(r[5].value, "003900213438510A30363630"), "about: serial %s", r[5].value);
     CHECK(!strcmp(r[6].value, "stock, serial EEPROM") && !strcmp(r[7].value, "kept from an earlier start"), "about: cal %s / %s", r[6].value, r[7].value);
-    CHECK(!strcmp(r[8].value, "github.com/picocryptfan/openpmr") && !strcmp(r[9].value, "GPL-3.0-or-later; based on UHSDR"), "about: source and licence");
+    CHECK(!strcmp(r[9].value, "github.com/picocryptfan/openpmr") && !strcmp(r[10].value, "GPL-3.0-or-later; based on UHSDR"), "about: source and licence");
+    CHECK(!strcmp(r[8].label, "First transmission") && !strcmp(r[8].value, "none recorded"), "about: no transmission yet: %s", r[8].value);
+    in.first_tx = ua_first_tx_stamp(2026, 12, 30); ua_about_rows(&in, r);
+    CHECK(!strcmp(r[8].value, "2026-12-30"), "about: the first transmission: %s", r[8].value);
+    in.first_tx = ua_first_tx_stamp(2000, 1, 1); ua_about_rows(&in, r);
+    CHECK(in.first_tx == UA_FIRST_TX_NO_DATE && !strcmp(r[8].value, "yes, the clock wasn't set"), "about: a clock never set gives no day: %s", r[8].value);
+    for (unsigned y = 2026; y <= 2099; y++) for (unsigned m = 1; m <= 12; m++) for (unsigned d = 1; d <= 31; d++) {
+        char want[24], got[UA_ABOUT_VALUE];
+        snprintf(want, sizeof want, "%04u-%02u-%02u", y, m, d); ua_first_tx_text(ua_first_tx_stamp(y, m, d), got);
+        CHECK(!strcmp(want, got), "about: %s read back as %s", want, got);
+    }
+    CHECK(ua_first_tx_stamp(2025, 12, 31) == 1u && ua_first_tx_stamp(2026, 0, 1) == 1u && ua_first_tx_stamp(2026, 13, 1) == 1u && ua_first_tx_stamp(2026, 1, 0) == 1u && ua_first_tx_stamp(2100, 1, 1) == 1u, "about: no such day");
     for (unsigned i = 0; i < UA_ABOUT_ROWS; i++)
         CHECK(r[i].label && r[i].label[0] && strlen(r[i].value) > 0 && strlen(r[i].value) <= 32, "about: row %u fits", i);
     in.board = "PMR-171, board variant A 2";
@@ -649,7 +660,7 @@ static void test_about(void)
     CHECK(o.act == UA_A_NONE && s.about_sel == UA_ABOUT_ROWS - 1u, "about: past the end, nothing");
     o = ua_press(&s, UK_UD, 0, 1, NULL);
     CHECK(o.act == UA_A_DRAW && s.about_sel == UA_ABOUT_ROWS - 2u && s.about_top == UA_ABOUT_ROWS - UA_ABOUT_SHOWN, "about: up arrow picks the row above, list stays");
-    o = ua_press(&s, UK_UD, 0, 7, NULL);
+    o = ua_press(&s, UK_UD, 0, (int)UA_ABOUT_ROWS - 3, NULL);
     CHECK(o.act == UA_A_DRAW && s.about_sel == 1 && s.about_top == 1, "about: up to the first shown row %u %u", s.about_sel, s.about_top);
     o = ua_press(&s, UK_UD, 0, 1, NULL);
     CHECK(o.act == UA_A_DRAW && s.about_sel == 0 && s.about_top == 0, "about: above the first shown row, list follows");

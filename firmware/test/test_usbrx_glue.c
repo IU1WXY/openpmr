@@ -108,7 +108,7 @@ bool Ft817Cat_TxOnCat(void);
 #include "usbrx_drv.c"
 #undef RadioManagement_Request_TxOnCat
 #define Ft817Cat_InterfaceBufferAddData CatDriver_InterfaceBufferAddData
-static volatile uint8_t ft817_port;
+static volatile uint8_t ft817_port, gps_port;
 static struct { uint8_t dev_state; } pmr171_ft817_link;
 static struct cat_ctx ctx;
 static bool RadioManagement_Request_TxOnCat(void) { tx_ons++; return true; }
@@ -141,6 +141,8 @@ static void Pmr171Oproto_Poll(int connected);
 static void Pmr171Oproto_PassStart(void);
 static void Pmr171Pll_Poll(void) {}
 static void Pmr171Cat_Init(void) {}
+static void broadcast_poll(void) {}   /* test_broadcast */
+static void Pmr171About_TxPoll(void) {}   /* test_firsttx */
 static void cw_told_pass(void) {}   /* the code CW was told by: test_modeset_glue */
 static bool cat_kept_now(void) { return false; }   /* the CAT mode's hold (test_catfreq_glue) */
 static void Pmr171Chan_Poll(void) {}

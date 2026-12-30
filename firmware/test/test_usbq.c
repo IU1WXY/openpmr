@@ -46,7 +46,7 @@ static int CDC_Rx_IsHeld(void) { return 0; }   /* the port's waits: test_usbrx_g
 static volatile uint8_t  rx_buf[PMR171_RX_SIZE];
 static volatile uint32_t rx_head, rx_tail;
 static volatile bool pmr_open;
-static volatile uint8_t ft817_port;
+static volatile uint8_t ft817_port, gps_port;
 int Pmr171Oproto_UsbQueued(void);
 int Pmr171Oproto_UsbReceive(const uint8_t *buf, uint32_t len);
 static uint32_t tick;

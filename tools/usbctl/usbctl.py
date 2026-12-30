@@ -5485,8 +5485,9 @@ def row_R12(ctx):
                                   good, "the byte must match; its value is logged, not checked")), n + 1
         ctx.rec("cat", "0xF0 identify", "", "" if ident is None else ident.hex(), None, "logged")
         b0 = c.status()["raw"]
-        for cmd, data, answers in ((0x02, b"\x00", True), (0x02, b"\x01", False), (0x02, b"\x02", False),
-                                   (0x03, b"", True), (0x04, b"", False), (0x05, b"\x01", True)):
+        for cmd, data, answers in ((0x02, b"\x01", False), (0x02, b"\x02", False), (0x04, b"", False),   # closed: no seek
+                                   (0x05, b"\x01", True), (0x02, b"\x00", True), (0x03, b"", True),
+                                   (0x07, b"\x01", True)):   # opened, and an unkey closes it
             got = c.send(cmd, data, timeout=0.6)
             ok, n = ok + bool(ctx.rec("cat", f"0x{cmd:02X} broadcast FM", data.hex(),
                                       "reply" if got is not None else "none", (got is not None) == answers)), n + 1

@@ -179,6 +179,25 @@ static void k_reset(void)
     k.tx_hz = 14074000u;
 }
 
+static int bc_n, bc_what;
+static void k_bcast(uint8_t w) { bc_what = w; bc_n++; }
+/* stock-small M19: the broadcast radio's commands, by the stock's handlers */
+static void t_broadcast(void)
+{
+    k_reset();
+    struct cat_radio_ops ops = *kc.ops;
+    ops.broadcast = k_bcast; kc.ops = &ops; bc_n = 0;
+    CHECK(send1(CAT_IF_USB, 0x02, D(0)) == 1 && is_echo() && bc_n == 1 && bc_what == CAT_BC_OPEN);
+    CHECK(send1(CAT_IF_USB, 0x03, NULL, 0) == 1 && is_echo() && bc_n == 2 && bc_what == CAT_BC_OPEN);
+    CHECK(send1(CAT_IF_USB, 0x02, D(1)) == 0 && bc_n == 3 && bc_what == CAT_BC_UP);
+    CHECK(send1(CAT_IF_USB, 0x04, NULL, 0) == 0 && bc_n == 4 && bc_what == CAT_BC_UP);
+    CHECK(send1(CAT_IF_USB, 0x02, D(2)) == 0 && bc_n == 5 && bc_what == CAT_BC_DOWN);
+    CHECK(send1(CAT_IF_USB, 0x02, D(3)) == 0 && send1(CAT_IF_USB, 0x05, D(1)) == 1 && send1(CAT_IF_USB, 0x05, D(2)) == 0 && bc_n == 5);
+    CHECK(send1(CAT_IF_USB, CAT_PTT, D(1)) == 1 && !k.keyed && k.key_calls == 1 && bc_n == 6 && bc_what == CAT_BC_CLOSE);
+    CHECK(send1(CAT_IF_USB, CAT_PTT, D(0)) == 1 && k.keyed && bc_n == 6);
+    k_reset();
+}
+
 static uint8_t txt[256];
 static int txt_n, txt_calls;
 static void k_text(const uint8_t *t, uint8_t n) { memcpy(txt, t, n); txt_n = n; txt_calls++; }
@@ -1376,7 +1395,7 @@ int main(void)
 {
     t_crc(); t_roundtrip(); t_parser_stream(); t_spectrum();
     t_dispatch(); t_channel(); t_channel_refused(); t_status_codec(); t_status_tuner_bit(); t_identify(); t_params_codec();
-    t_echo(); t_remap(); t_band(); t_replies(); t_txpolicy(); t_badcrc_port();
+    t_echo(); t_remap(); t_broadcast(); t_band(); t_replies(); t_txpolicy(); t_badcrc_port();
     t_two_ports(); t_ports();
     t_pancat(); t_hamlib(); t_cw_cat(); t_spectrum_reply(); t_cat_mode(); t_cat_mode_keyed(); t_cat_vfo_keyed();
     t_cat_fill(); t_idle(); t_resync(); t_idle_hunt();

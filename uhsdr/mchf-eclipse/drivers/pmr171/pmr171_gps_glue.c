@@ -41,6 +41,9 @@ extern RTC_HandleTypeDef hrtc;
 uint8_t pmr171_gps_en = PMR171_GPS_EN_DEFAULT;
 uint8_t pmr171_gps_clock = PMR171_GPS_CLOCK_DEFAULT;
 uint8_t pmr171_gps_grid = PMR171_GPS_GRID_DEFAULT;
+uint8_t pmr171_gps_out = PMR171_GPS_OUT_DEFAULT;
+static struct gps_out out_line;
+int Pmr171Cat_GpsLine(const uint8_t *line, uint32_t n);   /* pmr171_cat_glue.c */
 
 static volatile uint8_t rx_buf[GPS_RX_SIZE];
 static volatile uint32_t rx_head, rx_tail;        /* head: the interrupt; tail: main loop */
@@ -242,6 +245,9 @@ void Pmr171Gps_Tick(void)
             line_ms = now;
             have_line = 1;
         }
+        const size_t n = gps_out_feed(&out_line, c);
+        if (n != 0 && pmr171_gps_out)
+            (void)Pmr171Cat_GpsLine((const uint8_t *)out_line.line, (uint32_t)n);
     }
     clock_tick(now);
 }

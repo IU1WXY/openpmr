@@ -26,6 +26,7 @@ enum cat_iface { CAT_IF_USB = 0, CAT_IF_BT, CAT_IF_BLE, CAT_IF_RS232, CAT_IF_NET
                   CAT_IF_COUNT };
 
 /* --- what the protocol layer needs from the radio ------------------------- */
+enum cat_broadcast { CAT_BC_OPEN = 0, CAT_BC_UP, CAT_BC_DOWN, CAT_BC_CLOSE };   /* the broadcast FM radio */
 #define CAT_CW_TEXT_MAX 101u   /* the longest frame's data (CAT_MAX_LEN) less the speed */
 struct cat_radio_ops {
     /* tuning */
@@ -84,6 +85,7 @@ struct cat_radio_ops {
     int     (*tune_busy)(void);           /* 1: a tune runs, so any TUNE press only stops it; NULL: none runs */
     /* cat-cwtext: 0x08's text after its speed byte, 1 to CAT_CW_TEXT_MAX bytes: sent whole or not at all; NULL: none sent */
     void    (*cw_text)(const uint8_t *text, uint8_t n);
+    void    (*broadcast)(uint8_t what);   /* 0x02-0x04, enum cat_broadcast: a seek's reply is the glue's, once it has ended */
     void    (*chan_mode)(uint8_t chan);   /* 0x42: 0 VFO mode, 1 channel mode (stock: the AF key's long press); never in TX */
 };
 

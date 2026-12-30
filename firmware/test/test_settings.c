@@ -174,7 +174,7 @@ static void test_tx(void)
                        || r == ST_R_PA_TEMP   /* pa-temp-limit */
                        || r == ST_R_MIC_SRC || r == ST_R_MIC_GAIN || r == ST_R_LINE_GAIN
                        || r == ST_R_RX_MODEL || r == ST_R_CW_PITCH || r == ST_R_CW_DELAY
-                       || r == ST_R_FM_DEV || r == ST_R_FM_TONE_TX || r == ST_R_FM_BURST
+                       || r == ST_R_FM_DEV || r == ST_R_FM_TONE_TX || r == ST_R_FM_BURST || r == ST_R_FM_BURST_T
                        || r == ST_R_FT8_WD || r == ST_R_OLIVIA_PAIR || r == ST_R_OLIVIA_CENTRE
                        || r == ST_R_FT8_STATION || r == ST_R_ACL_MODE   /* acall */
                        || r == ST_R_PTT_RTS || (r >= ST_R_TUNER_ON && r <= ST_R_TUNER_CLEAR)   /* settings-g89; tuner-memory: the clear row */
@@ -329,7 +329,7 @@ static void test_fork(void)
         { ST_R_CW_DELAY, "EEPROM_CW_RX_DELAY", 0, 50, 40, 0, "" },
         { ST_R_CW_DECODER, "EEPROM_CW_DECODER_ENABLE", 0, 1, 1, 0, "" }, { ST_R_FM_SQL, "EEPROM_FM_SQUELCH_SETTING", 0, 20, 1, 0, "open" },   /* settings-move-6 */
         { ST_R_FM_TONE_TX, "EEPROM_FM_SUBAUDIBLE_TONE_GEN", 0, 56, 1, 0, "" }, { ST_R_FM_TONE_RX, "EEPROM_FM_SUBAUDIBLE_TONE_DET", 0, 56, 1, 0, "" },
-        { ST_R_FM_BURST, "EEPROM_FM_TONE_BURST_MODE", 0, 2, 1, 0, "" },
+        { ST_R_FM_BURST, "EEPROM_FM_TONE_BURST_MODE", 0, 2, 1, 0, "" }, { ST_R_FM_BURST_T, "EEPROM_PMR171_BURST_TIME", 50, 300, 10, 0, "" },
         { ST_R_CW_THRESH, "EEPROM_CW_DECODER_THRESH", 1000, 50000, 1, 0, "" },   /* settings-move-7: past int16 */
         { ST_R_FT8, "EEPROM_PMR171_FT8", 0, 8, 1, 0, "" }, { ST_R_FT8_WD, "EEPROM_PMR171_FT8_WD", 1, 30, 1, 0, "" },
         { ST_R_OLIVIA_PAIR, "EEPROM_PMR171_OLIVIA_PAIR", 0, 15, 1, 0, "" }, { ST_R_OLIVIA_CENTRE, "EEPROM_PMR171_OLIVIA_CENTRE", 500, 2500, 1, 0, "" },
@@ -357,7 +357,7 @@ static void test_fork(void)
         { ST_R_LOWV_AT, "EEPROM_LOW_POWER_CONFIG", 30, 156, 100, 0, "" },   /* 0.1 V: the stored threshold + 30 */
         { ST_R_MODEL_ASK, "EEPROM_PMR171_MODEL_ASK", 0, 3, 1, 0, "" },   /* owner-asks */
         { ST_R_GPS, "EEPROM_PMR171_GPS", 0, 1, 1, 0, "" }, { ST_R_GPS_CLOCK, "EEPROM_PMR171_GPS_CLOCK", 0, 1, 1, 0, "" },   /* settings-g7-10 */
-        { ST_R_GPS_GRID, "EEPROM_PMR171_GPS_GRID", 0, 1, 1, 0, "" }, { ST_R_APRS_INT, "EEPROM_PMR171_APRS_INT", 0, 60, 1, 0, "off" },
+        { ST_R_GPS_GRID, "EEPROM_PMR171_GPS_GRID", 0, 1, 1, 0, "" }, { ST_R_GPS_OUT, "EEPROM_PMR171_GPS_OUT", 0, 1, 1, 0, "" }, { ST_R_APRS_INT, "EEPROM_PMR171_APRS_INT", 0, 60, 1, 0, "off" },
         { ST_R_APRS_SSID, "EEPROM_PMR171_APRS_SSID", 0, 15, 1, 0, "" }, { ST_R_APRS_PATH, "EEPROM_PMR171_APRS_PATH", 0, 2, 1, 0, "" },
         { ST_R_APRS_SYM, "EEPROM_PMR171_APRS_SYM", 0, 5, 1, 0, "" }, { ST_R_KISS, "EEPROM_PMR171_KISS_TNC", 0, 1, 1, 0, "" }, { ST_R_USB_CONTROL, "EEPROM_PMR171_USB_CONTROL", 0, 1, 1, 0, "" },
         { ST_R_CRYPT, "EEPROM_PMR171_CRYPT", 0, 1, 1, 0, "" }, { ST_R_CRYPT_SLOT, "EEPROM_PMR171_CRYPT_KEY", 1, 4, 1, 0, "" },
@@ -794,7 +794,7 @@ static void test_uk_set_rows(void)
             n++;
         }
     }
-    CHECK(n == 4, "dead-keys");
+    CHECK(n == 5, "dead-keys");   /* the burst's length since stock-small M15 */
 }
 
 /* small-fixes: the daylight and seconds rows, and the clock as shown */

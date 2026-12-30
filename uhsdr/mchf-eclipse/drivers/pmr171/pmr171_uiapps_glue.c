@@ -501,6 +501,7 @@ static int32_t row_get(void *ctx, unsigned row)
     case ST_R_GPS:       return pmr171_gps_en;
     case ST_R_GPS_CLOCK: return pmr171_gps_clock;
     case ST_R_GPS_GRID:  return pmr171_gps_grid;
+    case ST_R_GPS_OUT:   return pmr171_gps_out;
     case ST_R_APRS_INT:  return pmr171_aprs_int;
     case ST_R_APRS_SSID: return pmr171_aprs_ssid;
     case ST_R_APRS_PATH: return pmr171_aprs_path;
@@ -631,6 +632,7 @@ static int32_t row_get(void *ctx, unsigned row)
     case ST_R_FM_TONE_TX:    return (int32_t)ts.fm_subaudible_tone_gen_select;
     case ST_R_FM_TONE_RX:    return (int32_t)ts.fm_subaudible_tone_det_select;
     case ST_R_FM_BURST:      return ts.fm_tone_burst_mode;
+    case ST_R_FM_BURST_T:    return pmr171_burst_time;
     case ST_R_CW_PRACTICE:   return pmr171_cw_practice;   /* settings-move-8 */
     case ST_R_FT8:           return pmr171_ft8_mode;
     case ST_R_FT8_WD:        return pmr171_ft8_wd;
@@ -889,6 +891,7 @@ static int row_set(void *ctx, unsigned row, int32_t v)
         ts.fm_subaudible_tone_det_select = (uint32_t)v;
         AudioManagement_CalcSubaudibleDetFreq(fm_subaudible_tone_table[v]);
         break;
+    case ST_R_FM_BURST_T:    pmr171_burst_time = (uint16_t)v; break;   /* read when a burst starts */
     case ST_R_FM_BURST:      /* a TX row: any burst under way stopped, the mode loaded */
         ts.fm_tone_burst_mode = (uint8_t)v;
         ads.fm_conf.tone_burst_active = 0;
@@ -1045,6 +1048,7 @@ static int row_set(void *ctx, unsigned row, int32_t v)
     case ST_R_GPS:       pmr171_gps_en = (uint8_t)v; break;
     case ST_R_GPS_CLOCK: pmr171_gps_clock = (uint8_t)v; break;
     case ST_R_GPS_GRID:  pmr171_gps_grid = (uint8_t)v; break;
+    case ST_R_GPS_OUT:   pmr171_gps_out = (uint8_t)v; break;
     case ST_R_APRS_INT:  pmr171_aprs_int = (uint8_t)v; break;
     case ST_R_APRS_SSID: pmr171_aprs_ssid = (uint8_t)v; break;
     case ST_R_APRS_PATH: pmr171_aprs_path = (uint8_t)v; break;
@@ -1526,6 +1530,22 @@ static void draw_links(void)
 #define AB_RH  21   /* UA_ABOUT_SHOWN rows: 48-215, none under the key line (216 and down) */
 /* about-scroll: the knob picks a row (highlighted); a picked value too long for its place scrolls sideways,
  * ua_about_offset's pace; only the picked row redraws while it does. */
+/* stock-small M21, each pass of the main loop: the first transmission's day (the RTC's own date), kept once and saved
+ * with the settings */
+void Pmr171About_TxPoll(void)
+{
+    if (pmr171_first_tx != 0u || ts.txrx_mode != TRX_MODE_TX)
+        return;
+    RTC_TimeTypeDef t = { 0 };
+    RTC_DateTypeDef d = { 0 };
+    if (ts.rtc_present)
+    {
+        Rtc_GetTime(&hrtc, &t, RTC_FORMAT_BIN);
+        HAL_RTC_GetDate(&hrtc, &d, RTC_FORMAT_BIN);   /* after the time: frees the shadow registers */
+    }
+    pmr171_first_tx = ua_first_tx_stamp(2000u + d.Year, d.Month, d.Date);
+    ts.menu_var_changed = 1;
+}
 static ua_about_row_t ab_r[UA_ABOUT_ROWS];
 static unsigned ab_n;
 static unsigned ab_hidden;   /* the picked value's characters cut off at its start (0: it fits) */
@@ -1554,6 +1574,7 @@ static void ab_fill(void)
     in.board = rfp_board_label(&pmr171_board, ab_board, sizeof ab_board) ? ab_board : NULL;
     Pmr171About_Uid(in.uid);
     in.cal = Pmr171About_Cal();
+    in.first_tx = pmr171_first_tx;
     ab_n = ua_about_rows(&in, ab_r);
     ab_hidden = 0;
     if (s.about_sel < ab_n)

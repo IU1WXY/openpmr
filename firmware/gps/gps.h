@@ -70,6 +70,12 @@ enum gps_sun_state { GPS_SUN_OK = 0, GPS_SUN_UP = 1, GPS_SUN_DOWN = 2, GPS_SUN_B
 int gps_sun(int32_t lat_e7, int32_t lon_e7, uint16_t year, uint8_t month, uint8_t day, int16_t *rise_min, int16_t *set_min);
 /* the $PCAS03 line with its checksum and CR LF: GGA, RMC and VTG once a second, the rest off */
 size_t gps_pcas03(char *out, size_t cap);
+
+/* GPS_TRANS (stock-small M17): the module's sentences for the computer, whole, "$" to LF as they came. gps_out_feed
+ * returns a sentence's length once it is all in o->line, else 0; one longer than GPS_OUT_MAX, or cut, is left out. */
+#define GPS_OUT_MAX 96u
+struct gps_out { uint8_t n; char line[GPS_OUT_MAX]; };
+size_t gps_out_feed(struct gps_out *o, uint8_t c);
 /* the NMEA checksum of the text between $ and * */
 uint8_t gps_sum(const char *s, size_t n);
 

@@ -238,6 +238,21 @@ int gps_grid(int32_t lat_e7, int32_t lon_e7, char *out, int chars)
     return chars;
 }
 
+size_t gps_out_feed(struct gps_out *o, uint8_t c)
+{
+    if (c == '$')
+        o->n = 0;                      /* a new one: what was cut before it goes */
+    else if (o->n == 0)
+        return 0;
+    if (o->n >= GPS_OUT_MAX) { o->n = 0; return 0; }
+    o->line[o->n++] = (char)c;
+    if (c != '\n')
+        return 0;
+    const size_t n = o->n;
+    o->n = 0;
+    return n;
+}
+
 size_t gps_pcas03(char *out, size_t cap)
 {
     static const char body[] = "PCAS03,1,0,0,0,1,1,0,0,0,0,,,0,0,,,,0";   /* GGA, GLL, GSA, GSV, RMC, VTG, ZDA, ... */

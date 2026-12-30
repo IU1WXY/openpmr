@@ -13,7 +13,7 @@ This is the main screen's key table. Other screens use the same keys differently
 | MENU | The Apps grid. | A list of what every key does, press and hold. Turn to read it, press MENU to close it. |
 | Up, down | Tunes. | Ten steps at each repeat while held. |
 | Left, right | One tuning step. | Scan. |
-| 0-9 | Frequency entry. | Keys 1 to 4: A-CALL sends that slot's stored text. The other keys do nothing on a hold. <!-- TX --> |
+| 0-9 | Frequency entry. | Keys 1 to 4: A-CALL sends that slot's stored text. 7: tunes onto the carrier you hear. The other keys do nothing on a hold. <!-- TX --> |
 | MODE | The Modes list. | The mode's own settings. |
 | BAND | The band list. | Channel mode. |
 | BW | Opens the filter width for the knob. Each press steps through every width the mode allows, then Custom, then back to the narrowest. | The Spectrum panel. |
@@ -31,6 +31,8 @@ This is the main screen's key table. Other screens use the same keys differently
 | Power | Cycles the meter shown, on a channel too. | Powers the radio off. |
 
 Volume 0 mutes the radio, and holding AF brings the last volume back. Keys 1 to 4 held send A-CALL slots 1 to 4; the other four slots are on the A-CALL screen and a USB keyboard. Some holds have not been seen on a radio yet. <!-- TX -->
+
+Key 7 held tunes the dial onto the strongest signal inside the filter, to the hertz, in about a second. It works in AM, in PSK31 and in CW, where it listens only while a dot or dash is heard. If it hears nothing for 5 seconds it leaves the dial alone. Tune close first: it can't see past the filter's edges. Not seen on a radio yet.
 
 A USB keyboard on the radio's USB-A port has the stock firmware's keys:
 
@@ -197,7 +199,7 @@ A panel is a short list of settings a key opens. Turn the knob to pick a row. Pr
 | Spectrum | BW hold | Span (48 to 1.5 kHz), Range (5 dB/div to 3 S/div), Waterfall speed. A change of Span or Range redraws the spectrum, then the panel over it. |
 | DSP | DSP | NR, NR type (spectral or LMS), NR strength, NB, NB threshold, Auto notch, Manual notch, Notch, Notch width, TONE |
 | Power | PA | Power (0.1-20 W, a new radio starts at 5 W; a step, 1-30, on a band with no power table or with Power set by on Steps; 26-30 show red), Watt protection (1-50 W, default 20), TX range, Tune power, SWR trip, TX timer, PA temp limit, Antenna tuner, Auto tune at SWR, Tuner accepts SWR. The last six are the same settings as in Settings, not copies. |
-| CTCSS | SPLIT hold | TX tone, RX tone, Tone burst (off, 1750 Hz, 2135 Hz) |
+| CTCSS | SPLIT hold | TX tone, RX tone, Tone burst (off, 1750 Hz, 2135 Hz), Burst length (500 to 3000 ms) |
 | USB audio | RF hold | Format (receive audio, or I/Q for SDR), Line in gain |
 | RIT and XIT | R/X hold | RIT and XIT, plus or minus 1200 Hz in 20 Hz steps |
 | CW keyer | Modes list, CW, ▶ | Speed (5-48 wpm), Keyer (iambic, reversed, straight), Pitch, Break-in |
@@ -247,7 +249,7 @@ Press MENU or hold the knob on the main screen. A grid of tiles, four across, op
 | KEYS | Crypt keys: four slots, net name and id |
 | LINKS | USB, Bluetooth and LAN, and who is in control |
 | DMR | Digital voice on DMR, not built yet |
-| ABOUT | Version, build, board, serial number, calibration source and licence. The board line shows the model and board variant, such as "PMR-171, board variant A 2", or "not known: receive only". |
+| ABOUT | Version, build, board, serial number, calibration source, the day of the first transmission and licence. The day is taken once, at the first key-up on this firmware, from the radio's clock; if the clock wasn't set it says so instead of a day. The board line shows the model and board variant, such as "PMR-171, board variant A 2", or "not known: receive only". |
 
 Not all of these have been seen on a radio.
 

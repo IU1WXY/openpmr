@@ -554,7 +554,7 @@ void Pmr171Menu_ModeText(unsigned ctl, char *buf, unsigned n) { (void)ctl; if (n
 #include "pmr171_amlin_glue.h"
 void Pmr171AmLin_Power(void) { }
 /* settings-g7-10: the GPS and APRS glue are not built here; their settings as plain values */
-uint8_t pmr171_gps_en = 1, pmr171_gps_grid = 1, pmr171_aprs_int, pmr171_aprs_ssid = 9, pmr171_aprs_path = 1, pmr171_aprs_sym, pmr171_kiss_tnc;
+uint8_t pmr171_gps_en = 1, pmr171_gps_grid = 1, pmr171_gps_out, pmr171_aprs_int, pmr171_aprs_ssid = 9, pmr171_aprs_path = 1, pmr171_aprs_sym, pmr171_kiss_tnc;
 uint8_t pmr171_usb_control = 1;   /* usb-control: OPCTL_USB_DEFAULT, Allow */
 /* settings-g7-10: the crypt and hop glue are not built here: their settings, and the hop's restart and the keys' reload counted */
 uint8_t pmr171_crypt_on, pmr171_crypt_slot = 1, pmr171_crypt_rx, pmr171_crypt_own = 1, pmr171_crypt_target;

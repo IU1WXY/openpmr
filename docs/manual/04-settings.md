@@ -126,6 +126,7 @@ Preamp B only keeps RF gain at 48 or less. Back on A, RF gain stays where B left
 | CW: decoder threshold; decoder block | 1000-50000 in 500; 8-128 | 32000; 88 |
 | CW: break-in | shown, not a choice: semi | semi |
 | FM: squelch, deviation, TX tone, RX tone, tone burst | 0-20; 2.5, 5 kHz; off, 67.0-254.1 Hz; off, 1750, 2135 Hz | 12; factory; off |
+| Tone burst length (the stock's L-Time) | 500-3000 ms in 10 ms | 1000 ms |
 | FT8 TX watchdog; FT8 station (call and grid, text) | 1-30 min; text | 6 min; none |
 | JS8 INFO text (what INFO sends from the JS8 screen) | text, 30 characters | the radio's model and OPENPMR |
 | All JS8 speeds (hear Normal, Fast, Turbo and Slow at once; sending stays on the speed you picked) | off, on | on |
@@ -156,8 +157,11 @@ Range (the band, two channels, the channel list), from and to (1-1000), what to 
 | GPS; grid from GPS | off, on | on; on |
 | APRS beacon, SSID, path, symbol; KISS TNC | off or 1-60 min; 0-15; none, WIDE1-1, WIDE1-1,WIDE2-1; car, house, walker, bicycle, truck, boat; off, on | off; 9; WIDE1-1; car; off |
 | GPS sets the clock | off, on | on |
+| GPS to computer | off, on | off |
 
 GPS, FT8, FT4, WSPR, JS8 and logs always keep UTC.
+
+GPS to computer is the stock's GPS_TRANS: with a GPS module in the radio, each sentence it sends (GGA, RMC and VTG, about once a second) goes on to the port that last sent the radio CAT commands: USB, RS-232 or Bluetooth, and USB before any has. A mapping or clock program can read it there. Leave it off for a logging or CAT program on that port, which may take the sentences for a wrong answer. Nothing is sent while the OpenPMR app has the port, or with KISS TNC on (RS-232 still gets them). Not tried on a radio yet.
 
 ### 8 Links
 
@@ -193,6 +197,8 @@ A-CALL mode (CW, RTTY, PSK31 or Feld Hell; the radio must be in that mode), A-CA
 
 Broadcast FM (off at power-up; PTT or any TX turns it off first), FM station (87.5 to 108.0 MHz in 100 kHz, default 93.8), FM volume (0 to 15, default 6). This is the RADIO app's receiver.
 
+A program can work this receiver by the stock's CAT commands: 0x02 with 0 (or 0x03) opens it, 0x02 with 1 (or 0x04) seeks up, 0x02 with 2 seeks down, and 0x07 with 1 closes it. A seek is answered when it ends, with command 0x02 and the frequency in 10 kHz units (two bytes, high byte first). A seek that finds nothing goes back to the station it started from. Over Bluetooth, the radio asks you first, as for any command that changes something.
+
 <!-- source: docs/settings-app.md §1, docs/tester-guide.md, docs/public/release-notes-test11.md, README.md -->
 
 ## Coming from the stock SET menu
@@ -212,7 +218,7 @@ Broadcast FM (off at power-up; PTT or any TX turns it off first), FM station (87
 | HOUR, MINUTE, SECOND | Position and time › Time, with Clock set by hand |
 | DBM_EN | Display › Signal in dBm |
 | EX_SQL (squelch in every mode) | None. Squelch is for FM |
-| GPS_TRANS (passes GPS data to the computer) | None |
+| GPS_TRANS (passes GPS data to the computer) | Position and time › GPS to computer |
 | FW-VERSION; ABOUT | The ABOUT tile |
 | ABOUT › CALLSIGN | Modes › FT8 station |
 
