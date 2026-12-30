@@ -253,7 +253,7 @@ Press MENU or hold the knob on the main screen. A grid of tiles, four across, op
 | TEXT | The CW, RTTY and PSK31 text screen |
 | VSWR | The SWR sweep across the band <!-- TX --> |
 | GPS | Grid square, position, speed, heading, height, satellites, sunrise and sunset, and a compass. Without a GPS module it says "No GPS data". |
-| RADIO | The broadcast FM receiver: the knob steps 100 kHz, seek, volume, 10 presets, no RDS. Hold a key to store a preset. |
+| RADIO | The broadcast FM receiver: the knob steps 100 kHz, seek, volume, 10 presets, no RDS. Hold a key to store a preset. Its sound goes to the speaker and the headphones only: over USB and in the app you still hear the main receiver. |
 | MUSIC | Plays Bluetooth music and ends when you key up <!-- TX --> |
 | KEYER | A voice keyer. It records received audio into a clip and plays it back. Sending a clip refuses until recording from the mic exists. <!-- TX --> |
 | HFSS | Frequency hopping. The knob's press turns it on or off. Keyed hopping with no key in the slot stays off and says why. |
