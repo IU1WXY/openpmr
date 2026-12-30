@@ -30,7 +30,8 @@ static double bell(void) { return sqrt(-2.0 * log(1.0 - rnd())) * cos(6.28318530
 /* the radio: watts by step into 50 ohm (test_tunewire.c's, steps 5 to 25), and its tuner as it really is */
 static const double owner20[21] = { 0.01, 0.02, 0.04, 0.08, 0.2, 0.5, 1.1, 2, 3.6, 5.4, 9.1, 12, 14, 16, 18, 19, 20, 20, 21, 21, 22 };
 static const double owner160[21] = { 1.3, 2.1, 3.6, 5.2, 6.7, 8.3, 11, 12, 13, 14, 15, 15, 16, 16, 16, 16, 17, 17, 17, 18, 18 };
-static double watt[TSG_STEPS + 2];
+static double watt[TSG_STEPS + 2], less = 1;     /* less: of the watts a step gives by the table */
+static _Bool by_line;            /* detectors that follow the straight line the meter had before swr-law, not the bend */
 static struct { double l[8], c[8], nh, pf, q; double complex meter; double counts; uint8_t open; } R;
 static void radio(double off, double all_l, double all_c, uint8_t open)
 {
@@ -63,7 +64,7 @@ static double brute(double hz, double complex g)
 }
 static float count(double w)
 {
-    const double n = sqrt(234.0 * 234.0 + 488.0 * 488.0 * w) - 234.0, m = REST + (n > 0 ? n : 0) + R.counts * bell();
+    const double n = by_line ? (sqrt(w) - 0.343) / 0.002125 : sqrt(234.0 * 234.0 + 488.0 * 488.0 * w) - 234.0, m = REST + (n > 0 ? n : 0) + R.counts * bell();
     return (float)(m > 0 ? m : 0);
 }
 
@@ -90,7 +91,7 @@ static run_t tune(double hz, double complex g, const tun_cfg_t *cfg, _Bool keep)
     uint32_t last_set = 0;          /* the last set read, and what it read */
     uint16_t last_swr = 0;
     const double *w20 = tun_band((uint32_t)hz) <= 2 ? owner160 : owner20;
-    for (unsigned s = 5; s <= TSG_TOP; s++) watt[s] = 0.72 * w20[s - 5];
+    for (unsigned s = 5; s <= TSG_TOP; s++) watt[s] = less * 0.72 * w20[s - 5];
     for (unsigned s = 4; s >= 1; s--) watt[s] = watt[s + 1] / 1.6;
     if (!keep) tun_init(&T, L, cfg, &port);
     CHECK(tun_start(&T, (uint32_t)hz) == TUN_RES_NONE, "start %g", hz);
@@ -191,7 +192,7 @@ static double complex load_of(size_t q, size_t b, size_t s, int a)
 }
 
 /* [search]: ends at 1.5 or under, at 2 or under, sets, seconds, ended by the SWR trip, the most watts, into a set not read before */
-typedef struct { unsigned n, can15, can2, u15[3], u2[3], sets[3], trip[3], wrong_coil, hot, worse, fell; double secs[3], slow[3], most, most_new; unsigned foreseen, late, left, gave_up, low, honed; } sum_t;
+typedef struct { unsigned n, can15, can2, u15[3], u2[3], sets[3], trip[3], wrong_coil, hot, worse, fell; double secs[3], slow[3], most, most_new; unsigned foreseen, late, left, gave_up, low; double low_most, worst; } sum_t;
 static sum_t sums(size_t q, size_t b, unsigned searches, int step)
 {
     sum_t t = { 0 };
@@ -211,8 +212,9 @@ static sum_t sums(size_t q, size_t b, unsigned searches, int step)
             CHECK(r.ok, "%s m load %zu %d: ends", bands[b].name, s, a);
             if (k != TUN_SEARCH_FIT) continue;
             t.foreseen += r.foreseen; t.late += r.late; t.left += r.left; t.gave_up += r.gave_up;
-            if (G.low && T.stage == IN_FIT && T.result == TUN_RES_MATCHED && T.best_rho <= 0.0f && !T.best_fin) { t.low++; t.honed += T.fit_hone > 0; }
+            if (G.low && T.result == TUN_RES_MATCHED) { t.low++; t.low_most = r.most > t.low_most ? r.most : t.low_most; }
             t.wrong_coil += (T.l_out & ~R.open) != 0;
+            if (T.state == TUN_MATCHED && !T.over && r.end > t.worst) t.worst = r.end;
             t.hot += r.hot; t.worse += r.end > r.byp * 1.1; t.fell += T.reads > TUN_FIT_SETS + 6u;
             if (r.most > t.most) t.most = r.most;
             if (r.most_new > t.most_new) t.most_new = r.most_new;
@@ -239,20 +241,21 @@ static void test_all(void)
 {
     static const unsigned least[] = { 99, 97, 97, 97 };        /* per cent of the loads some set brings to 2 or under */
     for (size_t q = 0; q < N(radios); q++) {
-        unsigned n = 0, can = 0, got = 0, sets = 0, wrong = 0, trip = 0, worse = 0, foreseen = 0, late = 0, left = 0, gave = 0, low = 0, honed = 0;
+        unsigned n = 0, can = 0, got = 0, sets = 0, wrong = 0, trip = 0, worse = 0, foreseen = 0, late = 0, left = 0, gave = 0, low = 0;
         double secs = 0;
         for (size_t b = 0; b < N(bands); b++) {
             const sum_t t = sums(q, b, 1u << TUN_SEARCH_FIT, 3);
             n += t.n; can += t.can2; got += t.u2[2]; sets += t.sets[2]; secs += t.secs[2]; wrong += t.wrong_coil; trip += t.trip[2]; worse += t.worse;
-            foreseen += t.foreseen; late += t.late; left += t.left; gave += t.gave_up; low += t.low; honed += t.honed;
+            foreseen += t.foreseen; late += t.late; left += t.left; gave += t.gave_up; low += t.low;
+            CHECK(t.low_most <= 2.21, "%s m: %.1f W on a band not measured", bands[b].name, t.low_most);
             CHECK(!t.hot, "%s: relays moved with the carrier on", bands[b].name);
-            CHECK(t.most <= 5.0 && t.most_new <= 2.21, "%s m: %.1f W, %.1f W into a set not read before", bands[b].name, t.most, t.most_new);
+            CHECK(t.most <= 2.5 && t.most_new <= 2.21, "%s m: %.1f W, %.1f W into a set not read before", bands[b].name, t.most, t.most_new);
         }
         printf("%s: %u of the %u loads that can be matched end at 2.0 or under, %.1f sets and %.1f s each; %u ended by the SWR trip, %u worse than without the tuner, %u with a good coil left out\n",
                radios[q].name, got, can, (double)sets / n, secs / n, trip, worse, wrong);
-        printf("   foreseen and nothing shown %u, not finished at once %u; gave up with candidates left %u, with no load that fits %u; low band %u, sharpened first %u\n", foreseen, late, left, gave, low, honed);
+        printf("   foreseen and nothing shown %u, not finished at once %u; gave up with candidates left %u, with no load that fits %u; low band %u\n", foreseen, late, left, gave, low);
         CHECK(late == 0 && foreseen > 0, "%s: %u sets foreseen that show nothing not finished at once", radios[q].name, late);
-        CHECK(honed == low && low > 0, "%s: low band, %u of %u sharpened first", radios[q].name, honed, low);
+        CHECK(low > 0, "%s: no match on the low band", radios[q].name);
         CHECK(got * 100u >= can * least[q], "%s: %u of %u", radios[q].name, got, can);
         CHECK(sets < 9u * n && secs < 3.2 * n, "%s: %.1f sets, %.1f s", radios[q].name, (double)sets / n, secs / n);
         CHECK(worse == 0 && trip * 50u <= n && wrong * 50u <= n, "%s: %u worse, %u trips, %u coils", radios[q].name, worse, trip, wrong);
@@ -466,7 +469,7 @@ static void test_finish(void)
     CHECK(down > 0 && in == 0, "a side with no known capacitors: %u of its readings in the sum, %u turned down", in, down);
     /* the bypass turns out good at the finishing power: that is the end, and no set is read again */
     unsigned more = 0, n = 0, stale = 0, moves = 0;
-    c.accept_x100 = 200;
+    less = 0.9; c.accept_x100 = 150;            /* swr-law: 0.7 W shows 1.54 at the least, so a limit of 1.5 has a finish */
     for (size_t b = 1; b < N(bands); b++) if (b != 2) for (int a = 0; a < ANG; a++) {
         const run_t r = tune(bands[b].hz, load_of(0, b, 0, a), &c, 0);
         more += r.more; n += T.byp_fin;
@@ -474,13 +477,12 @@ static void test_finish(void)
     CHECK(n > 0 && more == 0, "the bypass good at the finishing power %u times, and %u readings after it", n, more);
     /* the antenna, or an outside tuner, moves after the first finish: a set read again counts as it reads now */
     move_fin = 1;
-    c.accept_x100 = 300;
     for (size_t b = 1; b < N(bands); b++) if (b != 2) for (size_t s = 1; s < 5; s++) for (int a = 0; a < ANG; a += 2) {
         moved = 0.75 * cexp(I * (1.7 * a + (double)s));
         const run_t r = tune(bands[b].hz, load_of(0, b, s, a), &c, 0);
         stale += r.stale; moves += T.fit_fins > 1u;
     }
-    move_fin = 0;
+    move_fin = 0; less = 1;
     CHECK(moves > 0 && stale == 0, "the load moved after the first finish: %u of %u say what the set read before", stale, moves);
     /* another set that shows nothing at 1 W and is foreseen to be better gets its finish too (band, SWR, angle, accept) */
     static const unsigned others[][4] = { { 5, 2, 4, 150 }, { 7, 2, 4, 150 }, { 9, 3, 7, 150 }, { 5, 2, 4, 200 }, { 7, 2, 4, 200 }, { 9, 3, 7, 200 } };
@@ -494,10 +496,39 @@ static void test_finish(void)
     for (size_t i = 0; i < N(mixed); i++) {
         c.accept_x100 = (uint16_t)mixed[i][3];
         move_set = 3u + mixed[i][2] % 6u; moved = 0.7 * cexp(I * (1.3 * mixed[i][2] + mixed[i][1]));
-        (void)tune(bands[mixed[i][0]].hz, load_of(0, mixed[i][0], mixed[i][1], (int)mixed[i][2]), &c, 0);
+        const run_t r = tune(bands[mixed[i][0]].hz, load_of(0, mixed[i][0], mixed[i][1], (int)mixed[i][2]), &c, 0);
+        CHECK(T.state != TUN_MATCHED || r.end <= T.best_swr / 80.0, "%s m load %u %u: says %u, and it is %.2f", bands[mixed[i][0]].name, mixed[i][1], mixed[i][2], T.best_swr, r.end);
         CHECK(T.stage != IN_FIT || tfit_fits(&T.fit), "%s m load %u %u: it gave up with no load that fits", bands[mixed[i][0]].name, mixed[i][1], mixed[i][2]);
     }
+    /* and with every search: a set that read good before the load moved, with others read since, isn't a match before it is read again */
+    unsigned lies = 0, kept = 0;
+    for (uint8_t k = 0; k < 3u; k++) for (size_t b = 1; b < N(bands); b++) if (b != 2) for (unsigned s = 1; s < 6; s++) for (int a = 0; a < ANG; a += 3) {
+        c.search = k; c.accept_x100 = a & 1 ? 150 : 200;
+        move_set = 2u + (unsigned)(a + (int)s) % 7u; moved = 0.6 * cexp(I * (1.1 * a + s));
+        const run_t r = tune(bands[b].hz, load_of(0, b, s, a), &c, 0);
+                if (r.secs > 19.5 || T.best_swr > TUN_FIN_SWR) continue;      /* not read again: at the time limit there is no time left, and over 3.0 it isn't called a match */
+        kept += T.state == TUN_MATCHED; lies += T.state == TUN_MATCHED && r.end > T.best_swr / 80.0;
+    }
     move_set = 0;
+    CHECK(kept > 200 && lies == 0, "the load moved in the middle: %u of %u matches are not what they say", lies, kept);
+}
+
+/* a radio whose detectors follow the straight line and not the bend (another board, or the law wrong): a few counts back stand for
+ * more than the meter takes them for, so a match may be worse than it says. How bad, and that it is still better than no tuner */
+static void test_line_law(void)
+{
+    by_line = 1;
+    unsigned n = 0, can = 0, got = 0, worse = 0, trip = 0;
+    double worst = 0;
+    for (size_t q = 0; q < N(radios); q++) for (size_t b = 0; b < N(bands); b++) {
+        const sum_t t = sums(q, b, 1u << TUN_SEARCH_FIT, 3);
+        n += t.n; can += t.can2; got += t.u2[2]; worse += t.worse; trip += t.trip[2];
+        if (t.worst > worst) worst = t.worst;
+        CHECK(t.most <= 2.5 * 1.1, "by the line, %s m: %.1f W", bands[b].name, t.most);
+    }
+    by_line = 0;
+    printf("detectors by the straight line: %u of %u end at 2.0 or under, the worst match %.2f, %u worse than without the tuner, %u trips of %u\n", got, can, worst, worse, trip, n);
+    CHECK(worse == 0 && worst <= 3.6 && got * 100u >= can * 85u && trip * 50u <= n, "by the line: %u of %u, worst %.2f, %u worse, %u trips", got, can, worst, worse, trip);
 }
 
 int main(int argc, char **argv)
@@ -519,6 +550,7 @@ int main(int argc, char **argv)
     test_kinds();
     test_round();
     test_finish();
+    test_line_law();
     test_all();
     printf("test_tunefit: %d checks, %d failed\n", checks, fails);
     return fails != 0;

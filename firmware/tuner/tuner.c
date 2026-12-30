@@ -720,11 +720,6 @@ static _Bool fit_next(tun_t *t)
     const float g = fit_pick(t, &b);
     const _Bool good = t->best_swr <= aim_x100(t) || (t->best_rho <= 0.0f && !t->best_fin);
     if (t->best_swr <= TUN_FIT_GOOD && t->best_swr <= aim_x100(t)) return 0;
-    if (t->fit_low && t->best_rho <= 0.0f && t->fit_hone < TUN_FIT_HONE && tfit_hone(&t->fit, &b, &s)) {
-        t->fit_hone++; t->fit_sure = 0;
-        fit_set(t, s.side, s.lm, s.cm);
-        return 1;
-    }
     if (t->fit_sure && t->best_rho <= 0.0f && !t->best_fin) return 0;     /* the set foreseen shows nothing: to the finishing power */
     if (t->fit.n >= TUN_FIT_SETS || !tfit_next(&t->fit, &b, &s, &sure)) return good ? 0 : fit_long(t);
     if (sure && s.g > g - TUN_FIT_LESS) {        /* nothing better foreseen: a match, or a load this tuner can't match, or not known yet */
@@ -1110,6 +1105,9 @@ static void fin_dwell(tun_t *t, const tun_in_t *in)
     } else if (t->side == TUN_SIDE_BYP && in->fwd_w > 0.0f) {     /* own-tuner-2: bypass is lost on the way up: this is its reading, not what 1 W showed */
         t->byp_rho = in->rev_w / in->fwd_w; t->byp_swr = in->swr_x100;
     } else if (same && in->fwd_w > 0.0f) { t->d_rho = in->rev_w / in->fwd_w; t->d_swr = in->swr_x100; }
+    else if (!t->best_fin && in->fwd_w > 0.0f && t->side == t->best_side && t->li == t->best_li && t->ci == t->best_ci) {
+        t->best_rho = in->rev_w / in->fwd_w; t->best_swr = in->swr_x100;      /* the search's best reads bad now: what it read before is no match */
+    }
     const _Bool stock = t->cfg.search == TUN_SEARCH_STOCK;
     const uint16_t aim = stock ? aim_x100(t) : TUN_GOOD_X100;
     if (++t->tie_i < t->n_tie && t->d_swr > aim) { tie_go(t); return; }
@@ -1169,7 +1167,7 @@ tun_result_t tun_start(tun_t *t, uint32_t hz)
     if (t->l_out) { t->l_out = 0; sort_l(t); }
     t->l_good = t->n_oc = t->oc_ask = t->oc_asks = t->oc_net = t->oc_line = 0;
     t->was.stored = 0;
-    t->fit_now = fit_can(t); t->fit_sure = t->fit_fins = t->fit_low = t->fit_hone = 0;
+    t->fit_now = fit_can(t); t->fit_sure = t->fit_fins = t->fit_hone = 0;
     tfit_start(&t->fit, hz);
     _Bool near = 0;
     const int p = tun_mem_pick(t, hz, &near);
@@ -1311,7 +1309,6 @@ void tun_tick(tun_t *t, const tun_in_t *in, tun_out_t *out)
             if (t->low_n >= (in->step_known ? TUN_LOW_DWELLS : 1u) && !(in->step_known && t->got_reading)) {
                 t->trying = 0; end_abort(t, TUN_RES_LOW_POWER); break;
             }
-            t->fit_low = in->staged && in->low_only;
             if (t->stage == ST_FIT && t->n_read) {      /* tuner-fit: every reading counts, the tried match's too */
                 const _Bool byp = t->sk_byp || t->trying == TUN_TRY_BYP;
                 const uint8_t sd = byp ? TFIT_BYPASS : t->trying ? t->try_m.side : t->side;
