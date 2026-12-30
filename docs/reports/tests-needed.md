@@ -8,12 +8,12 @@ It's for @aramder's bench first, and for anyone else with a PMR-171 and the gear
 
 | # | Test | Why we need it | What waits for it | Gear | Time |
 |---|---|---|---|---|---|
-| 1 | [SWR protection on 70 cm and 2 m](#1-swr-protection-on-70-cm-and-2-m) | We've never seen the radio protect itself from a bad antenna on these bands | 2 m and 70 cm transmit without the "experimental" mark, so **1.0** | bad load, NanoVNA, probe | 8 key-ups, about an hour |
-| 2 | [First key-ups with the V/UHF switch](#2-first-key-ups-with-the-vuhf-switch) | The next test release has a switch for FM on 2 m and 70 cm, off by default. A second pair of eyes before people use it | **test.17** is better with it, but doesn't wait | 50 ohm load or attenuator, power meter | 6 key-ups, 20 minutes |
-| 3 | [SWR on HF into known loads](#3-swr-on-hf-into-known-loads) | The SWR on the screen reads wrong at low power. We have a better curve, but nobody has checked it on a known mismatch | the SWR shown, when the SWR trip acts, the new tuner search for everyone: **1.0** | 50 ohm, 2:1 and 3:1 loads, NanoVNA, power meter | 11 key-ups a band, 3 bands |
-| 4 | [The stock's stray signals in sideband](#4-the-stocks-stray-signals-in-sideband) | We let sideband go out on 2 m and 70 cm only if it's as clean as the stock. We don't have the stock's figure on 70 cm | sideband on 70 cm and 2 m: **1.0** | spectrum analyzer, 40 dB attenuator, stock firmware | 4 key-ups |
+| 1 | [First key-ups with the V/UHF switch](#1-first-key-ups-with-the-vuhf-switch) | The next test release has a switch for FM on 2 m and 70 cm, and for sideband and CW on 2 m, off by default. A second pair of eyes before people use it | trust in the switch: **test.17** is better with it, but doesn't wait | 50 ohm load or attenuator, power meter | 6 key-ups, 20 minutes |
+| 2 | [SWR on HF into known loads](#2-swr-on-hf-into-known-loads) | The SWR on the screen reads wrong at low power. We have a better curve, but nobody has checked it on a known mismatch | the SWR shown, when the SWR trip acts, the new tuner search for everyone: **1.0** | 50 ohm, 2:1 and 3:1 loads, NanoVNA, power meter | 11 key-ups a band, 3 bands |
+| 3 | [The stock's stray signals in sideband](#3-the-stocks-stray-signals-in-sideband) | We let sideband go out on 2 m and 70 cm only if it's as clean as the stock. We don't have the stock's figure on 70 cm | sideband on 70 cm, and taking the mark off 2 m sideband: **1.0** | spectrum analyzer, 40 dB attenuator, stock firmware | 4 key-ups |
+| 4 | [SWR protection on 70 cm and 2 m](#4-swr-protection-on-70-cm-and-2-m) | We've never seen the radio protect itself from a bad antenna on these bands | more than 6 W on 2 m and 70 cm, and taking off the "experimental" mark. **1.0 doesn't wait for it**: the stock has no such protection there by its own manual, so ours is an extra | bad load, NanoVNA, probe | 8 key-ups, about an hour |
 | 5 | [The stock's SWR cut and SWR scan](#5-the-stocks-swr-cut-and-swr-scan) | Ours should be as quick as the stock's | the last word on our trip time and sweep: **1.0** | stock firmware, power meter or scope, bad load | 4 key-ups |
-| 6 | [Most power and heat on 2 m and 70 cm](#6-most-power-and-heat-on-2-m-and-70-cm) | To set the top of the power setting, and how long a key-up may last | more than 6 W on 2 m and 70 cm: **1.0 or 1.1** | attenuator for 20 W, power meter, 12 to 15 V supply | after test 1 |
+| 6 | [Most power and heat on 2 m and 70 cm](#6-most-power-and-heat-on-2-m-and-70-cm) | To set the top of the power setting, and how long a key-up may last | more than 6 W on 2 m and 70 cm: **1.0 or 1.1** | attenuator for 20 W, power meter, 12 to 15 V supply | after test 4 |
 | 7 | [Stray signals on 10 m and 6 m](#7-stray-signals-on-10-m-and-6-m) | A line at half the carrier on 10 m, and one near the carrier on 6 m | both bands on by default: **1.0** if it can be solved, else after | spectrum analyzer | an evening |
 | 8 | [Long sends and heat](#8-long-sends-and-heat) | WSPR sends for nearly two minutes. We want the real heat, not the radio's own sensor alone | long digital sends at more than 4 W: **1.0** | 50 W load, thermocouple on the PA | 5 long key-ups |
 | 9 | [Voice and sideband](#9-voice-and-sideband) | Nobody has listened to our sideband on a second receiver and written down how it sounds | known issue 6: **1.0** | second receiver, microphone | 10 minutes |
@@ -42,7 +42,41 @@ Being done on @picocryptfan's radio, so not on this list: power, tuner and SWR o
 
 ## The tests, step by step
 
-### 1. SWR protection on 70 cm and 2 m
+### 1. First key-ups with the V/UHF switch
+
+This one starts when we post the build. No probe needed.
+
+1. Settings, Transmit, V/UHF transmit. It should warn you, and ask twice.
+2. 50 ohm load or attenuator on the V/UHF port. FM, microphone.
+3. 446.000 MHz: key 3 seconds. Note the outside meter's watts beside the radio's own.
+4. The same on 435.100 and 449.900 MHz.
+5. 146.520 MHz: the same, then 144.100 and 147.900 MHz.
+6. If the build has sideband and CW on 2 m: 146.520 MHz, USB, a few spoken words, then CW, a few slow letters. Note the watts, and on an analyzer the strongest other line at 144.050 MHz.
+7. Turn the switch off again. A key-up on either band should be refused, with the reason on the screen.
+8. Listen on a handheld: is the voice clear?
+
+Send us: the watts at each frequency, a photo of the report page, and how it sounded.
+
+### 2. SWR on HF into known loads
+
+FM carrier, 3 seconds, on 3.600, 7.100 and 14.200 MHz. Any build.
+
+1. 50 ohm load: about 1, 2, 5 and 10 W.
+2. 2:1 load: the same four.
+3. 3:1 load, if you have one: 1, 2 and 5 W. The SWR trip may end these. The counts still tell us what we need.
+
+For each: true watts, the SWR on the radio's screen, both detectors' counts, and their counts at rest just before the key-up.
+
+### 3. The stock's stray signals in sideband
+
+1. Stock firmware on the radio. V/UHF port into the 40 dB attenuator and the analyzer.
+2. 446.000 MHz, USB, one steady tone. Check first that the tone reaches the transmitter: the carrier should be there, and steady.
+3. Sweep wide with max hold, then sit on the strongest other line with zero span and note peak and median.
+4. The same on 144.200 MHz.
+
+Note how each was read (one tone or two, max hold or not): we compare like with like.
+
+### 4. SWR protection on 70 cm and 2 m
 
 What we want to know: when a third or a ninth of the power comes back, does the radio see it, and does it cut?
 
@@ -55,39 +89,6 @@ What we want to know: when a third or a ninth of the power comes back, does the 
 
 The exact settings for the bench image are in the group's sheet (rows 13, 39 and 14). What we'd send back to you: the finished build with SWR protection set from your figures.
 
-### 2. First key-ups with the V/UHF switch
-
-This one starts when we post the build. No probe needed.
-
-1. Settings, Transmit, V/UHF transmit. It should warn you, and ask twice.
-2. 50 ohm load or attenuator on the V/UHF port. FM, microphone.
-3. 446.000 MHz: key 3 seconds. Note the outside meter's watts beside the radio's own.
-4. The same on 435.100 and 449.900 MHz.
-5. 146.520 MHz: the same, then 144.100 and 147.900 MHz.
-6. Turn the switch off again. A key-up on either band should be refused, with the reason on the screen.
-7. Listen on a handheld: is the voice clear?
-
-Send us: the watts at each frequency, a photo of the report page, and how it sounded.
-
-### 3. SWR on HF into known loads
-
-FM carrier, 3 seconds, on 3.600, 7.100 and 14.200 MHz. Any build.
-
-1. 50 ohm load: about 1, 2, 5 and 10 W.
-2. 2:1 load: the same four.
-3. 3:1 load, if you have one: 1, 2 and 5 W. The SWR trip may end these. The counts still tell us what we need.
-
-For each: true watts, the SWR on the radio's screen, both detectors' counts, and their counts at rest just before the key-up.
-
-### 4. The stock's stray signals in sideband
-
-1. Stock firmware on the radio. V/UHF port into the 40 dB attenuator and the analyzer.
-2. 446.000 MHz, USB, one steady tone. Check first that the tone reaches the transmitter: the carrier should be there, and steady.
-3. Sweep wide with max hold, then sit on the strongest other line with zero span and note peak and median.
-4. The same on 144.200 MHz.
-
-Note how each was read (one tone or two, max hold or not): we compare like with like.
-
 ### 5. The stock's SWR cut and SWR scan
 
 1. **The cut:** stock firmware, HF, a load just over the stock's SWR limit, lowest power. How long from key-down until the power goes? A scope or the supply's current log shows it. The code says somewhere between 0.2 and 1.5 seconds.
@@ -96,7 +97,7 @@ Note how each was read (one tone or two, max hold or not): we compare like with 
 
 ### 6. Most power and heat on 2 m and 70 cm
 
-After test 1 has passed.
+After test 4 has passed.
 
 1. FM at the highest setting on 146.520 and 446.000 MHz, at 12.0, 13.8 and 15.0 V: watts and supply current.
 2. Five minutes of 70 cm FM into the load at the usual power: the PA temperature each minute, and whether the watts fall. Stop at 60 °C.
