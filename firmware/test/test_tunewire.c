@@ -371,6 +371,9 @@ static void test_bypfin(void)
     s_fin = 0.10f;
     play(&cfg, 14200000u, 1, s_bypfin);
     CHECK(T.result == TUN_RES_BYPASS_OK && n_po == 2 && po[1][3] && says("Good without tuner: SWR 2.0"), "bypass good with power: %d, %u readings", T.result, n_po);
+    s_fin = 0.0f;
+    play(&cfg, 14200000u, 1, s_bypfin);
+    CHECK(T.result == TUN_RES_BYPASS_OK && says("Good without tuner: SWR under 1.6"), "nothing reflected shows: the SWR is under what is said");
     s_fin = 0.17f;
     play(&cfg, 14200000u, 1, s_bypfin);
     CHECK(T.state == TUN_MATCHED && in_set(1, 4, 0) && po[1][0] == 9 && po[1][3] && n_po == 6, "bypass 2.4 with power: %d, %u readings", T.result, n_po);
@@ -399,6 +402,10 @@ static rd_t s_later(_Bool net, uint8_t sd, uint8_t lm, uint8_t cm)
     if (net && sd == 1u && !cm) for (unsigned i = 0; i < 5u; i++) if (lm == 1u << i) return (rd_t){ 0.0f, fin[i] };
     return net ? (rd_t){ 0.5f, 0.5f } : (rd_t){ 0.4f, 0.4f };
 }
+static rd_t s_none(_Bool net, uint8_t sd, uint8_t lm, uint8_t cm)
+{
+    return !net ? (rd_t){ 0.4f, 0.4f } : sd == 1u && lm == 4u && !cm ? (rd_t){ 0.0f, 0.0f } : (rd_t){ 0.8f, 0.8f };
+}
 /* one set, with a capacitor, reads s_best and nothing else is any good */
 static float s_best, s_byp;
 static rd_t s_one(_Bool net, uint8_t sd, uint8_t lm, uint8_t cm)
@@ -413,6 +420,9 @@ static void test_kept(void)
     cfg.accept_x100 = 200; cfg.trip_x100 = 300;
     play(&cfg, 7100000u, 1, s_later);
     CHECK(T.state == TUN_MATCHED && !T.over && T.best_swr == 205 && in_set(1, 2, 0) && says("Matched: SWR 2.1"), "a later finish that is worse: result %d, SWR %u, over %d", T.result, T.best_swr, T.over);
+    cfg.accept_x100 = 300;
+    play(&cfg, 7100000u, 1, s_none);
+    CHECK(T.state == TUN_MATCHED && says("Matched: SWR under 1.6"), "a match where nothing reflected shows");
     /* a set over the trip's cap stays in but isn't stored: the band's other match doesn't go in over it at the next step of the dial */
     cfg.accept_x100 = 300;
     s_best = 0.04f; s_byp = 0.4f;

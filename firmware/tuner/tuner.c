@@ -1251,8 +1251,9 @@ const char *tun_said_text(const tun_t *t, char *buf, unsigned n)
     const uint16_t s = t->result == TUN_RES_MATCHED ? t->best_swr : t->byp_swr;
     const unsigned d = (s + 9u) / 10u;     /* up, never said lower */
     char swr[24] = "";
+    const _Bool none = (t->result == TUN_RES_MATCHED ? t->best_rho : t->byp_rho) <= 0.0f && s > 100u;   /* nothing reflected shows: s is the most it can be */
     if (t->got_reading && s <= TUN_ACCEPT_MAX && !t->kept && (t->byp_read || t->result == TUN_RES_MATCHED))
-        snprintf(swr, sizeof swr, "SWR %u.%u", d / 10u, d % 10u);
+        snprintf(swr, sizeof swr, none ? "SWR under %u.%u" : "SWR %u.%u", d / 10u, d % 10u);
     switch (t->result) {
     case TUN_RES_MATCHED:
         if (!swr[0]) break;
