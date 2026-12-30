@@ -289,7 +289,7 @@ const char *const ua_vt_lines[UA_VT_LINES] = {
     "SWR protection isn't proven here,",
     "and the stock has none. Antenna",
     "under SWR 1.5, or a dummy load.",
-    "APRS packets: no radio has tried them.",
+    "APRS: no radio has tried it yet.",
 };
 const char ua_vt_yes[] = "Yes, turn it on";
 const char ua_vt_refused[] = "Not turned on: not while in TX";
