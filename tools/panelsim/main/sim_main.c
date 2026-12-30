@@ -272,6 +272,7 @@ extern uint8_t sim_link_bits[2];
  * RIGHT begun 2 s after it, on.  vtno, vtout: MENU and 30 s, off.  vtrefused: the refusal's words (87) on the note line. */
 extern uint8_t pmr171_vu_try;
 extern uint32_t sim_right_began;
+static void rs_fail(const char *s, const char *why);
 static void vt_scene(const char *s)
 {
     steps(100);
