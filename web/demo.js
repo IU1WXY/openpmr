@@ -365,7 +365,7 @@
             if (row(62).value === 1) row(59).value = Math.min(48, row(59).value);
           }
           if (m.item === CW_SPEED) this.cwWpm = m.value;
-          if (m.item === ROW.nb && m.value && type !== T.SET_GET) { const l = this.menu.find(x => x.item === ROW.nb_level); if (!l.value) l.value = 6; }   // on at level 0 goes to 6
+          if (m.item === ROW.nb && m.value && type !== T.SET_GET) { const l = this.menu.find(x => x.item === ROW.nb_level); if (!l.value) this.operatorSet(l.item, 6); }   // on at level 0 goes to 6, and the radio pushes it
           if (m.item === O.MODE_ROW && type !== T.SET_GET && DEMO_ROW_STATE[m.value] !== undefined) {   // app-strip: STATE follows the row
             const want = DEMO_ROW_STATE[m.value], s = this.state;
             if (!(want === 7 && s.mode === 6) && s.mode !== want) { s.mode = want; this.push(T.STATE, s); }

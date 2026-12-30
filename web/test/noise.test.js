@@ -89,6 +89,7 @@ test('app-noise: every control of the DSP section changes its row on the radio a
   p.row('nb_level').value = 0;
   await p.set('dsp-nb', true);
   assert.equal(p.row('nb').value, 1); assert.ok(p.el('dsp-nb').checked);
+  assert.deepEqual([p.row('nb_level').value, Number(p.el('dsp-level').value)], [6, 6], 'on at level 0');
   p.radio.operatorSet(O.ROWS.nb_level[0], 4); await flush();
   assert.equal(Number(p.el('dsp-level').value), 4, 'changed at the radio');
   await p.set('dsp-hz', 9000);

@@ -8,8 +8,8 @@ const path = require('node:path');
 const out = path.resolve(process.argv[2] || path.join(__dirname, '..', 'build', 'web-smoke')); // never the repository root
 const browser = process.argv[3] || 'chromium';
 const page = 'file://' + path.resolve(__dirname, '../web/index.html');
-// The rows the demo radio lists: web/settings-table.js (made from settings.c by tools/settings-table.js), then the
-// demo's UHSDR tree; a group is not a row
+// The rows the demo radio lists: web/settings-table.js (made from settings.c by tools/settings-table.js);
+// a group is not a row
 const SETTINGS_ROWS = new (require('../web/demo.js').DemoRadio)().menuList().filter(i => i.kind !== 0).length;
 fs.mkdirSync(out, { recursive: true });
 const ch = spawn(browser, ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
