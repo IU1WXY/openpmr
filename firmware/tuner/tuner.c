@@ -5,7 +5,7 @@
 #include "tuner.h"
 
 enum { P_IDLE = 0, P_PREP, P_KEY, P_SETTLE, P_DWELL };
-enum { ST_COARSE = 0, ST_FINE, ST_POLISH, ST_LINE, ST_STOCK };
+enum { ST_COARSE = 0, ST_FINE, ST_POLISH, ST_LINE, ST_STOCK, ST_FIT };
 
 /* PMR-171 (model 6, any variant): the stock's relay table (tuner job).  Relays
  * 0-3 configuration, 4-11 inductors, 12-19 capacitors.  Every value here is a
@@ -62,7 +62,11 @@ static const tun_layout_t layouts[] = {
          * (0.26 W) and 17 m 10 (0.25 to 0.26) sit on that limit, 40 m 13 (0.36 or more), 30 m 10 (0.29). None on 20, 15, 12
          * and 10 m (step 10 reads under 0.25 W, step 13 gives 6.6 W or more), 80 m (step 13 not read on our meter) and 60 m */
         { 1, { 10, 0, 0, 13, 10, 0, 10, 0, 0, 0, 0, 0 }, { 24, 0, 0, 42, 34, 0, 27, 0, 0, 0, 0, 0 } } },
-      &rly_pmr171, 1u },
+      &rly_pmr171, 1u,
+      /* tuner-fit: worked out from 303 readings of one radio's sets on 80, 40 and 20 m (30 Dec 2026): 0xC with its capacitors on
+       * the radio's side and 0x0 on the antenna's explains them twice as well as either way with both alike or the two turned
+       * round (docs/reports/tuner-fit.md). 0x8 has none. The strays and the coils' Q from the same readings, rounded */
+      { { TFIT_C_UNKNOWN, TFIT_C_RADIO, TFIT_C_ANTENNA }, 30, 40, 60 } },
 };
 
 static const uint32_t band_edges[TUN_BANDS][2] = {
@@ -91,7 +95,7 @@ void tun_cfg_default(tun_cfg_t *c)
     c->time_limit_ms = TUN_TIME_DEFAULT_MS;
     c->settle_ms = TUN_SETTLE_DEFAULT_MS;
     c->dwell_ms = TUN_DWELL_DEFAULT_MS;
-    c->search = TUN_SEARCH_STOCK;
+    c->search = TUN_SEARCH_FIT;
     c->trip_x100 = 0;   /* none: the caller sets it (review of PR #68, point 1) */
 }
 
@@ -103,7 +107,7 @@ static _Bool swr_setting_ok(uint16_t v)
 tun_result_t tun_cfg_check(const tun_cfg_t *c)
 {
     if (!swr_setting_ok(c->accept_x100)) return TUN_RES_BAD_CFG;
-    if (c->search > TUN_SEARCH_LONG) return TUN_RES_BAD_CFG;
+    if (c->search > TUN_SEARCH_FIT) return TUN_RES_BAD_CFG;
     if (c->auto_x100 != TUN_AUTO_OFF && !swr_setting_ok(c->auto_x100)) return TUN_RES_BAD_CFG;
     if (c->step_limit < TUN_STEPS_MIN || c->step_limit > TUN_STEPS_MAX) return TUN_RES_BAD_CFG;
     if (c->time_limit_ms < TUN_TIME_MIN_MS || c->time_limit_ms > TUN_TIME_MAX_MS) return TUN_RES_BAD_CFG;
@@ -642,9 +646,90 @@ static _Bool stock_next(tun_t *t)
     return 0;
 }
 
+/* ---- tuner-fit: the readings name the antenna, and the antenna names the set (tunefit.h). This only picks the sets: they are
+ * keyed, read, finished and ended as every search's. */
+static uint16_t aim_x100(const tun_t *t);
+static void open_leave(tun_t *t, uint8_t out);
+static _Bool next_cand(tun_t *t);
+
+static _Bool fit_can(const tun_t *t)
+{
+    _Bool can = 0;
+    for (uint8_t i = t->lay->first; i < t->lay->n_sides; i++) can |= t->lay->net.c_at[i] != TFIT_C_UNKNOWN;
+    return t->cfg.search == TUN_SEARCH_FIT && can;
+}
+
+static tfit_bank_t fit_bank(const tun_t *t)
+{
+    return (tfit_bank_t){ &t->lay->net, t->lay->l_nh, t->lay->c_pf, t->lay->n_l, t->lay->n_c, t->lay->first, t->lay->n_sides,
+                          t->l_sort, t->c_sort, t->nl, (uint16_t)(1u << t->lay->n_c) };
+}
+
+static void fit_set(tun_t *t, uint8_t side, uint8_t lm, uint8_t cm)
+{
+    t->side = side;
+    t->li = (uint8_t)index_of(t->l_sort, t->nl, lm);
+    t->ci = (uint8_t)index_of(t->c_sort, 1u << t->lay->n_c, cm);
+}
+
+/* The best of the sets read is the search's best: one that shows nothing at 1 W counts by what is foreseen of it. Its reflection */
+static float fit_pick(tun_t *t, const tfit_bank_t *b)
+{
+    float g;
+    const int i = tfit_pick(&t->fit, b, &g);
+    if (i < 0) return g;
+    const tfit_read_t *r = &t->fit.r[i];
+    t->best_side = r->side;
+    t->best_li = (uint8_t)index_of(t->l_sort, t->nl, r->lm);
+    t->best_ci = (uint8_t)index_of(t->c_sort, 1u << t->lay->n_c, r->cm);
+    t->best_rho = r->kind == TFIT_UNDER ? 0.0f : r->g * r->g;
+    t->best_swr = r->swr_x100;
+    t->best_fin = r->fin;
+    return g;
+}
+
+/* own-tuner-2: these coils read open */
+static _Bool fit_leave(tun_t *t, uint8_t out)
+{
+    if (!out || (t->l_out | out) == (1u << t->lay->n_l) - 1u) return 0;
+    tfit_drop(&t->fit, out);
+    open_leave(t, out);
+    return 1;
+}
+
+/* no load explains the readings, or no match by TUN_FIT_SETS: the long search, from the best set so far */
+static _Bool fit_long(tun_t *t)
+{
+    (void)fit_leave(t, t->fit.avoid);
+    t->fit_sure = 0; t->n_tie = 0;
+    t->coarse_rho = t->best_rho; t->coarse_side = t->best_side;
+    if (t->best_swr <= t->cfg.accept_x100) { begin_at(t, t->best_side, t->best_li, t->best_ci, t->best_rho, 4); return next_cand(t); }
+    t->stage = ST_LINE; t->line = 0;
+    return line_go(t, 0, t->lay->first, 0);
+}
+
+/* the next set, or 0: the best one read is to be finished, or is all there is */
+static _Bool fit_next(tun_t *t)
+{
+    tfit_bank_t b = fit_bank(t);
+    tfit_set_t s;
+    _Bool sure;
+    tfit_solve(&t->fit, &b);
+    if (fit_leave(t, t->fit.open)) { b = fit_bank(t); tfit_solve(&t->fit, &b); }
+    const float g = fit_pick(t, &b);
+    const _Bool good = t->best_swr <= aim_x100(t) || (t->best_rho <= 0.0f && !t->best_fin);
+    if (t->fit_sure && t->best_rho <= 0.0f && !t->best_fin) return 0;     /* the set foreseen shows nothing: to the finishing power */
+    if (t->fit.n >= TUN_FIT_SETS || !tfit_next(&t->fit, &b, &s, &sure)) return good ? 0 : fit_long(t);
+    if (sure && s.g > g - TUN_FIT_LESS) return good || tfit_fits(&t->fit) ? 0 : fit_long(t);
+    t->fit_sure = sure;
+    fit_set(t, s.side, s.lm, s.cm);
+    return 1;
+}
+
 static _Bool next_cand(tun_t *t)
 {
     if (t->stage == ST_STOCK) return stock_next(t);
+    if (t->stage == ST_FIT) { t->sk_byp = 0; return fit_next(t); }
     unsigned nl = t->nl, nc = 1u << t->lay->n_c;
     if (t->stage == ST_COARSE) {
         if (++t->grid >= TUN_COARSE_N * TUN_COARSE_N) { t->grid = 0; t->side++; }
@@ -806,10 +891,10 @@ static void open_read(tun_t *t, uint8_t lm, uint8_t cm, float rho, uint16_t s)
     if (rho < TUN_OPEN_RHO) { t->l_good |= lm; t->oc_net = 1; }
     if (cm || t->n_oc >= TUN_OPEN_SETS) return;
     t->oc[t->n_oc].lm = lm; t->oc[t->n_oc].rho = rho; t->oc[t->n_oc++].swr = s;
-    if (!(t->stage == ST_STOCK || t->stage == ST_COARSE || (t->stage == ST_LINE && t->line == 0))) return;
+    if (!(t->stage == ST_STOCK || t->stage == ST_COARSE || t->stage == ST_FIT || (t->stage == ST_LINE && t->line == 0))) return;
     const uint8_t out = open_find(t, &ask);
-    if (out) open_leave(t, out);
-    t->oc_ask = !out && t->oc_asks < TUN_OPEN_ASKS ? ask : 0u;
+    if (out) { open_leave(t, out); tfit_drop(&t->fit, out); }
+    t->oc_ask = !out && t->stage != ST_FIT && t->oc_asks < TUN_OPEN_ASKS ? ask : 0u;
 }
 
 /* The next set: a coil alone when that tells which one is open, else the search's own */
@@ -873,7 +958,7 @@ static uint16_t aim_x100(const tun_t *t)
 static _Bool good_at(const tun_t *t, uint16_t swr, float rho, _Bool fin)
 {
     const uint16_t acc = tun_accept_x100(&t->cfg);
-    return swr <= acc || (fin && rho <= 0.0f && t->cfg.search == TUN_SEARCH_LONG && swr <= acc + TUN_FIN_ROOM
+    return swr <= acc || (fin && rho <= 0.0f && t->cfg.search != TUN_SEARCH_STOCK && swr <= acc + TUN_FIN_ROOM
                           && (!t->cfg.trip_x100 || swr <= t->cfg.trip_x100));
 }
 
@@ -974,8 +1059,21 @@ static void end_or_finish(tun_t *t, const tun_in_t *in, tun_result_t above)
 
 static void search_from_start(tun_t *t);
 
+/* tuner-fit: a set read at the finishing power. 1: a better one is foreseen, or the long search goes on; 0: that was it */
+static _Bool fit_more(tun_t *t)
+{
+    if (t->byp_fin && t->byp_swr <= aim_x100(t)) return 0;      /* good without the tuner */
+    if (t->d_rho <= 0.0f || t->reads >= t->cfg.step_limit) return 0;    /* nothing shows there either: the meter can't tell a better one */
+    t->fit_sure = 0;
+    if (t->fit_fins < TUN_FIT_FINS) return fit_next(t);
+    return t->d_swr <= tun_accept_x100(&t->cfg) ? 0 : fit_long(t);
+}
+
 static void fin_dwell(tun_t *t, const tun_in_t *in)
 {
+    if (t->fit_now && in->reading && in->fwd_w > 0.0f && (in->final || (!in->power_moving && in->swr_x100 > TUN_FIN_SWR)))
+        tfit_add(&t->fit, t->side == TUN_SIDE_BYP ? TFIT_BYPASS : t->side, t->side == TUN_SIDE_BYP ? 0u : t->l_sort[t->li],
+                 t->side == TUN_SIDE_BYP ? 0u : t->c_sort[t->ci], in->swr_x100, in->rev_w <= 0.0f, in->fwd_w, 1);
     if (in->reading && in->final) {
         const float rho = in->fwd_w > 0.0f ? in->rev_w / in->fwd_w : 2.0f;
         t->reads++;
@@ -989,6 +1087,15 @@ static void fin_dwell(tun_t *t, const tun_in_t *in)
     const _Bool stock = t->cfg.search == TUN_SEARCH_STOCK;
     const uint16_t aim = stock ? aim_x100(t) : TUN_GOOD_X100;
     if (++t->tie_i < t->n_tie && t->d_swr > aim) { tie_go(t); return; }
+    if (t->stage == ST_FIT && !t->fin_try) {
+        t->fit_fins++;
+        t->fin = 0; t->n_tie = 0;
+        if (fit_more(t)) { set_cand(t); rekey(t); return; }
+        t->fin = 1;
+        fin_take(t);
+        end_search(t, TUN_RES_NO_MATCH);
+        return;
+    }
     /* own-tuner: the stock search goes on past a set that is only within the limit; a match tried from the memory is kept there */
     const _Bool good = stock && !t->fin_try ? t->d_swr <= aim || (t->byp_read && t->byp_swr <= aim)
                      : good_at(t, t->d_swr, t->d_rho, 1) || (t->byp_read && good_at(t, t->byp_swr, t->byp_rho, t->byp_fin)), again = t->reads < t->cfg.step_limit;
@@ -1033,6 +1140,8 @@ tun_result_t tun_start(tun_t *t, uint32_t hz)
     if (t->l_out) { t->l_out = 0; sort_l(t); }
     t->l_good = t->n_oc = t->oc_ask = t->oc_asks = t->oc_net = t->oc_line = 0;
     t->was.stored = 0;
+    t->fit_now = fit_can(t); t->fit_sure = t->fit_fins = 0;
+    tfit_start(&t->fit, hz);
     _Bool near = 0;
     const int p = tun_mem_pick(t, hz, &near);
     t->trying = 0; t->kept = 0; t->try_open = 0;
@@ -1059,6 +1168,7 @@ tun_result_t tun_start(tun_t *t, uint32_t hz)
     for (uint8_t i = 0; i < TUN_SIDES_MAX; i++) { t->cs_li[i] = t->cs_ci[i] = 0; t->cs_rho[i] = 2.0f; }
     t->sk_byp = 0; t->byp_read = 0; t->byp_swr = TUN_SWR_INF; t->byp_rho = 2.0f;
     if (t->cfg.search == TUN_SEARCH_STOCK) { t->stage = ST_STOCK; stock_side(t, stock_first(t)); t->sk_byp = 1; }
+    if (t->fit_now) { t->stage = ST_FIT; t->sk_byp = 1; }
     if (t->trying) {   /* #38: bypass is read first, then the tried match */
         t->sk_byp = 0; t->trying = TUN_TRY_BYP;
         set_relays(t, t->lay->bypass ^ t->lay->invert);
@@ -1075,6 +1185,7 @@ static void search_from_start(tun_t *t)
     t->stage = ST_COARSE; t->side = t->lay->first; t->grid = 0; t->li = 0; t->ci = 0;
     t->best_side = t->lay->first; t->best_li = 0; t->best_ci = 0; t->best_swr = TUN_SWR_INF; t->best_rho = 2.0f;
     if (t->cfg.search == TUN_SEARCH_STOCK) { t->stage = ST_STOCK; stock_side(t, stock_first(t)); t->sk_byp = !t->byp_read; }
+    if (t->fit_now) { t->stage = ST_FIT; t->sk_byp = !t->byp_read; if (t->byp_read) (void)fit_next(t); }
     if (t->sk_byp) set_relays(t, t->lay->bypass ^ t->lay->invert); else set_cand(t);
 }
 
@@ -1171,6 +1282,12 @@ void tun_tick(tun_t *t, const tun_in_t *in, tun_out_t *out)
             if (t->low_n >= (in->step_known ? TUN_LOW_DWELLS : 1u) && !(in->step_known && t->got_reading)) {
                 t->trying = 0; end_abort(t, TUN_RES_LOW_POWER); break;
             }
+            if (t->fit_now && read) {      /* tuner-fit: every reading counts, the tried match's too */
+                const _Bool byp = t->sk_byp || t->trying == TUN_TRY_BYP;
+                const uint8_t sd = byp ? TFIT_BYPASS : t->trying ? t->try_m.side : t->side;
+                const uint8_t lm = byp ? 0u : t->trying ? t->try_m.l_mask : t->l_sort[t->li], cm = byp ? 0u : t->trying ? t->try_m.c_mask : t->c_sort[t->ci];
+                if (byp || t->lay->net.c_at[sd] != TFIT_C_UNKNOWN) tfit_add(&t->fit, sd, lm, cm, s, t->rev_sum <= 0.0f, t->fwd_sum / t->n_read, 0);
+            }
             if (t->trying == TUN_TRY_BYP) {   /* bypass read: now the tried match */
                 t->byp_read = 1; t->byp_rho = rho; t->byp_swr = s;
                 if (t->reads >= t->cfg.step_limit) { t->trying = 0; end_search(t, TUN_RES_STEPS); }
@@ -1201,7 +1318,7 @@ void tun_tick(tun_t *t, const tun_in_t *in, tun_out_t *out)
                 /* rejected: noted now, so a tune that ends any way after this keeps it (review of #83, round 2);
                  * a match that gave no reading (no forward power) isn't rejected; one that reflects all is */
                 if (read) { t->try_open = 0; note_bypassed(t); }
-                if (t->byp_swr <= (t->cfg.search == TUN_SEARCH_STOCK ? aim_x100(t) : TUN_GOOD_X100)
+                if (t->byp_swr <= (t->cfg.search != TUN_SEARCH_LONG ? aim_x100(t) : TUN_GOOD_X100)
                     || t->reads >= t->cfg.step_limit) {
                     end_search(t, t->reads >= t->cfg.step_limit ? TUN_RES_STEPS : TUN_RES_NO_MATCH);
                 } else {
@@ -1229,7 +1346,7 @@ void tun_tick(tun_t *t, const tun_in_t *in, tun_out_t *out)
                 t->cs_rho[t->side] = rho; t->cs_li[t->side] = t->li; t->cs_ci[t->side] = t->ci; }
             else if (t->stage != ST_COARSE && rho < t->run_rho) {
                 t->run_rho = rho; t->run_side = t->side; t->run_li = t->li; t->run_ci = t->ci; }
-            if (in->staged && read && !t->sk_byp && t->rev_sum <= 0.0f) tie_add(t, t->side, t->li, t->ci);
+            if (in->staged && read && !t->sk_byp && t->stage != ST_FIT && t->rev_sum <= 0.0f) tie_add(t, t->side, t->li, t->ci);
             if (read && !t->sk_byp) open_read(t, t->l_sort[t->li], t->c_sort[t->ci], rho, s);
             if (!t->n_read) end_abort(t, TUN_RES_NO_READING);   /* any dwell unread: no carrier for nothing (reviews of PR #68) */
             else if (t->sk_byp && s <= aim_x100(t)) end_search(t, TUN_RES_NO_MATCH);   /* bypass is good */

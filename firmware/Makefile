@@ -170,7 +170,7 @@ B11_T = $(if $(ECG_T),$(if $(shell git cat-file -e $(B11) 2>/dev/null && echo y)
 PTTS_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_pttstop_glue.c
 PTTS_T = $(if $(wildcard $(PTTS_SRC)),build/test_pttstop_glue)
 # the tuner core and the resampler: read by rules above their own lines below
-ATU      = tuner/tuner.c
+ATU      = tuner/tuner.c tuner/tunefit.c
 RSM      = rsmp/rsmp.c
 LKG_T = $(if $(wildcard $(OPG_SRC)),build/test_linkkeys_glue)
 RFG_T = $(if $(wildcard $(OPG_SRC)),build/test_refuse_glue build/test_linktxoff_glue build/test_linkburst_glue)   # ft8-stall-4: the keyed refusals at their sites
@@ -1816,6 +1816,13 @@ run-tunestage: build/test_tunestage
 check-tunestage:
 	$(CC) $(CFLAGS) -Ituner -fsyntax-only $(TSG)
 # tune-wire: the tuner's search on those stages, against made-up antennas and outside tuners
+# tuner-fit
+test: run-tunefit
+.PHONY: run-tunefit
+run-tunefit: build/test_tunefit
+	./build/test_tunefit
+build/test_tunefit: $(TSG) tuner/tunestage.h $(ATU) tuner/tuner.h tuner/tunefit.h $(MTR) meters/meters.h test/test_tunefit.c | build
+	$(CC) $(CFLAGS) -Ituner $(filter %.c,$^) $(TUNEWIRE_X) -o $@ -lm
 test: run-tunewire
 .PHONY: run-tunewire
 run-tunewire: build/test_tunewire
@@ -3038,8 +3045,8 @@ run-swrrest: $(SWRR_T)
 build/swr_rest_was.o: test/swr_rest_was.c test/swr_rest_was.h $(MTR) meters/meters.h meters/vu_bench.h | build
 	$(CC) $(CFLAGS) -c test/swr_rest_was.c -o build/swr_rest_was_all.o
 	objcopy -G was_power -G was_init -G was_key -G was_feed -G was_now build/swr_rest_was_all.o $@
-build/test_swr_rest: test/test_swr_rest.c build/swr_rest_was.o $(MTR) meters/meters.h meters/vu_bench.h $(TXPR) txprotect/txprotect.h tuner/tuner.c tuner/tuner.h | build
-	$(CC) $(CFLAGS) -DPMR171_SWR_REST=1 -Ituner test/test_swr_rest.c build/swr_rest_was.o $(MTR) $(TXPR) tuner/tuner.c -o $@ -lm
+build/test_swr_rest: test/test_swr_rest.c build/swr_rest_was.o $(MTR) meters/meters.h meters/vu_bench.h $(TXPR) txprotect/txprotect.h $(ATU) tuner/tuner.h | build
+	$(CC) $(CFLAGS) -DPMR171_SWR_REST=1 -Ituner test/test_swr_rest.c build/swr_rest_was.o $(MTR) $(TXPR) $(ATU) -o $@ -lm
 build/test_meters_rest: $(MTR) meters/meters.h meters/vu_bench.h test/test_meters.c | build
 	$(CC) $(CFLAGS) -DPMR171_SWR_REST=1 $(MTR) test/test_meters.c -o $@ -lm
 build/test_meters_glue_rest: build/test_meters_glue

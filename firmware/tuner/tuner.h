@@ -46,6 +46,7 @@
 #include <stdint.h>
 #include "txpolicy.h"
 #include "txprotect.h"
+#include "tunefit.h"
 
 #define TUN_PMR171          6u      /* the stock's model id (txprotect, eepromcal) */
 #define TUN_BANK_MAX        8u      /* relays per bank (inductors, capacitors) */
@@ -101,6 +102,10 @@
 #define TUN_AUTO_RUN        4u
 #define TUN_SEARCH_STOCK    0u      /* the stock's short search (the default) */
 #define TUN_SEARCH_LONG     1u      /* ours: grid, lines and polish, aiming at TUN_GOOD_X100 */
+#define TUN_SEARCH_FIT      2u      /* ours, the default: the antenna is worked out from the readings (tunefit.h) */
+#define TUN_FIT_SETS        14u     /* its sets, at most: then the long search from the best of them */
+#define TUN_FIT_FINS        4u      /* its sets read at the finishing power, at most */
+#define TUN_FIT_LESS        0.03f   /* it goes on while a set is foreseen to reflect this much less than the best one read */
 #define TUN_STOCK_MARGIN_PCT 105u   /* the stock keeps a match up to 5 % over VSWR-TUNER */
 #define TUN_TRIP_CAP_PCT      95u   /* a match at most 95 % of the SWR trip: the trip takes the larger of two readings */
 
@@ -136,6 +141,7 @@ typedef struct {
                                      * (tune-range-2); 0 no row: a tune there keys at step 1 (fix-133-10) */
     const tun_rlymap_t *rly;        /* fix-26-5: the relays' coil codes, groups and start; NULL: none driven */
     uint8_t  first;                 /* own-tuner: the searches use side[first] and up; the ones under it are for stored matches only */
+    tfit_net_t net;                 /* tuner-fit: where each side's capacitors are, and the strays. No side known: TUN_SEARCH_FIT is the long search there */
 } tun_layout_t;
 
 typedef struct {
@@ -144,7 +150,7 @@ typedef struct {
     uint16_t step_limit;
     uint16_t time_limit_ms;
     uint16_t settle_ms, dwell_ms;
-    uint8_t  search;                /* TUN_SEARCH_STOCK (default) or TUN_SEARCH_LONG */
+    uint8_t  search;                /* TUN_SEARCH_* */
     uint16_t trip_x100;             /* the SWR trip (VSWR-THRESHOLD) x100: no match kept over it; 0 none */
 } tun_cfg_t;
 
@@ -296,6 +302,10 @@ typedef struct {
     uint16_t      nl;               /* the sets in l_sort: those without a bit of l_out */
     uint8_t       n_oc, oc_ask, oc_asks, oc_net, oc_line;   /* sets in oc; the coil being asked after; asked; a set with the network in read well; line 0 again */
     struct { uint8_t lm; uint16_t swr; float rho; } oc[TUN_OPEN_SETS];
+    /* tuner-fit */
+    uint8_t       fit_now;          /* this tune uses it */
+    uint8_t       fit_sure, fit_fins;   /* the set under way is the one foreseen to match; sets read at the finishing power */
+    tfit_t        fit;
     tun_match_t   was;              /* the stored match in reach that this tune took out (tun_start), and its slot */
     int8_t        was_at;
     tun_result_t  result;
