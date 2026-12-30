@@ -60,9 +60,9 @@ Not a page or a key: the unit's own I/Q trim at each transmit frequency and the 
 | N18 | Front PTT key | never tried |
 | N19 | Hand microphone's keys | never tried |
 | N20 | Headphones, headset socket, HVOL | never tried |
-| N21 | KEY-VOLUME (key click) | never tried |
-| N22 | KEY-LED, LED_BRIGHTNESS, BACKLIGHT, AUTO-SLEEP | never tried |
-| N23 | FAN-EN-TEMP, FAN-AUTO | never tried |
+| N21 | KEY-VOLUME (key click) | heard by the numbers on a radio, 30 Dec 2026: no key plays it; being mended |
+| N22 | KEY-LED, LED_BRIGHTNESS, BACKLIGHT, AUTO-SLEEP | right on a radio, 30 Dec 2026, by the lamps' own pins: levels 0, 2 and 5, dark after its time, one key lights it |
+| N23 | FAN-EN-TEMP, FAN-AUTO | not settled: the power stage has to be warm |
 | N24 | DBM_EN, and the S-meter against a known signal | never tried |
 | N25 | Refusals for heat, low and high supply | never seen to act |
 | N26 | VOX_EN, VOX_THRESHOLD | never tried |
@@ -74,8 +74,8 @@ Not a page or a key: the unit's own I/Q trim at each transmit frequency and the 
 | N32 | PTT output on the ACC socket | never tried |
 | N33 | I/Q sound to an SDR program; PTT by RTS | never tried |
 | N34 | WSJT-X and the like, sending | never tried with the program |
-| N35 | FT-817 commands, for programs that know them | a frequency read; no program used |
-| N36 | DIR: GPS page and compass | the fix works; the page and a heading not seen |
+| N35 | FT-817 commands, for programs that know them | 15 commands answered and did what they say on a radio, 30 Dec 2026; no program used |
+| N36 | DIR: GPS page and compass | the page opens and closes by keys on a radio, 30 Dec 2026; a heading not seen |
 | N37 | Hopping on and off, rate, GPS sync | starts, stops and hops in order over a range and over stored channels, by the receiver's own frequency (30 Dec 2026); never between two radios |
 | N38 | RADIO: broadcast FM | tunes by its level; not listened to. The computer does not hear it over USB, by design (30 Dec 2026) |
 | N39 | OUT-BAND-EN (ours: Band pull, the other way round) | no record found |
