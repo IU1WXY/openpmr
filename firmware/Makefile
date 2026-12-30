@@ -470,6 +470,18 @@ build/test_eepromcal: $(EXP) $(EEC) $(MTR) test/test_eepromcal.c | build
 build/test_bk4819: $(BK) test/test_bk4819.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 
+# vu-chip-sound: a packet by the BK4819's own tones, as shipped (shut) and with both switches on
+BKT_SRC = test/test_bktone.c bktone/bktone.c packet/afsk.c packet/ax25.c txcarrier/txcarrier.c $(BK) $(SIP) $(EXP) $(EEC) $(MTR)
+build/test_bktone: $(BKT_SRC) bktone/bktone.h meters/vu_open.h | build
+	$(CC) $(CFLAGS) -Itxcarrier -Imeters $(BKT_SRC) -o $@ -lm
+build/test_bktone_on: $(BKT_SRC) bktone/bktone.h meters/vu_open.h | build
+	$(CC) $(CFLAGS) -DPMR171_VU_CHIP_TONES=1 -DPMR171_VU_TRY_AT_START=1 -Itxcarrier -Imeters $(BKT_SRC) -o $@ -lm
+test: run-bktone
+.PHONY: run-bktone
+run-bktone: build/test_bktone build/test_bktone_on
+	./build/test_bktone
+	./build/test_bktone_on
+
 build/test_txcarrier: txcarrier/txcarrier.c $(BK) $(SIP) $(EXP) $(EEC) $(MTR) test/test_txcarrier.c | build
 	$(CC) $(CFLAGS) -Itxcarrier -Imeters $^ -o $@ -lm
 

@@ -106,7 +106,8 @@ static uint8_t pmr171_spi_slow;
 scrhold_t pmr171_scrhold __attribute__((section(".scrhold")));   // DTCM, not cached (the linker script)
 static uint8_t pmr171_scrhold_on;   // .bss, 0 at start: DTCM isn't cleared, so the hold is ignored until HoldTick clears it
 void UiLcdHy28_Pmr171_HoldTick(void);
-#define PMR171_PANEL_HELD() (pmr171_scrhold_on && scrhold_drop(&pmr171_scrhold))
+static uint8_t pmr171_tones_hold;   // vu-chip-sound: a packet's tones have SPI2 (pmr171_bktone_glue.c)
+#define PMR171_PANEL_HELD() (pmr171_tones_hold || (pmr171_scrhold_on && scrhold_drop(&pmr171_scrhold)))
 #endif
 void UiLcdHy28_Pmr171_SpiIdle(void);
 #define PMR171_SPI_WAIT() UiLcdHy28_Pmr171_SpiIdle()
@@ -1188,6 +1189,24 @@ static void UiLcdHy28_Pmr171_HoldRedraw(void* ctx)
     if (Pmr171MainView_Active() && !Pmr171UiKeys_Covers() && !Pmr171UiModes_Up())
     {
         Pmr171UiKeys_Uncover();
+    }
+}
+
+// vu-chip-sound: SPI2 handed to a packet's tones, idle, the panel released and at the BK4819's speed; and back
+void UiLcdHy28_Pmr171_PanelRelease(void);
+void UiLcdHy28_Pmr171_TonesHold(int on)
+{
+    if (on)
+    {
+        UiLcdHy28_Pmr171_SpiIdle();
+        UiLcdHy28_Pmr171_PanelRelease();
+        UiLcdHy28_Pmr171_SpiForBk4819();
+        pmr171_tones_hold = 1;
+    }
+    else if (pmr171_tones_hold)
+    {
+        pmr171_tones_hold = 0;
+        UiLcdHy28_Pmr171_HoldRedraw(NULL);
     }
 }
 

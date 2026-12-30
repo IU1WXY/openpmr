@@ -9,6 +9,7 @@
 #include "pmr171_expander_glue.h"
 #include "pmr171_pll_glue.h"
 #include "bk4819.h"
+#include "pmr171_bktone_glue.h"   /* vu-chip-sound; brings its switch */
 #include "pmr171_power_glue.h"
 
 extern SPI_HandleTypeDef hspi2;
@@ -40,6 +41,12 @@ static void __attribute__((noinline)) Pmr171Bk_Miss(void)
 
 static int Pmr171Bk_BusFree(void)
 {
+#if PMR171_VU_CHIP_TONES
+    if (Pmr171BkTone_InIrq())
+    {
+        return hspi2.State == HAL_SPI_STATE_READY;      /* the bit timer's: the bus is its own, the panel released at the start */
+    }
+#endif
     if (__get_IPSR() != 0 || hspi2.State != HAL_SPI_STATE_READY)
     {
         return 0;
@@ -82,6 +89,9 @@ void __attribute__((noinline)) Pmr171Bk_Send(void *ctx, const uint8_t frame[3])
 
 void Pmr171Bk_RxChange(uint32_t hz)
 {
+#if PMR171_VU_CHIP_TONES
+    Pmr171BkTone_Stop();
+#endif
     Pmr171RfPath_Exp4Rx(hz);
     bk_missed = 0;
     if (!bk_started)
@@ -99,9 +109,16 @@ void Pmr171Bk_RxChange(uint32_t hz)
 
 int Pmr171Bk_WriteKeyed(uint8_t reg, uint16_t value, int keyed)
 {
+#if PMR171_VU_CHIP_TONES
+    const int was = Pmr171BkTone_Hold();
+#endif
     bk_missed = 0;
     const bk4819_status_t r = bk4819_write_keyed(&pmr171_bk, reg, value, keyed);
-    return r != BK4819_OK || bk_missed;
+    const int bad = r != BK4819_OK || bk_missed;
+#if PMR171_VU_CHIP_TONES
+    Pmr171BkTone_Release(was);
+#endif
+    return bad;
 }
 
 void Pmr171Bk_Init(void)
