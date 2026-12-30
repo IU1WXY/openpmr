@@ -1741,7 +1741,7 @@ static void hop_body(void)
         const int y = HP_TOP + (int)i * HP_RH, base = mid(y, HP_RH, F11);
         const int lx = text(6, base, r[i].label, dim, bg, F11, 0);
         /* amber: a refused start, a missing key, and hopping with no sync */
-        const bool warn = (i == 0 && !hop_in.on && hop_in.note) || (i == 5 && !hop_in.key_ok)
+        const bool warn = (i == 0 && !hop_in.on && hop_in.note) || (i == 5 && !hop_in.key_ok && !hop_in.pattern)
                        || (i == 6 && hop_in.running && hop_in.sync != UA_HS_SYNCED);
         text(W - 6, base, fit(r[i].value, F11, W - 6 - lx - 10, v, sizeof v), warn ? amb : fg, bg, F11, 2);
         rect(6, y + HP_RH - 1, W - 12, 1, faint);
