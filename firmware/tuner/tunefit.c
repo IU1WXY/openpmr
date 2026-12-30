@@ -311,8 +311,8 @@ static _Bool was_read(const tfit_t *f, uint8_t side, uint8_t lm, uint8_t cm)
 
 /* The set for one load. For each coil set the capacitance that cancels what is left, and on the other side for each capacitor
  * set the inductance: then the sets nearest to that. A set that stores more than it needs loses more and is touchier: of two
- * about as good, the smaller. */
-static _Bool best_for(const tfit_t *f, const tfit_bank_t *b, const tfit_load_t *q, uint8_t avoid, tfit_set_t *s)
+ * about as good, the smaller. step: every how many of the first bank's sets, for a rough answer */
+static _Bool best_for(const tfit_t *f, const tfit_bank_t *b, const tfit_load_t *q, uint8_t avoid, unsigned step, tfit_set_t *s)
 {
     parts_t p;
     float low = 1e9f;
@@ -323,7 +323,7 @@ static _Bool best_for(const tfit_t *f, const tfit_bank_t *b, const tfit_load_t *
         const unsigned n_out = ant ? b->n_cs : b->n_ls, n_in = ant ? b->n_ls : b->n_cs;
         const uint8_t *out = ant ? b->c_sort : b->l_sort, *in = ant ? b->l_sort : b->c_sort;
         if (b->net->c_at[side] == TFIT_C_UNKNOWN) continue;
-        for (unsigned i = 0; i < n_out; i++) {
+        for (unsigned i = 0; i < n_out; i += step) {
             const uint8_t m = out[i];
             float want;
             if (ant) {          /* what is left to cancel: the reactance of the load with the capacitors across */
@@ -339,7 +339,7 @@ static _Bool best_for(const tfit_t *f, const tfit_bank_t *b, const tfit_load_t *
             }
             unsigned lo = 0, hi = n_in;
             while (lo < hi) { const unsigned k = (lo + hi) / 2u; if ((ant ? x_of(&p, in[k]) : b_of(&p, in[k])) < want) lo = k + 1u; else hi = k; }
-            for (unsigned k = lo > 2u ? lo - 2u : 0u; k < lo + 2u && k < n_in; k++) {
+            for (unsigned k = lo ? lo - 1u : 0u; k <= lo && k < n_in; k++) {
                 const uint8_t lm = ant ? in[k] : m, cm = ant ? m : in[k];
                 if (lm & avoid) continue;
                 const float x = x_of(&p, lm) + p.x0, c = b_of(&p, cm) + p.b0;
@@ -353,11 +353,11 @@ static _Bool best_for(const tfit_t *f, const tfit_bank_t *b, const tfit_load_t *
 
 _Bool tfit_best(const tfit_t *f, const tfit_bank_t *b, tfit_set_t *s)
 {
-    if (!f->n_load || !best_for(f, b, &f->load[0], f->avoid, s)) return 0;
+    if (!f->n_load || !best_for(f, b, &f->load[0], f->avoid, 1, s)) return 0;
     /* nothing good without the coils that may be open: with one of them in, which also tells whether it is that one */
     if (s->g > 0.3f) for (uint8_t left = f->avoid & (uint8_t)~f->open; left; left &= (uint8_t)(left - 1u)) {
         tfit_set_t one;
-        if (best_for(f, b, &f->load[0], f->avoid & (uint8_t)~(left & (~left + 1u)), &one) && one.g < s->g - 0.05f) *s = one;
+        if (best_for(f, b, &f->load[0], f->avoid & (uint8_t)~(left & (~left + 1u)), 3, &one) && one.g < s->g - 0.05f) *s = one;
     }
     return 1;
 }
@@ -382,7 +382,7 @@ static float tell_of(const tfit_t *f, const tfit_bank_t *b, const likely_t *k, _
     for (uint8_t side = b->first; side < b->n_sides; side++) if (b->net->c_at[side] != TFIT_C_UNKNOWN)
         for (unsigned i = 0; i < one + (side == b->first ? k->n : 0u); i++) {
             tfit_set_t c = { side, (uint8_t)(1u << i / (b->n_c + 1u) >> 1), (uint8_t)(1u << i % (b->n_c + 1u) >> 1), 0 };
-            if (i >= one && !best_for(f, b, &f->load[i - one], f->avoid, &c)) continue;
+            if (i >= one && !best_for(f, b, &f->load[i - one], f->avoid, 3, &c)) continue;
             const uint8_t odd = c.lm & f->avoid;
             if ((odd && !ask) || (c.lm & f->open) || was_read(f, c.side, c.lm, c.cm)) continue;
             _Bool there = 0;
