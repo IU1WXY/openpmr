@@ -869,6 +869,15 @@ static void t_swr_rest(void)
         if (!vu)
             CHECK(PMR171_SWR_REST ? swrm.vswr == 1.0f && m->trip_swr == 1.0f : swrm.vswr > 1.2f && m->trip_swr == swrm.vswr, "a good load shows %.2f, the trip has %.2f", swrm.vswr, m->trip_swr);
     }
+    /* sweep-low: more back than forward, as an open can read: the sweep's watts are the reflected's */
+    ts.txrx_mode = TRX_MODE_RX, dial_hz = 14200000u;
+    set_pwr(62, 62);
+    (void)updates(3u * METERS_PWR_SAMPLES);
+    ts.txrx_mode = TRX_MODE_TX;
+    set_pwr(300, 1200);
+    (void)updates(3u * METERS_PWR_SAMPLES);
+    CHECK(sweep_seen && sweep_most > 7.0f && sweep_most == meters_real_w(Pmr171Meters_State()->b, swrm.sensor_null, 1200.0f), "reflected over forward: %.1f W", (double)sweep_most);
+    ts.txrx_mode = TRX_MODE_RX;
     set_pwr(0, 0);
     dial_hz = was, ts.txrx_mode = mode;
 }
