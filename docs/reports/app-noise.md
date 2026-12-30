@@ -1,6 +1,6 @@
 # app-noise: the app's NR, NB, notch and TONE controls did nothing on a real radio
 
-Branch `app-noise`, from `stock-day` be3340e5b. No radio was used: everything here is from the code, host tests and the demo.
+Branch `app-noise`, from `stock-day` be3340e5b, with its later 78 commits merged in at 824feabaf (one conflict, `firmware/Makefile`: both sides kept). Draft pull request #562. No radio was used: everything here is from the code, host tests and the demo.
 
 ## Why
 
@@ -31,6 +31,7 @@ still had made-up items with the old names, so every test passed.
      stayed hidden. It now follows the Mode row: one DSC (the radio picks HF or VHF at 30 MHz), and no "off" (another mode turns it off).
    - WeFax stations: "WEFAX LPM" is "WeFax lines/min" on the radio, so picking a station ended in an error after tuning.
    - Old backups: "low voltage shutdown", "save out-of-band freq." and "fm deviation" led to ids 0x4000 too high; the first two were left out as missing.
+   - Found by the older tests once the demo had the radio's rows only: the Text page's "set Decoder to" line, and "Read N settings in 0 groups", which a radio with the table alone would show.
    - Olivia, the tuner, the FT8 station, the TX timer, Region, the APRS beacon and the A-CALL slots were right; they are held too.
 4. **The demo** lists the radio's table and nothing else. The old made-up tree is in `web/test/fixtures/old-tree.js`, for the
    tests of older radios only.
@@ -41,14 +42,14 @@ still had made-up items with the old names, so every test passed.
 
 ## Tests
 
-- `test_dsprows_glue` (new) 50 checks; `test_settings` 6462997; `test_menuwalk`, `test_uiapps`, `test_preamp_glue` and nine more that use the table or the glue: 0 failed.
-- `armsyn.sh` since be3340e5b on 51c060245: 17 files, 0 errors. No firmware build.
+- `test_dsprows_glue` (new) 50 checks; `test_settings` 6467276; `test_menuwalk`, `test_uiapps`, `test_preamp_glue`: 0 failed, on 824feabaf. Nine more that use the table or the glue: 0 failed, before that merge.
+- `armsyn.sh` since `stock-day` on 824feabaf: 17 files, 0 errors. No firmware build.
 - Each of 17 mends undone in a copy: its test ran and failed, all 17.
-- The whole web suite on 806cf464b: 1087 tests, 0 failed; `tools/web-smoke.js` on it: all passed.
+- The whole web suite on 806cf464b: 1087 passed, 0 failed; `tools/web-smoke.js` on it: all passed. On the merge, 824feabaf: seven of its files (rows, noise, settings, settings-table, settings-rows, pages, send), 75 passed, 0 failed; the whole suite was still waiting its turn and was stopped.
 - The DSP section drawn in the demo at 1280 and 390 px: nothing past the edge.
 - Not run: panelsim, the layout check, cargo (`app/link` reads `web/settings-table.js`), the full host suite.
 
-`tools/settings-rows-check.py` fails 3 checks, on be3340e5b too: `PMR171_FIRST_TX` (509) has no row and is not on its internal list. Not touched here.
+`tools/settings-rows-check.py` on 824feabaf: 0 failing.
 
 ## On the radio
 
