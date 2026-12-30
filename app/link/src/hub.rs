@@ -84,6 +84,7 @@ pub mod t {
     pub const SCAN_STATE: u8 = 0xD9;
     pub const WSPR_CTL: u8 = 0xDA;
     pub const WSPR_STATE: u8 = 0xDB;
+    pub const SWEEP: u8 = 0xDD;
     pub const RESTART: u8 = 0xD2;
     pub const PEEK: u8 = 0xD3;
     pub const SCREEN_GET: u8 = 0xD5;
@@ -209,14 +210,18 @@ const READS: &[u8] = &[
 ];
 /// Messages whose first byte 0 is a stop: any client may send that, with no lend, as the radio takes it from any link.
 /// The radio's own list (`oproto_needs_control`): hub_tests.rs reads both.
-const STOPS: &[u8] = &[t::PTT, t::TUNER_CTL, t::SCAN_CTL, t::SAT_CTL, t::FT8_SEND, t::JS8_SEND, t::SSTV_SEND, t::WSPR_CTL];
+const STOPS: &[u8] = &[t::PTT, t::TUNER_CTL, t::SCAN_CTL, t::SAT_CTL, t::FT8_SEND, t::JS8_SEND, t::SSTV_SEND, t::WSPR_CTL, t::SWEEP];
+/// SWEEP's first byte (docs/protocol.md): a client's start and its question, the radio's state. 0 is the stop.
+const SWEEP_START: u8 = 1;
+const SWEEP_ASK: u8 = 2;
+const SWEEP_STATE: u8 = 3;
 /// JS8_SEND's action for the automatic replies, and TEXT_SEND's clear flag (docs/protocol.md).
 const JS8_AUTO: u8 = 4;
 const TEXT_CLEAR: u8 = 2;
 /// Answers that are also state for everyone: the asker gets its own sequence number back, every other client the frame
 /// too. A push whose sequence number happens to match an old request so still reaches every page (a tune's end). A
 /// SUBSCRIBED here is any stream's but the receive audio, which `subscribed` answers.
-const ANSWER_ALL: &[u8] = &[t::TUNER_STATE, t::SCAN_STATE, t::WSPR_STATE, t::SUBSCRIBED];
+const ANSWER_ALL: &[u8] = &[t::TUNER_STATE, t::SCAN_STATE, t::WSPR_STATE, t::SWEEP, t::SUBSCRIBED];
 /// Radio frames every client gets whatever their sequence number. AUDIO goes to those who asked (`listens`).
 const TO_ALL: &[u8] = &[t::METERS, t::TX_STATE, t::SPECTRUM, t::IQ, t::PTT_STATE, t::PONG];
 
@@ -374,6 +379,7 @@ pub fn remote_rule(send: bool, level: Level, ty: u8, p: &[u8]) -> Option<(u8, u8
             true,
         ),
         t::PTT => (p == [0] || (send && p == [1]), first != 0), // off is the stop, and any device may send it
+        t::SWEEP => (p == [0] || p == [SWEEP_ASK], false), // the SWR sweep's stop and its curve; never its start, which keys
         _ => (false, false),
     };
     if !listed {
@@ -496,6 +502,8 @@ enum Kind {
     Sstv,
     /// The radio's WSPR beacons, for hours.
     Wspr,
+    /// The radio's SWR sweep: a few seconds, keyed.
+    Sweep,
     Text(u8),
 }
 
@@ -509,6 +517,7 @@ impl Kind {
             t::JS8_SEND if first != 0 => Some(Kind::Js8),
             t::SSTV_SEND if first != 0 => Some(Kind::Sstv),
             t::WSPR_CTL if first != 0 => Some(Kind::Wspr),
+            t::SWEEP if first == SWEEP_START => Some(Kind::Sweep),
             t::TEXT_SEND if p.get(1..) != Some(&[TEXT_CLEAR]) => Some(Kind::Text(first)),
             _ => None,
         }
@@ -520,6 +529,7 @@ impl Kind {
             Kind::Js8Auto => (t::JS8_SEND, vec![JS8_AUTO, 0, 0]),
             Kind::Sstv => (t::SSTV_SEND, vec![0, 0]),
             Kind::Wspr => (t::WSPR_CTL, vec![0; 7]),
+            Kind::Sweep => (t::SWEEP, vec![0]),
             Kind::Text(target) => (t::TEXT_SEND, vec![target, TEXT_CLEAR]),
         }
     }
@@ -530,6 +540,7 @@ impl Kind {
             Kind::Js8 | Kind::Js8Auto => t::JS8_TX,
             Kind::Sstv => t::SSTV_TX,
             Kind::Wspr => t::WSPR_STATE,
+            Kind::Sweep => t::SWEEP,
             Kind::Text(_) => t::TEXT_STATE,
         }
     }
@@ -539,7 +550,7 @@ impl Kind {
 #[allow(dead_code)] // the connector's
 pub fn stops() -> Vec<(u8, Vec<u8>)> {
     let mut l = vec![(t::PTT, vec![0])];
-    l.extend([Kind::Ft8, Kind::Js8, Kind::Js8Auto, Kind::Sstv, Kind::Wspr].map(Kind::stop));
+    l.extend([Kind::Ft8, Kind::Js8, Kind::Js8Auto, Kind::Sstv, Kind::Wspr, Kind::Sweep].map(Kind::stop));
     l.extend((1..=5).map(|target| Kind::Text(target).stop()));
     l
 }
@@ -775,6 +786,7 @@ impl Inner {
         let live = match f.ty {
             t::FT8_TX | t::JS8_TX | t::WSPR_STATE => first != 0,
             t::SSTV_TX => first == 1 || first == 2,
+            t::SWEEP if first == SWEEP_STATE => f.payload.get(1) == Some(&1), // its points say nothing of its end
             t::TEXT_STATE => true,
             _ => return,
         };
@@ -933,7 +945,7 @@ impl Inner {
             c.latched = c.grant.is_some();
         }
         let mut l: Vec<Kind> = self.sends.iter().map(|s| s.what).collect();
-        for (bit, kinds) in [(1, &[Kind::Ft8][..]), (2, &[Kind::Js8, Kind::Js8Auto][..]), (4, &[Kind::Wspr][..]), (8, &[Kind::Sstv][..])] {
+        for (bit, kinds) in [(1, &[Kind::Ft8][..]), (2, &[Kind::Js8, Kind::Js8Auto][..]), (4, &[Kind::Wspr][..]), (8, &[Kind::Sstv][..]), (16, &[Kind::Sweep][..])] {
             if self.runs & bit != 0 {
                 l.extend(kinds);
             }
@@ -1121,6 +1133,12 @@ impl Inner {
             }
             t::WSPR_STATE => {
                 self.runs = runs(4, first != 0, self.runs);
+                false
+            }
+            t::SWEEP => {
+                if first == SWEEP_STATE {
+                    self.runs = runs(16, f.payload.get(1) == Some(&1), self.runs);
+                }
                 false
             }
             t::SSTV_TX => {
@@ -1355,7 +1373,8 @@ impl Inner {
                 }
                 // DIAG_GET holds this unit's calibration words and exact TX frequency: the page's own read, a guest's only
                 // with the lend and the policy's yes (review-358-2 L10). The streams are the radio's one set for every client.
-                let read = READS.contains(&ty) || (matches!(ty, t::DIAG_GET | t::SUBSCRIBE) && role == Role::Local) || is_stop(ty, &f.payload);
+                let read = READS.contains(&ty) || (matches!(ty, t::DIAG_GET | t::SUBSCRIBE) && role == Role::Local) || is_stop(ty, &f.payload)
+                    || (ty == t::SWEEP && f.payload == [SWEEP_ASK]);
                 if !read {
                     if let Some(code) = policy(role, ty, &f.payload) {
                         self.reply(id, t::ERROR, f.seq, &[code, ty, f.seq, 0]);

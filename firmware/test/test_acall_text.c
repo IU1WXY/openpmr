@@ -424,7 +424,7 @@ static void start_rows(void)
 
 /* ---- the panel's keys, down and up, their events as pmr171_uikeys_glue.c gives them ------------------------------ */
 static unsigned sent_n(void) { return DIGI ? outn : downs; }
-static void long_start(unsigned slot, unsigned calls)         /* a long press on the main screen: acts at 1.5 s, the key still down */
+static void long_start(unsigned slot, unsigned calls)         /* a long press on the main screen: acts at 1 s, the key still down */
 {
     fresh();
     for (unsigned i = 1; i < 4; i++) CHECK(Pmr171Acall_SetText(i, "CQ DE {CALL} K") == 0);
@@ -455,7 +455,7 @@ static void key_rows(void)
         long_start(slot, 1); to_end(1);          /* held for the whole send */
         long_start(slot, 2); to_end(2);   /* and for two calls */
         if (fails != f0) printf("  %s: a long press of %u\n", mn[md], slot + 1u);
-        /* a second press: the same key again, or another with the first still down; short, its event at the release, or held, at 1.5 s */
+        /* a second press: the same key again, or another with the first still down; short, its event at the release, or held, at 1 s */
         for (int how = 0; how < 4; how++) {
             const int f1 = fails;
             const bool same = how & 1, held = how & 2;

@@ -39,7 +39,7 @@ void Pmr171Ptt_Press(void) { }
 #define Pmr171Ptt_LinkPress() (Pmr171PttStop_Program(), Pmr171Ptt_Press())   /* pmr171_cwtext_glue.c's, with no text */
 #define __get_IPSR() 0u
 static uint8_t limit_4bits(float v) { return v > 15.0f ? 15 : (uint8_t)v; }
-bool is_splitmode(void) { return false; }
+bool is_splitmode(void) { return split != 0; }
 bool RadioManagement_SwitchTxRx_Possible(void) { return true; }
 int Pmr171TxSwitch_VuSweepRefused(uint32_t lo, uint32_t hi) { (void)lo; (void)hi; return 0; }
 int Pmr171TxSwitch_VuModeSpanRefused(uint32_t lo, uint32_t hi, uint8_t m) { (void)lo; (void)hi; (void)m; return 0; }
@@ -77,7 +77,8 @@ int Pmr171Bt_PttActive(void) { return 0; }
 uhsdr_bool CatDriver_CatPttActive(void);
 void CatDriver_DropPtt(void);
 /* pmr171_pttstop_glue.c's senders: none here */
-_Bool Pmr171Ft8_Sending(void) { return 0; }
+static bool ft8_run;   /* an FT8 run in hand, between its slots */
+_Bool Pmr171Ft8_Sending(void) { return ft8_run; }
 _Bool Pmr171Js8_Sending(void) { return 0; }
 _Bool Pmr171Aprs_Sending(void) { return 0; }
 _Bool Pmr171Olivia_Sending(void) { return 0; }
@@ -807,6 +808,7 @@ static void sweep_tuner(void)
     level_min = 0; step_kept = 0; watts = a_step = 1.0f; load_swr = 3.0f;
 }
 
+#include "sweeplink.h"   /* sweep-app: message SWEEP */
 int main(void)
 {
     stops();
@@ -818,6 +820,7 @@ int main(void)
     sweep_over_tune();
     sweep_power_off();
     sweep_tuner();
+    sweep_link();
     routine();
     mid_tick();
     printf("PTT off over a carrier: %d checks, %d failed\n", checks, failed);

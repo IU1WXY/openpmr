@@ -121,7 +121,7 @@ Preamp B only keeps RF gain at 48 or less. Back on A, RF gain stays where B left
 
 | Setting | Values | Default |
 |---|---|---|
-| CW: speed, keyer, weight, pitch, sidetone level, paddles reversed, TX-to-RX delay | 5-48 wpm; iambic B, iambic A, straight, ultimatic; 50-150 %; 400-2000 Hz; 0 (off) to 15; off, on; 0-500 ms in 10 | 20 wpm; iambic B; 100 %; 750 Hz; 5; off; 80 ms |
+| CW: speed, keyer, weight, pitch, sidetone level, paddles reversed, TX-to-RX delay | 5-48 wpm; iambic B, iambic A, straight, ultimatic; 50-150 %; 400-2000 Hz; 0 (off) to 15; off, on; 0-2000 ms in 40 | 20 wpm; iambic B; 100 %; 750 Hz; 5; off; 320 ms |
 | CW: decoder, practice | off, on | on; off |
 | CW: decoder threshold; decoder block | 1000-50000 in 500; 8-128 | 32000; 88 |
 | CW: break-in | shown, not a choice: semi | semi |

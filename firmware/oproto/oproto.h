@@ -72,6 +72,7 @@ enum oproto_type {
     OP_TUNER_CTL = 0xD7,   /* ctl-tune */
     OP_WSPR_CTL = 0xDA, OP_WSPR_STATE = 0xDB,   /* wspr-send-3 */
     OP_IQ = 0xDC,          /* fall-hd: the receiver's I/Q, stream 7 (opiq.h) */
+    OP_SWEEP = 0xDD,       /* sweep-app: the SWR sweep */
     OP_DIAG_GET = 0xD0, OP_DIAG = 0xD1, OP_RESTART = 0xD2,   /* diag-link: 0xC0-0xCE are taken by open branches */
     OP_PEEK = 0xD3, OP_PEEK_DATA = 0xD4,   /* dev-peek: development builds only (PMR171_DEV_PEEK); ERROR 1 from any other */
     OP_SCREEN_GET = 0xD5, OP_SCREEN_DATA = 0xD6,   /* screen-usb: as PEEK, development builds only */
@@ -374,6 +375,8 @@ struct oproto_msg {
         struct { uint8_t action, every, hours; uint16_t dw, tone; } wspr_ctl;   /* WSPR_CTL */
         struct { uint8_t run, flags, every, hours, stop; uint16_t dw, gives_dw, last_dw, last_swr, tone, air_hz, sent, next_s;
                  uint32_t end_s; uint16_t len; const uint8_t *text; } wspr_state;   /* WSPR_STATE */
+        struct { uint8_t op, run, end, flags, id, watts; uint16_t done, total, first; uint32_t lo_hz, hi_hz;
+                 uint16_t len; const uint8_t *data; } sweep;   /* SWEEP: data is STATE's text or POINTS' rows */
         struct { bool ask; uint8_t n; struct { uint8_t present, name_len; uint32_t cat, epoch_s; const uint8_t *name; } slot[OPROTO_SAT_SLOTS]; } sat_list;   /* SAT_LIST (ask: a client's) */
         struct { uint8_t slot, name_len; const uint8_t *name, *l1, *l2; } sat_set;   /* SAT_SET: l1, l2 69 bytes each */
         struct { uint8_t slot; } sat_clear;   /* SAT_CLEAR */
@@ -529,6 +532,23 @@ int oproto_vfo_ctl_check(uint8_t action, int16_t value);   /* 0: VFO_CTL's actio
 #define OPROTO_CAP2_WSPR        (1u << 6)
 #define OPROTO_CAP2_HELL        (1u << 7)   /* hell-send: TEXT_SEND target 5, Feld Hell */
 #define OPROTO_CAP2_HAND        (1u << 8)   /* app-hand: STATE_SET takes OPROTO_SET_BY */
+/* sweep-app (bit 10 of the second capability word). SWEEP (0xDD) u8 op, then by op. A client's: OPROTO_SWEEP_STOP (no
+   control: any sweep, the radio's own too), START (control; nothing more: the band the radio is on, at the sweep's own
+   power), ASK (no control: answered with STATE and the points so far). The radio's: STATE u8 run, u8 end (sws_stop_t),
+   u8 flags, u8 id (counts sweeps, so points are told apart), u16 done, u16 total, u32 lo and hi Hz (the first and the last
+   point), u8 watts (0 not known, or the lowest step), text (the radio's words); POINTS u8 id, u16 first, then 1 to
+   OPROTO_SWEEP_ROWS rows of u32 Hz, u16 SWR x 100 (0 not read, 0xFFFF all of it comes back; 1000 and up: over 10). */
+#define OPROTO_CAP2_SWEEP       (1u << 10)
+enum { OPROTO_SWEEP_STOP = 0, OPROTO_SWEEP_START = 1, OPROTO_SWEEP_ASK = 2, OPROTO_SWEEP_STATE = 3, OPROTO_SWEEP_POINTS = 4 };
+enum { OPROTO_SWEEP_NONE = 0, OPROTO_SWEEP_RUNS = 1, OPROTO_SWEEP_ENDED = 2 };
+#define OPROTO_SWEEP_F_LINK     1u          /* a client started it */
+#define OPROTO_SWEEP_F_FLAT     2u          /* the curve isn't trusted: the SWR doesn't change (sws_flat) */
+#define OPROTO_SWEEP_F_LIVE     4u          /* it repeats until stopped: the radio's own only */
+#define OPROTO_SWEEP_F_NOT      8u          /* the text is why a start was refused: nothing began */
+#define OPROTO_SWEEP_STATE_LEN  18u         /* with the op, and the text */
+#define OPROTO_SWEEP_TEXT_MAX   64u
+#define OPROTO_SWEEP_ROW        6u
+#define OPROTO_SWEEP_ROWS       32u
 #define OPROTO_WSPR_CTL_LEN     7u
 #define OPROTO_WSPR_STATE_LEN   25u         /* and the text */
 #define OPROTO_WSPR_TEXT_MAX    64u
