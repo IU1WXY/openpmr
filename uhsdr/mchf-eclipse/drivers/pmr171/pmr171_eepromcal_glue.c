@@ -75,6 +75,18 @@ static uint8_t pmr171_tx_if_st = EEPROMCAL_BADARG;
 /* The unit's I/Q trim (stock id 583), loaded with the TX inputs; whether one is in use, for a look over the link or SWD */
 static int16_t pmr171_iq_trim;
 volatile uint8_t pmr171_iq_trim_on;
+/* vu-factor: the unit's own V/UHF drive (stock ids 486 and 487), loaded with the TX inputs; all 0, no drive, until then */
+static eepromcal_vud_t pmr171_vud;
+
+float Pmr171EepromCal_VuOwn(int seventy)
+{
+    return eepromcal_vup_own(pmr171_board.model, seventy ? EEPROMCAL_VUP_70 : EEPROMCAL_VUP_2M, &pmr171_vud);
+}
+
+uint8_t Pmr171EepromCal_VuStd(void)
+{
+    return pmr171_vud.std;
+}
 
 int Pmr171EepromCal_IqTrim(void)
 {
@@ -1586,6 +1598,11 @@ void __attribute__((noinline)) Pmr171EepromCal_LoadTx(void)
     (void)eepromcal_iq_trim(pmr171_eepromcal_img, got, &iq);
     pmr171_iq_trim = st == EEPROMCAL_OK && t.ok ? iq : 0;   /* an image that fails its check, or a model not traced: no trim */
     pmr171_iq_trim_on = pmr171_iq_trim != 0;
+    memset(&pmr171_vud, 0, sizeof pmr171_vud);
+    if (st == EEPROMCAL_OK && t.ok)
+    {
+        eepromcal_vu_drive(pmr171_eepromcal_img, got, &pmr171_vud);
+    }
     memset(pmr171_hfp_blk, 0, sizeof pmr171_hfp_blk);
     if (st == EEPROMCAL_OK && t.ok)
     {
@@ -1762,8 +1779,8 @@ void __attribute__((noinline)) Pmr171EepromCal_Import(void)
     }
 }
 
-/* vu-pra: on a V/UHF path, the stock's keyed factor at the step (eepromcal_vup_factor), by the board's model and variant
- * A, the band and the mode; a model, variant, band, range or mode with no row (fix-333: only FM was read), a board not
+/* vu-pra: on a V/UHF path, the stock's keyed factor at the step (eepromcal_vup_factor), by the radio's own stored drive, the board's
+ * model and variant A, the band and the mode; a model, variant, band, range or mode with no row (fix-333: only FM was read), a board not
  * known or TX calibration not loaded: -1, no drive, and the key-up is refused (Pmr171TxSwitch_KeyUpRefused).  Off V/UHF,
  * or no TX row: 0, UHSDR's factor as before.  The key-up stays refused while PMR171_VU_CONFIRM is 0 (txsw_vu_unknown).
  * fix-333-11 (review-333-4 M1): V/UHF by the board's TX row or the TX-row setting's, which the key-up's checks follow
@@ -1784,7 +1801,7 @@ int Pmr171EepromCal_VuFactor(uint32_t hz, uint8_t step, float *pf)
     }
     if (!known || !pmr171_txcal.ok || !eepromcal_vup_factor(pmr171_board.model, pmr171_board.a, Pmr171EepromCal_TxBandIndex(hz, &other),
                                                   pmr171_txcal.range, ts.dmod_mode == DEMOD_FM ? EEPROMCAL_VUP_FM
-                                                  : EEPROMCAL_VUP_OTHER, step, &f))
+                                                  : EEPROMCAL_VUP_OTHER, step, &pmr171_vud, &f))
         return -1;
     if (pf)
         *pf = f;
@@ -1795,7 +1812,7 @@ int Pmr171EepromCal_VuFactor(uint32_t hz, uint8_t step, float *pf)
 #include "pmr171_devpeek_glue.h"
 /* PEEK never reads these: this unit's calibration, and what is worked out from it */
 DPK_NO(pmr171_eepromcal_img); DPK_NO(pmr171_txcal); DPK_NO(pmr171_hfp); DPK_NO(pmr171_hfp_blk);
-DPK_NO(pmr171_bk_cal); DPK_NO(pmr171_iq_trim); DPK_NO(pmr171_tx_if_raw); DPK_NO(pmr171_tx_if_hz); DPK_NO(pmr171_fm_pa_lvl);
+DPK_NO(pmr171_bk_cal); DPK_NO(pmr171_iq_trim); DPK_NO(pmr171_vud); DPK_NO(pmr171_tx_if_raw); DPK_NO(pmr171_tx_if_hz); DPK_NO(pmr171_fm_pa_lvl);
 DPK_NO(pmr171_cpl_raw); DPK_NO(pmr171_txcal_check); DPK_NO(pmr171_txcal_check40); DPK_NO(pmr171_pwr_last);
 DPK_NO(pmr171_pwr_last_set); DPK_NO(win); DPK_NO(fac_volt); DPK_NO(fac_dbm);
 #endif

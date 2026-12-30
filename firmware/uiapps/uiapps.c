@@ -618,9 +618,11 @@ void ua_about_cal(unsigned cal, const char **source, const char **state)
 {
     static const char *const st[] = { "not read yet", "read at this start", "kept from an earlier start",
                                       "not read: flash store failing", "not read: a flash write failed", "not read: the check failed" };
-    const int own = cal == UA_CAL_IMPORTED || cal == UA_CAL_KEPT;
+    static const char *const less[] = { NULL, "all but the 2 m drive value", "all but the 70 cm drive value", "all but the V/UHF drive values" };
+    const unsigned vu = (cal & (UA_CAL_NO_2M | UA_CAL_NO_70)) / UA_CAL_NO_2M, read = cal & ~(UA_CAL_NO_2M | UA_CAL_NO_70);
+    const int own = read == UA_CAL_IMPORTED || read == UA_CAL_KEPT;
     *source = own ? "stock, serial EEPROM" : "defaults, not this unit's";
-    *state = cal < sizeof st / sizeof *st ? st[cal] : "not known";
+    *state = own && vu != 0u ? less[vu] : cal < sizeof st / sizeof *st ? st[cal] : "not known";
 }
 
 static void about_put(ua_about_row_t *r, const char *label, const char *v)

@@ -37,6 +37,7 @@ static uint8_t pmr171_bk_cal_ok, pmr171_tx_if_st, pmr171_fm_pa_lvl[EEPROMCAL_FM_
 static uint32_t pmr171_tx_if_raw, pmr171_tx_if_hz;
 static int16_t pmr171_iq_trim;
 volatile uint8_t pmr171_iq_trim_on;
+static eepromcal_vud_t pmr171_vud;
 static void check_fill(uint8_t st) { (void)st; }
 
 /* the chip */
@@ -142,6 +143,18 @@ int main(void)
     CHECK(pmr171_iq_trim == 0 && pmr171_iq_trim_on == 0u);
     put(583, 40), start();
     CHECK(pmr171_iq_trim == 40 && pmr171_iq_trim_on == 1u);
+    /* vu-factor: the unit's V/UHF drive, held only from an image that passes its check; nothing usable: a standard one, and said */
+    put(486, 60), put(487, 70), start();
+    CHECK(pmr171_vud.pct[0] == 60u && pmr171_vud.pct[1] == 70u && pmr171_vud.std == 0u);
+    put(486, 0), start();
+    CHECK(pmr171_vud.pct[0] == EEPROMCAL_VUD_STD && pmr171_vud.pct[1] == 70u && pmr171_vud.std == 1u);
+    put(486, 60), put(487, 0xFFFF), start();
+    CHECK(pmr171_vud.pct[0] == 60u && pmr171_vud.pct[1] == EEPROMCAL_VUD_STD && pmr171_vud.std == 2u);
+    chip_len -= 1u, start();
+    CHECK(!pmr171_txcal.ok && pmr171_vud.pct[0] == 0u && pmr171_vud.pct[1] == 0u && pmr171_vud.std == 0u);
+    chip_len += 1u, pmr171_board.model = 3, start();
+    CHECK(!pmr171_txcal.ok && pmr171_vud.pct[0] == 0u && pmr171_vud.std == 0u);
+    pmr171_board.model = EEPROMCAL_MODEL_PMR171;
     put(178, 104), put(379, 7), start();
     CHECK(fac_ok == 1u && fac_volt == 104u && fac_dbm == 7);
     chip_len -= 1u, start();

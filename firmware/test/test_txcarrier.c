@@ -508,6 +508,9 @@ static void test_vuf(void)
     txc_vuf_moved(&l, b.lo_hz);
     VC(l.f == low_f && l.top == 0.0378f);
     VC(txc_vuf_blind(&b) < 0.0278f && txc_vuf_blind(&b) > 0.0275f);
+    /* vu-factor: the bench radio's own to the last bit; another's times its own, 0.55 at most; nothing known: no drive */
+    VC(txc_vuf_own(0.0195f, 1.0f) == 0.0195f && fabsf(txc_vuf_own(0.02f, 0.5f) - 0.01f) < 1e-8f && fabsf(txc_vuf_own(0.02f, 2.0f) - 0.04f) < 1e-8f);
+    VC(txc_vuf_own(0.0195f, 45.0f) == 0.55f && txc_vuf_own(0.02f, 0.0f) == 0.0f && txc_vuf_own(0.02f, -1.0f) == 0.0f && txc_vuf_own(0.02f, NAN) == 0.0f);
     VC(fabsf(txc_vuf_out(0.02f, TXC_VUF_AMP_FM) - 0.02f) < 1e-7f && fabsf(txc_vuf_out(0.02f, TXC_VUF_AMP_REST) - 0.016876f) < 1e-6f && txc_vuf_out(0.02f, 0.0f) == 0.0f);
     /* FM's path: the row's, not the edge alone; and 70 cm nothing but the BK4819's own FM */
     txc_in_t in = { .dial_hz = 146520000u, .mode = TXC_FM, .iq_path = TXC_IQ_PLAIN, .tx_if_hz = 58500000u, .xtal_hz = 26000000u,

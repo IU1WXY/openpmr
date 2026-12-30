@@ -56,6 +56,8 @@ int Pmr171EepromCal_LoopFit(void) { return w_target >= 0.0f; }   /* pwr-watts-up
 static int if_ok = 1;
 static uint32_t if_hz = 58500000u;  /* made up: the imported TX IF */
 int Pmr171EepromCal_TxIf(uint32_t *hz) { if (!if_ok) return -1; *hz = if_hz; return 0; }
+static float vu_own[2] = { 1.0f, 1.0f };    /* vu-factor: this radio's drive over the bench radio's, 2 m and 70 cm */
+float Pmr171EepromCal_VuOwn(int seventy) { return vu_own[seventy != 0]; }
 
 static void ev(int e, unsigned a, unsigned v)
 {
@@ -725,6 +727,63 @@ static void t_vu2m(void)
     var_a = 1, var_b = 0, sw_vu = 0, least_w = 0.0f, pwr_step = step, pwr_now = 0;
 }
 
+#if defined(VU2M_ON) || defined(VU70_ON)
+/* vu-factor: a radio with half the bench radio's value: the same rule, step for step, at half the drive, from the start on, through a
+ * climb and a move; the bench radio itself exactly the numbers read on it; the other band's value never in it */
+static void t_vuown_at(uint32_t hz, uint32_t to, unsigned band)
+{
+    static const uint8_t mode[3] = { DEMOD_FM, DEMOD_USB, DEMOD_CW };
+    for (unsigned m = 0; m < 3u; m++) {
+        static float rule[2][122], drive[2][122];
+        for (unsigned h = 0; h < 2u; h++) {
+            const float own = h ? 0.5f : 1.0f;
+            float pf = -1.0f;
+            vu_own[band] = own, vu_own[!band] = 0.1f;
+            memset(&txc_vuf_was, 0, sizeof txc_vuf_was), memset(&txc_vuf_was_70, 0, sizeof txc_vuf_was_70);
+            memset(&txc_vul, 0, sizeof txc_vul), memset(&txc_vul_70, 0, sizeof txc_vul_70);
+            ts.dmod_mode = mode[m], ts.flags2 = m ? 0u : FLAGS2_FM_MODE_DEVIATION_5KHZ, ts.tx_audio_source = TX_AUDIO_MIC, tick_ms += 1000000u;
+            ts.tx_power_factor = 0.5f;
+            CHECK(Pmr171TxCarrier_VuFactor(hz, &pf) == 1, "own %u, mode %u: a factor", h, m);
+            CHECK(Pmr171TxCarrier_Key(hz) == 0 && txc_vuf_on && ts.tx_power_factor == pf, "own %u, mode %u: keyed at %f", h, m, (double)ts.tx_power_factor);
+            CHECK(Pmr171TxCarrier_VuFactor(hz, &pf) == 1 && ts.tx_power_factor == pf, "own %u, mode %u: asked while keyed", h, m);
+            rule[h][0] = txc_vuf.f, drive[h][0] = ts.tx_power_factor;
+            for (unsigned i = 1; i < 121u; i++) {   /* a radio whose stored value is right: its watts are the bench's at that factor */
+                const float w = 0.8f * txc_vuf_gain(vu_row(hz), hz) * txc_vuc_w(vu_row(hz), ts.tx_power_factor / own * (txc_vuf_amp / TXC_VUF_AMP_FM));
+                tick_ms += 50u, Pmr171TxCarrier_Reading(w, w);
+                rule[h][i] = txc_vuf.f, drive[h][i] = ts.tx_power_factor;
+            }
+            CHECK(m != 0u || rule[h][120] > 1.2f * rule[h][0], "own %u: climbed, %f to %f", h, (double)rule[h][0], (double)rule[h][120]);
+            CHECK(Pmr171TxCarrier_Move(to) == 0, "moved");
+            rule[h][121] = txc_vuf.f, drive[h][121] = ts.tx_power_factor;
+            for (unsigned i = 0; h == 0u && i < 122u; i++)
+                CHECK(drive[0][i] == txc_vuf_out(rule[0][i], txc_vuf_amp), "the bench radio, mode %u, %u: %f for %f", m, i, (double)drive[0][i], (double)rule[0][i]);
+            Pmr171TxCarrier_Abort(rx_tune);
+        }
+        for (unsigned i = 0; i < 122u; i++)
+            CHECK(fabsf(rule[1][i] / rule[0][i] - 1.0f) < 1e-4f && fabsf(drive[1][i] / drive[0][i] - 0.5f) < 1e-4f, "mode %u, %u: %f and %f", m, i, (double)drive[0][i], (double)drive[1][i]);
+    }
+    vu_own[0] = vu_own[1] = 1.0f;
+}
+static void t_vuown(void)
+{
+    const uint8_t step = pwr_step;
+    for (unsigned i = 0; i < 256u; i++) fm_lvl[i] = 3;
+    var_a = 2, var_b = 6, sw_vu = 1, zero_if = 0, least_w = 2.0f, w_target = -1.0f, pwr_now = 0, pwr_step = 13;
+    ts.iq_freq_mode = 2, ts.tune = 0, ts.fm_subaudible_tone_gen_select = 0;
+#ifdef VU2M_ON
+    t_vuown_at(144010000u, 147990000u, 0u);
+#endif
+#ifdef VU70_ON
+    least_w = 3.0f, pwr_step = 25;
+    t_vuown_at(441000000u, 430010000u, 1u);
+#endif
+    ts.flags2 = 0, ts.tx_audio_source = TX_AUDIO_MIC, ts.dmod_mode = DEMOD_USB;
+    memset(&txc_vuf_was, 0, sizeof txc_vuf_was), memset(&txc_vuf_was_70, 0, sizeof txc_vuf_was_70);
+    memset(&txc_vul, 0, sizeof txc_vul), memset(&txc_vul_70, 0, sizeof txc_vul_70);
+    var_a = 1, var_b = 0, sw_vu = 0, least_w = 0.0f, pwr_step = step, pwr_now = 0;
+}
+#endif
+
 /* vu-70-side: 70 cm's sounds.  Shut (this file as it ships, and test_vu2m): the BK4819's own narrow FM from the microphone, and each
  * other cause its own refusal, 70, 80, 81.  Ready (test_vu70g, test_vu70g2 with 2 m too): narrow FM the same, the rest by the IF path */
 static void t_vu70(void)
@@ -1184,6 +1243,9 @@ static void t_vuwatts(void)
 int main(void)
 {
     t_vu70();
+#if defined(VU2M_ON) || defined(VU70_ON)
+    t_vuown();
+#endif
     t_vuwatts();
 #ifdef VU70_ON
     printf("vu 70 glue: %s\n", fails ? "FAILED" : "ok");

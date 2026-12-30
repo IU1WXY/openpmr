@@ -11,12 +11,12 @@
 
 uint8_t Pmr171About_Cal(void)
 {
-    const uint8_t r = pmr171_eepromcal_result;
+    const uint8_t r = pmr171_eepromcal_result, vu = (uint8_t)(Pmr171EepromCal_VuStd() * UA_CAL_NO_2M);
     switch (r)
     {
     case PMR171_EEPROMCAL_NOT_RUN:      return UA_CAL_NOT_RUN;
-    case PMR171_EEPROMCAL_IMPORTED:     return UA_CAL_IMPORTED;
-    case PMR171_EEPROMCAL_ALREADY:      return UA_CAL_KEPT;
+    case PMR171_EEPROMCAL_IMPORTED:     return UA_CAL_IMPORTED | vu;
+    case PMR171_EEPROMCAL_ALREADY:      return UA_CAL_KEPT | vu;
     case PMR171_EEPROMCAL_NO_STORE:     return UA_CAL_NO_STORE;
     case PMR171_EEPROMCAL_STORE_FAILED: return UA_CAL_STORE_FAILED;
     default:                            return r >= PMR171_EEPROMCAL_CHECK ? UA_CAL_CHECK_FAILED : 0xFFu;

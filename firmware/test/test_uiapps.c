@@ -630,6 +630,16 @@ static void test_about(void)
     in.built = "";
     ua_about_rows(&in, r);
     CHECK(!strcmp(r[4].value, "PMR-171, board variant A 2") && !strcmp(r[0].value, "not known") && !strcmp(r[3].value, "not known"), "about: board and the not-known values");
+    /* vu-factor: a band with no usable drive value of its own is named, beside the unit's calibration alone */
+    in.cal = UA_CAL_KEPT | UA_CAL_NO_2M; ua_about_rows(&in, r);
+    CHECK(!strcmp(r[6].value, "stock, serial EEPROM") && !strcmp(r[7].value, "all but the 2 m drive value"), "about: 2 m's drive: %s / %s", r[6].value, r[7].value);
+    in.cal = UA_CAL_IMPORTED | UA_CAL_NO_70; ua_about_rows(&in, r);
+    CHECK(!strcmp(r[6].value, "stock, serial EEPROM") && !strcmp(r[7].value, "all but the 70 cm drive value"), "about: 70 cm's drive: %s", r[7].value);
+    in.cal = UA_CAL_KEPT | UA_CAL_NO_2M | UA_CAL_NO_70; ua_about_rows(&in, r);
+    CHECK(!strcmp(r[7].value, "all but the V/UHF drive values") && strlen(r[7].value) <= 32, "about: both: %s", r[7].value);
+    in.cal = 0xFFu; ua_about_rows(&in, r);
+    CHECK(!strcmp(r[6].value, "defaults, not this unit's") && !strcmp(r[7].value, "not known"), "about: not known: %s / %s", r[6].value, r[7].value);
+    in.cal = UA_CAL_KEPT;
     /* every state: the unit's own only once imported or kept, a word for each, and one past the end */
     for (unsigned c = 0; c <= UA_CAL_CHECK_FAILED + 1u; c++) {
         const char *src, *st;

@@ -36,6 +36,7 @@ float Pmr171EepromCal_LoopTargetW(float step_w, float max_w) { (void)max_w; retu
 uint8_t Pmr171EepromCal_LoopCapStep(uint8_t step_cap) { return step_cap; }
 int Pmr171EepromCal_LoopFit(void) { return 0; }
 int Pmr171EepromCal_TxIf(uint32_t *hz) { *hz = 58500000u; return 0; }   /* made up */
+float Pmr171EepromCal_VuOwn(int seventy) { (void)seventy; return 1.0f; }   /* the bench radio */
 static int var_ok = 1;
 int Pmr171RfPath_GetVariant(rfp_variant_t *v) { memset(v, 0, sizeof *v); v->a = 2; v->b = 6; return var_ok; }
 bool RadioManagement_IsTxAtZeroIF(uint8_t d, uint8_t g) { (void)d; (void)g; return false; }
