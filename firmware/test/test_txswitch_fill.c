@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "txswitch.h"
+#include "vu_open.h"
 
 static int fails;
 #define CHECK(c, ...) do { if (!(c)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -34,6 +35,9 @@ int main(void)
     CHECK(p != NULL, "PMR-171 row");
     CHECK(p->known == (1u << TXSW_K_COUNT) - 1u, "every entry known from its one line: 0x%x", (unsigned)p->known);
     CHECK(p->n_paths == 3u && p->dac_bias_ch == 2u && p->dac_drive_ch == 1u, "the lines' values");
+    CHECK(txsw_missing(p, 7100000u) == 0u && txsw_missing(p, 145500000u) != 0u && txsw_key_path(p, 145500000u, 0, ops) == 0u,
+          "the user's V/UHF switch off, as it ships: HF alone may key");
+    vu_try_on = 1u;   /* vu-try: setting 638 on from here */
     CHECK(txsw_missing(p, 7100000u) == 0u && txsw_missing(p, 145500000u) == 0u, "both bands may key");
     CHECK(txsw_band(p, 73999999u) == TXSW_HF && txsw_band(p, 118000000u) == TXSW_VU
           && txsw_refused(p, 100000000u) == TXSW_NO_PATH, "the paths");

@@ -963,7 +963,7 @@ unsigned ua_about_rows(const ua_about_t *in, ua_about_row_t *o)
 }
 
 const char ua_vul_title[] = "Last V/UHF transmission";
-const char ua_vul_foot[] = "Photograph this for us. Any key: back";
+const char ua_vul_foot[] = "Photograph this. Any key: back";
 unsigned ua_vul_rows(const ua_vul_t *v, const char *release, ua_about_row_t *o)
 {
     static const char *const why[] = { [0] = "the key, let go", [TXPR_VSWR_HIGH] = "SWR too high", [TXPR_TOT] = "TX timer", [TXPR_HIGH_TEMP] = "PA too hot",
