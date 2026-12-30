@@ -147,13 +147,14 @@ static void test_loads(uint8_t search, uint16_t accept)
         const _Bool ok = T.state == TUN_MATCHED || T.result == TUN_RES_BYPASS_OK;
         const double end = swr(gamma_of(freqs[f], z, T.relays));
         CHECK(T.state != TUN_TUNING && !r.hot, "%.1f MHz load %zu: ends, relays unkeyed", freqs[f] / 1e6, k);
-        CHECK(!ok || end <= acc / 100.0 + 0.02, "%.1f MHz load %zu: kept at SWR %.2f", freqs[f] / 1e6, k, end);
+        CHECK(!T.over || (ok && end < 0.95 * swr(gamma_of(freqs[f], z, L->bypass ^ L->invert))), "%.1f MHz load %zu: over the limit, and no better than bypass", freqs[f] / 1e6, k);   /* own-tuner */
+        CHECK(!ok || T.over || end <= acc / 100.0 + 0.02, "%.1f MHz load %zu: kept at SWR %.2f", freqs[f] / 1e6, k, end);
         CHECK(r.most_bad <= 2.21, "%.1f MHz load %zu: %.1f W into an SWR over 3", freqs[f] / 1e6, k, r.most_bad);
         CHECK(!low || r.most <= 2.21, "%.1f MHz load %zu: %.1f W on a band not measured", freqs[f] / 1e6, k, r.most);
         CHECK(!T.slot || T.slot < (int)TUN_MEM_N, "slot");
         if (was_ok) { was_n++; was_ms += was.keyed_ms; now_ms += r.keyed_ms; got += ok; lost += !ok && !low; if (ok && end > worst) worst = end; }
         if (accept == 300 && (search == TUN_SEARCH_LONG ? b <= 2.5 : was_ok)) { n++; CHECK(ok, "%.1f MHz load %zu: brute %.2f, result %d, SWR x100 %u", freqs[f] / 1e6, k, b, T.result, T.best_swr); }
-        CHECK(b <= acc / 100.0 || !ok || end <= acc / 100.0 + 0.02, "%.1f MHz load %zu: no match there", freqs[f] / 1e6, k);
+        CHECK(b <= acc / 100.0 || !ok || T.over || end <= acc / 100.0 + 0.02, "%.1f MHz load %zu: no match there", freqs[f] / 1e6, k);
     }
     printf("search %u, SWR limit %.1f: %u matched as today, %u of them now (%u lost on measured bands), worst end SWR %.2f; keyed %.2f s each, today %.2f s at 5 W\n",
            search, accept / 100.0, was_n, got, lost, worst, now_ms / 1000.0 / (was_n ? was_n : 1), was_ms / 1000.0 / (was_n ? was_n : 1));
@@ -182,7 +183,7 @@ static void many(uint16_t accept, uint8_t search, unsigned loads_n, unsigned lea
         const _Bool ok = T.state == TUN_MATCHED || T.result == TUN_RES_BYPASS_OK;
         const double end = swr(gamma_of(f, re + I * im, T.relays));
         now_n += ok;
-        CHECK(!ok || end <= acc / 100.0 + 0.1 + 0.005, "%.1f MHz, %.0f%+.0fj: kept at SWR %.2f", f / 1e6, re, im, end);
+        CHECK(!ok || T.over || end <= acc / 100.0 + 0.1 + 0.005, "%.1f MHz, %.0f%+.0fj: kept at SWR %.2f", f / 1e6, re, im, end);
         CHECK(r.most <= 5.0, "%.1f W", r.most);
     }
     printf("random loads, search %u, SWR limit %.1f: %u of %u matched today, %u now\n", search, accept / 100.0, was_n, loads_n, now_n);
@@ -222,7 +223,7 @@ static void test_finish(void)
     tun_cfg_t cfg;
     tun_cfg_default(&cfg);
     watts_of(owner20);
-    run_t r = tune(14.2e6, 100, &cfg, 1, 0, 0);      /* 2:1 by itself: bypass is good, about 1 W is enough to say so */
+    run_t r = tune(14.2e6, 75, &cfg, 1, 0, 0);       /* 1.5:1 by itself (2:1 is searched now, own-tuner): bypass is good, about 1 W is enough to say so */
     CHECK(T.result == TUN_RES_BYPASS_OK && r.most <= 2.21, "a good antenna: %d, %.1f W", T.result, r.most);
     r = tune(14.2e6, 12.5, &cfg, 1, 0, 0);
     CHECK(T.state == TUN_MATCHED && r.most > 2.21 && r.most <= 5.0, "a match is finished with more power: %d, %.1f W", T.result, r.most);
@@ -236,7 +237,7 @@ static void test_finish(void)
     CHECK(r.most <= 1.0 && T.state == TUN_BYPASSED && T.result == TUN_RES_NO_MATCH, "Watt protection 1 W: %.2f W, %d", r.most, T.result);
     cfg.accept_x100 = 150;                           /* under what 1 W can show: the finish decides */
     (void)tune(14.2e6, 25 - 25 * I, &cfg, 1, 0, 0);
-    CHECK(T.state != TUN_MATCHED || swr(gamma_of(14.2e6, 25 - 25 * I, T.relays)) <= 1.51, "a limit of 1.5 is kept to");
+    CHECK(T.state != TUN_MATCHED || T.over || swr(gamma_of(14.2e6, 25 - 25 * I, T.relays)) <= 1.51, "a limit of 1.5 is kept to");
     cfg.search = TUN_SEARCH_LONG;                    /* 5 W shows 1.51 at the least: no reflected power there is a match */
     (void)tune(14.2e6, 25 - 25 * I, &cfg, 1, 0, 0);
     CHECK(T.state == TUN_MATCHED && T.best_swr > 150 && T.best_swr <= 160 && T.best_fin, "the long search at 1.5: result %d, SWR under %u", T.result, T.best_swr);
@@ -290,7 +291,7 @@ static void test_room(void)
     cfg.search = TUN_SEARCH_STOCK;
     const uint16_t acc = tun_accept_x100(&cfg);      /* the stock search has 5 % of its own: 1.57 */
     fed(&cfg, 14200000u, 1, 0, 250, acc + 5u, 0.0f);
-    CHECK(T.state == TUN_BYPASSED, "%u in the stock search, limit %u: result %d", acc + 5u, acc, T.result);
+    CHECK(T.state == TUN_BYPASSED || T.over, "%u in the stock search, limit %u: result %d", acc + 5u, acc, T.result);
     fed(&cfg, 14200000u, 1, 0, 250, acc, 0.0f);
     CHECK(T.state == TUN_MATCHED, "%u in the stock search: result %d", acc, T.result);
 }

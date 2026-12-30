@@ -1174,7 +1174,8 @@ int main(void)
                 CHECK(tun_start(&T, (uint32_t)s.hz) == TUN_RES_NONE, "stock start %g", s.hz);
                 run(&T, &s, 0, 0, TXPR_OK, &pc);
                 int mr; uint8_t msd = 0, mlm = 0, mcm = 0, band = tun_band((uint32_t)s.hz);
-                int stop = stock_model(&s, tun_accept_x100(&cstock), &mr, &msd, &mlm, &mcm);
+                const uint16_t slim = tun_accept_x100(&cstock) < TUN_AIM_X100 ? tun_accept_x100(&cstock) : TUN_AIM_X100;   /* own-tuner: it aims under 2 */
+                int stop = stock_model(&s, slim, &mr, &msd, &mlm, &mcm);
                 CHECK(T.reads == mr, "stock %.1f MHz %g%+gj: %u readings, the model %d", s.hz / 1e6, loads[k][0], loads[k][1], T.reads, mr);
                 if (stop == 2) {
                     early++;
@@ -1183,12 +1184,16 @@ int main(void)
                           "stock %.1f MHz %g%+gj: bypass within the limit, kept, result %d", s.hz / 1e6, loads[k][0], loads[k][1], T.result);
                 } else if (stop) {
                     early++;
-                    CHECK(T.result == TUN_RES_MATCHED && T.state == TUN_MATCHED && T.best_swr <= 315 && !T.failed
+                    CHECK(T.result == TUN_RES_MATCHED && T.state == TUN_MATCHED && T.best_swr <= slim && !T.over && !T.failed
                           && T.relays == tun_pattern(L, msd, mlm, mcm) && (*bm(band)).stored && (*bm(band)).side == msd
                           && (*bm(band)).l_mask == mlm && (*bm(band)).c_mask == mcm,
                           "stock %.1f MHz %g%+gj: stops on the model's set, result %d swr %u", s.hz / 1e6, loads[k][0], loads[k][1], T.result, T.best_swr);
                 } else {
                     on++;
+                    if (T.state == TUN_MATCHED)   /* own-tuner: the best set stays, within the limit or clearly better than bypass */
+                        CHECK(mr == s_total + 1 && T.best_swr > slim && T.best_swr < T.byp_swr && T.over == (T.best_swr > 315)
+                              && (!T.over || T.best_swr * 10u <= T.byp_swr * 9u), "stock: the best kept, %u, bypass %u", T.best_swr, T.byp_swr);
+                    else
                     CHECK(mr == s_total + 1 && T.result == TUN_RES_NO_MATCH && T.state == TUN_BYPASSED && T.failed
                           && !tun_decode(L, T.relays, &sd, &lm, &cm) && !(*bm(band)).stored,
                           "stock %.1f MHz %g%+gj: searched on, bypassed, result %d", s.hz / 1e6, loads[k][0], loads[k][1], T.result);
@@ -1240,9 +1245,9 @@ int main(void)
             seq = two; seq_n = 2;
             setup(&T, &pc, &ce); tun_start(&T, 7100000u); run(&T, &s0, 0, 0, TXPR_OK, &pc);
             seq = NULL;
-            int want_reads = e[i].reads < 0 ? s_total + 1 : e[i].reads;
-            CHECK((T.result == TUN_RES_MATCHED) == e[i].kept && (T.state == TUN_MATCHED) == e[i].kept
-                  && (e[i].kept || !tun_decode(L, T.relays, &sd, &lm, &cm)) && (want_reads == 0 || T.reads == want_reads),
+            int want_reads = e[i].reads < 0 || (e[i].kept && T.best_swr > TUN_AIM_X100) ? s_total + 1 : e[i].reads;   /* own-tuner: searched on */
+            CHECK((T.result == TUN_RES_MATCHED && !T.over) == e[i].kept && (T.state == TUN_MATCHED && !T.over) == e[i].kept
+                  && (e[i].kept || T.over || !tun_decode(L, T.relays, &sd, &lm, &cm)) && (want_reads == 0 || T.reads == want_reads),
                   "%s, limit %u, every reading %u: result %d, %u readings", e[i].search ? "ours" : "stock", e[i].acc, e[i].at, T.result, T.reads);
         }
     }
@@ -1260,7 +1265,7 @@ int main(void)
             seq = two[i]; seq_n = 2;
             setup(&T, &pc, &ct); tun_start(&T, 7100000u); run(&T, &s0, 0, 0, TXPR_OK, &pc);
             seq = NULL;
-            CHECK((T.result == TUN_RES_MATCHED) == (i == 1) && (T.state == TUN_MATCHED) == (i == 1),
+            CHECK((T.result == TUN_RES_MATCHED && !T.over) == (i == 1) && (T.over ? T.slot == -1 : T.state == TUN_MATCHED),   /* over the trip's cap: not stored */
                   "stock, limit 3, trip 3, every set at %u: result %d", two[i][1], T.result);
         }
     }

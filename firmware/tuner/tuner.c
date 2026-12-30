@@ -1067,7 +1067,8 @@ void tun_tick(tun_t *t, const tun_in_t *in, tun_out_t *out)
                 t->run_rho = rho; t->run_side = t->side; t->run_li = t->li; t->run_ci = t->ci; }
             if (in->staged && read && !t->sk_byp && t->rev_sum <= 0.0f) tie_add(t, t->side, t->li, t->ci);
             if (!t->n_read) end_abort(t, TUN_RES_NO_READING);   /* any dwell unread: no carrier for nothing (reviews of PR #68) */
-            else if (t->sk_byp && s <= aim_x100(t)) end_search(t, TUN_RES_NO_MATCH);   /* bypass is good */
+            else if (t->sk_byp && s <= (rho <= 0.0f ? tun_accept_x100(&t->cfg) : aim_x100(t))) end_search(t, TUN_RES_NO_MATCH);   /* bypass is good:
+                 * own-tuner: nothing reflected shows, and s is only the most it can be (2.4 at 1 W), is good too */
             else if (t->best_swr <= (t->stage == ST_STOCK ? aim_x100(t) : TUN_GOOD_X100))
                 end_or_finish(t, in, TUN_RES_NO_MATCH);   /* the stock's: the first reading within its limit */
             else if (t->n_tie >= TUN_TIES) end_or_finish(t, in, TUN_RES_NO_MATCH);
