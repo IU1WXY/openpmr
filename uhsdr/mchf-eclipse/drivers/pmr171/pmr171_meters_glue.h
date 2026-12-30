@@ -17,8 +17,9 @@ uint16_t Pmr171Meters_Read(uint8_t adc, uint8_t ch);
  * main-loop tick with HAL_GetTick() before the TX protection's: pwmt.voltage in 10 mV; true when it changed. */
 int Pmr171Meters_Tick(uint32_t ms);
 /* Each main-loop tick: the low voltage cutoff's seconds left (meters_lowv_left), by the saved voltmeter calibration, so
- * no CAT program can bring it on; busy: an update's question or notice is up, or one is being received. */
-int Pmr171Meters_LowVoltLeft(uint32_t ms, int busy);
+ * no CAT program can bring it on; busy: an update's question or notice is up, or one is being received; touched_ms: the
+ * last key or knob turn. */
+int Pmr171Meters_LowVoltLeft(uint32_t ms, int busy, uint32_t touched_ms);
 /* The same reading for the checks (TX protection, firmware update): by the saved voltmeter calibration, while
  * pwmt.voltage, the one shown, follows CAT 0x63's too. In 10 mV, 0 before the first reading. */
 uint32_t Pmr171Meters_Supply10mv(void);

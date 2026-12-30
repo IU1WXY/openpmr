@@ -1312,18 +1312,26 @@ static void test_lowv(void)
     meters_lowv_t s = { 0, false };
     const uint8_t on = 0x80 | 70;
     uint32_t t = 0xFFFFFF00u;                 /* over the tick's end */
-    CHECK(meters_lowv_left(&s, t, 1000, on, true) == -1, "at the level: not counting");
-    CHECK(meters_lowv_left(&s, t, 999, on, true) == 60, "under it: 60 s");
-    CHECK(meters_lowv_left(&s, t + 59999, 999, on, true) == 1 && meters_lowv_left(&s, t + 60000, 999, on, true) == 0, "off at 60 s, not before");
-    CHECK(meters_lowv_left(&s, t + 60001, 999, on, true) == 0 && meters_lowv_left(&s, t + 63000, 999, on, true) == 0, "and stays off");
+    CHECK(meters_lowv_left(&s, t, 1000, on, true, t - 5000) == -1, "at the level: not counting");
+    CHECK(meters_lowv_left(&s, t, 999, on, true, t - 5000) == 60, "under it: 60 s");
+    CHECK(meters_lowv_left(&s, t + 59999, 999, on, true, t - 5000) == 1 && meters_lowv_left(&s, t + 60000, 999, on, true, t - 5000) == 0, "off at 60 s, not before");
+    CHECK(meters_lowv_left(&s, t + 60001, 999, on, true, t - 5000) == 0 && meters_lowv_left(&s, t + 63000, 999, on, true, t - 5000) == 0, "and stays off");
+    /* a key or a knob starts it again, at any time in the 60 s; one from before the count doesn't; not at 5.5 V or less */
+    s.on = false;
+    CHECK(meters_lowv_left(&s, t, 999, on, true, t - 1) == 60 && meters_lowv_left(&s, t + 59000, 999, on, true, t - 1) == 1, "touched before it: counts on");
+    CHECK(meters_lowv_left(&s, t + 59500, 999, on, true, t + 59400) == 60 && meters_lowv_left(&s, t + 119399, 999, on, true, t + 59400) == 1
+          && meters_lowv_left(&s, t + 119400, 999, on, true, t + 59400) == 0, "touched: 60 s from there, then off");
+    s.on = false;
+    CHECK(meters_lowv_left(&s, t, 550, on, true, t - 1) == 60 && meters_lowv_left(&s, t + 60000, 550, on, true, t + 59000) == 0
+          && meters_lowv_left(&s, t + 60000, 551, on, true, t + 59000) == 59, "at 5.5 V no key holds it on");
     /* a key-up (may false), a good reading, an unknown supply and the row off each start the 60 s again */
     static const struct { uint32_t v; uint8_t cfg; bool may; } brk[] = { { 999, 0x80 | 70, false }, { 1000, 0x80 | 70, true }, { 0, 0x80 | 70, true }, { 999, 70, true } };
     for (unsigned i = 0; i < sizeof brk / sizeof brk[0]; i++) {
         s.on = false;
-        CHECK(meters_lowv_left(&s, t, 999, on, true) == 60, "case %u: counting", i);
-        CHECK(meters_lowv_left(&s, t + 59000, brk[i].v, brk[i].cfg, brk[i].may) == -1, "case %u: broken off", i);
-        CHECK(meters_lowv_left(&s, t + 59080, 999, on, true) == 60 && meters_lowv_left(&s, t + 60000, 999, on, true) == 60, "case %u: 60 s again", i);
-        CHECK(meters_lowv_left(&s, t + 59080 + 60000, 999, on, true) == 0, "case %u: then off", i);
+        CHECK(meters_lowv_left(&s, t, 999, on, true, t - 5000) == 60, "case %u: counting", i);
+        CHECK(meters_lowv_left(&s, t + 59000, brk[i].v, brk[i].cfg, brk[i].may, t - 5000) == -1, "case %u: broken off", i);
+        CHECK(meters_lowv_left(&s, t + 59080, 999, on, true, t - 5000) == 60 && meters_lowv_left(&s, t + 60000, 999, on, true, t - 5000) == 60, "case %u: 60 s again", i);
+        CHECK(meters_lowv_left(&s, t + 59080 + 60000, 999, on, true, t - 5000) == 0, "case %u: then off", i);
     }
 }
 
