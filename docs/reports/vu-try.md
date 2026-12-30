@@ -29,14 +29,14 @@ Antenna at SWR 1.1. "Ends" is the time from key-down to the 6 W stop.
 | 146.520 MHz | 6.6 W, ends at 1.1 s | 13.1 W, ends at 0.6 s |
 | 147.990 MHz | 7.7 W, 0.95 s | 15.3 W, 0.5 s |
 | 435.000 MHz | 9.5 W, 0.8 s | 19.0 W, 0.4 s |
-| 440.000 MHz | not over 7.0 W | 13.9 W, 0.55 s |
+| 440.000 MHz | 7.0 W, 1.1 s | 13.9 W, 0.55 s |
 | 446.000 MHz | 4.3 W, goes on | 8.5 W, 0.9 s |
 
 - The stop is late because the meter reads high just after key-down, and the protection allows for it. **So the 6 W stop doesn't hold a hot radio to 6 W in its first second.**
 - 6 dB colder on 2 m: 0.8 W, too weak to show a bad antenna, ended at 0.4 s with "too little power here".
 - With the trip at 3 and reflected as assumed: SWR 3.2 ends at 1.1 s or sooner, SWR 10 at 0.2 s.
 
-## 4. Tests on the first commit's files
+## 4. Tests on b7a9dcedd's code
 Passed, each run by itself: `test_vu_open` at sums 0, 1, 7, 8, 15 and the file's own, `test_vu_ways` at 0, 1, 7, 8, 9, 15 and own (each with the switch off, then on), `test_vu_waits`, `test_txrefuse`, `test_txswitch` with `_2m` and `_70`, `test_txcarrier`, `test_txc_glue`, `test_vu2m`, `test_vu70` with `g` and `g2`, `test_meters`, `test_unknown_board` with the switch off and on, `test_keyup_ops`, `test_txpolicy`, `test_txchain`, `test_txrxswitch` with `_on` and `_open`. **Not run:** the full suite, panelsim, the web tests, the ARM syntax check and a firmware build.
 
 Tests changed because they held the shipped image's old answers: `test_meters` and `test_vu70` (2 m now has a meter row for each path), `test_txrefuse` (the words of 80 and 81), `test_unknown_board` and `test_keyup_ops` (they ask the runtime switch).
