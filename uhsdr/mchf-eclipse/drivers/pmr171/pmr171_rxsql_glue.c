@@ -22,7 +22,7 @@ uint8_t Pmr171RxSql_Cut(const float *l, const float *r, float *cut_l, float *cut
     return rxsql_cut(&rxsql_st, l, r, cut_l, cut_r, n, 384u);   /* 8 ms at 48 kHz */
 }
 
-uint8_t *Pmr171RxSql_Now(void) { return ts.dmod_mode == DEMOD_FM ? &ts.fm_sql_threshold : &pmr171_rxsql; }
+volatile uint8_t *Pmr171RxSql_Now(void) { return ts.dmod_mode == DEMOD_FM ? &ts.fm_sql_threshold : &pmr171_rxsql; }
 
 uint8_t Pmr171RxSql_Shut(void)
 {
