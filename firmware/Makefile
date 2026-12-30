@@ -1615,6 +1615,8 @@ build/test_chansets: $(CST) $(TXP) channel/channel_manager.c test/test_chansets.
 
 build/test_memmap: $(MMP) $(CUI) $(WCN) channel/channel_manager.c $(OPR) test/test_memmap.c | build
 	$(CC) $(CFLAGS) $^ -o $@
+build/chan_store: $(MMP) $(CUI) $(WCN) channel/channel_manager.c $(OPR) ../tools/app-real/chan_store.c | build   # tools/app-real's pretend radio
+	$(CC) $(CFLAGS) $^ -o $@
 build/test_chanui: $(CUI) $(WCN) $(MMP) channel/channel_manager.c $(OPR) test/test_chanui.c | build
 	$(CC) $(CFLAGS) -Wl,--wrap=wc_bits $^ -o $@
 build/test_cwtext: $(CWT) test/test_cwtext.c | build
