@@ -5,6 +5,7 @@
  * call, Pmr171Meters_PwrRestart, the scan hold lifted while reads fail, and the
  * start-up temperature row with a failed read retried.
  */
+#include "vu_bench.h"
 #include <stdio.h>
 #include <string.h>
 #define PMR171_CAT 1   /* the meters glue alone: Pmr171Cat_VoltCalSaved */

@@ -107,6 +107,15 @@ int main(void)
     CHECK(meters_cw_read(&c, v, two, true, false) == METERS_CW_SKIP && meters_cw_read(&c, v, two, true, false) == METERS_CW_TAKE, "a carrier in the gap");
     CHECK(meters_cw_read(&c, v, 60.0f, true, false) == METERS_CW_SKIP && meters_cw_read(&c, v, two, true, true) == METERS_CW_SKIP
           && meters_cw_read(&c, v, two, false, true) == METERS_CW_TAKE, "the edges left out");
+    /* five left out since the last result told, whatever was taken between; and dots that never hold a whole read are read in part from the 20th on */
+    c = (meters_cw_t){ 0 };
+    int left = 0;
+    for (int i = 0; i < 4; i++) left += meters_cw_read(&c, v, 60.0f, true, false) == METERS_CW_SKIP;
+    CHECK(left == 4 && meters_cw_read(&c, v, two, false, true) == METERS_CW_TAKE && meters_cw_read(&c, v, 60.0f, true, false) == METERS_CW_NOTHING, "the reads left out: %d", left);
+    c = (meters_cw_t){ 0 };
+    unsigned at = 0u;
+    while (at < 100u && meters_cw_read(&c, v, 60.0f, true, true) != METERS_CW_TAKE) at++;
+    CHECK(at == METERS_CW_PART - 1u && meters_cw_read(&c, v, 60.0f, true, true) == METERS_CW_TAKE && meters_cw_read(&c, v, 60.0f, true, false) != METERS_CW_TAKE, "short dots: read %u", at);
     CHECK(fabsf(meters_vu_young_swr(3.0f, 25.0f) - 4.16f) < 0.02f && meters_vu_young_swr(1.0f, 25.0f) <= 1.0f && meters_vu_young_swr(25.0f, 25.0f) >= 25.0f, "SWR with x1.5 taken off forward");
     printf("vu modes: %d failed\n", fails);
     return fails != 0;
