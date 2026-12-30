@@ -33,7 +33,7 @@ static int fails;
 /* The ADCs: one count per (ADC, input); a read fails while its counter says so */
 static uint16_t cnt[2][11];
 static unsigned fail_ntc;          /* the next NTC reads to fail */
-static bool fail_ntc_all, fail_pwr;
+static bool fail_ntc_all, fail_pwr, fail_rev;     /* fail_rev: reflected's reads alone */
 static unsigned ntc_reads;
 static unsigned ix(const ADC_HandleTypeDef *h) { return h == &hadc1 ? 0u : 1u; }
 HAL_StatusTypeDef HAL_ADC_ConfigChannel(ADC_HandleTypeDef *h, ADC_ChannelConfTypeDef *c) { h->channel = c->Channel; return HAL_OK; }
@@ -47,7 +47,7 @@ HAL_StatusTypeDef HAL_ADC_PollForConversion(ADC_HandleTypeDef *h, uint32_t timeo
         if (fail_ntc_all) return HAL_ERROR;
         if (fail_ntc) { fail_ntc--; return HAL_ERROR; }
     }
-    if (h == &hadc3 && fail_pwr) return HAL_ERROR;
+    if (h == &hadc3 && (fail_pwr || (fail_rev && h->channel == b->in.rev_ch))) return HAL_ERROR;
     return HAL_OK;
 }
 uint32_t HAL_ADC_GetValue(ADC_HandleTypeDef *h) { return cnt[ix(h)][h->channel]; }
@@ -102,7 +102,8 @@ static int cw_gap;                  /* tx-guards: CW's carrier off since the las
 static float table_w = -1.0f, fm_low_w;   /* the built-in table's watts at the drive now, and 10 m FM's least */
 static int just_moved;
 int Pmr171TxCarrier_JustMoved(void) { return just_moved; }
-int Pmr171TxCarrier_CwGap(void) { const int g = cw_gap; cw_gap = 0; return g; }
+static int cw_off, cw_young;        /* vu-modes: the carrier is off now; it came on less than the settle time ago */
+int Pmr171TxCarrier_CwGap(void) { const int g = cw_gap; cw_gap = 0; return g || cw_off; }
 float Pmr171TxCarrier_FmLowW(void) { return fm_low_w; }
 static int left;   /* vu-join: V/UHF carrier off never heard */
 static int vu_low;
@@ -117,8 +118,8 @@ static uint16_t dw_asked;
 uint8_t Pmr171EepromCal_DwStep(uint32_t hz, uint16_t dw) { (void)hz; dw_asked = dw; return dw_step; }
 static uint32_t win_reads, win_v;      /* window-guard: each keyed supply read, never one in receive */
 void RadioManagement_WindowDrive(uint32_t v10mv) { win_reads++; win_v = v10mv; }
-int Pmr171TxCarrier_CwYoung(void) { return 0; }    /* vu-modes */
-int Pmr171TxCarrier_CwSignal(void) { return 1; }   /* cw-meter: the carrier on, so no break-in time */
+int Pmr171TxCarrier_CwYoung(void) { return cw_young; }
+int Pmr171TxCarrier_CwSignal(void) { return !cw_off; }   /* cw-meter: off in break-in time */
 static int by_chip;
 int Pmr171TxCarrier_FmByChip(uint32_t hz) { (void)hz; return by_chip; }   /* join-6: FM the BK4819 makes */
 int Pmr171TxCarrier_TuneKeyingUp(void) { return 0; }   /* band-drive-3: no tune key-up running */
@@ -909,6 +910,118 @@ static void t_vu_settle(void)
     dial_hz = was, ts.txrx_mode = mode;
 }
 
+/* vu-modes: CW on V/UHF through the glue's own lines.  One read 10 ms after the last: what it told the protection */
+enum { CK_LEFT, CK_TOLD, CK_NOTHING };      /* left out, or no whole result yet; a result; one that says nothing */
+static unsigned ck_bad;
+static int ck_read(uint16_t f, uint16_t r)
+{
+    now_ms += 10u;
+    set_pwr(f, r);
+    swr_new = 0, watt_early = 0, carr_due = carr_none = carr_rev = 1, swr_last = fwd_last = fwd_x1_last = shown_last = -1.0f;
+    const bool told = Pmr171Meters_UpdatePowerAndVSWR();
+    ck_bad += told && !swr_new;
+    if (!swr_new) return CK_LEFT;
+    if (told) return CK_TOLD;
+    /* nothing said: early, so the watt limit's count stands; no carrier due, so the "no power" watch isn't fed; SWR 1 at 0 W */
+    ck_bad += !watt_early || carr_due || carr_none || carr_rev || swr_last != 1.0f || fwd_last != 0.0f || fwd_x1_last != 0.0f || shown_last != 0.0f;
+    return CK_NOTHING;
+}
+static void ck_key(uint8_t mode, uint32_t hz)       /* rested, keyed, and past the settle time */
+{
+    ts.txrx_mode = TRX_MODE_RX, ts.dmod_mode = mode, dial_hz = hz, cw_off = cw_gap = cw_young = 0;
+    set_pwr(60, 62);
+    (void)updates(VU_REST_READS);
+    ts.txrx_mode = TRX_MODE_TX;
+    Pmr171TxProtect_DriveOn();
+    now_ms += 1000u;
+    set_pwr(230, 75);
+    (void)updates(2u * METERS_PWR_SAMPLES);
+}
+static void t_vu_cw(void)
+{
+    const uint32_t was = dial_hz;
+    const uint8_t mode = ts.txrx_mode, dmod = ts.dmod_mode;
+    board.a = 2, board_known = 1, pmr171_rfpath_model = METERS_PMR171;
+    ck_bad = 0;
+    /* the key held down: what one steady result says */
+    ck_key(DEMOD_CW, 146520000u);
+    int got = CK_LEFT;
+    for (unsigned i = 0; i < METERS_PWR_SAMPLES && got == CK_LEFT; i++) got = ck_read(230, 75);
+    const float w = fwd_last, swr = swr_last;
+    CHECK(got == CK_TOLD && w > 1.0f && swr > 1.5f && swr < 5.0f, "held: %d, %.2f W, SWR %.2f", got, (double)w, (double)swr);
+    /* dots of 60 ms: every result reads as the held key does, none with a gap in it; the protection hears one every 60 ms; the time out of the
+     * settle time says SWR as it is, and in it with forward's early reading taken off (meters_vu_young_swr) */
+    for (cw_young = 0; cw_young < 2; cw_young++) {
+        unsigned told = 0, nothing = 0, wrong = 0, dark = 0, most = 0;
+        const float want = cw_young ? meters_vu_young_swr(swr, bd()->swr_max) : swr;
+        for (unsigned t = 0; t < 6000u; t += 10u) {
+            cw_off = t % 120u >= 60u;
+            if (t % 120u == 0u) cw_gap = 1;
+            got = ck_read(cw_off ? 60 : 230, cw_off ? 62 : 75);
+            told += got == CK_TOLD, nothing += got == CK_NOTHING;
+            wrong += got == CK_TOLD && !(fabsf(fwd_last - w) < 0.02f && fabsf(swr_last - want) < 0.02f);
+            dark = got == CK_LEFT ? dark + 10u : 0u;
+            most = dark > most ? dark : most;
+        }
+        CHECK(told >= 40u && nothing >= 40u && wrong == 0u && most <= 100u, "dots, young %d: %u results, %u that say nothing, %u wrong, %u ms with none", cw_young, told, nothing, wrong, most);
+    }
+    CHECK(meters_vu_young_swr(swr, bd()->swr_max) > swr + 0.3f, "SWR %.2f reads higher with forward's early reading taken off", (double)swr);
+    cw_young = 0;
+    /* the keyer says no carrier: rest reads never count; one that is out all the same does, from the second read */
+    cw_off = 1;
+    unsigned nothing = 0, told = 0;
+    for (unsigned i = 0; i < 40u; i++) got = ck_read(60, 62), nothing += got == CK_NOTHING, told += got == CK_TOLD;
+    CHECK(nothing == 40u / METERS_PWR_SAMPLES && told == 0u, "a pause: %u that say nothing, %u results", nothing, told);
+    for (unsigned i = 0; i < 1u + METERS_PWR_SAMPLES; i++) told += ck_read(230, 75) == CK_TOLD && fabsf(fwd_last - w) < 0.02f;
+    CHECK(told == 1u, "a carrier in the pause: %u results", told);
+    /* dots too short to hold a whole read, the key down at each read (CwSignal's word): from the METERS_CW_PART-th they count */
+    ck_key(DEMOD_CW, 146520000u);
+    (void)ck_read(230, 75);
+    unsigned first = 0;
+    for (unsigned i = 1; i <= 60u && first == 0u; i++) { cw_gap = 1; if (ck_read(60, 62) == CK_TOLD) first = i; }
+    CHECK(first >= METERS_CW_PART && first < METERS_CW_PART + METERS_PWR_SAMPLES, "short dots: the first result at read %u", first);
+    /* a key-up counts its own reads: four left out before the unkey aren't the next one's */
+    ck_key(DEMOD_CW, 146520000u);
+    cw_off = 1;
+    for (unsigned i = 0; i + 1u < METERS_PWR_SAMPLES; i++) CHECK(ck_read(60, 62) == CK_LEFT, "read %u of the pause", i);
+    ts.txrx_mode = TRX_MODE_RX;
+    (void)Pmr171Meters_UpdatePowerAndVSWR();
+    ts.txrx_mode = TRX_MODE_TX;
+    first = 0;
+    for (unsigned i = 1; i <= 2u * METERS_PWR_SAMPLES && first == 0u; i++) if (ck_read(60, 62) == CK_NOTHING) first = i;
+    CHECK(first == METERS_PWR_SAMPLES, "the next key-up's first word that says nothing: read %u", first);
+    /* a read that failed is counted in a pause too, forward's or reflected's: the meter's failure isn't hidden by the keying */
+    for (unsigned k = 0; k < 2u; k++) {
+        ck_key(DEMOD_CW, 146520000u);
+        cw_off = 1;
+        fail_pwr = k == 0u, fail_rev = k == 1u;
+        for (unsigned i = 0; i < METERS_PWR_FAIL_RUN; i++) (void)ck_read(60, 62);
+        CHECK(meters_pwr_failing(Pmr171Meters_State()), "%s fails in a pause: not counted", k ? "reflected" : "forward");
+        fail_pwr = fail_rev = false;
+    }
+    /* and nothing else is judged so: receive, a tune, a codec's signal in CW, FM and sideband there, and CW on HF take every read */
+    static const struct { uint8_t mode; bool tx, tune, dv; uint32_t hz; const char *nm; } o[] = { { DEMOD_CW, 0, 0, 0, 146520000u, "receive" },
+        { DEMOD_CW, 1, 1, 0, 146520000u, "a tune" }, { DEMOD_CW, 1, 0, 1, 146520000u, "a codec" }, { DEMOD_FM, 1, 0, 0, 146520000u, "FM" },
+        { DEMOD_USB, 1, 0, 0, 146520000u, "USB" }, { DEMOD_CW, 1, 0, 0, 14200000u, "CW on 20 m" }, { DEMOD_CW, 1, 0, 0, 146520000u, "CW on 2 m" } };
+    for (unsigned k = 0; k < sizeof o / sizeof o[0]; k++) {
+        ck_key(o[k].mode, o[k].hz);
+        ts.txrx_mode = o[k].tx ? TRX_MODE_TX : TRX_MODE_RX, ts.tune = o[k].tune, ts.dvmode = o[k].dv;
+        cw_off = cw_young = 1, told = nothing = 0;
+        for (unsigned i = 0; i < 4u * METERS_PWR_SAMPLES; i++) got = ck_read(60, 62), told += got == CK_TOLD, nothing += got == CK_NOTHING;
+        const bool judged = k + 1u == sizeof o / sizeof o[0];
+        CHECK(judged ? told == 0u && nothing == 4u : told >= 3u && nothing == 0u, "%s: %u results, %u that say nothing", o[k].nm, told, nothing);
+        CHECK(Pmr171Meters_State()->vu_young == judged, "%s: the SWR's early allowance %d", o[k].nm, (int)Pmr171Meters_State()->vu_young);
+        ts.tune = false, ts.dvmode = false;
+    }
+    CHECK(ck_bad == 0u, "%u reads told the protection something else", ck_bad);
+    cw_off = cw_gap = cw_young = 0;
+    ts.txrx_mode = TRX_MODE_RX;
+    set_pwr(60, 60);
+    (void)updates(2 * METERS_PWR_SAMPLES);
+    dial_hz = was, ts.txrx_mode = mode, ts.dmod_mode = dmod;
+    meters_init(Pmr171Meters_State(), METERS_PMR171, METERS_ANY_VARIANT);
+}
+
 /* swr-rest: a good load at 2000 counts forward, keyed after a second of rest: the screen, the links, the trip, the tuner and the
  * sweep all have one number; as the switch stands in this build, the rest is in it or not */
 static void t_swr_rest(void)
@@ -1018,6 +1131,7 @@ int main(void)
     t_vu_last();
     t_vu_rows();
     t_vu_settle();
+    t_vu_cw();
     t_swr_rest();
     printf("meters glue: %s (%d failed)\n", fails ? "FAIL" : "ok", fails);
     return fails ? 1 : 0;

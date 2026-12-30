@@ -483,6 +483,33 @@ static void t_vu2m(void)
             CHECK(evs[0].ev == EV_BK && evs[0].a == 0x30 && evs[0].v == 0u && find(EV_BK, 0x30, 0xBFF1u, 0) > 0 && !txc_keyed, "mode %u: the carrier down first", m);
         }
     ts.flags2 = 0, ts.tx_audio_source = TX_AUDIO_MIC, ts.fm_subaudible_tone_gen_select = 0;
+    {   /* vu-modes: a dot is young for the settle time and a result's 60 ms from when its carrier came on, in CW alone and never in a tune */
+        float i[2] = { 0.3f, 0.1f }, q[2] = { 0.4f, 0.2f };
+        const uint32_t young = txc_vuf_settle_ms(146520000u) + 60u;
+        ts.dmod_mode = DEMOD_CW, txc_vuf_was.f = 0.0f;
+        CHECK(Pmr171TxCarrier_Key(146520000u) == 0 && txc_vuf.held, "CW keyed");
+        Pmr171TxCarrier_CwTx(i, q, 2, 0, 0, 0);
+        tick_ms += 5000u;
+        Pmr171TxCarrier_CwTx(i, q, 2, 1, 0, 0);
+        CHECK(Pmr171TxCarrier_CwYoung(), "the carrier on now");
+        ts.tune = 1;
+        CHECK(!Pmr171TxCarrier_CwYoung(), "a tune");
+        ts.tune = 0, ts.dmod_mode = DEMOD_USB;
+        CHECK(!Pmr171TxCarrier_CwYoung(), "USB");
+        ts.dmod_mode = DEMOD_CW, tick_ms += young - 1u;
+        Pmr171TxCarrier_CwTx(i, q, 2, 1, 0, 0);
+        CHECK(Pmr171TxCarrier_CwYoung(), "%u ms after it came on", (unsigned)(young - 1u));
+        /* its reading may be 1.5 times high: 1.4 times the aim lowers nothing then, and does once the carrier has been on longer */
+        const float f = txc_vuf.f, high = 1.4f * txc_vuf.aim_w;
+        Pmr171TxCarrier_Reading(high, 0.0f), Pmr171TxCarrier_Reading(high, 0.0f);
+        CHECK(!(txc_vuf.f < f) && !(txc_vuf.f > f), "a young dot's reading: %f, then %f", (double)f, (double)txc_vuf.f);
+        tick_ms += 1u;
+        CHECK(!Pmr171TxCarrier_CwYoung(), "%u ms after it came on", (unsigned)young);
+        Pmr171TxCarrier_Reading(high, 0.0f), Pmr171TxCarrier_Reading(high, 0.0f);
+        CHECK(txc_vuf.f < 0.95f * f, "a settled one's: %f, then %f", (double)f, (double)txc_vuf.f);
+        unkey();
+        Pmr171TxCarrier_CwTx(i, q, 2, 0, 0, 0);
+    }
     /* FM by the meter, on the bench's curve, a result each 50 ms */
 #define VU2M_W() txc_vuc_w(vu_row(146520000u), ts.tx_power_factor * txc_vuf_amp / TXC_VUF_AMP_FM)
 #define VU2M_READ(w) do { tick_ms += 50u; Pmr171TxCarrier_Reading((w), 0.0f); } while (0)
