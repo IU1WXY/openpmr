@@ -1086,6 +1086,8 @@ static void test_import_boot(void)
 
 /* vu-factor: the bench radio's readings (vuhf-stock-readings.md): ts+0x44 at the stock's top setting, 2 m and 70 cm */
 static const float vup_bench[2] = { 0.0100f, 0.400f };
+/* vu-17: what the image's table gave before, held here a second time: no radio, with any value or none, gets more in the BK4819's own FM */
+static float vup_was(unsigned k, unsigned s) { return k == 0u ? 0.0005f : 0.020f + 0.380f * (float)((s == 0u ? 1u : s) - 1u) / 24.0f; }
 static eepromcal_vud_t vud(unsigned pct) { return (eepromcal_vud_t){ { (uint8_t)pct, (uint8_t)pct }, 0u }; }
 
 /* vu-pra, vu-factor: the V/UHF factor at our steps by the stock's rule, from the radio's own stored values */
@@ -1113,19 +1115,20 @@ static void test_vup(void)
                 float prev = 0.0f;
                 for (uint8_t s = 0; s <= EEPROMCAL_POWER_STEPS; s++) {
                     const unsigned st = (s == 0u ? 1u : s) * sdiv / EEPROMCAL_POWER_STEPS;
-                    const float full = stock < most ? stock : most, want = full * (float)(st < 1u ? 1u : st) / (float)sdiv;
-                    CHECK(eepromcal_vup_factor(P6, 2, bi, rg, FM, s, &d, &f) && near(f, want < 0.55f ? want : 0.55f) && f >= prev && f > 0.0f && f <= 0.55f);
+                    const float full = stock < most ? stock : most, rule = full * (float)(st < 1u ? 1u : st) / (float)sdiv;
+                    const float was = vup_was(k, s), want = rule < was ? rule : was;
+                    CHECK(eepromcal_vup_factor(P6, 2, bi, rg, FM, s, &d, &f) && near(f, want < 0.55f ? want : 0.55f) && f >= prev && f > 0.0f && f <= 0.55f && f <= was + 1e-7f);
                     prev = f;
                 }
             }
         }
         CHECK(bench != 0u);
-        /* what was read on it: 2 m 0.0005 and 0.0100 on range 0; 70 cm 0.020 and 0.400 there, 0.040 at range 1's lowest */
+        /* what was read on it: 70 cm 0.020 and 0.400 on range 0.  2 m stays at the 0.0005 its FM was measured with, and range 1's lowest at 0.020 */
         const eepromcal_vud_t d = vud(bench);
         CHECK(eepromcal_vup_factor(P6, 2, bi, 0, FM, 1, &d, &f) && near(f, k ? 0.020f : 0.0005f));
-        CHECK(eepromcal_vup_factor(P6, 2, bi, 0, FM, 25, &d, &f) && near(f, k ? 0.400f : 0.0100f));
-        CHECK(eepromcal_vup_factor(P6, 2, bi, 0, FM, 200, &d, &f) && near(f, k ? 0.400f : 0.0100f));     /* never past the top */
-        CHECK(k == 0u || (eepromcal_vup_factor(P6, 2, bi, 1, FM, 1, &d, &f) && near(f, 0.040f)));
+        CHECK(eepromcal_vup_factor(P6, 2, bi, 0, FM, 25, &d, &f) && near(f, k ? 0.400f : 0.0005f));
+        CHECK(eepromcal_vup_factor(P6, 2, bi, 0, FM, 200, &d, &f) && near(f, k ? 0.400f : 0.0005f));     /* never past the top */
+        CHECK(k == 0u || (eepromcal_vup_factor(P6, 2, bi, 1, FM, 1, &d, &f) && near(f, 0.020f)));
     }
     /* each band by its own value */
     const eepromcal_vud_t two = { { 1u, 20u }, 0u }, seventy = { { 100u, 10u }, 0u };

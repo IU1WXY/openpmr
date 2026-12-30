@@ -380,7 +380,8 @@ int eepromcal_hfp_factor(uint8_t model, uint8_t variant, const eepromcal_hfp_t *
 #endif
 typedef struct { uint8_t pct[2], std; } eepromcal_vud_t;
 void eepromcal_vu_drive(const uint8_t *img, size_t len, eepromcal_vud_t *d);
-/* vu-pra: the V/UHF drive at our power step 1-25 (0 taken as 1) by that rule, S = step x 20 or 10 / 25 rounded down, 1 at least, and only
+/* vu-pra: the V/UHF drive at our power step 1-25 (0 taken as 1) by that rule, S = step x 20 or 10 / 25 rounded down, 1 at least, never over
+ * what our images gave at that step before it (vup_rows: 2 m 0.0005; vu-17), and only
  * in the mode the bench radio was read in (mode: EEPROMCAL_VUP_FM for an FM key-up, else EEPROMCAL_VUP_OTHER).  1 with *f; 0 for
  * a model, variant, band index or mode with no row, or a range not 0 or 1 (no drive). */
 #define EEPROMCAL_VUP_OTHER 0u

@@ -79,7 +79,7 @@ int main(void)
     board_known = 1, own_ret = 0, f = -1;
     pmr171_vud = (eepromcal_vud_t){ { 1u, 20u }, 0u };
     CHECK(Pmr171EepromCal_VuFactor(446000000u, 25u, &f) == 1 && f > 0.1999f && f < 0.2001f);
-    CHECK(Pmr171EepromCal_VuFactor(146520000u, 25u, &f) == 1 && f > 0.00999f && f < 0.01001f);
+    CHECK(Pmr171EepromCal_VuFactor(146520000u, 25u, &f) == 1 && f > 0.000499f && f < 0.000501f);     /* vu-17: never over what its FM was measured with */
     pmr171_vud.pct[1] = 10u, pmr171_txcal.range = 1;
     CHECK(Pmr171EepromCal_VuFactor(446000000u, 1u, &f) == 1 && f > 0.00999f && f < 0.01001f);
     printf("vufactor: %s\n", fails ? "FAILED" : "ok");

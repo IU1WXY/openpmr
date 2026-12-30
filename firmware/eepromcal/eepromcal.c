@@ -879,10 +879,12 @@ void eepromcal_vu_drive(const uint8_t *img, size_t len, eepromcal_vud_t *d)
 
 /* By model, variant (EEPROMCAL_ANY_VARIANT: the unit's variant A was not read with these; the stock's rule was read for 2), band index and
  * the mode read in (fix-333: NFM, the only mode read).  full: ts+0x44 at the stock's top setting on the bench radio, where every V/UHF
- * number of ours was read (docs/reports/vuhf-stock-readings.md): 2 m 0.0100, 70 cm 0.400 */
-static const struct { uint8_t model, variant, band_index, mode; float full; } vup_rows[] = {
-    { EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT, EEPROMCAL_VUP_2M, EEPROMCAL_VUP_FM, 0.0100f },
-    { EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT, EEPROMCAL_VUP_70, EEPROMCAL_VUP_FM, 0.400f },
+ * number of ours was read (docs/reports/vuhf-stock-readings.md): 2 m 0.0100, 70 cm 0.400.
+ * vu-17: lo and hi: what our images gave at steps 1 and 25 before the stored values were read, when the BK4819's own FM was measured (2 m row 48:
+ * 0.0005 at every step).  Nothing in the code cuts the I/Q off from the BK4819's sound input in that key-up, so no radio gets more than that */
+static const struct { uint8_t model, variant, band_index, mode; float full, lo, hi; } vup_rows[] = {
+    { EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT, EEPROMCAL_VUP_2M, EEPROMCAL_VUP_FM, 0.0100f, 0.0005f, 0.0005f },
+    { EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT, EEPROMCAL_VUP_70, EEPROMCAL_VUP_FM, 0.400f, 0.020f, 0.400f },
 };
 
 /* this radio's own factor at the stock's top setting, never over EEPROMCAL_VUD_RAISE times the bench radio's */
@@ -914,7 +916,8 @@ int eepromcal_vup_factor(uint8_t model, uint8_t variant, uint8_t band_index, uin
             continue;
         /* the stock's S at our step: s x sdiv / 25 rounded down, 1 at least */
         const unsigned st = (unsigned)s * sdiv / EEPROMCAL_POWER_STEPS;
-        const float v = vup_full(d, i) * (float)(st < 1u ? 1u : st) / (float)sdiv;
+        const float most = vup_rows[i].lo + (vup_rows[i].hi - vup_rows[i].lo) * (float)(s - 1u) / (float)(EEPROMCAL_POWER_STEPS - 1u);
+        const float rule = vup_full(d, i) * (float)(st < 1u ? 1u : st) / (float)sdiv, v = rule < most ? rule : most;
         *f = v > EEPROMCAL_HFP_CAP ? EEPROMCAL_HFP_CAP : v;
         return 1;
     }
