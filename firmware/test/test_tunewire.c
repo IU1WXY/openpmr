@@ -61,7 +61,7 @@ static txp_result_t yes(void *c, uint32_t hz) { (void)c; (void)hz; return TXP_OK
 static uint32_t seen[1024];
 static unsigned n_seen, n_unread;
 static _Bool was_seen(uint32_t r) { for (unsigned i = 0; i < n_seen; i++) if (seen[i] == r) return 1; return 0; }
-typedef struct { unsigned keyed_ms; double most_bad, most, last_g; unsigned hot; } run_t;   /* most_bad: watts into an SWR over 3 for over 0.1 s */
+typedef struct { unsigned keyed_ms; double most_bad, most, last_g, most_byp; unsigned hot; } run_t;   /* most_bad: watts into an SWR over 3 for over 0.1 s */
 
 /* One tune, 10 ms a pass, a meter result 50 ms after the average starts, 30 ms of relays between sets. staged: this branch's
  * loop; not: today's, at 5 W all the time */
@@ -95,6 +95,7 @@ static run_t tune(double hz, double complex z, const tun_cfg_t *cfg, _Bool stage
             n_unread += staged && w > 2.21 && !was_seen(o.relays);
             if (res && !was_seen(o.relays) && n_seen < N(seen)) seen[n_seen++] = o.relays;
             if (w > r.most) r.most = w;
+            if (o.relays == (L->bypass ^ L->invert) && w > r.most_byp) r.most_byp = w;
             bad_ms = swr(g) > 3.0 ? bad_ms + 10 : 0;
             if (bad_ms > 110 && w > r.most_bad) r.most_bad = w;
             r.last_g = g;
@@ -223,8 +224,18 @@ static void test_finish(void)
     tun_cfg_t cfg;
     tun_cfg_default(&cfg);
     watts_of(owner20);
-    run_t r = tune(14.2e6, 75, &cfg, 1, 0, 0);       /* 1.5:1 by itself (2:1 is searched now, own-tuner): bypass is good, about 1 W is enough to say so */
-    CHECK(T.result == TUN_RES_BYPASS_OK && r.most <= 2.21, "a good antenna: %d, %.1f W", T.result, r.most);
+    /* own-tuner-2: about 1 W can't show an SWR under some 2.4 to 2.8, so a bypass where nothing shows is read once more at the finishing power */
+    run_t r = tune(14.2e6, 75, &cfg, 1, 0, 0);
+    CHECK(T.result == TUN_RES_BYPASS_OK && T.reads == 2 && r.most > 2.21 && r.most <= 5.0, "a good antenna, 1.5: %d, %.1f W, %u readings", T.result, r.most, T.reads);
+    r = tune(14.2e6, 108.5, &cfg, 1, 0, 0);          /* 2.17, the owner's 20 m antenna of 30 Dec 2026: over 2, so it's searched */
+    CHECK(T.reads > 2 && T.state == TUN_MATCHED && swr(gamma_of(14.2e6, 108.5, T.relays)) < 2.1, "2.17 by itself: result %d, %u readings, SWR %.2f", T.result, T.reads, swr(gamma_of(14.2e6, 108.5, T.relays)));
+    static const double over3[] = { 16.0, 155.0, 200.0, 12.5, 600.0 };
+    for (unsigned i = 0; i < N(over3); i++) {        /* a bypass that shows over 3 at 1 W never gets more */
+        r = tune(14.2e6, over3[i], &cfg, 1, 0, 0);
+        CHECK(r.most_byp > 0.0 && r.most_byp <= 2.21, "bypass %.1f ohm: %.2f W into it", over3[i], r.most_byp);
+    }
+    r = tune(1.85e6, 75, &cfg, 1, 1.5f, 0);          /* Watt protection keeps the finish away: as before */
+    CHECK(r.most <= 1.5, "Watt protection 1.5 W, a good antenna: %.2f W", r.most);
     r = tune(14.2e6, 12.5, &cfg, 1, 0, 0);
     CHECK(T.state == TUN_MATCHED && r.most > 2.21 && r.most <= 5.0, "a match is finished with more power: %d, %.1f W", T.result, r.most);
     CHECK(T.best_swr < 300 && T.best_swr + 1 >= 100 * swr(gamma_of(14.2e6, 12.5, T.relays)), "its SWR isn't said lower than it is: %u", T.best_swr);
@@ -302,6 +313,7 @@ typedef struct { float low, fin; } rd_t;
 typedef rd_t (*sets_t)(_Bool net, uint8_t sd, uint8_t lm, uint8_t cm);
 static uint8_t po[512][4];      /* the sets in the order they were read: side, L, C, at the finishing power */
 static unsigned n_po;
+static _Bool p_climb;           /* the finish loses the set before it is at its power: no reading there is final */
 static txpr_reason_t p_trip;    /* a trip at the sixth reading */
 static uint16_t of_rho(float r) { const float x = sqrtf(r); return r >= 0.9999f ? METERS_RAW_SWR_MAX : (uint16_t)((1.0f + x) / (1.0f - x) * 100.0f + 0.5f); }
 static void play(const tun_cfg_t *cfg, uint32_t hz, _Bool fresh, sets_t f)
@@ -325,7 +337,7 @@ static void play(const tun_cfg_t *cfg, uint32_t hz, _Bool fresh, sets_t f)
         const _Bool shows = rho > 0.0f;
         const unsigned was = T.reads;
         const tun_in_t in = { .dt_ms = busy ? 0 : 10, .busy_ms = busy ? 10 : 0, .keyed = keyed, .power_is_lowest = 1, .step_known = 1, .reading = res,
-                              .tot_s = 61, .staged = 1, .final = o.finishing, .fwd_w = o.finishing ? 5.0f : 1.0f, .rev_w = rho * (o.finishing ? 5.0f : 1.0f),
+                              .tot_s = 61, .staged = 1, .final = o.finishing && !p_climb, .fwd_w = o.finishing ? 5.0f : 1.0f, .rev_w = rho * (o.finishing ? 5.0f : 1.0f),
                               .swr_x100 = shows ? of_rho(rho) : o.finishing ? 155 : 250, .tripped = p_trip && T.reads >= 6u ? p_trip : TXPR_OK };
         const _Bool fin = o.finishing;
         tun_tick(&T, &in, &o);
@@ -343,6 +355,42 @@ static _Bool in_set(uint8_t sd, uint8_t lm, uint8_t cm)
     return tun_decode(L, T.relays, &s, &l, &c) && s == sd && l == lm && c == cm;
 }
 static _Bool says(const char *w) { char b[64]; return !strcmp(tun_said_text(&T, b, sizeof b), w); }
+
+static void test_byplost(void);
+/* the bypass shows nothing at 1 W. With power it reads s_fin; then the antenna is searched */
+static float s_fin;
+static rd_t s_bypfin(_Bool net, uint8_t sd, uint8_t lm, uint8_t cm)
+{
+    if (!net) return (rd_t){ 0.0f, s_fin };
+    return sd == 1u && lm == 4u && !cm ? (rd_t){ 0.04f, 0.04f } : (rd_t){ 0.8f, 0.8f };
+}
+static void test_bypfin(void)
+{
+    tun_cfg_t cfg;
+    tun_cfg_default(&cfg);
+    s_fin = 0.10f;
+    play(&cfg, 14200000u, 1, s_bypfin);
+    CHECK(T.result == TUN_RES_BYPASS_OK && n_po == 2 && po[1][3] && says("Good without tuner: SWR 2.0"), "bypass good with power: %d, %u readings", T.result, n_po);
+    s_fin = 0.17f;
+    play(&cfg, 14200000u, 1, s_bypfin);
+    CHECK(T.state == TUN_MATCHED && in_set(1, 4, 0) && po[1][0] == 9 && po[1][3] && n_po == 6, "bypass 2.4 with power: %d, %u readings", T.result, n_po);
+    test_byplost();
+}
+/* the bypass goes bad with power, and nothing is better: it isn't said to be what 1 W showed */
+static rd_t s_byplost(_Bool net, uint8_t sd, uint8_t lm, uint8_t cm)
+{
+    (void)sd; (void)lm; (void)cm;
+    return net ? (rd_t){ 0.8f, 0.8f } : (rd_t){ 0.0f, 0.6f };
+}
+static void test_byplost(void)
+{
+    tun_cfg_t cfg;
+    tun_cfg_default(&cfg);
+    p_climb = 1;
+    play(&cfg, 14200000u, 1, s_byplost);
+    p_climb = 0;
+    CHECK(T.result == TUN_RES_NO_MATCH && T.state == TUN_BYPASSED && T.byp_swr > 700, "a bypass lost as the power goes up: result %d, SWR %u", T.result, T.byp_swr);
+}
 
 /* four sets show nothing at 1 W and are finished at 2.05 at the best; the fifth, finished at the end, is worse */
 static rd_t s_later(_Bool net, uint8_t sd, uint8_t lm, uint8_t cm)
@@ -491,6 +539,7 @@ int main(void)
     test_finish();
     test_room();
     test_kept();
+    test_bypfin();
     test_played();
     test_outside();
     test_ends();
