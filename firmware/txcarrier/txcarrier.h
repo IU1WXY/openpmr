@@ -3,7 +3,7 @@
  * and its undo, as lists of writes; portable C11 (docs/reports/tx-carrier.md).
  *
  * FM's path edge is V3.7.7's, 28 MHz (0x0805f696, f >= 28 000 000; V3.7.2 had above 16 999 999 at 0x0805f546),
- * and its FM wait 200 ms (0x0805f6b6; V3.7.2 150): docs/reports/txc-cw-tone.md.
+ * and its FM wait 200 us (0x0805f6b6; V3.7.2 150): docs/reports/txc-cw-tone.md.
  * Key-up, outside FM or FM below 28 MHz (or with the 5 kHz deviation flag): the Si5351
  * to its transmit state (CLK2 = 4 x (TX IF + offset), 0x0804537c(1)); BK4819 audio
  * muted (0x50 0xBB20, 0x0805f4ce); BK4819 at dial + TX IF (0x38/0x39, 0x0805f580) and
@@ -13,7 +13,7 @@
  * FM from 28 MHz: no Si5351 write; 0x50 0x3B20 (0x0805f4dc); sub-tone (0x0805f790: on,
  * 0x51 0x9045 and 0x07 the tone word, 0x0805f4a8; off, 0x51 0); BK4819 at the dial; transmit-on
  * with the PA value from the store's per-band level, 0x40 0x34D0, 0x43 0x7F20, 0x43 the bandwidth
- * word (0x0805f454(2)), 200 ms, 0x30 0xC1FE; exp 7 bit 15 low (0x0806cd60(2)); exp 7 code 3.
+ * word (0x0805f454(2)), 200 us, 0x30 0xC1FE; exp 7 bit 15 low (0x0806cd60(2)); exp 7 code 3.
  * Unkey (the receive frequency set, 0x08046fd4(0,f,0)): the Si5351 receive state, then
  * the receive tune (the caller's), then the BK4819 receive-on (0x0805f5e8) and the exp 7
  * code. Exp 0 bit 2 and exp 7 bit 15 are left as they are: the stock never lowers them.
