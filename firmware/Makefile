@@ -881,7 +881,7 @@ build/test_swrsweep: $(SWS) $(TXP) $(MTR) $(UIK) $(KEY) $(BRD) rxpanel/rxpanel.c
 # sweep-fix-4: the VSWR page's chart, cut from the UI glue, over the real engine and marker keys
 SWRCH_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_uiapps_glue.c
 build/test_swrchart: test/test_swrchart.c test/glue_cut.awk $(SWRCH_SRC) $(SWS) $(TXP) $(BRD) $(UIA) $(UIK) $(KEY) rxpanel/rxpanel.c rxpanel/cwpanel.c | build
-	awk -f test/glue_cut.awk -v re='^static (void swr_(band|x100|hz|graph)[(]|int swr_(mk_x|at_end|yh?[(])|const sws_t [*]swr_run[(])' $(SWRCH_SRC) > build/swrchart_fns.c
+	awk -f test/glue_cut.awk -v re='^static (BANK2_CODE )?(void swr_(band|x100|hz|graph)[(]|int swr_(mk_x|at_end|yh?[(])|const sws_t [*]swr_run[(])' $(SWRCH_SRC) > build/swrchart_fns.c
 	$(CC) $(CFLAGS) -DCHART='"$(abspath build/swrchart_fns.c)"' test/test_swrchart.c $(SWS) $(TXP) $(BRD) $(UIA) $(UIK) $(KEY) rxpanel/rxpanel.c rxpanel/cwpanel.c -o $@ -lm
 
 build/test_sweepcalc: $(SWC) test/test_sweepcalc.c | build
