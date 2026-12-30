@@ -373,8 +373,8 @@ int eepromcal_hfp_factor(uint8_t model, uint8_t variant, const eepromcal_hfp_t *
 #define EEPROMCAL_VUD_MAX     250u
 #define EEPROMCAL_VUD_STD     45u
 /* The most a radio's own value may raise our drive over the bench radio's.  1: never.  The value says how the stock drives that radio, not
- * what drive it needs: on 2 m the bench radio's puts the stock's top under the lowest row of its own drive curve, and the default would
- * be 45 times it (docs/reports/vu-factor.md).  A lower value lowers ours with it */
+ * what drive it needs: on 2 m the bench radio's puts the stock's top under the lowest row of its own drive curve, and the default is
+ * many times it (docs/reports/vu-factor.md).  A lower value lowers ours with it */
 #ifndef EEPROMCAL_VUD_RAISE
 #define EEPROMCAL_VUD_RAISE   1.0f
 #endif
