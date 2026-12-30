@@ -974,10 +974,10 @@ build/test_rtsrule: $(RTSR) $(TXP) $(BRD) $(TXPR) $(MTR) test/test_rtsrule.c | b
 build/test_cwprac: $(CWPR) test/test_cwprac.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 KCLK_D = $(dir $(OPG_SRC))..
-build/test_keyclick: keys/keyclick.c keys/keyclick.h keys/keys.h test/test_keyclick.c $(KCLK_D)/pmr171/pmr171_keyclick_glue.c $(KCLK_D)/pmr171/pmr171_uiapps_glue.c $(KCLK_D)/audio/audio_management.c $(KCLK_D)/audio/audio_driver.c | build
+build/test_keyclick: build/audio_bits.h keys/keyclick.c keys/keyclick.h keys/keys.h test/test_keyclick.c $(KCLK_D)/pmr171/pmr171_keyclick_glue.c $(KCLK_D)/pmr171/pmr171_uiapps_glue.c $(KCLK_D)/audio/audio_management.c $(KCLK_D)/audio/audio_driver.c | build
 	sed '/^#include/d' $(KCLK_D)/pmr171/pmr171_keyclick_glue.c > build/kclk_glue.c
 	awk '/^void AudioManagement_KeyBeep(Prepare)?[(]/{p=1} p{print} /^}/{p=0}' $(KCLK_D)/audio/audio_management.c > build/kclk_beep.c
-	$(CC) $(CFLAGS) -Wno-old-style-definition -DKC_GLUE='"$(abspath build/kclk_glue.c)"' -DKC_BEEP='"$(abspath build/kclk_beep.c)"' -DAUDIO_DRIVER='"$(abspath $(KCLK_D)/audio/audio_driver.c)"' -DUIAPPS='"$(abspath $(KCLK_D)/pmr171/pmr171_uiapps_glue.c)"' keys/keyclick.c test/test_keyclick.c -lm -o $@
+	$(CC) $(CFLAGS) -I. -DKC_GLUE='"$(abspath build/kclk_glue.c)"' -DKC_BEEP='"$(abspath build/kclk_beep.c)"' -DAUDIO_DRIVER='"$(abspath $(KCLK_D)/audio/audio_driver.c)"' -DUIAPPS='"$(abspath $(KCLK_D)/pmr171/pmr171_uiapps_glue.c)"' keys/keyclick.c test/test_keyclick.c -lm -o $@
 build/test_mainview: $(MV) test/test_mainview.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 build/test_wfrows: $(MV) test/test_wfrows.c | build

@@ -87,13 +87,11 @@ static void shape(void)
 #define FLAGS2_KEY_BEEP_ENABLE 0x04
 #define TRX_MODE_RX 0
 #define TRX_MODE_TX 1
-#define AUDIO_BIT_SHIFT 16
 #define BEEP_DURATION 2
 #define IQ_INTERRUPT_FREQ 1500
 #define BANK2_CODE
 typedef float float32_t;
-typedef int32_t audio_data_t;
-typedef struct { audio_data_t l, r; } AudioSample_t;
+#include "build/audio_bits.h"   /* IqSample_t and the DAC's word: the fork's own */
 typedef struct { uint32_t acc, step; } soft_dds_t;
 static struct { uint16_t flags2; uint8_t beep_loudness, txrx_mode; uint32_t sysclock, samp_rate, beep_frequency, beep_timing; } ts;
 static struct { soft_dds_t beep; float beep_loudness_factor; } ads;
