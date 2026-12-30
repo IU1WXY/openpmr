@@ -351,6 +351,13 @@ static rd_t s_later(_Bool net, uint8_t sd, uint8_t lm, uint8_t cm)
     if (net && sd == 1u && !cm) for (unsigned i = 0; i < 5u; i++) if (lm == 1u << i) return (rd_t){ 0.0f, fin[i] };
     return net ? (rd_t){ 0.5f, 0.5f } : (rd_t){ 0.4f, 0.4f };
 }
+/* one set, with a capacitor, reads s_best and nothing else is any good */
+static float s_best, s_byp;
+static rd_t s_one(_Bool net, uint8_t sd, uint8_t lm, uint8_t cm)
+{
+    if (!net) return (rd_t){ s_byp, s_byp };
+    return sd == 1u && lm == 4u ? cm == 0x80u ? (rd_t){ s_best, s_best } : (rd_t){ 0.72f, 0.72f } : (rd_t){ 0.8f, 0.8f };
+}
 static void test_kept(void)
 {
     tun_cfg_t cfg;
@@ -358,6 +365,16 @@ static void test_kept(void)
     cfg.accept_x100 = 200; cfg.trip_x100 = 300;
     play(&cfg, 7100000u, 1, s_later);
     CHECK(T.state == TUN_MATCHED && !T.over && T.best_swr == 205 && in_set(1, 2, 0) && says("Matched: SWR 2.1"), "a later finish that is worse: result %d, SWR %u, over %d", T.result, T.best_swr, T.over);
+    /* a set over the trip's cap stays in but isn't stored: the band's other match doesn't go in over it at the next step of the dial */
+    cfg.accept_x100 = 300;
+    s_best = 0.04f; s_byp = 0.4f;
+    play(&cfg, 14020000u, 1, s_one);
+    CHECK(T.state == TUN_MATCHED && T.slot >= 0, "a match at 14.02 MHz: %d", T.result);
+    s_best = 0.2975f; s_byp = 0.7f;
+    play(&cfg, 14300000u, 0, s_one);
+    CHECK(T.over && T.state == TUN_MATCHED && T.slot == -1 && T.best_swr == 340, "over the limit and the cap: over %d, slot %d, SWR %u", T.over, T.slot, T.best_swr);
+    const tun_due_in_t d = { .hz = 14300010u, .last_hz = 14300000u, .on = 1, .last_on = 1, .band = tun_band(14300010u), .last_band = tun_band(14300000u) };
+    CHECK(!tun_recall_due(&T, &d) && tun_mem_pick(&T, 14020000u, NULL) >= 0, "10 Hz on, the match of 14.02 MHz stays out; there, it's still stored");
 }
 
 /* a made-up outside tuner: with its least power it steps for 1.5 s and then matches; under it nothing happens */

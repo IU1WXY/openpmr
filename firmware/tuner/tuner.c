@@ -769,8 +769,12 @@ static void end_search(tun_t *t, tun_result_t above)
         t->result = TUN_RES_MATCHED;
         t->failed = 0;
         t->over = 1;
-        note_clear(t);
-        t->slot = !cap || t->best_swr <= cap ? (int8_t)tun_mem_store(t, t->hz, t->best_side, lm, cm, t->best_swr) : (int8_t)-1;
+        t->slot = -1;
+        if (!cap || t->best_swr <= cap) {
+            note_clear(t);
+            t->slot = (int8_t)tun_mem_store(t, t->hz, t->best_side, lm, cm, t->best_swr);
+        } else
+            note_bypassed(t);       /* not stored: no other match of this band is switched in over it at the next turn of the dial */
         return;
     }
     if (t->got_reading && !t->try_open) note_bypassed(t);   /* nothing better here; a tried match with no reading isn't rejected */
