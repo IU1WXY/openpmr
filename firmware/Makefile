@@ -2874,6 +2874,19 @@ build/test_snap: test/test_snap.c test/glue_cut.awk $(UISPEC_SRC) $(SNAP_UK) | b
 	awk -f test/glue_cut.awk -v re='^static const char [*]snap_start[(]' $(SNAP_UK) >> build/snap_fn.c
 	$(CC) $(CFLAGS) -DSNAP_FN='"$(abspath build/snap_fn.c)"' test/test_snap.c -o $@ -lm
 
+# stock-small M18: the call sign on the start-up screen
+STCALL_T = $(if $(wildcard $(UISPEC_SRC)),build/test_startcall)
+STCALL_UI = $(dir $(OPG_SRC))../ui/ui_driver.c
+STCALL_F8 = $(dir $(OPG_SRC))pmr171_ft8_glue.c
+test: run-startcall
+.PHONY: run-startcall
+run-startcall: $(STCALL_T)
+	$(if $(STCALL_T),timeout 60 ./build/test_startcall,@echo "start-up call: skipped, no $(STCALL_UI)")
+build/test_startcall: test/test_startcall.c test/glue_cut.awk $(STCALL_UI) $(STCALL_F8) | build
+	awk -f test/glue_cut.awk -v re='^void Pmr171Ft8_StationText[(]' $(STCALL_F8) > build/startcall_fn.c
+	awk -f test/glue_cut.awk -v re='^static void Pmr171_StartupCall[(]' $(STCALL_UI) >> build/startcall_fn.c
+	$(CC) $(CFLAGS) -DCALL_FN='"$(abspath build/startcall_fn.c)"' test/test_startcall.c -o $@
+
 # swr-rest: PMR171_SWR_REST at 1 beside the same meters at 0 (every other name of that object made local), and the meters' own tests at 1
 SWRR_T = build/test_swr_rest build/test_meters_rest $(if $(MTRG_T),build/test_meters_glue_rest)
 test: run-swrrest

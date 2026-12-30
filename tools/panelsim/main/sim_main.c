@@ -27,6 +27,7 @@
 #include "pmr171_modekey_glue.h"   /* decoders-mode: Pmr171ModeKey_Now */
 #include "uiapps.h"
 #include "pmr171_uikeys_glue.h"
+#include "pmr171_ft8_glue.h"
 #include "pmr171_uiapps_glue.h"
 #include "pmr171_chanui_glue.h"
 #include "pmr171_uimodes_glue.h"
@@ -2320,6 +2321,7 @@ int main(int argc, char** argv)
         memcpy(osc_ok.b + __builtin_offsetof(OscillatorInterface_t, isPresent), &present, sizeof present);
         osc = &osc_ok.o;
         sim_translate_hz = 6000;
+        (void)Pmr171Ft8_SetStation((const uint8_t *)"K1ABC FN42", 10);   /* the call sign beside the name (stock-small M18) */
     }
     if (lsbtr) { extern volatile int32_t sim_translate_hz; sim_translate_hz = -12000; }
     UiDriver_StartUpScreenInit();

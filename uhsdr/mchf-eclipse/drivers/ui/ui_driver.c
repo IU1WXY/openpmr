@@ -7033,6 +7033,16 @@ static void Pmr171_StartupModel(void)
     su_row = rfp_su_row_or_pmr171(pmr171_board.model, pmr171_board.a);
     for (int i = 0; i < SU_CHECKS; i++) { if (su_row->how[i] != RFP_SU_RUN) { Pmr171_StartupSet(i, "", SU_DIM); } }
 }
+/* The operator's call sign beside the name, as the stock shows it (stock-small M18): the station of Settings, Modes, FT8 station,
+ * loaded by now. None set, or the store never written: nothing */
+static void Pmr171_StartupCall(void)
+{
+    char call[20];
+    Pmr171Ft8_StationText(call, sizeof call);
+    call[strcspn(call, " ")] = 0;   /* the call alone, not the grid */
+    if (call[0] == 0 || call[0] == '?') { return; }
+    Pmr171Font_PrintRight(304, 32, call, SU_AMB, SU_BG, P171_FONT_14);
+}
 /* The checks, once they have run */
 static void Pmr171_StartupChecks(void)
 {
@@ -7192,6 +7202,7 @@ void UiDriver_StartUpScreenFinish()
 	if (ts.configstore_in_use == CONFIGSTORE_IN_USE_ERROR && ts.ee_init_stat != HAL_OK) { Pmr171_StartupSet(SU_STORE, "error", SU_RED); }
 #endif
 	Pmr171_StartupChecks();
+	Pmr171_StartupCall();
 #ifdef PMR171_TEST_UNKNOWN_BOARD
 	Pmr171_StartupLine("Test image: board forced unknown", "", SU_AMB);   /* never a release (test row A9) */
 #endif
