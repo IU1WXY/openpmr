@@ -22,7 +22,8 @@ It's for @aramder's bench first, and for anyone else with a PMR-171 and the gear
 | 12 | [The tuner's two smallest coils](#12-the-tuners-two-smallest-coils) | One radio's two smallest coils do nothing. Is that one radio, or all of them? | how fine the own tuner can tune: **1.0** | bad load on HF | 1 tune |
 | 13 | [Power on more HF bands](#13-power-on-more-hf-bands) | The watts setting is checked against a meter on some bands only | true watts on 30, 15 and 12 m, and on a second radio: **1.0** | power meter, 50 ohm load | 15 key-ups |
 | 14 | [Install and app on Windows](#14-install-and-app-on-windows) | We build on Linux and rarely see Windows | Windows files with **1.0** (Linux doesn't wait) | a Windows computer | 30 minutes, no transmitting |
-| 15 | A last look at the transmit code | A second maintainer reads what changed in transmit before the tag | **1.0** itself | none | at the release candidate |
+| 15 | [GPS with the older part](#15-gps-with-the-older-part) | Some radios have a cellular module with a GPS in it (Quectel MC25) in place of the plain receiver. From test.17 ours reads it; no radio with it has tried yet | known on both kinds of radio: **1.0** | a radio with that part, its GPS antenna, open sky | 15 minutes, no transmitting |
+| 16 | A last look at the transmit code | A second maintainer reads what changed in transmit before the tag | **1.0** itself | none | at the release candidate |
 
 Being done on @picocryptfan's radio, so not on this list: power, tuner and SWR on 80, 40, 20 and 17 m, every receive test, and the ways to key over USB.
 
@@ -156,6 +157,18 @@ FM carrier, 3 seconds, 50 ohm load.
 2. Connect the radio by USB. Does the app find it?
 3. Settings: read them, and make a backup. Channels: the same.
 4. The waterfall and the sound for ten minutes: any gaps?
+
+### 15. GPS with the older part
+
+For anyone whose GPS page says "No GPS data" on test.16 or older, and whose GPS worked on the stock firmware. It needs test.17.
+
+1. GPS antenna plugged in, with a clear view of the sky. Turn the radio on.
+2. Open Apps, GPS. Wait ten minutes. What does the first line say, and when did it change?
+3. Is the time right, to the second, against a phone?
+4. Is the grid square right? Don't send us your position: "right" or "wrong" is enough.
+5. Turn the radio off and on. How long until the fix is back?
+
+If your GPS page already shows numbers, your radio has the plain receiver. Steps 2 to 5 help there too, on any version.
 
 ## Sending results
 
