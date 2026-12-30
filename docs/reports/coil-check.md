@@ -55,6 +55,6 @@ Transmit protections: one more reason to refuse a key-up, in development images 
 - Not run: a firmware build, the full suite, anything on a radio.
 
 ## Next
-1. Step 4, **not started** (this job's budget): the tuner leaves out a coil that reads all reflected alone while the next one doesn't, for that search only, and the Tuner page says "coils 1, 2 not used". It belongs in the search's first pass over the coils (`firmware/tuner/tuner.c`, `tunestage.c`), after `own-tuner`'s review.
+1. Step 4 is written: `own-tuner.md`, the part on own-tuner-2.
 2. A development image of this branch, then `--check c`, `--check b`, `--drive`, and `--exercise 4,5 200` only when the check says OPEN.
 3. Number 0xDE goes in `codes.md` for this branch.
