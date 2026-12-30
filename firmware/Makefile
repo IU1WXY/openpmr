@@ -470,6 +470,20 @@ build/test_eepromcal: $(EXP) $(EEC) $(MTR) test/test_eepromcal.c | build
 build/test_bk4819: $(BK) test/test_bk4819.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 
+# vu-chip-sound: a packet by the BK4819's own tones, as shipped (shut) and with both switches on
+BKT_SRC = test/test_bktone.c bktone/bktone.c packet/afsk.c packet/ax25.c txcarrier/txcarrier.c $(BK) $(SIP) $(EXP) $(EEC) $(MTR)
+build/test_bktone: $(BKT_SRC) bktone/bktone.h meters/vu_open.h | build
+	$(CC) $(CFLAGS) -Itxcarrier -Imeters $(BKT_SRC) -o $@ -lm
+build/test_bktone_on: $(BKT_SRC) bktone/bktone.h meters/vu_open.h | build
+	$(CC) $(CFLAGS) -DPMR171_VU_CHIP_TONES=1 -DPMR171_VU_TRY_AT_START=1 -Itxcarrier -Imeters $(BKT_SRC) -o $@ -lm
+test: run-bktone
+.PHONY: run-bktone
+run-bktone: build/test_bktone build/test_bktone_on build/test_aprs_glue_tones build/test_txc_glue_tones
+	./build/test_bktone
+	./build/test_bktone_on
+	./build/test_aprs_glue_tones
+	./build/test_txc_glue_tones
+
 build/test_txcarrier: txcarrier/txcarrier.c $(BK) $(SIP) $(EXP) $(EEC) $(MTR) test/test_txcarrier.c | build
 	$(CC) $(CFLAGS) -Itxcarrier -Imeters $^ -o $@ -lm
 
@@ -1638,6 +1652,10 @@ build/test_aprs_glue: test/test_aprs_glue.c $(wildcard test/aprsglue_stub/*.h) $
 	cp $(APRSG_SRC) build/aprsg_src.c
 	awk -f test/glue_cut.awk -v re='^static uint32_t env_tot_ms[(]' $(APRSG_SRC) > build/aprsg_tot.c
 	$(CC) $(CFLAGS) $(KEYUP_D) -DAPRS_GLUE_HOST -Itest/aprsglue_stub -I$(dir $(APRSG_SRC)) -DGLUE_SRC='"$(abspath build/aprsg_src.c)"' -DTOT_SRC='"$(abspath build/aprsg_tot.c)"' test/test_aprs_glue.c $(APRSG_LIB) -o $@ -lm
+build/test_aprs_glue_tones: test/test_aprs_glue.c $(wildcard test/aprsglue_stub/*.h) $(APRSG_SRC) $(APRSG_LIB) test/pttkey.h $(KEYUP) | build
+	cp $(APRSG_SRC) build/aprsg_src_tones.c
+	awk -f test/glue_cut.awk -v re='^static uint32_t env_tot_ms[(]' $(APRSG_SRC) > build/aprsg_tot_tones.c
+	$(CC) $(CFLAGS) -DPMR171_VU_CHIP_TONES=1 -DPMR171_VU_TRY_AT_START=1 $(KEYUP_D) -DAPRS_GLUE_HOST -Itest/aprsglue_stub -I$(dir $(APRSG_SRC)) -DGLUE_SRC='"$(abspath build/aprsg_src_tones.c)"' -DTOT_SRC='"$(abspath build/aprsg_tot_tones.c)"' test/test_aprs_glue.c $(APRSG_LIB) -o $@ -lm
 build/test_aprs_glue_rx: test/test_aprs_glue.c $(wildcard test/aprsglue_stub/*.h) $(APRSG_SRC) $(APRSG_LIB) test/pttkey.h $(KEYUP) | build
 	cp $(APRSG_SRC) build/aprsg_src_rx.c
 	awk -f test/glue_cut.awk -v re='^static uint32_t env_tot_ms[(]' $(APRSG_SRC) > build/aprsg_tot_rx.c
@@ -2692,6 +2710,13 @@ build/test_txc_glue: test/test_txc_glue.c $(wildcard test/txcglue_stub/*.h) $(TX
 	awk '/^void Pmr171Pll_DelayUs\(/{p=1} p{print} p&&/^}/{exit}' $(TXCG_INC)pmr171_pll_glue.c | sed '1s/Pmr171Pll_DelayUs/pll_delay_us/' > build/txcg_delay.c
 	@test "$$(grep -c 'pll_delay_us(uint32_t us)' build/txcg_delay.c)" = 1 || { echo "txc glue: Pmr171Pll_DelayUs not found"; exit 1; }
 	$(CC) $(CFLAGS) -DDELAY_SRC='"$(abspath build/txcg_delay.c)"' -Itest/txcglue_stub -I$(TXCG_INC) -Itxcarrier -DGLUE_SRC='"$(abspath build/txcg_src.c)"' -DRMTUNE='"$(abspath build/txcg_rmtune.c)"' test/test_txc_glue.c txcarrier/txcarrier.c txswitch/txswitch.c txrefuse/txrefuse.c $(BK) $(SIP) -o $@ -lm $(SPL)
+build/test_txc_glue_tones: test/test_txc_glue.c $(wildcard test/txcglue_stub/*.h) $(TXCG_SRC) $(TXCG_INC)pmr171_pll_glue.c $(RM_SRC) txcarrier/txcarrier.c txswitch/txswitch.c $(BK) $(SIP) $(SPL) | build
+	cp $(TXCG_SRC) build/txcg_src_tones.c
+	awk '/^bool RadioManagement_Tune\(bool tune\)$$/{p=1} p{print} p&&/^}/{exit}' $(RM_SRC) > build/txcg_rmtune_tones.c
+	@test "$$(grep -c 'RadioManagement_SwitchTxRx(TRX_MODE_TX,true)' build/txcg_rmtune_tones.c)" = 1 || { echo "txc glue: RadioManagement_Tune not found in $(RM_SRC)"; exit 1; }
+	awk '/^void Pmr171Pll_DelayUs\(/{p=1} p{print} p&&/^}/{exit}' $(TXCG_INC)pmr171_pll_glue.c | sed '1s/Pmr171Pll_DelayUs/pll_delay_us/' > build/txcg_delay_tones.c
+	@test "$$(grep -c 'pll_delay_us(uint32_t us)' build/txcg_delay_tones.c)" = 1 || { echo "txc glue: Pmr171Pll_DelayUs not found"; exit 1; }
+	$(CC) $(CFLAGS) -DPMR171_VU_CHIP_TONES=1 -DPMR171_VU_TRY_AT_START=1 -DDELAY_SRC='"$(abspath build/txcg_delay_tones.c)"' -Itest/txcglue_stub -I$(TXCG_INC) -Itxcarrier -DGLUE_SRC='"$(abspath build/txcg_src_tones.c)"' -DRMTUNE='"$(abspath build/txcg_rmtune_tones.c)"' test/test_txc_glue.c txcarrier/txcarrier.c txswitch/txswitch.c txrefuse/txrefuse.c $(BK) $(SIP) -o $@ -lm $(SPL)
 
 # spur-guard: no TX on 10 m or 6 m, in any mode: every request, split, XIT, the tune and the chain, over the
 # whole tx-carrier glue; and nothing else in the fork switches to TX

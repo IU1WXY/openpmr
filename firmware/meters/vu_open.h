@@ -28,6 +28,12 @@ _Static_assert(PMR171_VU_OPEN >= 0 && PMR171_VU_OPEN <= 15, "PMR171_VU_OPEN: 0 t
 #ifndef PMR171_VU_TRY_AT_START
 #define PMR171_VU_TRY_AT_START 0
 #endif
+/* vu-chip-sound: 1: packets and beacons in narrow FM go out by the BK4819's own tones where the microphone's narrow FM is open; 0, as it
+ * ships: refused there (80), as any sound but the microphone's */
+#ifndef PMR171_VU_CHIP_TONES
+#define PMR171_VU_CHIP_TONES 0
+#endif
+_Static_assert(PMR171_VU_CHIP_TONES == 0 || PMR171_VU_CHIP_TONES == 1, "PMR171_VU_CHIP_TONES: 0 or 1");
 #include <stdint.h>
 extern uint8_t vu_try_on;
 __attribute__((weak)) uint8_t vu_try_on = PMR171_VU_TRY_AT_START;

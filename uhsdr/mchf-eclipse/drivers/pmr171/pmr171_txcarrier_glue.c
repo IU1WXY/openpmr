@@ -6,6 +6,7 @@
 #include "radio_management.h"
 #include "pmr171_expander_glue.h"
 #include "pmr171_bk4819_glue.h"
+#include "pmr171_bktone_glue.h"   /* vu-chip-sound; brings its switch */
 #include "pmr171_txswitch_glue.h"
 #include "pmr171_eepromcal_glue.h"
 #include "pmr171_amlin_glue.h"
@@ -40,6 +41,7 @@ static uint8_t txc_keyed;       /* step 8 began: the unkey undoes it */
 static uint8_t txc_dsp;         /* packet-bench-2: the key-up's dsp_sound, kept to its unkey: the source may change meanwhile */
 static uint8_t txc_move_failed; /* a keyed move failed: every move refused, so the caller unkeys at once */
 static uint32_t txc_key_hz;
+static uint8_t txc_tones;       /* vu-chip-sound: the key-up's chip_tones, kept to its unkey as txc_dsp is */
 static uint8_t txc_key_fm_hi;   /* fix-318: the key-up's FM path, direct (txc_fm_hi) or the IF */
 static uint8_t txc_key_vu;      /* vu-2m-fix: and its V/UHF row's path, TXC_VU_NONE on HF */
 static uint8_t txc_key_band;    /* vu-70-side: and that row's band, TXC_VU_2M on HF */
@@ -120,6 +122,13 @@ static void txc_path_in(txc_in_t *in, uint32_t hz)
     /* packet-bench-2: only the mic's sound can reach the BK4819's own FM (txc_fm_hi); a tune is left as it was */
     in->dsp_sound = txc_keyed ? txc_dsp
         : (!in->tune && (ts.tx_audio_source != TX_AUDIO_MIC || pmr171_own_src || Pmr171Aprs_Sound() || Pmr171Keyer_Sound())) ? 1u : 0u;
+    /* vu-chip-sound: a packet in narrow FM where the chip may make its tones: as the microphone's, but for them */
+    in->chip_tones = txc_keyed ? txc_tones
+        : (in->mode == TXC_FM && !in->fm_5k && !in->tune && Pmr171Aprs_Sound() && txc_tones_here(hz)) ? 1u : 0u;
+    if (in->chip_tones)
+    {
+        in->dsp_sound = 0u;
+    }
     vu_path_in(in);         /* last: the row goes by the mode, the width and the source */
 }
 
@@ -130,6 +139,9 @@ static const txc_vu_t *vu_row(uint32_t hz)
     txc_path_in(&in, hz);
     return vu_row_in(&in, hz);
 }
+
+/* vu-chip-sound: the key-up out now is a packet's by the BK4819's own tones */
+int Pmr171TxCarrier_Tones(void) { return txc_keyed && txc_tones; }
 
 int Pmr171TxCarrier_VuNarrow(uint32_t hz)
 {
@@ -697,6 +709,7 @@ int Pmr171TxCarrier_Key(uint32_t hz)
         return 1;               /* nothing written; V/UHF only by its band's own path (TXC_NK_VU), its row ready */
     }
     txc_dsp = in.dsp_sound;
+    txc_tones = in.chip_tones;
     txc_keyed = 1;
     txc_move_failed = 0;
     txc_key_hz = txc_read_hz = hz;
@@ -912,6 +925,9 @@ void Pmr171TxCarrier_Unkey(int part)
         return;
     }
     txc_fmpl_on = 0;            /* txc-fm-digi-2: no 0x36 write once the unkey begins */
+#if PMR171_VU_CHIP_TONES
+    Pmr171BkTone_Stop();        /* vu-chip-sound: whatever ends the key-up ends the packet, before the bus is asked for */
+#endif
     if (txc_vuf_on && part == 0)
     {   /* remembered when it settled; after one that was cut the next starts from the row's start; a held one that read over the aim leaves
          * its lower one */

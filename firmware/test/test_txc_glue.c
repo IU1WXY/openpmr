@@ -727,6 +727,49 @@ static void t_vu2m(void)
 
 /* vu-70-side: 70 cm's sounds.  Shut (this file as it ships, and test_vu2m): the BK4819's own narrow FM from the microphone, and each
  * other cause its own refusal, 70, 80, 81.  Ready (test_vu70g, test_vu70g2 with 2 m too): narrow FM the same, the rest by the IF path */
+#if PMR171_VU_CHIP_TONES
+static int bkt_stops, bkt_late;
+void Pmr171BkTone_Stop(void) { bkt_stops++; bkt_late += nev != 0u; }
+/* vu-chip-sound: a packet on 2 m and 70 cm keys as the microphone does, by the chip's own tones; nothing else does */
+static void t_tones(void)
+{
+    static const uint32_t at[2] = { 146520000u, 446000000u };
+    plan_v = EEPROMCAL_PLAN_ITU2;
+    for (unsigned i = 0; i < 256u; i++) fm_lvl[i] = 3;
+    var_a = 2, var_b = 6, sw_vu = 1, zero_if = 0, least_w = 3.0f, w_target = -1.0f, pwr_now = 0, pwr_step = 25;
+    ts.iq_freq_mode = 2, ts.tune = 0, ts.fm_subaudible_tone_gen_select = 0;
+    for (unsigned a = 0; a < 2u; a++)
+        for (unsigned src = 0; src < 2u; src++) {
+            const uint32_t hz = at[a];
+            ts.dmod_mode = DEMOD_FM, ts.flags2 = 0u, ts.tx_audio_source = src ? TX_AUDIO_DIG : TX_AUDIO_MIC;
+            aprs_sound = 1, nev = 0;
+            CHECK(Pmr171TxCarrier_VuNo(hz) == TXR_NONE && Pmr171TxCarrier_Key(hz) == 0 && Pmr171TxCarrier_Tones(), "%u Hz, source %u: a packet keyed", (unsigned)hz, src);
+            const int off = find(EV_BK, 0x50, 0xBB20u, 0), on = find(EV_BK, 0x70, 0xA200u, 0), mark = find(EV_BK, 0x71, 12389u, 0);
+            const int tx = find(EV_BK, 0x30, 0xC1FEu, 0), open = find(EV_BK, 0x50, 0x3B20u, 0);
+            CHECK(off >= 0 && off < on && on < mark && mark < tx && tx < open && bk_hz() == hz, "%u Hz: %d %d %d %d %d", (unsigned)hz, off, on, mark, tx, open);
+            aprs_sound = 0;         /* the packet source gone: the key-up is still the tones' to its unkey */
+            nev = 0, bkt_stops = bkt_late = 0;
+            CHECK(Pmr171TxCarrier_Tones(), "kept");
+            Pmr171TxCarrier_Unkey(0);
+            const int shut = find(EV_BK, 0x50, 0xBB20u, 0), none = find(EV_BK, 0x70, 0u, 0);
+            CHECK(bkt_stops >= 1 && bkt_late == 0 && shut >= 0 && shut < none, "the bits stopped before a write: %d late, %d %d", bkt_late, shut, none);
+            Pmr171TxCarrier_Unkey(1);
+            CHECK(!Pmr171TxCarrier_Tones(), "unkeyed");
+            nev = 0;
+            CHECK((Pmr171TxCarrier_Key(hz) == 0) == !src && !Pmr171TxCarrier_Tones() && find(EV_BK, 0x70, 0xA200u, 0) < 0, "source %u without a packet", src);
+            if (!src) { CHECK(find(EV_BK, 0x70, 0u, 0) >= 0 && find(EV_BK, 0x70, 0u, 0) < find(EV_BK, 0x50, 0x3B20u, 0), "the microphone's: no tone left on"); unkey(); }
+            for (unsigned k = 0; k < 4u; k++) {     /* wide, USB, a voice clip, the user's switch off */
+                aprs_sound = k != 2u, keyer_sound = k == 2u;
+                ts.flags2 = k == 0u ? FLAGS2_FM_MODE_DEVIATION_5KHZ : 0u, ts.dmod_mode = k == 1u ? DEMOD_USB : DEMOD_FM, vu_try_on = k != 3u;
+                nev = 0;
+                if (k == 0u) CHECK(Pmr171TxCarrier_VuNo(hz) == TXR_VU_MIC, "%u Hz, wide: told as before, %u", (unsigned)hz, Pmr171TxCarrier_VuNo(hz));
+                CHECK(Pmr171TxCarrier_Key(hz) == 1 && nev == 0u && !Pmr171TxCarrier_Tones(), "%u Hz, case %u: keyed", (unsigned)hz, k);
+                vu_try_on = 1u, keyer_sound = aprs_sound = 0;
+            }
+        }
+}
+#endif
+
 static void t_vu70(void)
 {
     plan_v = EEPROMCAL_PLAN_ITU2;
@@ -1183,6 +1226,12 @@ static void t_vuwatts(void)
 
 int main(void)
 {
+#if PMR171_VU_CHIP_TONES
+    t_tones();
+    printf("txc glue, tones: %s\n", fails ? "FAILED" : "ok");
+    if (fails == 0) return 0;
+    return 1;
+#endif
     t_vu70();
     t_vuwatts();
 #ifdef VU70_ON

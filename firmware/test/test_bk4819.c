@@ -103,6 +103,24 @@ int main(void)
         CHECK(bk4819_write_keyed(&bk, 0x37, 0x1D0F, 0) == BK4819_OK && nlog == 1, "keyed path refused a receive write");
     }
 
+    /* vu-chip-sound: every value of the tone and modem registers: the three words of a packet, keyed, and tones off; nothing else */
+    for (unsigned reg = 0x58; reg <= 0x72; reg++)
+    {
+        unsigned sent = 0, plain = 0;
+        if (reg > 0x5F && reg < 0x70) continue;
+        for (uint32_t v = 0; v <= 0xFFFFu; v++)
+        {
+            const int ok = (reg == 0x70 && (v == 0u || v == 0xA200u)) || (reg == 0x71 && (v == 12389u || v == 22714u));
+            nlog = 0;
+            sent += bk4819_write_keyed(&bk, (uint8_t)reg, (uint16_t)v, 1) == BK4819_OK;
+            if ((nlog == 1) != ok) CHECK(0, "keyed %02x %04x: sent %u", reg, (unsigned)v, nlog);
+            nlog = 0;
+            plain += bk4819_write_keyed(&bk, (uint8_t)reg, (uint16_t)v, 0) == BK4819_OK;
+            plain += bk4819_write(&bk, (uint8_t)reg, (uint16_t)v) == BK4819_OK;
+        }
+        CHECK(sent == (reg == 0x70 || reg == 0x71 ? 2u : 0u) && plain == (reg == 0x70 ? 2u : 0u), "%02x: %u keyed, %u not", reg, sent, plain);
+    }
+
     /* receive-on: exactly the stock's three writes */
     nlog = 0;
     CHECK(bk4819_rx_on(&bk) == BK4819_OK && nlog == 3, "rx_on sent %u", nlog);

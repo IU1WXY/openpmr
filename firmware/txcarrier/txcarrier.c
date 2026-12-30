@@ -904,6 +904,16 @@ int txc_lineout_muted(int tx, int mute_setting, int translated, int cw)
     return tx && (mute_setting || translated || cw);
 }
 
+int txc_tones_here(uint32_t hz)
+{
+    if (!PMR171_VU_CHIP_TONES || hz < 144000000u || hz > 450000000u)
+    {
+        return 0;
+    }
+    return hz < VU70_HZ_A ? hz <= 148000000u && VU_OPEN_NOW(VU_2M_FM) && TXC_VU_2M_CHIP_READY
+                          : hz >= VU70_HZ_CHIP && VU_OPEN_NOW(VU_70_FM) && TXC_VU_70_CHIP_READY;
+}
+
 txc_refuse_t txc_refused(const txc_in_t *in)
 {
     uint16_t lo, hi;
@@ -939,6 +949,10 @@ txc_refuse_t txc_refused(const txc_in_t *in)
             && (in->mode == TXC_SSB || in->mode == TXC_DIGI || in->mode == TXC_CW || in->si_offset_hz != 0))
     {
         return TXC_NK_IQ;      /* tx-review-5 finding 1: the sideband or the carrier's place not known */
+    }
+    if (in->chip_tones && (!txc_fm_hi(in) || !txc_tones_here(in->dial_hz)))
+    {
+        return TXC_NK_VU_MIC;  /* vu-chip-sound: tones by nothing but the chip's own FM, where they are open */
     }
     if (txc_fm_hi(in))
     {
@@ -1019,7 +1033,20 @@ txc_refuse_t txc_key(const txc_in_t *in, txc_seq_t *s)
     }
     else
     {
-        bk(s, 0x50, 0x3B20);
+        if (in->chip_tones)
+        {   /* vu-chip-sound: the sound path shut until the carrier is up; tone 1 on, at the mark, shuts the microphone out of it */
+            bk(s, 0x50, 0xBB20);
+            bk(s, 0x70, BK4819_TONE_ON);
+            bk(s, 0x71, BK4819_TONE_MARK);
+        }
+        else
+        {
+            if (PMR171_VU_CHIP_TONES)
+            {
+                bk(s, 0x70, 0x0000);   /* a tone whose end wasn't heard would shut the microphone out */
+            }
+            bk(s, 0x50, 0x3B20);
+        }
         if (in->tone_dhz != 0u)        /* 0x0805f790: ts+0x22c's tone, 0x0805f4a8 */
         {
             bk(s, 0x51, TXC_TONE_51);
@@ -1044,6 +1071,10 @@ txc_refuse_t txc_key(const txc_in_t *in, txc_seq_t *s)
         op(s, TXC_OP_EXP, 7, 15, 1, 0);
     }
     exp7_code(in, s);
+    if (in->chip_tones)
+    {
+        bk(s, 0x50, 0x3B20);
+    }
     return TXC_MAY;
 }
 
@@ -1054,6 +1085,11 @@ int txc_unkey(const txc_in_t *in, txc_seq_t *s)
     {
         s->si.n = 0;
         return -1;
+    }
+    if (in->chip_tones)
+    {   /* vu-chip-sound: the sound path shut, then the tone off: never the microphone between them */
+        bk(s, 0x50, 0xBB20);
+        bk(s, 0x70, 0x0000);
     }
     for (uint8_t i = 0; i < s->si.n; i++)
     {

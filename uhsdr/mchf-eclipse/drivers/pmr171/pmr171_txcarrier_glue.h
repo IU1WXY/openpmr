@@ -30,6 +30,7 @@ int      Pmr171TxCarrier_FmByChip(uint32_t hz);
 int      Pmr171TxCarrier_NarrowFmByChip(uint32_t hz);
 /* vu-70-side: a key-up at hz now, or the one going out: 1 for narrow FM from the microphone, whatever makes it; and 1 on V/UHF by the IF path */
 int      Pmr171TxCarrier_VuNarrow(uint32_t hz);
+int      Pmr171TxCarrier_Tones(void);           /* vu-chip-sound: keyed now with a packet by the BK4819's own tones */
 int      Pmr171TxCarrier_VuIf(uint32_t hz);
 int      Pmr171TxCarrier_FmIqRefused(uint32_t hz);   /* fix-318-4: 1 for FM on the IF path with the board's I/Q row not known (txc_fm_iq_unknown) */
 uint8_t  Pmr171TxCarrier_OwnNo(uint32_t hz);         /* vu-open: the same for one of the radio's own digital sends, asked before it starts */

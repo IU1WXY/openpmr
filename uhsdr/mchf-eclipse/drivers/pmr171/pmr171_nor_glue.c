@@ -10,6 +10,7 @@
 #include "pmr171_full_pins.h"
 #include "pmr171_nor_glue.h"
 #include "norflash.h"
+#include "pmr171_bktone_glue.h"   /* vu-chip-sound; brings its switch */
 #include <string.h>
 
 extern SPI_HandleTypeDef hspi2;
@@ -49,6 +50,12 @@ static int Pmr171Nor_BusCheck(void)
     {
         return PMR171_NOR_F_IRQ;
     }
+#if PMR171_VU_CHIP_TONES
+    if (Pmr171BkTone_Owns())
+    {
+        return PMR171_NOR_F_STATE;      /* vu-chip-sound: a packet's tones have the bus */
+    }
+#endif
     if (hspi2.State != HAL_SPI_STATE_READY)
     {
         return PMR171_NOR_F_STATE;
