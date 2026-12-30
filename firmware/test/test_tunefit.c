@@ -506,15 +506,17 @@ static void test_finish(void)
         CHECK(T.stage != IN_FIT || tfit_fits(&T.fit), "%s m load %u %u: it gave up with no load that fits", bands[mixed[i][0]].name, mixed[i][1], mixed[i][2]);
     }
     /* and with every search: a set that read good before the load moved, with others read since, isn't a match before it is read again */
-    unsigned lies = 0, kept = 0;
-    for (uint8_t k = 0; k < 3u; k++) for (size_t b = 1; b < N(bands); b++) if (b != 2) for (unsigned s = 1; s < 6; s++) for (int a = 0; a < ANG; a += 3) {
+    unsigned lies = 0, kept = 0, late = 0;
+    for (uint8_t k = 0; k < 3u; k++) for (size_t b = 1; b < N(bands); b++) for (unsigned s = 1; s < 6; s++) for (int a = 0; a < ANG; a += 3) {
         c.search = k; c.accept_x100 = a & 1 ? 150 : 200;
         move_set = 2u + (unsigned)(a + (int)s) % 7u; moved = 0.6 * cexp(I * (1.1 * a + s));
         const run_t r = tune(bands[b].hz, load_of(0, b, s, a), &c, 0);
-                if (r.secs > 19.5 || T.best_swr > TUN_FIN_SWR) continue;      /* not read again: at the time limit there is no time left, and over 3.0 it isn't called a match */
+        late += r.secs > 18.9;
+        if (T.best_swr > TUN_FIN_SWR) continue;      /* not read again: over 3.0 it isn't called a match */
         kept += T.state == TUN_MATCHED; lies += T.state == TUN_MATCHED && r.end > T.best_swr / 80.0;
     }
     move_set = 0;
+    CHECK(late > 0, "none ended by the time limit");
     CHECK(kept > 200 && lies == 0, "the load moved in the middle: %u of %u matches are not what they say", lies, kept);
 }
 

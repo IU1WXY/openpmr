@@ -85,6 +85,7 @@
 #define TUN_FIN_SWR         300u    /* the finish reads only a set at or under this (tunestage.c, ok_x100) */
 #define TUN_FIN_ROOM        10u     /* a finish that shows no reflected power is a match when what the meter can show there, x100, is this far over
                                      * the limit at most: 1.54 at 0.7 W, for a limit of 1.5, where Watt protection or a step lets no more be used */
+#define TUN_LAST_MS         900u    /* the last of the time limit, a quarter of it at most: no new set, so the best one can be read again before it is a match */
 #define TUN_FIN_MS          1200u   /* one set's finish at most: 3 results, then 4 steps up of 2 each, take 0.6 s */
 /* own-tuner-2: a coil that reads open. Sets without a capacitor are the antenna with a reactance before it, so from what comes
  * back of one of them follows the most that can come back of another (open_most() in tuner.c). All of it back where that says it
@@ -308,6 +309,7 @@ typedef struct {
     struct { uint8_t lm; uint16_t swr; float rho; } oc[TUN_OPEN_SETS];
     /* tuner-fit */
     uint8_t       fit_now, fit_hone;   /* this tune uses it; TUN_FIT_HONE's sets so far */
+    uint8_t       look, look_end;   /* a band without the finishing power: the best set is read again at the search's own */
     uint8_t       fit_sure, fit_fins;   /* the set under way is the one foreseen to match; sets read at the finishing power */
     tfit_t        fit;
     tun_match_t   was;              /* the stored match in reach that this tune took out (tun_start), and its slot */

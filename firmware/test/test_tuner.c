@@ -1612,8 +1612,9 @@ int main(void)
     }
     c2 = cfg; c2.time_limit_ms = 2000; setup(&T, &pc, &c2); tun_start(&T, 7100000u);
     rt = run(&T, &none, 0, 0, TXPR_OK, &pc);
-    /* fix-133-watt (#133): the tune's time counts across its re-keys, never from the last key-up */
-    CHECK(rt.key_ups > 1 && T.run_ms >= 2000 && rt.ticks <= 201, "time limit across %d key-ups: %u ms, %d ticks",
+    /* fix-133-watt (#133): the tune's time counts across its re-keys, never from the last key-up;
+     * no new set in its last quarter, kept for reading a good one again (TUN_LAST_MS) */
+    CHECK(rt.key_ups > 1 && T.run_ms >= 1500 && T.run_ms <= 2000 && rt.ticks <= 201, "time limit across %d key-ups: %u ms, %d ticks",
           rt.key_ups, (unsigned)T.run_ms, rt.ticks);
     sim_t weak = { 14.2e6, 100.0 + I * 0, 0.1f };
     setup(&T, &pc, &cfg); tun_start(&T, 14200000u); run(&T, &weak, 0, 0, TXPR_OK, &pc);
