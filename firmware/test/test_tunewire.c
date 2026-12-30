@@ -56,7 +56,7 @@ static double brute(double hz, double complex z)
     return swr(b);
 }
 /* the counts a power gives: the bench curve turned round, nothing under its foot */
-static float count(double w) { const double n = (sqrt(w) - 0.343) / 0.002125; return (float)(REST + (n > 0 ? n : 0)); }
+static float count(double w) { const double n = sqrt(234.0 * 234.0 + 488.0 * 488.0 * w) - 234.0; return (float)(REST + (n > 0 ? n : 0)); }
 
 /* the made-up readings below are played to the stock's search, set by set in its order (tuner-fit: no longer the default) */
 static void stock_cfg(tun_cfg_t *c) { tun_cfg_default(c); c->search = TUN_SEARCH_STOCK; }

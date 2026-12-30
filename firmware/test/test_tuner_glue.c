@@ -771,7 +771,7 @@ static void s_pass(double g)
     s_restarts = restarts;
     if (k) {
         const unsigned st = 30u - ts.power_level;
-        const double w = dws ? w_air / 10.0 * w_gain : w20[st <= 30u ? st : 30u], n = (sqrt(w) - 0.343) / 0.002125, m = (sqrt(w) * g - 0.343) / 0.002125;
+        const double w = dws ? w_air / 10.0 * w_gain : w20[st <= 30u ? st : 30u], n = sqrt(234.0 * 234.0 + 488.0 * 488.0 * w) - 234.0, m = sqrt(234.0 * 234.0 + 488.0 * 488.0 * w * g * g) - 234.0;   /* the detectors' bend (swr-law) */
         if (!s_keyed) s_first = st;
         s_keyed += 10;
         if (w > s_most) s_most = w;

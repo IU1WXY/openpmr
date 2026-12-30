@@ -63,7 +63,7 @@ static double brute(double hz, double complex g)
 }
 static float count(double w)
 {
-    const double n = (sqrt(w) - 0.343) / 0.002125, m = REST + (n > 0 ? n : 0) + R.counts * bell();
+    const double n = sqrt(234.0 * 234.0 + 488.0 * 488.0 * w) - 234.0, m = REST + (n > 0 ? n : 0) + R.counts * bell();
     return (float)(m > 0 ? m : 0);
 }
 

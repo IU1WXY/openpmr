@@ -656,7 +656,7 @@ static uint16_t sg_most(uint32_t hz)
     return dw != 0u && by == TUN_OUT_FULL ? sg_need() : dw;
 }
 
-#define SG_OWN_TAB 70u          /* 0.1 W: 5 W and what two radios' meters differ by (tsg_row_t.near), so a table that reads high leaves it its 5 W */
+#define SG_OWN_TAB 25u          /* 0.1 W: above it an outside automatic tuner in the line may start to move (tunestage.c, match_w) */
 
 /* The first step comes back in sg_step. Never over Watt protection or a protection's held level, nor, for an outside tuner,
  * the power a normal key-up would have */
@@ -673,7 +673,7 @@ static tsg_end_t sg_start(uint32_t hz, _Bool own)
     uint8_t top = TSG_TOP;
     uint16_t tab[TSG_STEPS + 1u] = { 0 };
     const uint16_t most = own ? 0u : sg_most(hz);
-    if (own) {                  /* its best sets are read at up to 5 W: no step that gives more than SG_OWN_TAB by the table, or a meter
+    if (own) {                  /* its sets are read at 2.5 W at most: no step that gives more than SG_OWN_TAB by the table, or a meter
                                  * that stands still would take it on up to TSG_TOP. A step the table doesn't know doesn't hold it */
         while (top > 1u && Pmr171EepromCal_StepWatts(hz, PWRTAB_K_CW, top) > SG_OWN_TAB)
             top--;

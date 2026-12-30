@@ -109,6 +109,7 @@
                                      * since no reading there shows the match */
 #define TUN_FIT_FLOOR     240u      /* without the stages' raw counts a low SWR at under TUN_FIT_FLOOR_W may be the reflected meter's own foot: at most this */
 #define TUN_FIT_FLOOR_W   1.0f
+#define TUN_FIT_GOOD      150u      /* a reading at the search's own power this low ends it: no better one is looked for */
 #define TUN_FIT_LESS        0.03f   /* it goes on while a set is foreseen to reflect this much less than the best one read */
 #define TUN_STOCK_MARGIN_PCT 105u   /* the stock keeps a match up to 5 % over VSWR-TUNER */
 #define TUN_TRIP_CAP_PCT      95u   /* a match at most 95 % of the SWR trip: the trip takes the larger of two readings */

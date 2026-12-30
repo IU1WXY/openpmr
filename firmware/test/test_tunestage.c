@@ -764,7 +764,7 @@ static void radio(double *w, unsigned *band)
 /* The counts a power gives: the bench curve turned round, nothing under its foot, one result's noise. */
 static float count(double w, float rest)
 {
-    const double n = (sqrt(w) - 0.343) / 0.002125;
+    const double n = sqrt(234.0 * 234.0 + 488.0 * 488.0 * w) - 234.0;
     const double c = rest + (n > 0.0 ? n : 0.0) + between(-5.0, 5.0);
     return (float)(c > 4095.0 ? 4095.0 : c < 0.0 ? 0.0 : c);
 }

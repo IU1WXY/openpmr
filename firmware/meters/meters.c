@@ -389,15 +389,19 @@ void meters_power_vu(const meters_vu_t *v, float swr_max, float fwd_avg, float r
 typedef struct {
     uint8_t  model, variant;
     uint16_t rest_lo, rest_hi; /* a rest count outside these is no rest count */
-    uint16_t seen;             /* counts over rest under which a detector shows nothing */
-    float    a, b;             /* watts = (a + b x counts over rest)^2 */
+    uint16_t seen, back_seen;  /* counts over rest under which forward and reflected show nothing */
+    float    a, b;             /* forward watts = (a + b x counts over rest)^2 */
+    float    bend;             /* D, for the SWR: a detector's volts go as sqrt(n x (n + D)), n its counts over rest */
 } raw_row_t;
 static const raw_row_t raw_rows[] = {
     /* PMR-171, variant 2, both radios measured (one on power range 0, one on 1). The curve: the row above, aramder's
      * fit; the reflected detector answers like the forward one (327 against 333 counts and 765 against 775 with nearly
      * all coming back, 25 Dec 2026). Rest: 40 to 68 in 286 readings before key-ups on the two radios; to 84, five times
-     * the 5 counts one result spreads over their mean of 60. Seen: five times that spread too (tune-safe-design.md) */
-    { METERS_PMR171, 2, 36, 84, 25, 0.343f, 0.002125f },
+     * the 5 counts one result spreads over their mean of 60. Seen, forward: five times that spread too (tune-safe-design.md);
+     * reflected: three times, since all that hangs on it is whether a few counts are an SWR or the most it can be.
+     * swr-law: the bend, 468, is from the public watt pairs of this model and variant (docs/reports/swr-law.md). The line's first
+     * counts stand for 0.343 V, which read a low SWR high at low power; both detectors by the bend read the same SWR at every power */
+    { METERS_PMR171, 2, 36, 84, 25, 15, 0.343f, 0.002125f, 468.0f },
 };
 
 static const raw_row_t *raw_row(uint8_t model, uint8_t variant)
@@ -422,17 +426,18 @@ void meters_raw_swr(uint8_t model, uint8_t variant, float fwd_count, float rev_c
     if (!w || !(fwd_count >= 0.0f && fwd_count <= 4095.0f) || !(rev_count >= 0.0f && rev_count <= 4095.0f)
         || !(fwd_rest >= w->rest_lo && fwd_rest <= w->rest_hi) || !(rev_rest >= w->rest_lo && rev_rest <= w->rest_hi))
         return;
-    const float nf = fwd_count - fwd_rest, nr = rev_count - rev_rest, seen = w->seen;
-    const float vf = w->a + w->b * nf, vr = w->a + w->b * (nr >= seen ? nr : seen);   /* the roots of the watts */
-    if (nr >= seen)
-        r->rev_w = vr * vr;
-    if (!(nf >= seen)) {
+    const float nf = fwd_count - fwd_rest, nr = rev_count - rev_rest, seen = w->back_seen, n = nr >= seen ? nr : seen;
+    const float af = w->a + w->b * nf, ar = w->a + w->b * n;    /* the roots of the watts, by the line */
+    if (!(nf >= w->seen)) {
         r->kind = METERS_RAW_NO_FWD;
+        r->rev_w = nr >= seen ? ar * ar : 0.0f;
         return;
     }
-    r->fwd_w = vf * vf;
+    const float g2 = n * (n + w->bend) / (nf * (nf + w->bend)), g = sqrtf(g2);      /* the reflection, by the bend: the volts' scale drops out */
+    r->fwd_w = af * af;
+    r->rev_w = nr >= seen ? r->fwd_w * g2 : 0.0f;
     r->kind = nr >= seen ? METERS_RAW_SWR : METERS_RAW_UNDER;
-    const float s = vr < 0.98f * vf ? ceilf(100.0f * (vf + vr) / (vf - vr)) : (float)METERS_RAW_SWR_MAX;
+    const float s = g < 0.98f ? ceilf(100.0f * (1.0f + g) / (1.0f - g)) : (float)METERS_RAW_SWR_MAX;
     r->swr_x100 = s < (float)METERS_RAW_SWR_MAX ? (uint16_t)s : METERS_RAW_SWR_MAX;
 }
 

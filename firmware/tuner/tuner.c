@@ -649,6 +649,7 @@ static _Bool stock_next(tun_t *t)
 /* ---- tuner-fit: the readings name the antenna, and the antenna names the set (tunefit.h). This only picks the sets: they are
  * keyed, read, finished and ended as every search's. */
 static uint16_t aim_x100(const tun_t *t);
+static _Bool settled(const tun_t *t);
 static void open_leave(tun_t *t, uint8_t out);
 static _Bool next_cand(tun_t *t);
 
@@ -719,6 +720,7 @@ static _Bool fit_next(tun_t *t)
     if (fit_leave(t, t->fit.open)) { b = fit_bank(t); tfit_solve(&t->fit, &b); }
     const float g = fit_pick(t, &b);
     const _Bool good = t->best_swr <= aim_x100(t) || (t->best_rho <= 0.0f && !t->best_fin);
+    if (t->best_swr <= TUN_FIT_GOOD && settled(t)) return 0;
     if (t->fit_low && t->best_rho <= 0.0f && t->fit_hone < TUN_FIT_HONE && tfit_hone(&t->fit, &b, &s)) {
         t->fit_hone++; t->fit_sure = 0;
         fit_set(t, s.side, s.lm, s.cm);
@@ -1065,9 +1067,16 @@ static void fin_take(tun_t *t)
     t->fin = 0;
 }
 
+/* The reading at about 1 W settles it, as an SWR or as the most it can be: no finish, so no more power than the search's. The finish is
+ * for what 1 W leaves open: sets the long search has as equals, and a bound over the limit where the band gives little power */
+static _Bool settled(const tun_t *t)
+{
+    return t->best_swr <= (t->cfg.search == TUN_SEARCH_LONG ? TUN_FIT_GOOD : aim_x100(t));
+}
+
 static void end_or_finish(tun_t *t, const tun_in_t *in, tun_result_t above)
 {
-    if (!(in->staged && !in->low_only && fin_begin(t))) end_search(t, above);
+    if (settled(t) || !(in->staged && !in->low_only && fin_begin(t))) end_search(t, above);
 }
 
 static void search_from_start(tun_t *t);
@@ -1327,7 +1336,7 @@ void tun_tick(tun_t *t, const tun_in_t *in, tun_out_t *out)
                                 * else bypass when it's good enough for the search in use, else the search */
                 t->trying = 0;
                 const uint16_t acc = tun_accept_x100(&t->cfg);
-                if (in->staged && !in->low_only && s <= TUN_FIN_SWR && rho < t->byp_rho) {   /* tune-wire: judged at the finishing power */
+                if (in->staged && !in->low_only && s > acc && s <= TUN_FIN_SWR && rho <= 0.0f && rho < t->byp_rho) {   /* tune-wire: only the most it can be is over the limit: judged at the finishing power */
                     t->n_tie = 0; t->fin_try = 1; t->best_swr = TUN_SWR_INF; t->best_rho = 2.0f;
                     tie_add(t, t->try_m.side, (uint8_t)index_of(t->l_sort, t->nl, t->try_m.l_mask),
                             (uint8_t)index_of(t->c_sort, 1u << t->lay->n_c, t->try_m.c_mask));
@@ -1376,7 +1385,7 @@ void tun_tick(tun_t *t, const tun_in_t *in, tun_out_t *out)
             if (!t->n_read) end_abort(t, TUN_RES_NO_READING);   /* any dwell unread: no carrier for nothing (reviews of PR #68) */
             else if (t->sk_byp && s <= aim_x100(t)) end_search(t, TUN_RES_NO_MATCH);   /* bypass is good */
             else if (t->sk_byp && rho <= 0.0f && s <= tun_accept_x100(&t->cfg)) end_or_finish(t, in, TUN_RES_NO_MATCH);   /* nothing reflected shows, and
-                 * s is only the most it can be (2.4 at 1 W): read with the finishing power before the search is left out */
+                 * s is only the most it can be (1.43 at 1 W): read with the finishing power before the search is left out */
             else if (t->best_swr <= (t->stage == ST_STOCK ? aim_x100(t) : TUN_GOOD_X100))
                 end_or_finish(t, in, TUN_RES_NO_MATCH);   /* the stock's: the first reading within its limit */
             else if (t->n_tie >= TUN_TIES) end_or_finish(t, in, TUN_RES_NO_MATCH);
