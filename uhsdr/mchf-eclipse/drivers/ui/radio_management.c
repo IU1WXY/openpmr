@@ -1734,6 +1734,7 @@ volatile uint8_t pmr171_own_src; // own-source: this key-up is one of the radio'
 void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
 {
 #ifdef PMR171_BOARD
+    uint32_t tr_ms = HAL_GetTick(); // when the T/R pin moved: the drive waits TXSW_TR_WAIT_MS from there
     if (__get_IPSR() != 0)
     {
         if (txrx_mode != TRX_MODE_RX)
@@ -2096,6 +2097,7 @@ void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
                     Pmr171TxRefuse_Note(muted ? TXR_SWITCH_FAILED : TXR_NO_CLOCK);
                     txrx_mode_final = TRX_MODE_RX;
                 }
+                tr_ms = HAL_GetTick();
                 Board_RedLed(LED_STATE_ON); // TX
                 Board_GreenLed(LED_STATE_OFF);
 #else
@@ -2186,6 +2188,9 @@ void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
 #ifdef PMR171_BOARD
                 // legacy-startup (T2): UHSDR's RadioManagement_SetPaBias stood here and wrote nothing (its value is
                 // at least BIAS_OFFSET 25, and Board_SetPaBiasValue writes only for 0): firmware/test/test_keyup_ops.c
+                // The T/R parts settle before any drive: most of it has gone by in the carrier's and the codec's own steps.
+                // The one place that starts the drive, so no key-up goes round it (firmware/Makefile counts it)
+                while (HAL_GetTick() - tr_ms < TXSW_TR_WAIT_MS) { }
                 Pmr171TxSwitch_Run(txsw_ops, Pmr171TxSwitch_DriveOps(txsw_ops), 0); // step 10, after the codec (step 9)
                 Pmr171TxProtect_DriveOn(); // the SWR watchdog counts from here, not from its last tick
 #else
