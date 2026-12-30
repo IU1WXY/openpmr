@@ -25,7 +25,7 @@ Kinds: **M** missing, **N** in ours but not shown on a radio, **D** differs on p
 | M13 | CAT 0x0C: sleep, and the same command wakes | switches the radio off for good | small | job `stock-gaps`, running |
 | M14 | CAT 0x1D numbers 14 to 16: 4 m (region 2 list), 2200 m, 630 m | stops at 13 | small | job `stock-gaps`, running |
 | M15 | L-Time: length of the lead-in tone, 50 to 300 | fixed at 1 s | small | nothing; no decision found |
-| M16 | A recalled channel can bring back the settings stored with it (squelch, gains), and the VFO is kept aside: the Factory Reset switch | channels keep their own fields; no such switch | a day | nothing; no decision found |
+| M16 (built 30 Dec, `stock-chan-gps`) | A recalled channel can bring back the settings stored with it (squelch, gains), and the VFO is kept aside: the Factory Reset switch | channels keep their own fields; no such switch | a day | nothing; no decision found |
 | M17 | GPS_TRANS: GPS sentences passed on to the computer | none | small | planned for 1.1 (decided 29 Dec) |
 | M18 | Call sign shown at start-up | kept for FT8 only | small | planned for 1.1 (decided 29 Dec) |
 | M19 | CAT 0x02 to 0x05: open, tune and read the broadcast radio | echo or nothing | small | nothing; left open in `cat-parity.md` |

@@ -304,7 +304,7 @@ static void set_write_check(void)
         ST_R_BT_VOL, ST_R_BT_MIC, ST_R_BT_MUSIC, ST_R_TOT, ST_R_TUNE_PWR, ST_R_MIC_SRC, ST_R_MIC_GAIN, ST_R_LINE_GAIN,
         ST_R_TX_COMP, ST_R_TX_BASS, ST_R_TX_TREBLE, ST_R_TX_EQ500, ST_R_TX_EQ1K, ST_R_TX_EQ2K, ST_R_VOX, ST_R_VOX_LEVEL,
         ST_R_AGC, ST_R_AGC_THRESH, ST_R_NB, ST_R_NB_TIME, ST_R_NR, ST_R_NR_TYPE, ST_R_LMS_GAIN, ST_R_NOTCH_W,
-        ST_R_EDGE_SSB_LO, ST_R_EDGE_SSB_HI, ST_R_EDGE_CW_LO, ST_R_EDGE_CW_HI, ST_R_BAND_PULL, ST_R_OOB_KEEP, ST_R_RX_MODEL,
+        ST_R_EDGE_SSB_LO, ST_R_EDGE_SSB_HI, ST_R_EDGE_CW_LO, ST_R_EDGE_CW_HI, ST_R_BAND_PULL, ST_R_CHAN_LEVELS, ST_R_OOB_KEEP, ST_R_RX_MODEL,
         ST_R_CW_SPEED, ST_R_CW_KEYER_MODE, ST_R_CW_WEIGHT, ST_R_CW_PITCH, ST_R_CW_ST_GAIN, ST_R_CW_PADDLE_REV, ST_R_CW_DELAY,
         ST_R_CW_DECODER, ST_R_FM_SQL, ST_R_FM_DEV, ST_R_FM_TONE_TX, ST_R_FM_TONE_RX, ST_R_FM_BURST, ST_R_FM_BURST_T,
         ST_R_CW_THRESH, ST_R_FT8, ST_R_FT8_WD, ST_R_OLIVIA_PAIR, ST_R_OLIVIA_CENTRE, ST_R_DECODER, ST_R_WEFAX_LPM, ST_R_WEFAX_IOC,   /* settings-move-7: the value alone, no side effect */
@@ -505,6 +505,10 @@ static void set_write_check(void)
     if (pmr171_band_pull != 1) sw_fail(ST_R_BAND_PULL, "on not written to pmr171_band_pull");
     Pmr171UiApps_RowSet(ST_R_BAND_PULL, 0);
     if (pmr171_band_pull != 0) sw_fail(ST_R_BAND_PULL, "off not written to pmr171_band_pull");
+    Pmr171UiApps_RowSet(ST_R_CHAN_LEVELS, 1);
+    if (pmr171_chan_levels != 1) sw_fail(ST_R_CHAN_LEVELS, "on not written to pmr171_chan_levels");
+    Pmr171UiApps_RowSet(ST_R_CHAN_LEVELS, 0);
+    if (pmr171_chan_levels != 0) sw_fail(ST_R_CHAN_LEVELS, "off not written to pmr171_chan_levels");
     pmr171_band_pull = bp;
     /* the out-of-band row is UHSDR's flag; the model's "not set" is the store's unset value */
     const uint16_t f2 = ts.flags2; const int32_t mdl = Pmr171UiApps_RowGet(ST_R_RX_MODEL);

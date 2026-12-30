@@ -111,6 +111,7 @@ The PA key's Power panel has the power, Watt protection, TX range and Tune power
 | Notch width; notch speed | 10-600 Hz; 0-40 | 80 Hz; 10 |
 | SSB edges; CW edges | 0-1000 and 1000-5000 Hz; 0-1500 and 200-2000 Hz | 300 and 2700; 500 and 1000 |
 | Band pull; keep out-of-band frequency | off, on | off; factory |
+| Channel levels ([what it does](03-keys-and-screens.md#levels-saved-with-a-channel)) | off, on | off |
 | Receive filter model | 0-7, not set | the board's (6 on the PMR-171) |
 | SAM lock range; step response; PLL bandwidth; fade leveler | 50-8000 Hz in 10; 1-100; 15-1000 Hz in 5; off, on | 2500 Hz; 65; 250 Hz; on |
 | Dynamic tuning; smooth tuning | off, on | off; off |
@@ -220,6 +221,7 @@ A program can work this receiver by the stock's CAT commands: 0x02 with 0 (or 0x
 | HOUR, MINUTE, SECOND | Position and time › Time, with Clock set by hand |
 | DBM_EN | Display › Signal in dBm |
 | EX_SQL (squelch in every mode) | None. Squelch is for FM |
+| Factory Reset (on some versions; it resets nothing) | Receive › Channel levels |
 | GPS_TRANS (passes GPS data to the computer) | Position and time › GPS to computer |
 | FW-VERSION; ABOUT | The ABOUT tile |
 | ABOUT › CALLSIGN | Modes › FT8 station |

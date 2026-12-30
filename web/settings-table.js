@@ -108,6 +108,7 @@
     [17042,53252,2,1,"CW edge low",0,1500,50,1," Hz","",null,"The receive passband's low edge in CW on the Custom filter path.",0],
     [17043,53252,2,1,"CW edge high",200,2000,50,1," Hz","",null,"The receive passband's high edge in CW on the Custom filter path.",0],
     [16889,53252,3,1,"Band pull",0,1,1,1,"","",["off","on"],"On: a band change or channel recall outside the band goes to band start + 3 kHz. Off keeps it.",0],
+    [16894,53252,3,1,"Channel levels",0,1,1,1,"","",["off","on"],"A channel comes up with the volume, squelch, gains and tone saved with it. The VFO keeps its own.",0],
     [4099,53252,3,1,"Keep out-of-band",0,1,1,1,"","",["off","on"],"On: a frequency outside the bands is saved and restored with the settings.",0],
     [16818,53252,1,3,"RX filter model",0,8,1,1,"","",["0","1","2","3","4","5","6","7","not set"],"The stock firmware's model number, which picks the receive filter wiring. Not set: filters off.",0],
     [16762,53252,3,1,"AGC hang",0,1,1,1,"","",["off","on"],"On: after a signal drops, the AGC gain holds for a time, for pauses in speech.",0],

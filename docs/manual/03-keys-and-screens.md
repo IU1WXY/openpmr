@@ -160,6 +160,17 @@ The app's Channels page does all of this on a bigger screen, and can fill empty 
 
 <!-- source: firmware/chanui/chanui.c, firmware/chanui/chanui.h -->
 
+## Levels saved with a channel
+
+Every save from the VFO also keeps the levels in use: volume, handset volume, squelch, RF gain, preamp, AGC mode and threshold, bass, treble, mic gain and the mic key's compressor. Turn on Settings › Receive › Channel levels, and a channel comes up with the levels saved with it. The VFO keeps its own: they come back when you leave the channel, when you go to a channel saved without any, and when you turn the setting off. It is off to start with, and channels then use the levels in use. <!-- TX -->
+
+- A level you change on such a channel lasts until you leave it. To keep it, save the channel again.
+- Channels imported from the stock firmware, written by a CAT program or the app, or saved by an earlier version have no levels of their own until you save them on the radio.
+- Transmit power is not one of these levels: it is the channel's own Power row, as before. The volume limit in Settings › Sound still holds.
+- A scan listens with the levels in use, and takes a channel's own when it stops there.
+
+On the stock firmware this switch is called "Factory Reset", and it resets nothing. Built and tested on a computer, not yet seen on a radio.
+
 ## If you know the stock keys
 
 Most keys do what they did. These don't:

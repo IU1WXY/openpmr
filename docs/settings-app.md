@@ -61,6 +61,7 @@ Written 6 Dec 2026 (settings-design-1). Design only; nothing here is built. The 
 | | NR strength; NR type; LMS gain | DSP_NR_STRENGTH; PMR171_NR_TYPE; PMR171_LMS_GAIN | UHSDR's; spectral, leaky LMS; 1 to max | store; spectral; store |
 | | Notch width | PMR171_NOTCH_BW | 10-600 Hz | store |
 | | SSB edges; CW edges | PMR171_RX_EDGE_LO, _HI (656-657); PMR171_CW_EDGE_LO, _HI (658-659) | 0-1000, 1000-5000 Hz in 50; 0-1500, 200-2000 Hz | 300, 2700; 500, 1000 |
+| | Channel levels: a recalled channel sets the volume, squelch, gains and tone saved with it (the stock's "Factory Reset" switch) | PMR171_CHAN_LEVELS (510) | off, on | off |
 | | Band pull; keep out-of-band frequency | PMR171_BAND_PULL; "Save Out-Of-Band Freq." | off, on | store |
 | | Receive filter model | PMR171_RFPATH_MODEL (434), a TX row | 0-7 and not set; each id's name from the fork's model table (`Pmr171_ModelName`), none written in the table | the board's (6 on the PMR-171) |
 | | AGC hang | AGC_WDSP_HANG (378) | off, on | store |

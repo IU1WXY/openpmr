@@ -262,6 +262,8 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     { 659, 3, ST_NUM, 0, A, 1, 200, 2000, 50, "CW edge high", " Hz", "", NULL, NULL, "The receive passband's high edge in CW on the Custom filter path." },
     { 505, 3, ST_ONOFF, 0, A, 1, 0, 1, 1, "Band pull", "", "", o_offon, NULL,
       "On: a band change or channel recall outside the band goes to band start + 3 kHz. Off keeps it." },
+    { 510, 3, ST_ONOFF, 0, A, 1, 0, 1, 1, "Channel levels", "", "", o_offon, NULL,
+      "A channel comes up with the volume, squelch, gains and tone saved with it. The VFO keeps its own." },
     { ST_KEY_NONE + 3, 3, ST_ONOFF, 0, A, 1, 0, 1, 1, "Keep out-of-band", "", "", o_offon, NULL,
       "On: a frequency outside the bands is saved and restored with the settings." },
     { 434, 3, ST_LIST, ST_F_TX, A, 1, 0, 8, 1, "RX filter model", "", "", o_rxmodel, NULL,

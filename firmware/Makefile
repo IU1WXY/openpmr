@@ -2921,6 +2921,20 @@ build/test_gpsout: test/test_gpsout.c test/glue_cut.awk $(GPSO_SRC) | build
 	awk -f test/glue_cut.awk -v re='^int Pmr171Cat_GpsLine[(]|^static int ft817_put[(]|^static void rs232_byte[(]|^int Pmr171Cat_BtFeed[(]' $(GPSO_SRC) > build/gpsout_fn.c
 	$(CC) $(CFLAGS) -DGPSO_FN='"$(abspath build/gpsout_fn.c)"' -Icat test/test_gpsout.c -o $@
 
+# stock-chan-gps: the levels saved with a channel (M16), and the radio's two GPS parts at the glue's own tick
+CHLV_SRC = $(dir $(OPG_SRC))pmr171_chanui_glue.c
+CHLV_T = $(if $(wildcard $(CHLV_SRC)),build/test_chanlevels build/test_gpsmod)
+test: run-chanlevels
+.PHONY: run-chanlevels
+run-chanlevels: $(CHLV_T)
+	$(if $(CHLV_T),timeout 60 ./build/test_chanlevels && timeout 120 ./build/test_gpsmod,@echo "channel levels, GPS part: skipped, no $(CHLV_SRC)")
+build/test_chanlevels: test/test_chanlevels.c test/glue_cut.awk $(CHLV_SRC) $(CUI) $(WCN) $(MMP) channel/channel_manager.c channel/channel_manager.h chanui/chanui.h $(OPR) rxpanel/rxpanel.c | build
+	awk -f test/glue_cut.awk -v re='^static int16_t lv_get[(]|^bool chanui_levels_now[(]|^static void lv_(set|apply)[(]|^int Pmr171ChanUi_OwnLevel[(]' $(CHLV_SRC) > build/chanlevels_fns.c
+	$(CC) $(CFLAGS) -DLV_FNS='"$(abspath build/chanlevels_fns.c)"' test/test_chanlevels.c $(CUI) $(WCN) $(MMP) channel/channel_manager.c $(OPR) rxpanel/rxpanel.c -o $@
+build/test_gpsmod: test/test_gpsmod.c test/glue_cut.awk gps/gps.c gps/gps.h $(dir $(OPG_SRC))pmr171_gps_glue.c | build
+	awk -f test/glue_cut.awk -v re='^static void (port_start|port_stop|send_text)[(]|^void Pmr171Gps_Tick[(]' $(dir $(OPG_SRC))pmr171_gps_glue.c > build/gpsmod_fns.c
+	$(CC) $(CFLAGS) -DGPS_FNS='"$(abspath build/gpsmod_fns.c)"' gps/gps.c test/test_gpsmod.c -o $@ -lm
+
 # swr-rest: PMR171_SWR_REST at 1 beside the same meters at 0 (every other name of that object made local), and the meters' own tests at 1
 SWRR_T = build/test_swr_rest build/test_meters_rest $(if $(MTRG_T),build/test_meters_glue_rest)
 test: run-swrrest

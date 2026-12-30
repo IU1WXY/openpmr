@@ -14,6 +14,11 @@ extern uint8_t pmr171_scan_slevel;      /* config id 491: SSB, CW and AM stop at
  * signal does (scan_resume), the wait and the time in seconds, the priority channel (0 off). */
 extern uint8_t pmr171_scan_range, pmr171_scan_on_sig, pmr171_scan_wait, pmr171_scan_time;
 extern uint16_t pmr171_scan_from, pmr171_scan_to, pmr171_scan_prio;
+/* Channel levels (config id 510, off by default): a recalled channel sets the volume, squelch, gains and tone saved with it,
+ * and the radio's own come back after it. The stock's switch for it is called "Factory Reset". */
+#define PMR171_CHAN_LEVELS_DEFAULT 0u
+extern uint8_t pmr171_chan_levels;
+int  Pmr171ChanUi_OwnLevel(const volatile void *p, int32_t *v);   /* a save: 1: *v is the radio's own in place of the channel's at p */
 
 /* From the key scan: each keys_step event (kind 1 short, 2 long; code the stock key). Queued. */
 void Pmr171ChanUi_KeyEvent(uint8_t kind, uint8_t code);

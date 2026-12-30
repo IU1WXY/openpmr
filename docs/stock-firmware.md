@@ -83,10 +83,13 @@ The 116-byte (0x74) record, from the V3.7.2 image (`docs/reports/chan-trace.md`)
 | 0x38 | u32 | RX CTCSS index (UHSDR's tone detector select) | 0 off, 1-55 | high |
 | 0x3C | u8 | tone burst mode (UHSDR's) | | medium |
 | 0x3E | u16 | the stock's own u16 beside the tones (DCS code: a guess) | | low |
-| 0x40 | u8 | RF gain | | medium |
-| 0x42 | u8 | FM squelch threshold | | medium |
-| 0x41, 0x43-0x46 | u8 | five more live settings (one is an expander-pin setting, preamp or attenuator a guess) | | unknown |
-| 0x47-0x4A | u8 | mic gain, compression, bass, treble | | medium |
+| 0x40 | u8 | RF gain (`S`+0x1D) | 0-100 | high |
+| 0x41 | u8 | AGC threshold + 20 (UHSDR's `agc_wdsp_conf.thresh`, `0x24003f84`) | 0-140 | high |
+| 0x42 | u8 | FM squelch threshold (`S`+0x23A) | | high |
+| 0x43 | u8 | AGC mode (`0x24003f80`) | | high |
+| 0x44 | u8 | preamp A or B (`S`+0x1F, CAT 0x17) | 0, 1 | high |
+| 0x45, 0x46 | u8 | speaker volume (`S`+0x08, CAT 0x0D), handset volume (`S`+0x1E, CAT 0x0E) | | high |
+| 0x47-0x4A | u8 | mic gain, compression + 1, bass + 20, treble + 20 | | high |
 | 0x4B | u8 | band index (0x40 recomputes it from the frequency) | | high |
 | 0x4C-0x65 | 26 B | copy of the block's DMR defaults (0x1C62C-0x1C645), made only while they are valid. The bytes, separated (V3.7.6, `docs/reports/dmr-record-fields.md`): +0x4C call type, +0x4D and +0x4E colour code TX and RX, +0x4F slot, +0x50 the called/target id (u32, big-endian in the 0x43 message, stored as a native word), +0x54 the own id (same), +0x58 mode/CH_TYPE, +0x5E a System byte (default 0x50), +0x5F encryption on, +0x60-0x63 the encryption key (a 32-bit word, the key in its low half), +0x64 repeater mode, +0x65 the valid flag. The id order is from the apply path (`x_Channel_ApplyDmrFields` 0x080540d0): +0x50 feeds `x_Dmr_SetTargetId` (called), +0x54 feeds `x_Dmr_SetOwnId` (own) | | V3.7.6 static |
 | 0x66-0x73 | 14 B | unknown (the save doesn't write them) | | unknown |
@@ -132,7 +135,7 @@ Long press MENU (or the encoder) for the application list (p. 16): 1 DMR, 2 A-CA
 | SET › EX_SQL | squelch in all modes: outside FM, a level squelch on RF › SQL's threshold (image, medium-low) | on / off | off (code) | none |
 | SET › DBM_EN | show signal in dBm | on / off | off (code) | Display › dBm display |
 | SET › GPS_TRANS | pass GPS data out to sync other clocks: with the GPS/Beidou module, each burst it sends is passed on whole to the port that last sent CAT bytes (USB, Bluetooth or RS-232). The row switches the flag the forwarder tests; starting frequency hopping also switches it on (image, gps-trace, settings-trace-5) | on / off | off (code) | none |
-| SET › Factory Reset (image, not in the manual) | a YES/NO switch kept as set, not a one-shot reset (image). Turning it to YES snapshots the VFO into a spare channel record, or, with a snapshot there, puts the VFO back from it; while YES, recalling a channel also brings back the settings stored with that channel. Writes RAM only: the snapshot reaches the user store in sector 14 at the next save; it never touches sector 15 or the serial EEPROM (`docs/reports/settings-trace-3.md`, medium) | YES / NO | NO | none |
+| SET › Factory Reset (image, not in the manual) | a YES/NO switch kept as set, not a one-shot reset (image). Turning it to YES snapshots the VFO into a spare channel record, or, with a snapshot there, puts the VFO back from it; while YES, recalling a channel also brings back the settings stored with that channel (record 0x40-0x4A, no power among them: the recall `0x080551f8` reads the switch at `0x080553c0`, the save `0x08050df0` always stores them). Writes RAM only: the snapshot reaches the user store in sector 14 at the next save; it never touches sector 15 or the serial EEPROM (`docs/reports/settings-trace-3.md`, medium) | YES / NO | NO | none |
 | SET › HAM_AERA (image, not in the manual) | region: picks one of five band lists (up to 17 bands each) that the band keys, the VSWR scan and the band lookup use. TX is refused outside every band of the picked list, and in the 30 m band when a 10M-DISABLE flag is set; the band it finds also decides which bands count as V/UHF for the power path (bands 12-13 in the ITU lists, 11-15 in ALL and AIR) and, on one path, a lower drive on two upper bands. The ITU lists hold the HF ham bands by region (160 m from 1810 kHz in R1; 80 m to 3800, 4000 or 3900 kHz and 40 m to 7200 or 7300), plus 26-28 MHz, 118-225 MHz and 300-520 MHz as single bands, 70-74 MHz in R2 only, 2200 m and 630 m; ALL covers 1-330 and 400-520 MHz in slices; AIR is ALL without 134-225 MHz (`docs/reports/settings-trace-4.md`, high). The byte is ts+0x5bd (V3.7.7 +0x5b9); set by the menu, CAT 0x54 (which also reads it) and the defaults, and forced to ALL while the model id is 3 or 5 (`docs/reports/stock-377-5.md` § 1, high) | ALL, ITU_R1, ITU_R2, ITU_R3, AIR | ITU_R3 (code) | Ours: Configuration › Region |
 | SET › FW-VERSION | firmware version, read-only | | | System Info › Firmware |
 | ABOUT › CALLSIGN | call sign shown at boot | text | | none |
