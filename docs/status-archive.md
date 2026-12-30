@@ -839,3 +839,20 @@ In `docs/reports/status-done-2026-12-23.md`.
 - (24 Dec) "The computer never needs to be on power saver."
 - (23 Dec) "Usage is infinite until I say otherwise BTW. Our only restriction is hardware." Idea studies welcome.
 - (23 Dec) "I want all of our work and changes on the next release" (test.13); USB stick storage after 1.0.
+
+## Decisions moved here on 30 Dec 2026 (done, or replaced by a later one, or kept in the rules)
+- (23 Dec) At most 6 job agents at once, whatever the usage; builds run in the user unit openpmr-builds (8 GB cap).
+- (22 Dec, @aramder's terms) Merge batches: base current master, one merge commit per member at the approved head, empty remerge-diff, one full check.
+- (21 Dec) SPI NOR isn't fitted on this unit: NOR work stops (#252). The app's Power key sends only the short press.
+- (21 Dec) VHF/UHF: @aramder's top-step readings on a dummy load before the 6 W cap moves toward 10 W.
+- (15 Dec) CommStat's internet backbone: "Allow it to be turned on with a warning" (off by default); auto-replies off by default; JS8Spotter features high priority.
+- (15 Dec) UHSDR parts and app layout: "Yes to your recommendations unless I specifically specify a change".
+- (10 Dec) No H/L power range: "I just want the pa setting".
+- (9 Dec) Power shows as steps until watts are measured: "Do one to 25." (21 Dec added 26 to 30, red.)
+- (3 Dec) "Yeah leave sota out".
+- (3 Dec) "I think we will hold off on USB flashing until we can do it via an app on the phone or PC".
+- (23 Dec, decided for the owner) Autosave turns a full settings page over by itself at a quiet moment in receive.
+- (23 Dec) Picking CW after FT8 stays on the current frequency (from "cw mode switch shouldn't bring it to 7030").
+- (21 Dec) The USB plan (#237) goes ahead in full; internet remote stays parked, last.
+- (21 Dec) Control and flashing fully over USB; "The direct network connection via the Ethernet port will be later". User PA bias settings after 1.0. No 31 Dec date in public docs.
+- (6 Dec) "our goal is also to be able to use the radio 100% remotely": an update over the link needs no key, a 5 s notice any key cancels.

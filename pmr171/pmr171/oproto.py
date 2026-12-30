@@ -534,6 +534,8 @@ def encode_payload(mtype: int, fields: dict) -> bytes:
         out += bytes((fields["scale"],))
     if mtype == T.FT8_STATE:
         out += struct.pack("<I", fields.get("slice_cycles", 0))
+    if mtype == T.TEXT_STATE and "stops" in fields:     # CW: the radio's count of stops
+        out += bytes((fields["stops"] & 0xFF,))
     if mtype == T.PONG and "too_big" in fields:
         out += struct.pack("<4I", *(fields.get(n, 0) for n in PONG_COUNTS))
     if len(out) > PAYLOAD_MAX:
@@ -644,6 +646,8 @@ def decode_payload(mtype: int, p: bytes) -> dict:
         if len(p) < size + 4:
             raise OprotoError(Err.BAD_LENGTH, f"FT8_STATE: {len(p)} bytes")
         out["slice_cycles"] = struct.unpack_from("<I", p, size)[0]
+    if mtype == T.TEXT_STATE and len(p) > size:         # absent from a radio that doesn't count its stops
+        out["stops"] = p[size]
     if mtype == T.PONG and len(p) > size:               # 1.2: the drop counts, all four or none
         if len(p) < size + 16:
             raise OprotoError(Err.BAD_LENGTH, f"PONG: {len(p)} bytes, {size} or {size + 16}")

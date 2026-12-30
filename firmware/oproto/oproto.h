@@ -348,7 +348,7 @@ struct oproto_msg {
                  const uint8_t *unit, *help, *names; } set_desc_r;      /* names: a length byte and its text, each */
         struct { uint16_t item; uint8_t text_len; const uint8_t *text; } set_text;
         struct { uint8_t key, action; int8_t steps; } key;              /* KEY; KEY_DONE: key, action */
-        struct { uint8_t target, wpm; uint16_t queued, room; } text_state;   /* TEXT_STATE; _GET: target */
+        struct { uint8_t target, wpm; uint16_t queued, room; uint8_t has_stops, stops; } text_state;   /* TEXT_STATE; _GET: target */
         struct { uint16_t slot; uint8_t mode, flags, n; uint16_t len; const uint8_t *lines; } ft8_list;   /* FT8_LIST */
         struct { uint8_t mode, clock; uint32_t utc_ms, slice_cycles; } ft8;   /* FT8_STATE; FT8_CTL: mode; FT8_CLOCK: utc_ms */
         struct { uint16_t len; const uint8_t *text; } ft8_station;   /* FT8_STATION: the callsign, a space, the grid */
