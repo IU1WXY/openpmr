@@ -119,6 +119,7 @@ void Pmr171Hop_Changed(void)
     wipe(m, sizeof m);
     if (e != HOP_OK) { hop_note(note_buf, e, bad_ch); note = note_buf; pmr171_hop_on = 0; return; }   /* Hop stays off */
     kid = have_key ? ki.id : 0;
+    c->no_key = !have_key;                      /* the retune interrupt isn't running: running is still 0 */
     hoprun_init(&run, c, &hop, rdv);
     lo_off = (int32_t)(RadioManagement_Dial2TuneFrequency(df.tune_new, TRX_MODE_RX) - df.tune_new);
     path_to(set.hz[0], set.hz[0]);              /* the dial may be on another band; every channel of the set shares this path */

@@ -23,7 +23,8 @@ static const tsg_row_t rows[] = {
       .margin = 1.15f,                        /* one step at one band read about 7 % either way as the load changed (records,
                                                * 40 m step 11: 0.76 to 0.88 W), 1.07 / 0.93 */
       .fwd_least_w = 0.2f, .read_w = 0.7f,    /* design 3, stage A */
-      .search_w = 2.2f, .match_w = 5.0f, .match_hi_w = 2.5f, .back_rev_w = 1.25f,   /* design 3, B and D */
+      .search_w = 2.2f, .match_w = 2.5f, .match_hi_w = 2.5f, .back_rev_w = 1.25f,   /* design 3, B and D. match_w was 5: from about 3 W an
+                                       * outside automatic tuner in the line may start to move, and 1 W reads a match since swr-law */
       /* 30 Dec 2026: an outside tuner on 80 m matched at 6 to 7 W and not at 4.6; many ask for 5 W. 7 W is the carrier's before
        * the stages (TUN_OUT_DW). 1 W: the least a user's own watts table takes */
       .more_dw = { 25, 50, 70 }, .least_dw = 10,

@@ -32,6 +32,7 @@
 #include "pmr171_acall_glue.h"   /* the A-CALL app (acall) */
 #include "pmr171_keyer_glue.h"   /* the KEYER app (keyer-ui) */
 #include "keyerapp.h"
+#include "bank2.h"   /* BANK2_CODE: the pages' drawing (flash-room-7) */
 #include "pmr171_hop_glue.h"   /* the HFSS app: Pmr171Hop_Screen, _Ui */
 #include "pmr171_chanui_glue.h"
 #include "pmr171_chan_glue.h"   /* store-v2-fix-4: Reset store */
@@ -157,7 +158,7 @@ static uint16_t act_armed = 0xFFFFu;   /* settings-g11: the replacing action row
 static const char m_again[] ST_BANK2 = "Replaces channels: press again", m_working[] ST_BANK2 = "Working",
     m_tclear[] ST_BANK2 = "Clears every tuner match: press again", m_tbusy[] ST_BANK2 = "Not during TX or a tune",
     m_done[] ST_BANK2 = "Done", m_ptsaved[] ST_BANK2 = "Point saved", m_ptsame[] ST_BANK2 = "Nothing changed to save", m_ptnone[] ST_BANK2 = "No power table on this band", m_ptwatts[] ST_BANK2 = "Set the point's watts first", m_failed[] ST_BANK2 = "Failed", m_track[] ST_BANK2 = "Tracking", m_nosat[] ST_BANK2 = "No satellites from the app";   /* sectors 8-9, as the messages below (settings-move-9) */
-static const char bad_station[] ST_BANK2 = "A callsign, a space, a 4-character grid",
+static const char bad_station[] ST_BANK2 = "A callsign, a space, a grid of 4, 6 or 8",
     bad_acl_text[] ST_BANK2 = "Letters, digits and signs only",
     bad_range[] ST_BANK2 = "The TX policy refused that range", bad_region[] ST_BANK2 = "The TX policy refused that region";   /* the link's ERROR 7 rule */
 static char clock_shown[32];   /* the strip's volts and clock as drawn, "" when none */
@@ -409,7 +410,7 @@ const char *st_model_name(unsigned id)
 }
 
 static volatile int32_t *iq_row(unsigned row);   /* menu-out-fix: below, by row_set */
-static int32_t row_get(void *ctx, unsigned row)
+static BANK2_CODE int32_t row_get(void *ctx, unsigned row)
 {
     (void)ctx;
     switch (row)
@@ -515,6 +516,7 @@ static int32_t row_get(void *ctx, unsigned row)
     case ST_R_GPS_GRID:  return pmr171_gps_grid;
     case ST_R_GPS_OUT:   return pmr171_gps_out;
     case ST_R_APRS_INT:  return pmr171_aprs_int;
+    case ST_R_APRS_FROM: return pmr171_aprs_from;
     case ST_R_APRS_SSID: return pmr171_aprs_ssid;
     case ST_R_APRS_PATH: return pmr171_aprs_path;
     case ST_R_APRS_SYM:  return pmr171_aprs_sym;
@@ -766,7 +768,7 @@ static int row_set(void *ctx, unsigned row, int32_t v)
     case ST_R_BEEP:      /* the beep flag follows the volume, as UHSDR's menu sets it */
         ts.beep_loudness = (uint8_t)v;
         if (v) ts.flags2 |= FLAGS2_KEY_BEEP_ENABLE; else ts.flags2 &= ~FLAGS2_KEY_BEEP_ENABLE;
-        break;
+        AudioManagement_KeyBeepPrepare(); AudioManagement_KeyBeep(); break;   /* heard at once at the new strength, as the stock; nothing at 0 */
     case ST_R_STEP:      Pmr171UiKeys_SetStep((unsigned)v); break;
     /* group 4, as UHSDR's menu set them (settings-move-3) */
     case ST_R_AGC:       agc_wdsp_conf.mode = (uint8_t)v; agc_wdsp_conf.switch_mode = 1; AudioDriver_AgcWdsp_Set(); break;
@@ -1089,6 +1091,7 @@ static int row_set(void *ctx, unsigned row, int32_t v)
     case ST_R_GPS_GRID:  pmr171_gps_grid = (uint8_t)v; break;
     case ST_R_GPS_OUT:   pmr171_gps_out = (uint8_t)v; break;
     case ST_R_APRS_INT:  pmr171_aprs_int = (uint8_t)v; break;
+    case ST_R_APRS_FROM: pmr171_aprs_from = (uint8_t)v; break;
     case ST_R_APRS_SSID: pmr171_aprs_ssid = (uint8_t)v; break;
     case ST_R_APRS_PATH: pmr171_aprs_path = (uint8_t)v; break;
     case ST_R_APRS_SYM:  pmr171_aprs_sym = (uint8_t)v; break;
@@ -1169,7 +1172,7 @@ void st_text_value(unsigned row, char *buf, size_t n)
     if (n)
         buf[0] = 0;
     if (row == ST_R_FT8_STATION)
-        Pmr171Ft8_StationText(buf, n);
+        Pmr171Ft8_StationFull(buf, n);
     else if (row == ST_R_JS8_INFO)   /* js8-keypad */
         Pmr171Js8_InfoText(buf, n);
     else if (Pmr171Acall_RowText(row, buf, n))   /* apps-join: a slot's text */
@@ -1255,7 +1258,7 @@ static int text_set(void *ctx, unsigned row, const char *t)
         refused = busy;
         return 1;
     }
-    if (Pmr171Ft8_SetStation((const uint8_t *)t, (uint16_t)strlen(t)) != 0)   /* a new station stops what FT8 runs */
+    if (Pmr171Ft8_SetStation((const uint8_t *)t, (uint16_t)strlen(t), 1) != 0)   /* a new station stops what FT8 runs */
     {
         refused = bad_station;
         return 1;
@@ -1715,7 +1718,7 @@ static void gps_dot(int deg10, int r, int sz, uint16_t c)
     const float a = (float)deg10 * 0.0017453293f;
     rect(GP_CX + (int)lrintf((float)r * sinf(a)) - sz / 2, GP_CY - (int)lrintf((float)r * cosf(a)) - sz / 2, sz, sz, c);
 }
-static void gps_body(void)
+static BANK2_CODE void gps_body(void)
 {
     const mv_colours_t *c = C();
     const uint16_t bg = col(c->bg), fg = col(c->fg), dim = col(c->dim), faint = col(c->faint), amb = col(c->amb);
@@ -1800,10 +1803,12 @@ static void hop_body(void)
     }
 }
 /* ---- APRS: the station list, a station's detail, the messages (receive only) ---- */
-#define AP_TOP  17    /* the beacon and messages line: 17-38 */
+#define AP_TOP  17    /* the detail's first row */
+#define AP_H1   13    /* the beacon and messages line, then who and where (station-grid): text 16-31 and 32-47 */
+#define AP_H2   29
 #define AP_LH   22
-#define AP_Y0   40    /* UA_APRS_SHOWN rows of two lines: 40-224 */
-#define AP_RH   37
+#define AP_Y0   49    /* UA_APRS_SHOWN rows of two lines: 49-223 */
+#define AP_RH   35
 #define AP_DH   25    /* the detail's rows: 17-216 */
 static aa_screen_t ap;
 static uint8_t ap_ord[AA_STATIONS], ap_mord[AA_MSGS];
@@ -1826,7 +1831,7 @@ static void ap_line(int y, const char *l, uint16_t lc, const char *r, uint16_t r
     if (rw) text(W - 6, base, r, rc, bg, F11, 2);
     text(8, base, fit(l, F11, W - 14 - (rw ? rw + 10 : 0), v, sizeof v), lc, bg, F11, 0);
 }
-static void aprs_body(void)
+static BANK2_CODE void aprs_body(void)
 {
     const mv_colours_t *c = C();
     const uint16_t bg = col(c->bg), fg = col(c->fg), dim = col(c->dim), faint = col(c->faint), amb = col(c->amb), pan = col(c->panel);
@@ -1851,17 +1856,19 @@ static void aprs_body(void)
     if (s.aprs_view == UA_APRS_MSGS)
     {
         snprintf(u, sizeof u, un ? "%u new" : "%u held", un ? un : (unsigned)s.aprs_m);
-        ap_line(AP_TOP, "Messages to you and bulletins", dim, u, un ? amb : dim, bg);
+        ap_line(AP_H1, "Messages to you and bulletins", dim, u, un ? amb : dim, bg);
     }
     else
     {
         aa_beacon_text(ap.beacon_min, ap.beacon_sent, ap.beacon_ago, t, sizeof t);
+        if (ap.beacon_min && ap.wait) snprintf(t, sizeof t, "%s", aa_wait_text(ap.wait));
         if (ap.beacon_stop && !ap.beacon_min) snprintf(t, sizeof t, "Beacon off: %s", ap.beacon_stop);
         if (un) snprintf(u, sizeof u, "%u new msg%s", un, un == 1u ? "" : "s");
         else snprintf(u, sizeof u, "%u heard", (unsigned)s.aprs_n);
-        ap_line(AP_TOP, t, dim, u, un ? amb : dim, bg);
+        ap_line(AP_H1, t, dim, u, un ? amb : dim, bg);
     }
-    rect(6, AP_TOP + AP_LH, W - 12, 1, faint);
+    ap_line(AP_H2, ap.who, ap.wait ? amb : fg, NULL, fg, bg);
+    rect(6, AP_Y0 - 1, W - 12, 1, faint);
     const bool msgs = s.aprs_view == UA_APRS_MSGS;
     const unsigned n = msgs ? s.aprs_m : s.aprs_n, first = msgs ? s.aprs_top : ua_aprs_first(s.aprs_sel, n);
     if (!n)
@@ -2229,7 +2236,7 @@ static void swr_hz(char *t, size_t n, uint32_t hz)   /* "432.175.000": mv_fmt_fr
     snprintf(t, n, "%lu.%03lu.%03lu", (unsigned long)(hz / 1000000u), (unsigned long)(hz / 1000u % 1000u), (unsigned long)(hz % 1000u));
 }
 
-static void swr_graph(void)
+static BANK2_CODE void swr_graph(void)
 {
     const mv_colours_t *c = C();
     const uint16_t bg = col(c->bg);
@@ -2325,7 +2332,7 @@ static const char *swr_end_text(void)
     return t;
 }
 
-static void draw_swr(void)
+static BANK2_CODE void draw_swr(void)
 {
     const mv_colours_t *c = C();
     const uint16_t bg = col(c->bg);
@@ -2593,7 +2600,7 @@ static void bottom_keys(void)
     }
 }
 
-static void draw_page(void)
+static BANK2_CODE void draw_page(void)
 {
     const mv_colours_t *c = C();
     rect(0, 0, W, 240, col(c->bg));

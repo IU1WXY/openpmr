@@ -755,8 +755,11 @@ uint16_t    UiConfiguration_ReadInUse(uint16_t id, uint16_t* value);   // later-
 #define PMR171_DIAL_KEEP_IDS                        48
 #define EEPROM_PMR171_DST                           874     // PMR-171 small-fixes: daylight time, 0 off (default), 1 on: the clock shown one hour more
 #define EEPROM_PMR171_CLOCK_SECS                    875     // PMR-171 small-fixes: the clock's seconds, 0 off, 1 shown (default, as before)
-#define EEPROM_PMR171_TUNER_SEARCH                  877     // PMR-171 tuner: search, 0 the stock's (default), 1 ours (long)
+#define EEPROM_PMR171_TUNER_SEARCH                  877     // PMR-171 tuner: search, 0 the stock's, 1 ours (long), 2 ours (quick: from a few readings, the default)
 #define EEPROM_PMR171_PA_TEMP_LIMIT                 878     // PMR-171 pa-temp-limit: PA TEMP LIMIT, degC, 40-70, default 70; 877 is tuner-stock-search's
+#define EEPROM_PMR171_STATION_EXT                   640     // PMR-171 station-grid: 640 and 641 the station grid's characters 5 to 8, 2 an id, low byte first (0 none)
+#define EEPROM_PMR171_APRS_FROM                     642     // PMR-171 station-grid: "Position from" of the APRS beacon, 0 GPS only, 1 GPS, else the station's grid (the default)
+#define EEPROM_PMR171_STATION_CHECK                 643     // PMR-171 station-grid: a check over 525-532, 640 and 641 (pmr171_station.h): 640 and 641 are not used unless it fits
 #define EEPROM_PMR171_PA_THROTTLE                   637     // PMR-171 full-power: PA THROTTLE FROM, degC, 40-65, 66 off, default 50
 #define EEPROM_PMR171_VU_TRY                        638     // PMR-171 vu-try: V/UHF transmit, 0 off (the default), 1 experimental: FM, SSB and CW on 2 m, FM on 70 cm
 #define EEPROM_PMR171_TUNER_MEM                     879     // PMR-171 tuner memory: 1 once 571-618 hold the 24-match form

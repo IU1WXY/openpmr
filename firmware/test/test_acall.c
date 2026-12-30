@@ -120,7 +120,7 @@ static void test_refused_fields(void)
     CHECK(acl_start(&r, &cfg, 2, &fl) == ACL_E_EMPTY);
     CHECK(acl_start(&r, &cfg, 4, &fl) == ACL_E_OFF);   /* slot 5 is off by default */
     CHECK(acl_start(&r, &cfg, 8, &fl) == ACL_E_SLOT);
-    CHECK(strcmp(acl_end_text(ACL_E_NOCALL), "Set your callsign first") == 0);
+    CHECK(strcmp(acl_end_text(ACL_E_NOCALL), "No call sign: see Station") == 0);
     /* the grid cleared mid-run: the next send is refused and the run ends */
     setup(); cfg.count = 3;
     CHECK(acl_start(&r, &cfg, 1, &fl) == ACL_E_NONE);

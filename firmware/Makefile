@@ -170,9 +170,10 @@ B11_T = $(if $(ECG_T),$(if $(shell git cat-file -e $(B11) 2>/dev/null && echo y)
 PTTS_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_pttstop_glue.c
 PTTS_T = $(if $(wildcard $(PTTS_SRC)),build/test_pttstop_glue)
 # the tuner core and the resampler: read by rules above their own lines below
-ATU      = tuner/tuner.c
+ATU      = tuner/tuner.c tuner/tunefit.c
 RSM      = rsmp/rsmp.c
 LKG_T = $(if $(wildcard $(OPG_SRC)),build/test_linkkeys_glue)
+KCLK_T = $(if $(wildcard $(OPG_SRC)),build/test_keyclick)   # the key click: its rule, its glue and its places in the fork
 RFG_T = $(if $(wildcard $(OPG_SRC)),build/test_refuse_glue build/test_linktxoff_glue build/test_linkburst_glue)   # ft8-stall-4: the keyed refusals at their sites
 # link-keyed-2: the link's streams (streams_poll) with the CDC ring's free count from the fork's usbd_cdc_if.c
 USBC_SRC ?= $(dir $(OPG_SRC))../usb/app/usbd_cdc_if.c
@@ -214,7 +215,7 @@ run-sendlimit:
 	@! grep -rl 'Pmr171TxProtect_SendLimit(' --include='*.c' $(dir $(TXPRG_SRC)).. | grep -vE '/pmr171_(txprotect|wspr)_glue\.c$$' \
 	  || { echo "tx-timer-long: only the WSPR sender may call Pmr171TxProtect_SendLimit"; exit 1; }
 
-test: build/test_rxsql build/test_usercal build/test_swrchart build/test_relaytry build/test_devpeek build/test_scrread build/test_drivewin build/test_wattstab_bad build/test_band4m build/test_band4m_on build/test_wattset build/test_cat build/test_calhold build/test_txpolicy build/test_txpath build/test_calib build/test_expander build/test_rfpath build/test_keys build/test_spipll build/test_eepromcal build/test_bk4819 build/test_exp4 build/test_tune build/test_board build/test_usbid build/test_meters build/test_codec build/test_spkvol build/test_txprotect build/test_pwrtab build/test_wattstab build/test_txpforce build/test_txrefuse build/test_oproto build/test_opiq build/test_rtsrule build/test_cwprac build/test_opctl build/test_rxpanel build/test_cwpanel build/test_packet build/test_kissport build/test_usbq build/test_beacon build/test_scan build/test_memmap build/test_cwtext build/test_acall build/test_t9 build/test_chanstore build/test_chansets build/test_chanui build/test_arena build/test_datac build/test_wspr build/test_js8 build/test_ft8 build/test_sbflip build/test_fxring build/test_fxclock build/test_fxrun build/test_js8run $(SI5351_T) $(FLASH_T) $(SR_T) $(FAULT_T) $(GLUE_T) $(TXPG_T) $(MTRG_T) $(VOXG_T) $(NB_T) $(APRSG_T) $(SENDG_T) $(PTTS_T) $(CWG_T) $(AGL_T) $(KBDG_T) $(SETSG_T) $(VFOG_T) $(HLOG_T) $(RSTG_T) $(RMG_T) $(ECG_T) $(B11_T) $(MKG_T) $(CKG_T) $(LKG_T) $(STRG_T) $(CATFG_T) $(CATPG_T) $(TUNGR_T) build/test_btmod build/test_btmod_rx build/test_btcat build/test_menuwalk build/test_opports build/test_fmchip build/test_fmapp build/test_musicapp build/test_keyerapp build/test_lights build/test_power build/test_vox build/test_bandpull build/test_navtex build/test_dsc build/test_hell build/test_decrx build/test_gps build/test_mainview build/test_wfrows build/test_uikeys build/test_uikeys_rxonly build/test_uiapps build/test_settings build/test_fwupdate build/test_serupd build/test_diaglink build/test_uimodes build/test_uimodes_rxonly build/test_spidma build/test_scrhold build/test_uitime build/test_cpuload build/test_filtsel build/test_swrsweep build/test_sweepcalc build/test_sat build/test_audiofx build/test_afxcomp build/test_afxbp build/test_cwfilt build/test_pttpin build/test_txswitch build/test_txswitch_fill build/test_keyup_ops build/test_rfp_startup build/test_compass build/test_txcarrier build/test_dmr build/test_bandfollow build/test_chs2 $(CHRG_T) build/test_ft817ee build/test_ft817ee_boot build/test_ft817ee_uhsdr $(RFG_T)
+test: build/test_rxsql build/test_usercal build/test_swrchart build/test_relaytry build/test_devpeek build/test_scrread build/test_drivewin build/test_wattstab_bad build/test_band4m build/test_band4m_on build/test_wattset build/test_cat build/test_calhold build/test_txpolicy build/test_txpath build/test_calib build/test_expander build/test_rfpath build/test_keys build/test_spipll build/test_eepromcal build/test_bk4819 build/test_exp4 build/test_tune build/test_board build/test_usbid build/test_meters build/test_codec build/test_spkvol build/test_txprotect build/test_pwrtab build/test_wattstab build/test_txpforce build/test_txrefuse build/test_oproto build/test_opiq build/test_rtsrule build/test_cwprac $(KCLK_T) build/test_opctl build/test_rxpanel build/test_cwpanel build/test_packet build/test_kissport build/test_usbq build/test_beacon build/test_scan build/test_memmap build/test_cwtext build/test_acall build/test_t9 build/test_chanstore build/test_chansets build/test_chanui build/test_arena build/test_datac build/test_wspr build/test_js8 build/test_ft8 build/test_sbflip build/test_fxring build/test_fxclock build/test_fxrun build/test_js8run $(SI5351_T) $(FLASH_T) $(SR_T) $(FAULT_T) $(GLUE_T) $(TXPG_T) $(MTRG_T) $(VOXG_T) $(NB_T) $(APRSG_T) $(SENDG_T) $(PTTS_T) $(CWG_T) $(AGL_T) $(KBDG_T) $(SETSG_T) $(VFOG_T) $(HLOG_T) $(RSTG_T) $(RMG_T) $(ECG_T) $(B11_T) $(MKG_T) $(CKG_T) $(LKG_T) $(STRG_T) $(CATFG_T) $(CATPG_T) $(TUNGR_T) build/test_btmod build/test_btmod_rx build/test_btcat build/test_menuwalk build/test_opports build/test_fmchip build/test_fmapp build/test_musicapp build/test_keyerapp build/test_lights build/test_power build/test_vox build/test_bandpull build/test_navtex build/test_dsc build/test_hell build/test_decrx build/test_gps build/test_mainview build/test_wfrows build/test_uikeys build/test_uikeys_rxonly build/test_uiapps build/test_settings build/test_fwupdate build/test_serupd build/test_diaglink build/test_uimodes build/test_uimodes_rxonly build/test_spidma build/test_scrhold build/test_uitime build/test_cpuload build/test_filtsel build/test_swrsweep build/test_sweepcalc build/test_sat build/test_audiofx build/test_afxcomp build/test_afxbp build/test_cwfilt build/test_pttpin build/test_txswitch build/test_txswitch_fill build/test_keyup_ops build/test_rfp_startup build/test_compass build/test_txcarrier build/test_dmr build/test_bandfollow build/test_chs2 $(CHRG_T) build/test_ft817ee build/test_ft817ee_boot build/test_ft817ee_uhsdr $(RFG_T)
 	./build/test_cat
 	./build/test_calhold
 	./build/test_txpolicy
@@ -263,6 +264,7 @@ test: build/test_rxsql build/test_usercal build/test_swrchart build/test_relaytr
 	./build/test_ft817ee_uhsdr
 	./build/test_rtsrule
 	./build/test_cwprac
+	$(if $(KCLK_T),./$(KCLK_T),@echo "keyclick: skipped, no $(OPG_SRC)")
 	./build/test_rxsql
 	$(if $(RXSQL_T),./build/test_rxsql_glue)
 	./build/test_usercal
@@ -881,7 +883,7 @@ build/test_swrsweep: $(SWS) $(TXP) $(MTR) $(UIK) $(KEY) $(BRD) rxpanel/rxpanel.c
 # sweep-fix-4: the VSWR page's chart, cut from the UI glue, over the real engine and marker keys
 SWRCH_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_uiapps_glue.c
 build/test_swrchart: test/test_swrchart.c test/glue_cut.awk $(SWRCH_SRC) $(SWS) $(TXP) $(BRD) $(UIA) $(UIK) $(KEY) rxpanel/rxpanel.c rxpanel/cwpanel.c | build
-	awk -f test/glue_cut.awk -v re='^static (void swr_(band|x100|hz|graph)[(]|int swr_(mk_x|at_end|yh?[(])|const sws_t [*]swr_run[(])' $(SWRCH_SRC) > build/swrchart_fns.c
+	awk -f test/glue_cut.awk -v re='^static (BANK2_CODE )?(void swr_(band|x100|hz|graph)[(]|int swr_(mk_x|at_end|yh?[(])|const sws_t [*]swr_run[(])' $(SWRCH_SRC) > build/swrchart_fns.c
 	$(CC) $(CFLAGS) -DCHART='"$(abspath build/swrchart_fns.c)"' test/test_swrchart.c $(SWS) $(TXP) $(BRD) $(UIA) $(UIK) $(KEY) rxpanel/rxpanel.c rxpanel/cwpanel.c -o $@ -lm
 
 build/test_sweepcalc: $(SWC) test/test_sweepcalc.c | build
@@ -971,6 +973,11 @@ build/test_rtsrule: $(RTSR) $(TXP) $(BRD) $(TXPR) $(MTR) test/test_rtsrule.c | b
 	$(CC) $(CFLAGS) $^ -o $@ -lm
 build/test_cwprac: $(CWPR) test/test_cwprac.c | build
 	$(CC) $(CFLAGS) $^ -o $@
+KCLK_D = $(dir $(OPG_SRC))..
+build/test_keyclick: build/audio_bits.h keys/keyclick.c keys/keyclick.h keys/keys.h test/test_keyclick.c $(KCLK_D)/pmr171/pmr171_keyclick_glue.c $(KCLK_D)/pmr171/pmr171_uiapps_glue.c $(KCLK_D)/audio/audio_management.c $(KCLK_D)/audio/audio_driver.c | build
+	sed '/^#include/d' $(KCLK_D)/pmr171/pmr171_keyclick_glue.c > build/kclk_glue.c
+	awk '/^void AudioManagement_KeyBeep(Prepare)?[(]/{p=1} p{print} /^}/{p=0}' $(KCLK_D)/audio/audio_management.c > build/kclk_beep.c
+	$(CC) $(CFLAGS) -I. -DKC_GLUE='"$(abspath build/kclk_glue.c)"' -DKC_BEEP='"$(abspath build/kclk_beep.c)"' -DAUDIO_DRIVER='"$(abspath $(KCLK_D)/audio/audio_driver.c)"' -DUIAPPS='"$(abspath $(KCLK_D)/pmr171/pmr171_uiapps_glue.c)"' keys/keyclick.c test/test_keyclick.c -lm -o $@
 build/test_mainview: $(MV) test/test_mainview.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 build/test_wfrows: $(MV) test/test_wfrows.c | build
@@ -1838,6 +1845,13 @@ run-tunestage: build/test_tunestage
 check-tunestage:
 	$(CC) $(CFLAGS) -Ituner -fsyntax-only $(TSG)
 # tune-wire: the tuner's search on those stages, against made-up antennas and outside tuners
+# tuner-fit
+test: run-tunefit
+.PHONY: run-tunefit
+run-tunefit: build/test_tunefit
+	./build/test_tunefit
+build/test_tunefit: $(TSG) tuner/tunestage.h $(ATU) tuner/tuner.h tuner/tunefit.h $(MTR) meters/meters.h test/test_tunefit.c | build
+	$(CC) $(CFLAGS) -Ituner $(filter %.c,$^) $(TUNEWIRE_X) -o $@ -lm
 test: run-tunewire
 .PHONY: run-tunewire
 run-tunewire: build/test_tunewire
@@ -2997,6 +3011,19 @@ build/test_startcall: test/test_startcall.c test/glue_cut.awk $(STCALL_UI) $(STC
 	awk -f test/glue_cut.awk -v re='^static void Pmr171_StartupCall[(]' $(STCALL_UI) >> build/startcall_fn.c
 	$(CC) $(CFLAGS) -DCALL_FN='"$(abspath build/startcall_fn.c)"' test/test_startcall.c -o $@
 
+# station-grid: the station's grid of 4, 6 or 8 characters, and its store
+STN_T = $(if $(wildcard $(STCALL_F8)),build/test_station)
+test: run-station
+.PHONY: run-station
+run-station: $(STN_T)
+	$(if $(STN_T),timeout 60 ./build/test_station,@echo "station: skipped, no $(STCALL_F8)")
+build/test_station: test/test_station.c test/glue_cut.awk $(STCALL_F8) $(dir $(STCALL_F8))pmr171_station.h gps/gps.c aprsapp/aprsapp.c | build
+	awk -f test/glue_cut.awk -v re='^void Pmr171Ft8_StationText[(]' $(STCALL_F8) > build/station_fn.c
+	awk -f test/glue_cut.awk -v re='^void Pmr171Ft8_StationGrid[(]' $(STCALL_F8) >> build/station_fn.c
+	awk -f test/glue_cut.awk -v re='^void Pmr171Ft8_StationFull[(]' $(STCALL_F8) >> build/station_fn.c
+	awk -f test/glue_cut.awk -v re='^int Pmr171Ft8_SetStation[(][^)]*whole[)]$$' $(STCALL_F8) >> build/station_fn.c
+	$(CC) $(CFLAGS) -Igps -Iaprsapp -I$(dir $(STCALL_F8)) -DSTATION_FN='"$(abspath build/station_fn.c)"' test/test_station.c gps/gps.c aprsapp/aprsapp.c -o $@ -lm
+
 GPSO_SRC = $(dir $(OPG_SRC))pmr171_cat_glue.c
 # stock-small M21: ABOUT's first transmission
 FTX_SRC = $(dir $(OPG_SRC))pmr171_uiapps_glue.c
@@ -3071,8 +3098,8 @@ run-swrrest: $(SWRR_T)
 build/swr_rest_was.o: test/swr_rest_was.c test/swr_rest_was.h $(MTR) meters/meters.h meters/vu_bench.h | build
 	$(CC) $(CFLAGS) -c test/swr_rest_was.c -o build/swr_rest_was_all.o
 	objcopy -G was_power -G was_init -G was_key -G was_feed -G was_now build/swr_rest_was_all.o $@
-build/test_swr_rest: test/test_swr_rest.c build/swr_rest_was.o $(MTR) meters/meters.h meters/vu_bench.h $(TXPR) txprotect/txprotect.h tuner/tuner.c tuner/tuner.h | build
-	$(CC) $(CFLAGS) -DPMR171_SWR_REST=1 -Ituner test/test_swr_rest.c build/swr_rest_was.o $(MTR) $(TXPR) tuner/tuner.c -o $@ -lm
+build/test_swr_rest: test/test_swr_rest.c build/swr_rest_was.o $(MTR) meters/meters.h meters/vu_bench.h $(TXPR) txprotect/txprotect.h $(ATU) tuner/tuner.h | build
+	$(CC) $(CFLAGS) -DPMR171_SWR_REST=1 -Ituner test/test_swr_rest.c build/swr_rest_was.o $(MTR) $(TXPR) $(ATU) -o $@ -lm
 build/test_meters_rest: $(MTR) meters/meters.h meters/vu_bench.h test/test_meters.c | build
 	$(CC) $(CFLAGS) -DPMR171_SWR_REST=1 $(MTR) test/test_meters.c -o $@ -lm
 build/test_meters_glue_rest: build/test_meters_glue

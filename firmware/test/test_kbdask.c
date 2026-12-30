@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "keys.h"
+#include "keyclick.h"
 #include "keyscreen.h"
 #include "opctl.h"
 #include "settings.h"
@@ -131,7 +132,10 @@ static const keys_hooks_t km_hooks;
 #define keys_scan_raw(h, m, n, d, dn) ((void)(h), front)
 static uint32_t swd_key(uint16_t dt) { (void)dt; return 0; }
 static bool RadioManagement_TxStale(void) { return false; }
-static uint32_t Pmr171Oproto_LinkKeys(void) { return 0; }
+static uint32_t app_keys;
+static uint32_t Pmr171Oproto_LinkKeys(void) { return app_keys; }
+static int clicks;                               /* the key click, asked for (keyclick.h) */
+static void AudioManagement_KeyBeep(void) { clicks++; }
 static uint32_t Pmr171UiKeys_MicRaw(void) { return 0; }
 static void Pmr171PttPin_Panel(bool down, uint16_t ms) { (void)down; (void)ms; }
 static void Pmr171UiKeys_AlertKey(void) {}
@@ -260,6 +264,27 @@ static void whose(void)
     static const uint8_t own[] = { KEY_LEFT, KEY_RIGHT, KEY_UP, KEY_DOWN, KEY_MENU, KEY_PA };
     start(); for (unsigned i = 0; i < sizeof own; i++) panel(own[i], 100);
     CHECK(got_n == (int)sizeof own && got_kbd == 0, "the radio's own: %d keys, %d marked", got_n, got_kbd);
+}
+
+/* the key click: one for each press a hand makes, tapped, held or tapped twice; none for the repeats, the app's keys or PTT */
+static void clicking(void)
+{
+    int bad = 0, n = 0;
+    for (unsigned code = 0; code < 32u; code++) {
+        int a = 0;
+        if (code == KEY_PTT || uk_key_of_code((uint8_t)code, &a) >= UK_KEYS) continue;
+        for (int ms = 100; ms <= 2500; ms += 1200, n++) { start(); clicks = 0; panel(code, ms); if (clicks != 1) { bad++; printf("  key %u, %d ms: %d clicks\n", code, ms, clicks); } }
+    }
+    CHECK(!bad && n > 60, "the radio's own keys, tapped and held: %d presses, %d without their one click", n, bad);
+    start(); clicks = 0; front = 1ul << KEY_MENU; pass(500); CHECK(clicks == 0, "a short press clicks as it is let go"); front = 0; pass(100); CHECK(clicks == 1, "once: %d", clicks);
+    start(); clicks = 0; front = 1ul << KEY_MENU; pass(1500); CHECK(clicks == 1, "a hold clicks while it is held: %d", clicks); front = 0; pass(400); CHECK(clicks == 1, "and not again: %d", clicks);
+    start(); dbl_codes = 0xFFFFFFFFu; clicks = 0; front = 1ul << KEY_MENU; pass(80); front = 0; pass(80); front = 1ul << KEY_MENU; pass(80); front = 0; pass(800);
+    CHECK(clicks == 1 && got_n == 1, "a double press: %d clicks, %d keys", clicks, got_n);
+    start(); clicks = 0; kbd(U_F1, 0, 100); CHECK(clicks == 1, "a USB keyboard's F1: %d", clicks);
+    start(); clicks = 0; kbd(U_UP, 0, 2500); CHECK(clicks == 1 && got_n > 3, "its UP held: %d clicks, %d keys", clicks, got_n);
+    start(); clicks = 0; app_keys = 1ul << KEY_MENU; pass(100); app_keys = 0; pass(400); CHECK(clicks == 0 && got_n == 1, "the app's MENU: %d clicks, %d keys", clicks, got_n);
+    start(); clicks = 0; panel(KEY_PTT, 500); CHECK(clicks == 0, "the PTT key: %d", clicks);
+    start(); clicks = 0; pass(3000); CHECK(clicks == 0, "no key: %d", clicks);
 }
 
 /* pulled out with a key down: no press comes of it, whenever; the radio's own keys go on, and so does the keyboard once back */
@@ -408,6 +433,7 @@ int main(void)
     board();
     notice();
     whose();
+    clicking();
     pulled();
     plugged();
     covered();

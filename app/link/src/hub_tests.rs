@@ -1549,6 +1549,7 @@ fn every_settings_row_that_can_start_a_transmission_is_on_the_guests_list() {
         (17046, "the beacon's mode: the CW beacon row starts it"),
         (17047, "the beacon's dot length"),
         (16930, "the APRS beacon's path"),
+        (17026, "where an APRS beacon says it is: with the beacon on, no guest sets anything"),
         (16931, "the APRS beacon's symbol"),
         (16951, "a tune after somebody's own key-up, never by itself"),
     ];

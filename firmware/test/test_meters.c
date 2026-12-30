@@ -945,6 +945,7 @@ static void test_rx_window(void)
 
 /* tune-stages: watts and SWR from the raw counts alone */
 static double raw_v(double n) { return 0.343 + 0.002125 * n; }   /* the bench fit's root of the watts, worked here */
+static double raw_x(double n) { return sqrt(n * (n + 468.0)); }  /* a detector's volts by its bend, but for the scale */
 static meters_raw_t raw(float f, float r, float rf, float rr)
 {
     meters_raw_t x;
@@ -954,7 +955,7 @@ static meters_raw_t raw(float f, float r, float rf, float rr)
 static void test_raw_swr(void)
 {
     /* the 78 bench key-ups into a dummy load, each with its own rest counts: the watts within the fit's error (-5.2 to
-     * +5.8 % from 1 W, meter-fit.md, at a rest of 62) and what this key-up's own rest count moves them, reflected never seen but where it stands 25 counts up, and no SWR ever over 2 from
+     * +5.8 % from 1 W, meter-fit.md, at a rest of 62) and what this key-up's own rest count moves them, reflected never seen but where it stands 15 counts up, and no SWR ever over 1.5 from
      * 1.5 W up, since the load was a good one */
     FILE *f = fopen("test/data/meter-fit-78.txt", "r");
     CHECK(f != NULL, "test/data/meter-fit-78.txt: not found (run from firmware/)");
@@ -968,9 +969,9 @@ static void test_raw_swr(void)
         const meters_raw_t x = raw((float)sf, (float)sr, (float)rf, (float)rr);
         const double moved = 2.0 * 0.002125 * fabs(62.0 - rf) / sqrt(real);
         CHECK(real < 1.0 || fabs(x.fwd_w / real - 1.0) <= 0.06 + moved, "%.3f MHz step %u: %.2f W real, raw %.2f W", mhz, step, real, x.fwd_w);
-        CHECK(x.kind == (sr >= rr + 25u ? METERS_RAW_SWR : METERS_RAW_UNDER), "%.3f MHz step %u: kind %u", mhz, step, x.kind);
+        CHECK(x.kind == (sr >= rr + 15u ? METERS_RAW_SWR : METERS_RAW_UNDER), "%.3f MHz step %u: kind %u", mhz, step, x.kind);
         CHECK(x.kind != METERS_RAW_UNDER || x.rev_w == 0.0f, "reflected watts where none shows");
-        CHECK(real < 1.5 || (x.swr_x100 >= 100u && x.swr_x100 <= 200u), "%.3f MHz step %u, %.2f W into a dummy load: SWR %u",
+        CHECK(real < 1.5 || (x.swr_x100 >= 100u && x.swr_x100 <= 150u), "%.3f MHz step %u, %.2f W into a dummy load: SWR %u",
               mhz, step, real, x.swr_x100);
     }
     if (f) fclose(f);
@@ -991,8 +992,8 @@ static void test_raw_swr(void)
             CHECK(x.kind == METERS_RAW_NO_FWD && x.fwd_w == 0.0f && x.swr_x100 == 0u, "%u kHz step %u, no power: kind %u", khz, step, x.kind);
             continue;
         }
-        const double vf = raw_v((double)pf - rf), vr = raw_v((double)pr - rr), want = vr < 0.98 * vf ? (vf + vr) / (vf - vr) : 99.0;
-        if (pr >= rr + 25u)
+        const double vf = raw_v((double)pf - rf), xf = raw_x((double)pf - rf), xr = raw_x(pr > rr ? (double)pr - rr : 0.0), want = xr < 0.98 * xf ? (xf + xr) / (xf - xr) : 99.0;
+        if (pr >= rr + 15u)
             CHECK(x.kind == METERS_RAW_SWR && fabs(x.swr_x100 / 100.0 - want) <= 0.011 + want * 1e-3, "%u kHz step %u: SWR %u, want %.2f", khz, step, x.swr_x100, want);
         else
             CHECK(x.kind == METERS_RAW_UNDER, "%u kHz step %u: kind %u, want under", khz, step, x.kind);
@@ -1013,17 +1014,24 @@ static void test_raw_swr(void)
     CHECK(x.kind == METERS_RAW_NO_FWD && x.fwd_w == 0.0f && x.rev_w == 0.0f && x.swr_x100 == 0u, "rest only: kind %u, %.3f W", x.kind, x.fwd_w);
     x = raw(60, 400, 60, 60);
     CHECK(x.kind == METERS_RAW_NO_FWD && x.fwd_w == 0.0f && x.rev_w > 1.0f && x.swr_x100 == 0u, "reflected with no forward: kind %u", x.kind);
-    /* the edges of showing at all, and the bound: what reflected at 25 counts would read, never a fixed 2, never 1.0 */
+    /* the edges of showing at all, and the bound: what reflected at 15 counts would read, never a fixed 2, never 1.0 */
     CHECK(raw(84, 60, 60, 60).kind == METERS_RAW_NO_FWD && raw(85, 60, 60, 60).kind == METERS_RAW_UNDER, "forward's 25 counts");
-    CHECK(raw(700, 84, 60, 60).kind == METERS_RAW_UNDER && raw(700, 85, 60, 60).kind == METERS_RAW_SWR, "reflected's 25 counts");
-    CHECK(raw(700, 84, 60, 60).swr_x100 == raw(700, 85, 60, 60).swr_x100, "the bound is not what 25 counts read");
-    static const struct { double w; unsigned lo, hi; } bound[] = { { 0.7, 275, 285 }, { 1.0, 228, 236 }, { 1.5, 190, 198 }, { 2.5, 164, 170 }, { 5.0, 140, 146 } };
+    CHECK(raw(700, 74, 60, 60).kind == METERS_RAW_UNDER && raw(700, 75, 60, 60).kind == METERS_RAW_SWR, "reflected's 15 counts");
+    CHECK(raw(700, 74, 60, 60).swr_x100 == raw(700, 75, 60, 60).swr_x100, "the bound is not what 15 counts read");
+    static const struct { double w; unsigned lo, hi; } bound[] = { { 0.7, 152, 156 }, { 1.0, 141, 145 }, { 1.5, 131, 135 }, { 2.5, 123, 127 }, { 5.0, 115, 119 } };
+    /* one load, its SWR the same at every power, by detectors that follow the bend; by the line 2:1 read 2.7 at 1 W */
+    for (double w = 0.7; w < 16.0; w *= 1.5) for (double s = 1.6; s < 8.0; s += 0.7) {
+        const double g = (s - 1.0) / (s + 1.0);
+        x = raw((float)(60.0 + sqrt(234.0 * 234.0 + 488.0 * 488.0 * w) - 234.0), (float)(60.0 + sqrt(234.0 * 234.0 + 488.0 * 488.0 * w * g * g) - 234.0), 60, 60);
+        CHECK(x.kind == METERS_RAW_SWR && fabs(x.swr_x100 / 100.0 - s) < 0.02, "%.1f W into SWR %.1f reads %u", w, s, x.swr_x100);
+        CHECK(fabs(x.rev_w / x.fwd_w - g * g) < 0.003, "%.1f W into SWR %.1f: %.3f of it comes back, not %.3f", w, s, x.rev_w / x.fwd_w, g * g);     /* what the tuner compares its sets by */
+    }
     for (unsigned i = 0; i < sizeof bound / sizeof bound[0]; i++) {
         x = raw((float)(60.0 + (sqrt(bound[i].w) - 0.343) / 0.002125), 60, 60, 60);
         CHECK(x.kind == METERS_RAW_UNDER && x.swr_x100 >= bound[i].lo && x.swr_x100 <= bound[i].hi, "%.1f W: SWR under %u", bound[i].w, x.swr_x100);
     }
     /* each detector takes its own rest count */
-    CHECK(raw(400, 100, 60, 80).kind == METERS_RAW_UNDER && raw(400, 100, 80, 60).kind == METERS_RAW_SWR, "the rest counts are swapped");
+    CHECK(raw(400, 94, 60, 80).kind == METERS_RAW_UNDER && raw(400, 94, 80, 60).kind == METERS_RAW_SWR, "the rest counts are swapped");
     CHECK(raw(400, 200, 40, 60).fwd_w > raw(400, 200, 80, 60).fwd_w, "forward's rest count is not used");
     /* not read: no row for the model or the variant, a rest count that is none, a failed or impossible count */
     for (unsigned mo = 0; mo < 8; mo++)

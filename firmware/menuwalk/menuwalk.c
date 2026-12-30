@@ -305,7 +305,7 @@ const char *mw_action_text(unsigned row)
 
 int mw_row_text(unsigned row, bool tx_busy, unsigned n)
 {
-    if (mw_row_kind(row) != MW_K_TEXT || n > (unsigned)st_table[row].hi)   /* the row's own length (16 for the FT8 station) */
+    if (mw_row_kind(row) != MW_K_TEXT || n > (unsigned)st_table[row].hi)   /* the row's own length (20 for Station) */
         return MW_ERR_BAD;
     return (st_table[row].flags & ST_F_TX) && tx_busy ? MW_ERR_BUSY : 0;
 }

@@ -484,10 +484,11 @@ static void test_text_entry(void)
     trefuse = 0;
     o = ua_press(&s, UK_ENC, 0, 0, &tio);
     CHECK(o.act == UA_A_VALUE && !s.edit && tsets == 1 && !strcmp(tstore, "VE1ABC"), "pressed: set, the space after cut: %s", tstore);
-    snprintf(tstore, sizeof tstore, "AAAAAAAAAAAAAAAA");
+    snprintf(tstore, sizeof tstore, "AAAAAAAAAAAAAAAAAAaa");
     ua_press(&s, UK_ENC, 0, 0, &tio);
     o = ua_press(&s, UK_TURN, 0, 1, &tio);
-    CHECK(o.act == UA_A_MSG && strlen(s.text) == 16, "no character past the row's 16");
+    CHECK(o.act == UA_A_MSG && strlen(s.text) == 20, "no character past the row's 20");
+    CHECK(!strcmp(s.text, "AAAAAAAAAAAAAAAAAAAA"), "station-grid: a grid's small letters as the entry's capitals: %s", s.text);
     ua_press(&s, UK_ENC, 1, 0, &tio);
 }
 

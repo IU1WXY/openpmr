@@ -30,6 +30,7 @@
 #include "audio_driver.h"
 #ifdef PMR171_BOARD
 #include "pmr171_koch_glue.h"
+#include "pmr171_keyclick_glue.h"
 #endif
 #include "audio_nr.h"
 #include "../pmr171/pmr171_nb.h"
@@ -2766,6 +2767,7 @@ static void AudioDriver_RxProcessor(IqSample_t * const srcCodec, AudioSample_t *
     float32_t usb_audio_gain = ts.rx_gain[RX_AUDIO_DIG].value/31.0;
 
     // we may have to play a key beep. We apply it to the left and right channel in OVI40 (on mcHF etc on left only because it is the speakers channel, not line out)
+    // PMR-171: the key click is added to the codec's copy at the end (Pmr171KeyClick_Mix), not here, where the app and USB take the sound
     if((ts.beep_timing > 0))         // is beep active?
     {
 #ifdef USE_TWO_CHANNEL_AUDIO
@@ -2837,6 +2839,9 @@ static void AudioDriver_RxProcessor(IqSample_t * const srcCodec, AudioSample_t *
             UsbdAudio_PutSample(vals[1]);
         }
     }
+#if defined(PMR171_BOARD) && defined(PMR171_CAT)
+    Pmr171KeyClick_Mix(dst, blockSize);   // the key click: last, so only the speaker has it
+#endif
 }
 
 static void AudioDriver_AudioFillSilence(AudioSample_t *s, size_t size)

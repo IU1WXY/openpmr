@@ -291,6 +291,7 @@ ifneq (,$(findstring -DPMR171_CAT,$(CONFIGFLAGS)))
     SRC += $(PMR171_FW)/t9/t9.c $(PMR171_FW)/t9/t9_words.c $(PMR171_FW)/t9/t9_noen.c $(PMR171_FW)/cwtext/ita2.c   # acall-2: A-CALL's slot texts typed on the keypad; radio words only (t9_noen.c says why)
     INC_DIRS += -I$(PMR171_FW)/t9
     SRC += $(PMR171_FW)/cwprac/cwprac.c   # CW practice's keyer (dead-settings); both images
+    SRC += drivers/pmr171/pmr171_keyclick_glue.c $(PMR171_FW)/keys/keyclick.c   # the key click; both images
     SRC += drivers/pmr171/pmr171_koch_glue.c   # the Koch sender, sidetone only (cw-glue-2); both images
     SRC += drivers/pmr171/pmr171_kbdrx_glue.c   # the CW, RTTY and PSK decoders' text to the link (TEXT, stream 4; kbd-rx); both images
     CONFIGFLAGS += -DUSE_LEAKY_LMS
@@ -401,6 +402,7 @@ ifneq (,$(findstring -DPMR171_BOARD,$(CONFIGFLAGS)))
 	$(PMR171_FW)/swrsweep/swrsweep.c \
 	drivers/pmr171/pmr171_swrsweep_glue.c \
 	$(PMR171_FW)/tuner/tuner.c \
+	$(PMR171_FW)/tuner/tunefit.c \
 	$(PMR171_FW)/tuner/tunestage.c \
 	drivers/pmr171/pmr171_tuner_glue.c \
 	$(PMR171_FW)/codec/wm8731.c \
@@ -535,6 +537,7 @@ build-fw/%.o: $(PMR171_FW)/%.c
 # through the backend's pointers (review-352). The layout check's check 5 fails a build where either lands in 8-9.
 B2_KEEP := chanui_tx_off|row_off|chanui_in_use|chanui_edit|chanui_key|chanui_turn|chanui_store_vfo|chanui_copy|chanui_link_ext|chanui_set_step|chansets_clear|memmap_set|memmap_chan_set
 # settings.c's code goes there too, by its own rule below (the same B2_TEXT), so it isn't in this list.
+# uiapps.c (the app pages: keys, lists and words; 30 Dec 2026): called from pmr171_uiapps_glue.c's key, poll and drawing, all in the main loop.
 # js8_compose.c (the JS8 keypad) and memmap.c (channels as the app reads and writes them): called only by the screens,
 # the key poll and the link's messages, and no pointer to one is held (flash-room, from the image). The two that save
 # a channel for the app, memmap_set and memmap_chan_set, stay in bank 1 (B2_KEEP).
@@ -542,7 +545,7 @@ B2_KEEP := chanui_tx_off|row_off|chanui_in_use|chanui_edit|chanui_key|chanui_tur
 # steps them in receive (Pmr171Ft8_Tick through fx_engine.c, decrx_feed), nothing sends through them and no pointer to
 # one is held. JS8's glue (Pmr171Js8_Run) stays in bank 1: it arms JS8's answers, a key-up.
 ROOM_B2_RX := ft8/fx_dec ft8/fx_code dsc/dsc navtex/navtex wefax/wefax_rx
-ROOM_B2_CODE := chanui/chanui worldchan/worldchan chansets/chansets keyerapp/keyerapp aprsapp/aprsapp js8/js8_msg js8/js8_compose memmap/memmap $(ROOM_B2_RX)
+ROOM_B2_CODE := uiapps/uiapps chanui/chanui worldchan/worldchan chansets/chansets keyerapp/keyerapp aprsapp/aprsapp js8/js8_msg js8/js8_compose memmap/memmap $(ROOM_B2_RX)
 B2_TEXT = $$($(PREFIX)arm-none-eabi-objdump -h $@ | awk '$$2 ~ /^\.text\./ && $$2 !~ /^\.text\.($(B2_KEEP))(\.|$$)/ { printf " --rename-section %s=.bank2_text%s", $$2, $$2 }')
 # flash-room: tables that repeat themselves are held once and built in ITCM at start (drivers/pmr171/pmr171_romtab.h).
 # Their own sources are built under other names, which nothing reads; pmr171_romtab.c without LTO, so its RAM
@@ -600,6 +603,9 @@ PMR171_OS_FW += dsc/dsc wefax/wefax_rx scan/scan
 PMR171_OS_FW += navtex/navtex   # as the DSC decoder: the main loop feeds it (decrx_feed), in receive only
 PMR171_OS_FW += ft8/fx_dec ft8/fx_code   # their loops take 1.4 % more instructions so (counted on a PC), in the main loop only
 PMR171_OS_FW += wspr/wspr_rx   # WSPR's receiver: Pmr171Ft8_Tick feeds and runs it in receive only (its wtx), a slice a pass
+# flash-room-7: the own tuner's search. It runs on the main loop's passes of a tune only, before Pmr171TxProtect_Tick; a pass
+# there compares a reading and picks the next set (its sums over many readings, tunefit.c, stay at -O2 with the stages)
+PMR171_OS_FW += tuner/tuner
 PMR171_OS_FW += scope/scope    # the scope's sums and columns: called by pmr171_scope_glue.c alone, at -Os already
 PMR171_OS_DRV += scope_glue fwupdate_glue
 PMR171_OS_OBJ := drivers/ui/lcd/ui_spectrum.o $(patsubst %.c,%.o,$(filter %/usbh_ctlreq.c,$(SRC) $(HAL_SRC)))

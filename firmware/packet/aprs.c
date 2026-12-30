@@ -28,6 +28,16 @@ static void put_dm(char *o, uint32_t ud, unsigned dd)
     o[k++] = (char)('0' + hm % 10u);
 }
 
+/* position ambiguity (1.0.1, chapter 6): the last digits blank, the point kept. o: the 7 or 8 characters */
+static void blank(char *o, size_t len, unsigned digits)
+{
+    while (digits && len) {
+        if (o[--len] == '.') continue;
+        o[len] = ' ';
+        digits--;
+    }
+}
+
 static bool get_dm(const uint8_t *s, unsigned dd, uint32_t *ud)
 {
     uint32_t v[7];
@@ -71,7 +81,8 @@ static bool get91(const uint8_t *s, uint32_t *v)
 size_t aprs_pos_build(const struct aprs_pos *p, char *out, size_t max)
 {
     if (p->lat > 90000000 || p->lat < -90000000 || p->lon > 180000000 || p->lon < -180000000 ||
-        p->code < 33 || p->code > 126 || !table_ok(p->table, p->compressed)) return 0;
+        p->code < 33 || p->code > 126 || !table_ok(p->table, p->compressed) ||
+        p->ambiguity > 4u || (p->ambiguity && p->compressed)) return 0;
     size_t cl = strlen(p->comment);
     if (cl > APRS_COMMENT_MAX) cl = APRS_COMMENT_MAX;
     size_t need = (p->compressed ? 14u : 20u) + cl;
@@ -89,10 +100,10 @@ size_t aprs_pos_build(const struct aprs_pos *p, char *out, size_t max)
         out[k++] = p->code;
         out[k++] = ' '; out[k++] = 's'; out[k++] = 'T';     /* no course, speed or range */
     } else {
-        put_dm(out + k, (uint32_t)(p->lat < 0 ? -p->lat : p->lat), 2u); k += 7;
+        put_dm(out + k, (uint32_t)(p->lat < 0 ? -p->lat : p->lat), 2u); blank(out + k, 7, p->ambiguity); k += 7;
         out[k++] = p->lat < 0 ? 'S' : 'N';
         out[k++] = p->table;
-        put_dm(out + k, (uint32_t)(p->lon < 0 ? -p->lon : p->lon), 3u); k += 8;
+        put_dm(out + k, (uint32_t)(p->lon < 0 ? -p->lon : p->lon), 3u); blank(out + k, 8, p->ambiguity); k += 8;
         out[k++] = p->lon < 0 ? 'W' : 'E';
         out[k++] = p->code;
     }

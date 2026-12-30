@@ -46,6 +46,7 @@
 #include <stdint.h>
 #include "txpolicy.h"
 #include "txprotect.h"
+#include "tunefit.h"
 
 #define TUN_PMR171          6u      /* the stock's model id (txprotect, eepromcal) */
 #define TUN_BANK_MAX        8u      /* relays per bank (inductors, capacitors) */
@@ -77,13 +78,14 @@
 #define TUN_LOW_DWELLS      10u     /* tune-range-3: dwells in a row under it that end a tune at a measured step, while none has been read yet:
                                      * the forward power moves with the load, so a set that reads low says nothing after one that read */
 #define TUN_RANGES          2u      /* the stock's power ranges a tune's steps were read on */
-/* tune-wire: a tune on tunestage.c's stages searches at about 1 W, where a good match shows no reflected power, and reads
- * the sets that tied that way again at the finishing power */
+/* tune-wire: a tune on tunestage.c's stages searches at about 1 W, where a good match shows no reflected power. swr-law: that is an
+ * SWR of 1.5 at the most, so it ends there. Only what 1 W leaves open is read again at the finishing power, 2.5 W at most: settled() */
 #define TUN_STAGE_MIN_W     0.2f    /* its least forward for a reading, from the raw counts (tunestage.c, fwd_least_w) */
 #define TUN_TIES            4u      /* sets kept for the finish (chosen): the finish starts when there are this many */
 #define TUN_FIN_SWR         300u    /* the finish reads only a set at or under this (tunestage.c, ok_x100) */
-#define TUN_FIN_ROOM        10u     /* the long search: a finish that shows no reflected power is a match when what the meter can show there, x100,
-                                     * is this far over the limit at most: 1.51 to 1.53 at D's highest step, for a limit of 1.5 */
+#define TUN_FIN_ROOM        10u     /* a finish that shows no reflected power is a match when what the meter can show there, x100, is this far over
+                                     * the limit at most: 1.54 at 0.7 W, for a limit of 1.5, where Watt protection or a step lets no more be used */
+#define TUN_LAST_MS         900u    /* the last of the time limit, a quarter of it at most: no new set, so the best one can be read again before it is a match */
 #define TUN_FIN_MS          1200u   /* one set's finish at most: 3 results, then 4 steps up of 2 each, take 0.6 s */
 /* own-tuner-2: a coil that reads open. Sets without a capacitor are the antenna with a reactance before it, so from what comes
  * back of one of them follows the most that can come back of another (open_most() in tuner.c). All of it back where that says it
@@ -101,6 +103,14 @@
 #define TUN_AUTO_RUN        4u
 #define TUN_SEARCH_STOCK    0u      /* the stock's short search (the default) */
 #define TUN_SEARCH_LONG     1u      /* ours: grid, lines and polish, aiming at TUN_GOOD_X100 */
+#define TUN_SEARCH_FIT      2u      /* ours, the default: the antenna is worked out from the readings (tunefit.h) */
+#define TUN_FIT_SETS        14u     /* its sets, at most: then the long search from the best of them */
+#define TUN_FIT_FINS        4u      /* its sets read at the finishing power, at most */
+#define TUN_FIT_HONE        3u      /* sets more, at most, to know the antenna better where no match is foreseen */
+#define TUN_FIT_FLOOR     240u      /* without the stages' raw counts a low SWR at under TUN_FIT_FLOOR_W may be the reflected meter's own foot: at most this */
+#define TUN_FIT_FLOOR_W   1.0f
+#define TUN_FIT_GOOD      150u      /* a reading at the search's own power this low ends it: no better one is looked for */
+#define TUN_FIT_LESS        0.03f   /* it goes on while a set is foreseen to reflect this much less than the best one read */
 #define TUN_STOCK_MARGIN_PCT 105u   /* the stock keeps a match up to 5 % over VSWR-TUNER */
 #define TUN_TRIP_CAP_PCT      95u   /* a match at most 95 % of the SWR trip: the trip takes the larger of two readings */
 
@@ -136,6 +146,7 @@ typedef struct {
                                      * (tune-range-2); 0 no row: a tune there keys at step 1 (fix-133-10) */
     const tun_rlymap_t *rly;        /* fix-26-5: the relays' coil codes, groups and start; NULL: none driven */
     uint8_t  first;                 /* own-tuner: the searches use side[first] and up; the ones under it are for stored matches only */
+    tfit_net_t net;                 /* tuner-fit: where each side's capacitors are, and the strays. No side known: TUN_SEARCH_FIT is the long search there */
 } tun_layout_t;
 
 typedef struct {
@@ -144,7 +155,7 @@ typedef struct {
     uint16_t step_limit;
     uint16_t time_limit_ms;
     uint16_t settle_ms, dwell_ms;
-    uint8_t  search;                /* TUN_SEARCH_STOCK (default) or TUN_SEARCH_LONG */
+    uint8_t  search;                /* TUN_SEARCH_* */
     uint16_t trip_x100;             /* the SWR trip (VSWR-THRESHOLD) x100: no match kept over it; 0 none */
 } tun_cfg_t;
 
@@ -296,6 +307,11 @@ typedef struct {
     uint16_t      nl;               /* the sets in l_sort: those without a bit of l_out */
     uint8_t       n_oc, oc_ask, oc_asks, oc_net, oc_line;   /* sets in oc; the coil being asked after; asked; a set with the network in read well; line 0 again */
     struct { uint8_t lm; uint16_t swr; float rho; } oc[TUN_OPEN_SETS];
+    /* tuner-fit */
+    uint8_t       fit_now, fit_hone;   /* this tune uses it; TUN_FIT_HONE's sets so far */
+    uint8_t       look, look_end;   /* a band without the finishing power: the best set is read again at the search's own */
+    uint8_t       fit_sure, fit_fins;   /* the set under way is the one foreseen to match; sets read at the finishing power */
+    tfit_t        fit;
     tun_match_t   was;              /* the stored match in reach that this tune took out (tun_start), and its slot */
     int8_t        was_at;
     tun_result_t  result;

@@ -294,7 +294,7 @@ static void test_write(void)
     (void)press(UK_ENC, false, 0);
     (void)press(UK_ENC, false, 0);
     (void)press(UK_ENC, false, 0);
-    CHECK(sends == 5 && k_msg && strstr(k_msg, "No callsign") && SEEN("No callsign: Settings, FT8 station"), "'%s'", k_msg ? k_msg : "-");
+    CHECK(sends == 5 && k_msg && strstr(k_msg, "No callsign") && SEEN("No callsign: see Modes, Station"), "'%s'", k_msg ? k_msg : "-");
     (void)press(UK_MENU, true, 0);
     (void)press(UK_MENU, true, 0);
     CHECK(!Pmr171Js8Ui_BarStays(), "out");

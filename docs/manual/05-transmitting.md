@@ -254,13 +254,15 @@ The radio's tuner is off by default. A short press of TUNE switches it on and of
 - A coil whose relay reads open is left out of that tune. "Tuner state" in Settings names it, and the next tune tries it again.
 - Keep the supply at 13.8 V or less when you hold TUNE. <!-- TX -->
 
-On board variant 2 the radio's own tuner searches at about 1 W (2.2 W at most). It then reads the best settings again at up to 5 W, and keeps one only if that SWR is good enough. An antenna that looks good by itself at 1 W gets one such reading too. At up to 5 W the meter can't show an SWR under about 1.5. With "Tuner accepts SWR" at 1.5, the long search therefore keeps a setting that shows no reflected power, if its SWR can be 1.6 at most. Set under about 1.7, either search may still find no match in its time. With "Tuner search" on Long, set "Tuner time limit" to 40 s. On another board variant it tunes at the lowest power step. <!-- TX -->
+With "Tuner search" on Quick, the default, the tuner reads your antenna without the tuner and then through two or three settings. From those it works out what the antenna is, and which setting matches it. It goes there, checks the SWR, and corrects itself if the reading says otherwise. By our sums that takes 4 to 5 settings and about 1.5 seconds. If the readings make no sense together, or there's no match after 14 settings, it goes on as Long does, within your "Tuner time limit". Quick has not matched an antenna on a radio yet. <!-- TX -->
+
+On board variant 2 the radio's own tuner searches at about 1 W (2.2 W at most), and ends as soon as a reading there is good enough: an SWR of 2.0 or your "Tuner accepts SWR", whichever is lower, and 1.5 for Long. At 1 W the meter can't show an SWR under about 1.5, so a better match reads "under 1.5". When 1 W leaves it open, or other settings were tried since the best one, it reads the best settings again at up to 2.5 W by the radio's meter. It stays that low on purpose: an automatic tuner in your antenna line may start to move from about 3 W, and then nothing the radio read before holds. Switch such a tuner to bypass, or leave the radio's own tuner off. With "Tuner search" on Long, set "Tuner time limit" to 40 s. On another board variant it tunes at the lowest power step. <!-- TX -->
 
 ### An outside automatic tuner
 
 Set Settings › Radio › Hold TUNE to "Outside tuner" and switch the radio's own tuner off. Holding TUNE then sends a steady carrier for 10 seconds at most, so your tuner can match. <!-- TX -->
 
-- The carrier starts far under 1 W and goes up to about 1 W. If nothing happens there it goes to 2.5, 5 and then 7 W, about 0.6 seconds at each, so it reaches the most about 2 to 3 seconds after you press. It's never more than the power you set or your watt limit.
+- The carrier starts far under 1 W and goes up to about 1 W. If nothing happens there it goes to 2.5, 5 and then 7 W, about 0.6 seconds at each, so it reaches the most about 2 to 3 seconds after you press. It's never more than the power you set or your watt limit. If the SWR is already 2.0 or less at about 1 W, the carrier ends there.
 - While the SWR moves, your tuner is working, and the power stays where it is. Keep holding TUNE.
 - At an SWR of 2.0 or less the carrier ends by itself. If more power brings nothing, it ends after 3 to 5 seconds at the most power.
 - To keep the power lower, set Settings › Radio › Outside tuner W to 1, 2.5 or 5 W. That is the most the carrier uses.

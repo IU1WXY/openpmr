@@ -221,7 +221,8 @@ float meters_real_w(const meters_board_t *b, uint8_t sensor_null, float count);
 bool meters_rev_seen(const meters_board_t *b, uint8_t sensor_null, float rev_count);
 
 /* tune-stages: forward, reflected and SWR from the two detectors' average counts alone, for a tune at about 1 W: both
- * counts less their own rest count, read just before the key-up, through the one curve; no trim, null, coupling or
+ * counts less their own rest count, read just before the key-up, the SWR through the detectors' bend (swr-law), forward watts
+ * through the bench line, reflected watts forward's times the reflection squared; no trim, null, coupling or
  * scale. The SWR trip and everything shown keep meters_power's reading: this is not theirs.
  * Its curve row is exact, model id and board variant both, with no any-variant row and no falling back to the
  * PMR-171's as meters_board does: a radio nobody has measured answers METERS_RAW_NOT_READ. */
@@ -237,8 +238,8 @@ typedef struct {
     uint16_t swr_x100;         /* rounded up; 0 with no SWR */
     float    fwd_w, rev_w;
 } meters_raw_t;
-/* METERS_RAW_UNDER's bound falls as forward rises: 2.8 at 0.7 W, 2.4 at 1 W, 2.0 at 1.5 W, 1.5 at 5 W. So "under 2"
- * (tune-safe-design.md part 3) is true from about 1.5 W only: show and judge the bound, never a fixed 2, never 1.0. */
+/* METERS_RAW_UNDER's bound falls as forward rises: 2.0 at 0.35 W, 1.54 at 0.7 W, 1.43 at 1 W, 1.25 at 2.5 W, 1.17 at 5 W: show and
+ * judge the bound, never a fixed 2, never 1.0. */
 bool meters_raw_known(uint8_t model, uint8_t variant);
 void meters_raw_swr(uint8_t model, uint8_t variant, float fwd_count, float rev_count, float fwd_rest, float rev_rest,
                     meters_raw_t *r);

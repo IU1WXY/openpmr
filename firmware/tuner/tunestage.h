@@ -9,7 +9,7 @@
  *   C more     outside tuner only: 2.5, then 5, then 7 W, 0.6 s at each, the top within 3 s of the key-up; "Outside tuner W" is
  *              the most it takes. None over 15 V. In real watts where the band has a watts table (tsg_watts), else the highest
  *              step that fits. While the SWR moves the tuner is working, and the power stays. 5 s at the top
- *   D match    the radio's own: up a step at a time, 5 W at most (2.5 W above 15 V); SWR over 3 or reflected over 1.25 W: back
+ *   D match    the radio's own: up a step at a time, 2.5 W at most; SWR over 3 or reflected over 1.25 W: back
  *              to B. So does its search going on after a finish: a set not read before is never keyed at D's power.
  *              An outside tuner's: the power stays as it is, and a match lost goes on at that power
  *
@@ -25,9 +25,11 @@
  * Where the design (tune-safe-design.md, 25 Dec 2026, part 3) didn't hold when written out. Every change is to less power:
  *  1. D at 5 W with the match lost puts everything back on the finals for two results. Its sum on 160 m is then 29.8 V at
  *     13.8 V but 31 V at 15 V, over their 30 V. So every stage is also held to the watts that reach 30 V on that band at
- *     that supply, less a margin (tsg_limit_w): 4.5 W on 160 m at 13.8 V, 3.8 W at 15 V.
+ *     that supply, less a margin (tsg_limit_w): 4.5 W on 160 m at 13.8 V, 3.8 W at 15 V. D's
+ *     2.5 W is under that everywhere now.
  *  2. "Up to the last step under 5 W" can't be found by trying the next one, which may give twice as much. A step is taken
- *     only when the most it can give still fits, so D ends anywhere from 2.4 W to 5 W (2.0 W to 3.8 W on 160 m at 15 V).
+ *     only when the most it can give still fits, so D ends anywhere up to 2.5 W. It was 5 W: from
+ *     about 3 W an outside automatic tuner in the line may start to move.
  *  3. C asked for one power and stopped where the SWR was called good, not where a tuner begins (heard on a radio, 30 Dec
  *     2026: 80 m, SWR 2.35, ended at 2.0 W as tuned; the tuner there needs 5 W). So it goes up by itself. It asks in watts,
  *     never over 1's sum (tsg_drain_w) less what the last two results read over the figure asked for, so 1's sum holds at
@@ -36,7 +38,7 @@
  *     In steps the next one is taken when what it does (rise.usual) still fits the figure and the most it does fits the sum.
  *  4. Step 10 is not "about 3 W or less" on every band: the bench read 4.4 W on 80 m and 3.5 W on 30 m there. 80 m's
  *     blind step is 8, which both radios' meters see. 30 m stays at 10: 3.5 W is 28 V even at 16.8 V.
- *  5. "Under 2" is not true below about 1.5 W: with nothing reflected showing at 0.7 W the SWR may be 2.8. The bound the
+ *  5. "Under 2" is not true below about 0.35 W: with nothing reflected showing at 0.7 W the SWR may be 1.54. The bound the
  *     reading gives (meters_raw_t) is what is judged. For an outside tuner a bound over 2.0 asks for more power first, and
  *     counts as a match (up to 3) only where no more may be used, after its 3 s.
  *  6. "One step down" from over 2.2 W may not be enough after a load change, so it is as many as the reading asks for.

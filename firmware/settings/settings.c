@@ -18,7 +18,7 @@ static const st_opt_t o_offon[] ST_BANK2 = { "off", "on", "" };
 static const st_opt_t o_vutry[] ST_BANK2 = { "off", "experimental", "" };
 static const st_opt_t o_oneeds[] ST_BANK2 = { "1 W", "2.5 W", "5 W", "7 W", "" };   /* tune-wire */
 static const st_opt_t o_thold[] ST_BANK2 = { "Radio's tuner", "Outside tuner", "" };   /* tune-outside */
-static const st_opt_t o_tsearch[] ST_BANK2 = { "stock", "long", "" };   /* tuner-stock-search: TUN_SEARCH_STOCK, _LONG */
+static const st_opt_t o_tsearch[] ST_BANK2 = { "stock", "long", "quick", "" };   /* TUN_SEARCH_STOCK, _LONG, _FIT */
 static const st_opt_t o_calib[] ST_BANK2 = { "not imported", "imported", "" };   /* settings-g11: PMR171_CALIB_IMPORTED */
 static const st_opt_t o_bkin[] ST_BANK2 = { "semi", "" };   /* UHSDR's keying: sends at once, back after the TX to RX delay */
 const char st_text_chars[] ST_BANK2 = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/-";
@@ -69,6 +69,7 @@ static const st_help_t h_mask[] ST_BANK2 = {
     "Not a PMR-171: receive only." };
 static const st_opt_t o_meter[] ST_BANK2 = { "S units", "dBm", "supply volts", "" };   /* the main view's meter choice */
 static const st_opt_t o_aprs_path[] ST_BANK2 = { "none", "WIDE1-1", "WIDE1-1,WIDE2-1", "" };   /* APRS_PATH_MAX 2 */
+static const st_opt_t o_aprs_from[] ST_BANK2 = { "GPS only", "GPS, else grid", "" };   /* APRS_FROM_MAX 1 */
 static const st_opt_t o_aprs_sym[] ST_BANK2 = { "car", "house", "walker", "bicycle", "truck", "boat", "" };   /* APRS_SYM_MAX 5 */
 static const st_opt_t o_crypt_rx[] ST_BANK2 = { "clear and sealed", "sealed only", "" };   /* settings-g7-10 */
 static const st_opt_t o_hop_set[] ST_BANK2 = { "a range", "stored channels", "" };
@@ -366,8 +367,8 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "Weather fax lines a minute, as the station's schedule lists." },
     { 661, 4, ST_LIST, 0, A, 1, 0, 1, 1, "WeFax IOC", "", "", o_ioc, NULL,
       "Weather fax index of cooperation: 576 for most charts, or 288, as the schedule lists." },
-    { 525, 4, ST_TEXT, ST_F_TX, A, 1, 0, 16, 1, "FT8 station", "", "none", NULL, NULL,   /* settings-move-8: 525-532 */
-      "Your callsign and 4-character grid, sent by FT8 and FT4. Knob picks, right moves on, left deletes." },
+    { 525, 4, ST_TEXT, ST_F_TX, A, 1, 0, 20, 1, "Station call, grid", "", "none", NULL, NULL,   /* settings-move-8: 525-532; station-grid: 640, 641, 643 */
+      "Your call sign, a space, your grid, for every mode. A 6-character grid places APRS without GPS." },
     { 997, 4, ST_TEXT, 0, A, 1, 0, 30, 1, "JS8 INFO text", "", "factory", NULL, NULL,   /* js8-keypad: 997-1011 */
       "What INFO sends from the JS8 screen, 30 characters at most. Empty: the radio's model and OPENPMR." },
     { 501, 4, ST_ONOFF, 0, A, 1, 0, 1, 1, "All JS8 speeds", "", "", o_offon, NULL,   /* js8-all-speeds */
@@ -453,6 +454,8 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "Passes the GPS module's sentences on to the port that last had CAT. The stock's GPS_TRANS." },
     { 544, 6, ST_NUM, 0, A, 1, 0, 60, 1, "APRS beacon", " min", "off", NULL, NULL,
       "Sends an APRS position beacon on FM every so many minutes. Off sends none." },
+    { 642, 6, ST_LIST, 0, A, 1, 0, 1, 1, "Position from", "", "", o_aprs_from, NULL,   /* station-grid */
+      "The beacon's place: GPS, or with no GPS the station's 6-character grid. A lost fix is waited for." },
     { 545, 6, ST_NUM, 0, A, 1, 0, 15, 1, "APRS SSID", "", "", NULL, NULL,
       "The SSID after the station's call in APRS, 0 to 15." },
     { 546, 6, ST_LIST, 0, A, 1, 0, 2, 1, "APRS path", "", "", o_aprs_path, NULL,
@@ -486,8 +489,8 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "Outside tuner: with Tuner off, a held TUNE sends about 1 W, then more until it starts, 10 s at most." },
     { 502, 8, ST_LIST, ST_F_TX, A, 1, 0, 3, 1, "Outside tuner W", "", "", o_oneeds, NULL,
       "The most the carrier may use. It starts at about 1 W and goes up until your tuner starts." },
-    { 877, 8, ST_LIST, ST_F_TX, A, 1, 0, 1, 1, "Tuner search", "", "", o_tsearch, NULL,
-      "Stock stops at the first SWR within 5 % of the accepted SWR. Long searches on towards 1.2." },
+    { 877, 8, ST_LIST, ST_F_TX, A, 1, 0, 2, 1, "Tuner search", "", "", o_tsearch, NULL,
+      "Quick works out your antenna from a few readings. Stock tries one part at a time. Long tries many sets." },
     { 569, 8, ST_NUM, ST_F_TX, A, 1, 2, 40, 1, "Tuner time limit", " s", "", NULL, NULL,
       "The longest a tune runs before it gives up." },
     { 570, 8, ST_NUM, ST_F_TX, A, 10, 2, 100, 1, "Tuner readings", "", "", NULL, NULL,

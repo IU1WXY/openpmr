@@ -57,7 +57,7 @@ Names, ranges and defaults below are from the firmware. Where a default says "fa
 
 | Setting | Values | Default |
 |---|---|---|
-| Key beep; beep pitch | off, 1-20; 200-3000 Hz in 25 | 10; 1000 Hz |
+| Key beep; beep pitch | off, 1-20; 200-3000 Hz in 25 | 10; 1500 Hz |
 | Volume limit; handset volume | 8-30; 50-80 in 2 | 30; 64 |
 | Line out level | 1-80 | 73 |
 | RX bass, treble | -20 to 20 dB | 2, 0 |
@@ -132,7 +132,7 @@ Preamp B only keeps RF gain at 48 or less. Back on A, RF gain stays where B left
 | CW: break-in | shown, not a choice: semi | semi |
 | FM: squelch, deviation, TX tone, RX tone, tone burst | 0-20; 2.5, 5 kHz; off, 67.0-254.1 Hz; off, 1750, 2135 Hz | 12; factory; off |
 | Tone burst length (the stock's L-Time) | 500-3000 ms in 10 ms | 1000 ms |
-| FT8 TX watchdog; FT8 station (call and grid, text) | 1-30 min; text | 6 min; none |
+| FT8 TX watchdog; Station call, grid (for every mode; a grid of 4, 6 or 8 characters) | 1-30 min; text | 6 min; none |
 | JS8 INFO text (what INFO sends from the JS8 screen) | text, 30 characters | the radio's model and OPENPMR |
 | All JS8 speeds (hear Normal, Fast, Turbo and Slow at once; sending stays on the speed you picked) | off, on | on |
 | Olivia: pair, centre | 16 pairs; 500-2500 Hz | factory; 1500 Hz |
@@ -160,6 +160,7 @@ Range (the band, two channels, the channel list), from and to (1-1000), what to 
 | Time zone (the clock shown only) | -12:00 to +14:00 in 15 min | UTC |
 | Time (shown when set by hand) | hour, minute, second | |
 | GPS; grid from GPS | off, on | on; on |
+| Position from (for the APRS beacon) | GPS only; GPS, else grid | GPS, else grid |
 | APRS beacon, SSID, path, symbol; KISS TNC | off or 1-60 min; 0-15; none, WIDE1-1, WIDE1-1,WIDE2-1; car, house, walker, bicycle, truck, boat; off, on | off; 9; WIDE1-1; car; off |
 | GPS sets the clock | off, on | on |
 | GPS to computer | off, on | off |
@@ -182,7 +183,7 @@ A program using the FT-817 commands, with USB control, can change settings, but 
 
 ### 9 Radio
 
-Fan on at (30-70 °C, default 45) and Fan follows temp (on). Antenna tuner (off by default; a short TUNE press turns it on or off), Auto tune at SWR (off, or 1.5 to 8.0; 2.0 by default), Tuner accepts SWR (1.5 to 8.0), Hold TUNE (Radio's tuner, the default, or Outside tuner), Outside tuner W (the most its carrier may use: 1, 2.5, 5 or 7 W; 7 by default), Tuner search (stock stops at the first match; long goes on towards 1.2), Tuner time limit (2 to 40 s), Tuner readings, Tuner state (read only) and Clear tuner memory. Low voltage cutoff (off by default: on, the radio turns itself off when the supply falls below Low voltage at, 3.0 to 15.6 V). Until it is on, nothing here protects the battery. [Chapter 5](05-transmitting.md#the-radios-own-tuner) says how the tuner behaves. <!-- TX -->
+Fan on at (30-70 °C, default 45) and Fan follows temp (on). Antenna tuner (off by default; a short TUNE press turns it on or off), Auto tune at SWR (off, or 1.5 to 8.0; 2.0 by default), Tuner accepts SWR (1.5 to 8.0), Hold TUNE (Radio's tuner, the default, or Outside tuner), Outside tuner W (the most its carrier may use: 1, 2.5, 5 or 7 W; 7 by default), Tuner search (quick, the default, works out your antenna from a few readings and goes to the setting that matches it; stock tries one part at a time, as the stock firmware does; long tries many settings, on towards 1.2), Tuner time limit (2 to 40 s), Tuner readings, Tuner state (read only) and Clear tuner memory. Low voltage cutoff (off by default: on, the radio turns itself off when the supply falls below Low voltage at, 3.0 to 15.6 V). Until it is on, nothing here protects the battery. [Chapter 5](05-transmitting.md#the-radios-own-tuner) says how the tuner behaves. <!-- TX -->
 
 ### 10 Crypt and hopping
 
@@ -237,7 +238,7 @@ A program can work this receiver by the stock's CAT commands: 0x02 with 0 (or 0x
 | EX_SQL (squelch in every mode) | Modes › Squelch, not FM |
 | GPS_TRANS (passes GPS data to the computer) | Position and time › GPS to computer |
 | FW-VERSION; ABOUT | The ABOUT tile |
-| ABOUT › CALLSIGN | Modes › FT8 station |
+| ABOUT › CALLSIGN | Modes › Station call, grid |
 
 <!-- source: docs/stock-firmware.md §3, docs/settings-app.md §1, development/hidden-settings.md -->
 

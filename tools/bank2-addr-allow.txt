@@ -3,3 +3,7 @@
 # call through that pointer must come from the main loop only, never from an interrupt handler
 # and never while the store erases or programs (the check doesn't follow pointers).
 # Empty to start (bank2-code, 11 Dec 2026): the trial module, firmware/compass, takes none.
+draw_page # pmr171_uiapps_glue.c: banded() calls it at once and keeps no pointer; its callers draw a page from the main loop (Pmr171UiApps_Key, _Poll)
+gps_body # as draw_page
+aprs_body # as draw_page
+row_get # pmr171_uiapps_glue.c: ua_io_t's get, held by the constant io alone; uiapps.c calls it from the pages' keys and drawing, in the main loop

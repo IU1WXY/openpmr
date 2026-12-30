@@ -13,6 +13,8 @@
 #define APRS_PATH_DEFAULT   1u      /* 0 none, 1 WIDE1-1, 2 WIDE1-1,WIDE2-1 */
 #define APRS_PATH_MAX       2u
 #define APRS_SYM_DEFAULT    0u      /* 0 car, 1 house, 2 walker, 3 bicycle, 4 truck, 5 boat */
+#define APRS_FROM_DEFAULT   1u      /* station-grid, "Position from": 0 GPS only, 1 GPS, else the Station row's grid */
+#define APRS_FROM_MAX       1u
 #define APRS_SYM_MAX        5u
 #define KISS_TNC_DEFAULT    0u      /* KISS TNC: frames from a KISS program sent on the air; off */
 
@@ -25,7 +27,7 @@ enum { APRS_S_NONE = 0, APRS_S_STOP, APRS_S_REFUSED, APRS_S_ENDED, APRS_S_OTHER,
        APRS_S_OFF, APRS_S_DONE, APRS_S_TIME, APRS_S_FREQ, APRS_S_PATH,
        APRS_S_CLOSED, APRS_S_HOLD };
 
-extern uint8_t pmr171_aprs_int, pmr171_aprs_ssid, pmr171_aprs_path, pmr171_aprs_sym, pmr171_kiss_tnc;
+extern uint8_t pmr171_aprs_int, pmr171_aprs_ssid, pmr171_aprs_path, pmr171_aprs_sym, pmr171_aprs_from, pmr171_kiss_tnc;
 
 void Pmr171Aprs_Tick(void);                     /* the main loop, each pass */
 int  Pmr171Aprs_Sound(void);                    /* a send has the TX sound, from before its key-up to its end */

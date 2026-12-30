@@ -629,6 +629,10 @@ const ConfigEntryDescriptor ConfigEntryInfo[] =
     { ConfigEntry_UInt8, EEPROM_PMR171_APRS_INT, &pmr171_aprs_int, APRS_INT_DEFAULT, 0, APRS_INT_MAX},
     { ConfigEntry_UInt8, EEPROM_PMR171_APRS_SSID, &pmr171_aprs_ssid, APRS_SSID_DEFAULT, 0, APRS_SSID_MAX},
     { ConfigEntry_UInt8, EEPROM_PMR171_APRS_PATH, &pmr171_aprs_path, APRS_PATH_DEFAULT, 0, APRS_PATH_MAX},
+    { ConfigEntry_UInt16, EEPROM_PMR171_STATION_EXT + 0, &pmr171_station_ext[0], 0, 0, 0xFFFF},   /* station-grid */
+    { ConfigEntry_UInt16, EEPROM_PMR171_STATION_EXT + 1, &pmr171_station_ext[1], 0, 0, 0xFFFF},
+    { ConfigEntry_UInt16, EEPROM_PMR171_STATION_CHECK, &pmr171_station_ext[2], 0, 0, 0xFFFF},
+    { ConfigEntry_UInt8, EEPROM_PMR171_APRS_FROM, &pmr171_aprs_from, APRS_FROM_DEFAULT, 0, APRS_FROM_MAX},
     { ConfigEntry_UInt8, EEPROM_PMR171_APRS_SYM, &pmr171_aprs_sym, APRS_SYM_DEFAULT, 0, APRS_SYM_MAX},
     { ConfigEntry_UInt8, EEPROM_PMR171_KISS_TNC, &pmr171_kiss_tnc, KISS_TNC_DEFAULT, 0, 1},
     { ConfigEntry_UInt8, EEPROM_PMR171_USB_CONTROL, &pmr171_usb_control, OPCTL_USB_DEFAULT, 0, 1},   /* usb-control: Allow, the owner (10 Dec 2026) */
@@ -682,7 +686,7 @@ const ConfigEntryDescriptor ConfigEntryInfo[] =
     { ConfigEntry_UInt8, EEPROM_PMR171_TUNER_ACCEPT, &pmr171_tuner_accept, 30, 15, 80},
     { ConfigEntry_UInt8, EEPROM_PMR171_TUNER_TIME, &pmr171_tuner_time, 20, 2, 40},
     { ConfigEntry_UInt8, EEPROM_PMR171_TUNER_STEPS, &pmr171_tuner_steps, 16, 2, 100},
-    { ConfigEntry_UInt8, EEPROM_PMR171_TUNER_SEARCH, &pmr171_tuner_search, 0, 0, 1},
+    { ConfigEntry_UInt8, EEPROM_PMR171_TUNER_SEARCH, &pmr171_tuner_search, 2, 0, 2},
     { ConfigEntry_UInt8, EEPROM_PMR171_USB_SDR, &pmr171_usb_sdr, PMR171_USB_SDR_AUDIO, PMR171_USB_SDR_AUDIO, PMR171_USB_SDR_IQ},
     { ConfigEntry_UInt8, EEPROM_PMR171_RS232, &pmr171_rs232, PMR171_RS232_STOCK, PMR171_RS232_OFF, PMR171_RS232_MAX},
     { ConfigEntry_UInt8, EEPROM_PMR171_SWR_STEP, &pmr171_swr_step, 0, 0, 1},

@@ -93,6 +93,7 @@ typedef struct {
     uint8_t  tx_first;      /* TX: the key-up burst is still to send */
     uint8_t  tx_own;        /* TX: keyed with no fix, on the own clock */
     uint8_t  tx_armed;      /* 1 from key-up to unkey */
+    uint8_t  no_key;        /* 1 hopping with no key: no burst can come, so no dwell is given up to one */
 } hs_clock_t;
 
 void     hs_init(hs_clock_t *c, uint8_t mode, unsigned rate, uint16_t hold_s);

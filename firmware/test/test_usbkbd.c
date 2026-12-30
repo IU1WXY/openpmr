@@ -136,7 +136,7 @@ static void arms(void)
     static const char *const words[] = { "beacon", "keys tx", "keys vox", "keys the transmitter", "on the air", "transmits by", "gets control", "cat on the" };
     static const uint16_t not[] = {
         ST_R_BEACON_MODE, ST_R_BEACON_DOT,   /* the CW beacon's row starts it */
-        ST_R_APRS_PATH, ST_R_APRS_SYM,       /* the APRS beacon's */
+        ST_R_APRS_FROM, ST_R_APRS_PATH, ST_R_APRS_SYM,       /* the APRS beacon's */
         ST_R_TUNER_AUTO,                     /* a tune after somebody's own key-up, never by itself */
     };
     unsigned found = 0;
