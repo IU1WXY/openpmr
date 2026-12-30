@@ -37,6 +37,7 @@ class Pretend {
     this.lock = this.demo.menu.find(m => m.item === 0x4000 + 169);
     if (this.lock) this.lock.value = o.lock === undefined ? 1 : o.lock;
     this.fw = new FakeRadio({ model: 6, caps: (O.Cap.UPDATE | O.Cap.UPD11) >>> 0, goneMs: 700, eraseMs: 400, newRelease: 'OpenPMR 1.0' });
+    this.fw.flash[28] = 1 << 6;   // the image's model mark: a PMR-171's (web/fwimage.js)
     this.store = new ChanStore(exe);
     this.tail = Promise.resolve();
   }

@@ -412,7 +412,8 @@ async function rowUpdate() {
     road.update = true;
     await press('#upd-write');
     const busy = `document.getElementById('upd-close').disabled`;   // the page shuts Close while a step runs
-    const asked = await until(`(d => d && d.open ? document.getElementById('ask-words').textContent : ${busy} && 'no question')(document.getElementById('question'))`, 15000, 'the write to start');
+    const asked = await until(`(d => d && d.open ? document.getElementById('ask-words').textContent : ${busy} ? 'no question' : /Nothing was written/.test(document.getElementById('upd-why').textContent) && 'not written')(document.getElementById('question'))`, 15000, 'the write to start');
+    if (asked === 'not written') throw new Error('the page says: ' + await text('#upd-why'));
     if (asked !== 'no question') { words.push('question: ' + asked); await wait(500); await press('#ask-yes button'); await until(busy, 5000, 'the write to start'); }
     await until(`!${busy}`, 600000, 'the update to end');
     const t = await text('#upd-why');

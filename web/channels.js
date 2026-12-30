@@ -128,11 +128,11 @@
   const clone = c => Object.assign({}, c);
   // A file's channel over the one the radio holds there: what the file has no word for stays, as CHAN_SET leaves it, so a
   // file read back unchanged changes nothing. Of the power's three fields the file's own stands alone.
-  function overStored(c, old) {
+  function overStored(c, old, info) {
     if (!inUse(c) || !inUse(old)) return c;
     const out = clone(c), power = ['power', 'power_step', 'watts_dw'], given = power.some(k => c[k] !== undefined);
     for (const k of Object.keys(old)) if (out[k] === undefined && k !== 'offset_hz' && !(given && power.includes(k))) out[k] = old[k];
-    for (const k of ['rx_dcs', 'tx_dcs', 'step_hz']) if (!out[k] && old[k] === undefined) delete out[k];   // none in the file, and none that the radio tells of
+    for (const k of FIELDS) if (info && info.fields !== undefined && !(info.fields & (1 << O.TAG_OF[k])) && old[k] === undefined) delete out[k];   // the radio keeps no such field: no change (notKept says so)
     return out;
   }
   function bulkSet(work, indexes, fields) {

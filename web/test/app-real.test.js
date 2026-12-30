@@ -64,7 +64,9 @@ test('a channel file read back unchanged changes nothing, and keeps what a file 
   assert.deepEqual(C.changed({ 0: old }, [back]).length, 0);
   const bare = Object.assign({}, old); delete bare.rx_dcs; delete bare.tx_dcs;   // a PMR-171 keeps no DCS, and sends none
   const [again] = C.parseCsv(C.exportCsv([bare]), info, null);
-  assert.equal(C.changed({ 0: bare }, [C.overStored(again.chan, bare)]).length, 0);
+  const none = Object.assign({}, info, { fields: (info.fields & ~(1 << O.TAG_OF.rx_dcs | 1 << O.TAG_OF.tx_dcs | 1 << O.TAG_OF.step_hz)) >>> 0 });
+  assert.equal(C.changed({ 0: bare }, [C.overStored(Object.assign({}, again.chan, { step_hz: 5000 }), bare, none)]).length, 0);   // CHIRP's file has a step on every line
+  assert.equal(C.changed({ 0: old }, [C.overStored(Object.assign({}, row.chan, { tx_dcs: 0o23 }), old, info)]).length, 1);   // a radio that keeps it: a change
   // the file's power stands alone: watts from the file aren't mixed with the step the radio holds, nor the other way about
   assert.equal(C.overStored({ index: 3, rx_hz: 1, watts_dw: 50 }, old).power_step, undefined);
   assert.equal(C.overStored({ index: 3, rx_hz: 1, power_step: 9 }, Object.assign({}, old, { watts_dw: 50 })).watts_dw, undefined);
