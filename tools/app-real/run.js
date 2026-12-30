@@ -71,7 +71,8 @@ async function openBrowser() {
     if (m.method === 'Runtime.exceptionThrown') { const d = m.params.exceptionDetails; notes.push('page error: ' + ((d.exception && d.exception.description) || d.text).split('\n')[0]); }
     if (m.method === 'Runtime.bindingCalled') {
       const c = JSON.parse(m.params.payload);
-      road.call(c.cmd, c.args).then(v => toPage(c.id, 'ok', v === undefined ? null : v), e => toPage(c.id, 'no', e.message));
+      road.call(c.cmd, c.args).then(v => { if (/open|find|close/.test(c.cmd)) trace(c.cmd + ' ' + JSON.stringify(v)); toPage(c.id, 'ok', v === undefined ? null : v); },
+        e => { trace(c.cmd + ' no: ' + e.message); toPage(c.id, 'no', e.message); });
     }
   };
   const ev = async x => {
@@ -122,6 +123,7 @@ async function give(sel, file) {   // a file picked in the page's own file box
   const f = await page.send('DOM.setFileInputFiles', { files: [file], objectId: r.result.objectId });
   if (f && f.failed) throw new Error('the browser would not take the file: ' + f.failed);
 }
+const trace = t => { if (has('trace')) fs.appendFileSync(path.join(OUT, 'road.txt'), new Date().toISOString().slice(11, 23) + ' ' + t + '\n'); };
 let dl = 0;
 async function saved(act, ms = 20000) {   // what the act downloads: its path
   const dir = path.join(OUT, 'file-' + String(++dl).padStart(2, '0'));
@@ -200,9 +202,9 @@ async function openSession() {
 }
 async function firstReadings() {
   const a = await readSettings(), b = await readSettings();
-  first.settings = a.at; first.file = a.file; first.moving = new Set(differ(a.at, b.at));
+  first.settings = a.at; first.file = a.file; first.moving = new Set([...differ(a.at, b.at), 4123, 4124, 4125]);   // the clock's rows too
   if (a.at.get(LEVELS_ON) && a.at.get(LEVELS_ON).v) notes.push('Channel levels is on: the page sets the level rows on every restore');
-  return a.at.size + ' settings, hash ' + hash([...a.at]) + (first.moving.size ? ', ' + first.moving.size + ' move by themselves' : '');
+  return a.at.size + ' settings, hash ' + hash([...a.at]) + ', ' + first.moving.size + ' left out as they move by themselves';
 }
 async function firstChannels() {
   const l = await readChannels();
@@ -366,7 +368,7 @@ async function rowCut() {
     const t = await said('#ch-why', '/^Wrote|refused|not written|lost|Could not/', 60000, 'the page to say what was written');
     await getControl(); await wait(1000);
     const still = await text('#ch-why'); words.push('#ch-why, back again: ' + still);
-    must(/\d/.test(t) && !/refused/.test(t), 'the page says: ' + t); must(/writ/i.test(still) && /\d/.test(still), 'once back, the page no longer says it: ' + still);
+    must(/Wrote \d+ of 10/.test(t) && !/refused/.test(t), 'the page says: ' + t); must(/writ/i.test(still) && /\d/.test(still), 'once back, the page no longer says it: ' + still);
     return t;
   });
   await step('cut link', 'channels: write again finishes it', async () => {
@@ -379,7 +381,7 @@ async function rowCut() {
     await give('#set-restore', first.file); await until(`!document.getElementById('set-plan').hidden`, 8000, 'the list'); await press('#set-plan-go');
     const t = await said('#set-why', '/^Set \\d+|lost|not set/', 60000, 'the page to say what was set');
     await getControl();
-    must(!/refused/.test(t), 'the page says: ' + t.slice(0, 160)); return t.slice(0, 120);
+    must(/link/.test(t) && !/refused/.test(t), 'the page says: ' + t.slice(0, 160)); return t.slice(0, 120);
   });
   await step('cut link', 'settings: restore again finishes it', async () => { await readSettings(); await restoreSettings(first.file); return settingsAsFirst(); });
 }
