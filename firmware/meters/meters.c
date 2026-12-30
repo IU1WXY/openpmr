@@ -100,6 +100,20 @@ bool meters_fwd_none(const meters_board_t *b, float fwd_count)
     return fwd_count < (float)b->fwd_none_count;   /* at rest 45 to 68 on two radios; 100 is about 0.18 W on the curve */
 }
 
+float meters_real_w(const meters_board_t *b, uint8_t sensor_null, float count)
+{
+    if (b->fwd_curve_a > 0.0f) {
+        const float n = count < (float)b->fwd_rest_count ? 0.0f : count - (float)b->fwd_rest_count;
+        const float v = b->fwd_curve_a + b->fwd_curve_b * n;
+        return v * v;
+    }
+    float w, dbm;
+    if (count != count)
+        return NAN;
+    power_from_adc(b, count, (float)((sensor_null - 100.0) / 1000.0), 0.0f, &w, &dbm);
+    return w * (METERS_LIMIT_X100 / 100.0f);
+}
+
 #if PMR171_SWR_REST
 static const meters_rest_t rest_rows[] = {
     { METERS_PMR171, 41.0f, 72.0f, 68.0f },     /* 45 to 68 on two radios, and 4 counts of noise either side */

@@ -704,7 +704,7 @@ static float sim_sweep_w;   /* over 0: a reading each step, 50 mW under step 3 a
 static void sim_sweep_meter(void)
 {
     const float f = Pmr171SwrSweep_Step() < 3u ? 0.05f : sim_sweep_w;
-    Pmr171SwrSweep_Reading(f, f * 0.01f * (float)(1 + (int)(sim_ms / 100u) % 4));
+    Pmr171SwrSweep_Reading(f, f * 0.01f * (float)(1 + (int)(sim_ms / 100u) % 4), f, f > 0.0f);
 }
 static void sim_sweep_ends(const char* s)
 {

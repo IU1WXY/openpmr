@@ -57,6 +57,7 @@ int         Pmr171Tuner_CwHeld(void);
  * power is set: the band's tune step, or where none is measured the watts table's for 5 W or less; never over the Watt protection
  * or a held level. 1, the lowest only: no table there, or not in steps */
 uint8_t     Pmr171Tuner_SweepStep(uint32_t lo, uint32_t hi);
+uint8_t     Pmr171Tuner_SweepMost(uint32_t lo, uint32_t hi, uint8_t top);   /* sweep-low: the step its meters may take it to */
 /* the whole watts that step gives in CW on hz's band, by the owner's meter or the watts table; 0 not known */
 uint8_t     Pmr171Tuner_SweepWatts(uint32_t hz, uint8_t step);
 int         Pmr171Tuner_Asked(void);   /* a tune asked for (TUNE, CAT) or due after this over (auto tune), not begun */

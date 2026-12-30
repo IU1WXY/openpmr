@@ -200,6 +200,9 @@ void meters_power(const meters_board_t *b, float fwd_avg, float rev_avg,
 /* tx-guards: the forward detector shows no power: its count, not the watts after the trim, whose floor stands for up to
  * 0.7 W on a band trimmed to 40 % */
 bool meters_fwd_none(const meters_board_t *b, float fwd_count);
+/* sweep-low: real watts from either detector's counts: the row's bench curve, else METERS_LIMIT_X100 x the stock's watts.
+ * The curve was read on forward; that reflected follows it is not measured.  At rest about 0.1 W, NaN from a failed read */
+float meters_real_w(const meters_board_t *b, uint8_t sensor_null, float count);
 /* tx-guards: the reflected detector shows power (METERS_REV_FAULT_W, before the coupling factor), whatever forward reads */
 bool meters_rev_seen(const meters_board_t *b, uint8_t sensor_null, float rev_count);
 
