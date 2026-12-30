@@ -1143,8 +1143,8 @@
   // that was already on its way to the radio. all: the radio dropped its text, so there is something to say in any case.
   function cwHalt(all) {
     if (!session || !(cwSender.holds(performance.now()) || (all && cwSender.sending(performance.now())))) return;
-    const n = cwSender.clear();
-    if (session.connected && session.has(O.Cap.TEXT_SEND)) session.send(O.T.TEXT_SEND, { target: 1, flags: O.TS.CLEAR, text: '' });
+    const bare = cwSender.bare, n = cwSender.clear();   // the radio says it holds nothing: a clear would take an element from the paddle that made the stop
+    if (!bare && session.connected && session.has(O.Cap.TEXT_SEND)) cwSender.cleared(session.send(O.T.TEXT_SEND, { target: 1, flags: O.TS.CLEAR, text: '' }), performance.now());
     cwShowQueue();
     cwSay('The sending was stopped' + (n ? ': ' + n + (n === 1 ? ' word was' : ' words were') + ' not sent.' : '.'));
   }
@@ -1186,7 +1186,8 @@
   txHub.source('cw', () => {   // the one stop: clears the queue, and the radio's too
     if (!session || !session.connected) { cwStop(); return false; }
     const n = cwSender.clear(), cancel = session.has(O.Cap.TEXT_STATE);   // no control needed
-    const sent = !cancel || session.send(O.T.TEXT_SEND, { target: 1, flags: O.TS.CLEAR, text: '' }) >= 0; // the radio drops what it holds too
+    const seq = cancel ? session.send(O.T.TEXT_SEND, { target: 1, flags: O.TS.CLEAR, text: '' }) : -1, sent = !cancel || seq >= 0; // the radio drops what it holds too
+    cwSender.cleared(seq, performance.now());
     cwShowQueue();
     cwSay(!sent ? 'The radio did not take the clear: stop it at the radio.' : cancel ? 'Cleared, and the radio stopped sending.'
       : n ? 'Cleared. The radio finishes the word it has.' : 'Nothing was queued.');
