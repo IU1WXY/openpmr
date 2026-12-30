@@ -226,6 +226,7 @@ static void dt_stop(int cause)
     const uint32_t off = tx_off;
     switch (cause) {
     case 0: ctl = 0; break;
+    case 8: Pmr171CwText_LinkGone(1); CHECK(dt_on); Pmr171CwText_LinkGone(0); break;   /* link-stops: another port's end, then its own */
     case 1: ts.digital_mode = DigitalMode_BPSK; break;
     case 2: case 3: ts.txrx_mode = TRX_MODE_RX; break;
     case 4: op_line = 1; break;
@@ -310,7 +311,7 @@ static void dt_tests(void)
     off = tx_off;
     CHECK(dsend(0, 2, OPROTO_TS_CLEAR, "") == 0);
     CHECK(!ts.ptt_req && tx_off == off + 1);
-    for (int c = 0; c < 8; c++) dt_stop(c);
+    for (int c = 0; c < 9; c++) dt_stop(c);
     CHECK(db_unsafe == 0);                  /* every write to the buffer with interrupts off */
 }
 

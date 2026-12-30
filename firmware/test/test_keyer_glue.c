@@ -216,7 +216,7 @@ static void test_link_stops(void)
     in_ctl[1] = 1; key_port = -1;
     keyer_loop_set(&K, 5, KEYER_LOOP_GAP_MS_MIN);
     CHECK(Pmr171Keyer_Send(0, 1) == KEYER_OK, "a hand's loop");
-    pass(400);
+    pass(3000);                                     /* in its gap */
     key_port = 1; CHECK(Pmr171Keyer_Send(0, 0) != KEYER_OK, "a KEY's send over it: refused"); key_port = -1;
     Pmr171Keyer_LinkGone(1);
     pass(60000);
