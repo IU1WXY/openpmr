@@ -62,9 +62,20 @@ test('a channel file read back unchanged changes nothing, and keeps what a file 
   assert.equal(row.error, undefined);
   const back = C.overStored(row.chan, old);
   assert.deepEqual(C.changed({ 0: old }, [back]).length, 0);
+  const bare = Object.assign({}, old); delete bare.rx_dcs; delete bare.tx_dcs;   // a PMR-171 keeps no DCS, and sends none
+  const [again] = C.parseCsv(C.exportCsv([bare]), info, null);
+  assert.equal(C.changed({ 0: bare }, [C.overStored(again.chan, bare)]).length, 0);
   // the file's power stands alone: watts from the file aren't mixed with the step the radio holds, nor the other way about
   assert.equal(C.overStored({ index: 3, rx_hz: 1, watts_dw: 50 }, old).power_step, undefined);
   assert.equal(C.overStored({ index: 3, rx_hz: 1, power_step: 9 }, Object.assign({}, old, { watts_dw: 50 })).watts_dw, undefined);
   // into an empty place: as the file has it
   assert.deepEqual(C.overStored(row.chan, { index: 3, rx_hz: 0 }), row.chan);
+});
+
+test('a choice in the channel table is filled when it is pressed, and keeps its value', () => {
+  const heard = {}, el = { list: [], value: '', add(o) { this.list.push(o); }, replaceChildren(...l) { this.list = l; this.value = ''; }, addEventListener(e, f) { heard[e] = f; } };
+  C.lateOptions(el, [['LSB', 0], ['USB', 1], ['FM', 5]], 5, (t, v) => ({ t, v }));
+  assert.deepEqual([el.list, el.value], [[{ t: 'FM', v: 5 }], '5']);
+  heard.pointerdown(); heard.focus();
+  assert.deepEqual([el.list.map(o => o.t), el.value], [['LSB', 'USB', 'FM'], '5']);
 });

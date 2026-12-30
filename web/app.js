@@ -904,10 +904,9 @@
       ['tx_dcs', 5], ['rx_dcs', 5], ['power'], ['skip'], ['txoff']]) {
       let el;
       if (k === 'mode' || k === 'power') {
-        el = document.createElement('select');
-        if (k === 'mode') O.CHAN_MODES.forEach((m, n) => el.add(new Option(m, n)));
-        else C.powerOptions(chInfo, O.stepTop(state, c.mode === 5 || c.mode === 8)).forEach(([t, n]) => el.add(new Option(t, n))); // chan-steps: steps, or the model's watts
-        el.value = k === 'mode' ? (c.mode === undefined ? 5 : c.mode) : C.powerValue(c, chInfo);
+        el = document.createElement('select');   // chan-steps: the power in steps, or the model's watts
+        C.lateOptions(el, k === 'mode' ? O.CHAN_MODES.map((m, n) => [m, n]) : C.powerOptions(chInfo, O.stepTop(state, c.mode === 5 || c.mode === 8)),
+          k === 'mode' ? (c.mode === undefined ? 5 : c.mode) : C.powerValue(c, chInfo), (t, n) => new Option(t, n));
       } else if (k === 'skip' || k === 'txoff') {
         el = document.createElement('input'); el.type = 'checkbox'; el.checked = !!((c.flags || 0) & (k === 'skip' ? O.CF_SKIP : O.CF_TX_OFF));
       } else {

@@ -132,6 +132,7 @@
     if (!inUse(c) || !inUse(old)) return c;
     const out = clone(c), power = ['power', 'power_step', 'watts_dw'], given = power.some(k => c[k] !== undefined);
     for (const k of Object.keys(old)) if (out[k] === undefined && k !== 'offset_hz' && !(given && power.includes(k))) out[k] = old[k];
+    for (const k of ['rx_dcs', 'tx_dcs', 'step_hz']) if (!out[k] && old[k] === undefined) delete out[k];   // none in the file, and none that the radio tells of
     return out;
   }
   function bulkSet(work, indexes, fields) {
@@ -432,7 +433,24 @@
     });
     return plan;
   }
-  const api = { readAll, readRange, writeOne, writeChanged, changed, overStored, bulkSet, move, insert, copy, clear, band, filter, sortBy, exportCsv,
+  // A choice in the table holds only its own value until it is pressed or reached with Tab: with 1000 rows of about 60
+  // choices each, drawing the table took seconds. options: [text, value]; make: a new option from them.
+  function lateOptions(el, options, value, make) {
+    const at = options.find(o => String(o[1]) === String(value));
+    let whole = false;
+    if (at) el.add(make(...at));
+    el.value = String(value);
+    const fill = () => {
+      if (whole) return;
+      whole = true;
+      const now = el.value;
+      el.replaceChildren(...options.map(o => make(...o)));
+      el.value = now;
+    };
+    for (const e of ['pointerdown', 'mousedown', 'focus']) el.addEventListener(e, fill);
+    return el;
+  }
+  const api = { readAll, readRange, writeOne, writeChanged, changed, overStored, lateOptions, bulkSet, move, insert, copy, clear, band, filter, sortBy, exportCsv,
     parseCsv, exportChirp, watts, powerValue, setPower, backup, restorePlan, changeText, notKept, crc32, inUse, COLUMNS, CHIRP_COLUMNS, dcs, dcsOf,
     steps, powerOptions, bulkPower, bulkPowerLabel, stepRange };
   root.OprotoChan = api;

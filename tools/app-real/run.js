@@ -28,6 +28,8 @@ fs.mkdirSync(OUT, { recursive: true, mode: 0o700 }); fs.chmodSync(OUT, 0o700);
 
 // Ten ordinary settings: lists, numbers, on/off and a text. None is a transmit setting.
 const TEN = [16563, 16743, 16941, 16692, 16943, 16561, 16744, 17259, 16811, 17381];
+// settings.js LEVELS: with Channel levels on, the page sets these on every restore; the guard lets them through then only
+const LEVEL_ROWS = [4154, 16872, 16688, 4155, 4158, 16759, 16760, 16744, 16745];
 const TABLE = new Map(require(path.join(ROOT, 'web/settings-table.js')).rows.map(r => [r[0], r]));
 
 const wait = ms => new Promise(r => setTimeout(r, ms));
@@ -97,7 +99,14 @@ async function until(x, ms, what) {
 }
 const q = s => JSON.stringify(s);
 const text = sel => page.ev(`(document.querySelector(${q(sel)}) || {}).textContent || ''`);
-const said = async (sel, re, ms, what) => { const t = await until(`(t => ${re}.test(t) && t)(document.querySelector(${q(sel)}).textContent.trim())`, ms, what); words.push(sel + ': ' + t); return t; };
+const said = async (sel, re, ms, what) => {
+  let t;
+  try { t = await until(`(t => ${re}.test(t) && t)(document.querySelector(${q(sel)}).textContent.trim())`, ms, what); } catch (e) {
+    if (!(e instanceof Someone)) { words.push(sel + ', waited for ' + what + ': ' + await text(sel)); e.message += ' (words.txt has what the page says)'; }
+    throw e;
+  }
+  words.push(sel + ': ' + t); return t;
+};
 const goTo = async id => {
   const v = await page.ev(`(document.getElementById(${q(id)}).closest('.view') || {dataset:{}}).dataset.view`);
   await page.ev(`location.hash = '#' + ${q(v)}`); await until(`document.getElementById(${q(id)}).checkVisibility()`, 5000, 'the page ' + v);
@@ -203,7 +212,7 @@ async function openSession() {
 async function firstReadings() {
   const a = await readSettings(), b = await readSettings();
   first.settings = a.at; first.file = a.file; first.moving = new Set([...differ(a.at, b.at), 4123, 4124, 4125]);   // the clock's rows too
-  if (a.at.get(LEVELS_ON) && a.at.get(LEVELS_ON).v) notes.push('Channel levels is on: the page sets the level rows on every restore');
+  if (a.at.get(LEVELS_ON) && a.at.get(LEVELS_ON).v) { notes.push('Channel levels is on: a restore always sets the volume, gain and squelch rows again, to what they were'); LEVEL_ROWS.forEach(i => road.settings.add(i)); }
   return a.at.size + ' settings, hash ' + hash([...a.at]) + ', ' + first.moving.size + ' left out as they move by themselves';
 }
 async function firstChannels() {
@@ -252,7 +261,8 @@ async function restoreSettings(file, expect) {
   const head = await text('#set-plan-text'), list = await page.ev(`[...document.querySelectorAll('#set-plan-list li')].map(l => l.textContent)`);
   words.push('#set-plan-text: ' + head, ...list.map(l => '  ' + l));
   if (expect === 'nothing') {
-    must(!list.length, 'the page would set ' + list.length + ': ' + list.map(l => l.split(':')[0].split(' / ').pop()).slice(0, 6).join(', '));
+    const more = list.filter(l => !/Channel levels is on/.test(l));
+    must(!more.length, 'the page would set ' + more.length + ': ' + more.map(l => l.split(':')[0].split(' / ').pop()).slice(0, 6).join(', '));
     await press('#set-plan-cancel'); return 'nothing to set';
   }
   await press('#set-plan-go');
@@ -279,7 +289,7 @@ function testChannels() {   // made up
 async function fillTen() {
   for (const c of testChannels()) {
     await type(cell(c.i, 'rx_hz'), c.rx_hz);
-    const m = await page.ev(`(s => ([...s.options].find(o => o.text === ${q(c.mode)}) || {}).value)(document.querySelector(${q(cell(c.i, 'mode'))}))`);
+    const m = await page.ev(`(s => (s.dispatchEvent(new Event('pointerdown')), [...s.options].find(o => o.text === ${q(c.mode)}) || {}).value)(document.querySelector(${q(cell(c.i, 'mode'))}))`);
     must(m !== undefined, 'the page has no mode ' + c.mode);
     await type(cell(c.i, 'mode'), m);
     for (const k of ['tx_hz', 'tx_tone', 'rx_tone', 'name']) if (c[k]) await type(cell(c.i, k), c[k]);
@@ -308,7 +318,8 @@ async function rowChannels() {
     await type(cell(b[2], 'name'), 'Renamed'); await pick(b[3]); await press('#ch-down');   // 3 and 4 change places
     await page.ev(`document.getElementById('ch-to').value = ''`); await pick(b[4]); await pick(b[2]); await type('#ch-to', b[11]); await press('#ch-copy');
     await pick(b[2]); await pick(b[9]); await press('#ch-clear');
-    await type('#ch-sort', 'name'); await type('#ch-show', 'used');
+    const drew = await page.ev(`(e => { const t = performance.now(); e.value = 'name'; e.dispatchEvent(new Event('change', { bubbles: true })); document.body.offsetHeight; return performance.now() - t; })(document.getElementById('ch-sort'))`);
+    await type('#ch-show', 'used');
     const names = await page.ev(`[...document.querySelectorAll('#ch-table tbody tr')].map(t => t.querySelector('[data-k=name]').value)`);
     must(names.length && names.every((n, i) => !i || names[i - 1].localeCompare(n) <= 0), 'the list is not in order of name');
     await type('#ch-sort', 'index'); await type('#ch-show', '');
@@ -316,7 +327,7 @@ async function rowChannels() {
     const l = await readChannels();
     must(l[b[2]].name === 'Renamed', 'the new name did not arrive'); must(l[b[3]].name === 'Skipped' && l[b[4]].name === 'Morse', 'the move did not arrive');
     must(l[b[11]].name === 'Renamed', 'the copy did not arrive'); must(!l[b[9]].rx_hz, 'the deleted one is still there');
-    return 'all as done';
+    return 'all as done; the list of 1000 draws in ' + (drew / 1000).toFixed(1) + ' s';
   });
   for (const [what, btn, word] of [['our CSV', '#ch-export', 'Renamed'], ["CHIRP's CSV", '#ch-chirp', 'Renamed']]) {
     await step('channels', 'export ' + what + ' and import it back', async () => {
@@ -393,17 +404,19 @@ async function rowUpdate() {
   if (!(await step('update', 'the backup first', async () => {
     await goTo('dfu'); await give('#dfu-file', image);
     const file = await saved(() => press('#dfu-start'), 240000); name = path.basename(file); bytes = fs.readFileSync(file);
-    await said('#upd-say', '/^(Backed up|The backup failed)/', 240000, 'the backup');
+    await said('#upd-why', '/^(Backed up|The backup failed)/', 240000, 'the backup');
     const want = fs.readFileSync(image); must(bytes.subarray(0, want.length).equals(want), 'this image is not the one on the radio: not written');
     return bytes.length + ' bytes, starts with the image';
   }))) { await page.ev(`document.getElementById('upd-close').click()`); return; }
   await step('update', 'write, check and restart', async () => {
     road.update = true;
     await press('#upd-write');
-    const asked = await until(`(d => d && d.open ? document.getElementById('ask-words').textContent : /./.test(document.getElementById('upd-say').textContent) && !document.getElementById('upd-progress').hidden && 'no question')(document.getElementById('question'))`, 15000, 'the write to start');
-    if (asked !== 'no question') { words.push('question: ' + asked); await wait(500); await press('#ask-yes button'); }
-    const t = await until(`(t => /^(Done|The (radio|firmware|image|update|link)|This|Not|Flash|Update)/.test(t) && document.getElementById('upd-progress').hidden && t)(document.getElementById('upd-say').textContent)`, 600000, 'the update to end');
-    words.push('#upd-say: ' + t); must(/^Done/.test(t), 'the page says: ' + t.slice(0, 160)); return road.sent.chunks + ' chunks';
+    const busy = `document.getElementById('upd-close').disabled`;   // the page shuts Close while a step runs
+    const asked = await until(`(d => d && d.open ? document.getElementById('ask-words').textContent : ${busy} && 'no question')(document.getElementById('question'))`, 15000, 'the write to start');
+    if (asked !== 'no question') { words.push('question: ' + asked); await wait(500); await press('#ask-yes button'); await until(busy, 5000, 'the write to start'); }
+    await until(`!${busy}`, 600000, 'the update to end');
+    const t = await text('#upd-why');
+    words.push('#upd-why: ' + t); must(/^Done/.test(t), 'the page says: ' + t.slice(0, 160)); return road.sent.chunks + ' chunks';
   });
   road.update = false;
   await step('update', 'back, with control and TX lock on', async () => { await getControl(120000); await wait(2500); road.expectLoss = false; road.dial = null; road.pushed = null; await readLock(); return ''; });
@@ -419,7 +432,7 @@ async function putBack() {
   const items = [...road.settings].filter(k => first.settings && first.settings.has(k)); let n = 0;
   for (const k of items) {
     const v = first.settings.get(k).v, txt = typeof v === 'string', now = await page.ev(`window.pmrApp.session().request(Oproto.T.SET_GET, { item: ${k} }, [Oproto.T.SETTING]).then(r => ${txt} ? r.text : r.value)`);
-    if (now === v || first.moving.has(k)) continue;
+    if (now === v || (v === '' && now === TABLE.get(k)[10]) || first.moving.has(k)) continue;
     n++; await page.ev(`window.pmrApp.session().request(Oproto.T.${txt ? 'SET_TEXT' : 'SET_VALUE'}, ${q(txt ? { item: k, text: v } : { item: k, value: v })}, [Oproto.T.SETTING]).then(() => 0)`);
   }
   let c = 0;
