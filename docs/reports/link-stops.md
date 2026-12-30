@@ -1,49 +1,66 @@
 # A stop from the computer ends what the computer started
 
-Branch `link-stops` from `master` 4769d5bcc, code in 7fc727120. No radio, nothing keyed, no firmware build. It touches transmit, so a transmit reader follows.
+Branch `link-stops` (#550). First part in 7fc727120, second part (after the transmit review) in a377308dd, with `master` merged at e95f641f4 (no conflict). No radio, nothing keyed, no firmware build. It touches transmit, so a second transmit reader follows.
 
-Both findings of the page's transmit review (M2 and L1) hold in the source, with one limit the review doesn't give: no KEYER clip can go on the air today. Every clip recorded on the radio is received audio, which SEND and LOOP refuse, and nothing in the firmware calls `Pmr171Keyer_Fill`. So M2 and the KEYER's half of L1 close a hole before it opens; FT8's and JS8's half is a fault today. The two patches were rewritten, not applied: see "Against the patches".
+The rule: a person's touch starts TX, and it stops when either side dies. What a hand starts at the radio goes on.
 
-## What changed
-- **KEYER, a stop.** The app's PTT off, and the stop in FT8_SEND, JS8_SEND, TEXT_SEND, SSTV_SEND or WSPR_CTL, end a clip or its loop, whoever started it, as they already end a WSPR beacon (`vox_stop`, `Pmr171Keyer_LinkStop`). The radio's own keys and PTT stop it as before.
-- **Runs a front-panel KEY started.** FT8, FT4, JS8 and a KEYER clip or loop now note the port of that KEY. They end when the port closes, goes silent (5 s, which closes it) or loses control. A run started by hand notes no port and goes on.
-- **A new session in the same pass.** `runs_gone` ends the runs at HELLO, BYE, control given or taken back, and a closed port, beside WSPR's own call. Without it a client back in control before the next tick would keep the old run. This also covers runs started by FT8_SEND and JS8_SEND.
-- The KEYER screen says "stopped by the app" for these ends (new reason `KEYER_WHY_LINK`). It would have said "stopped by a key".
-- `docs/protocol.md` (PTT, KEY) and `CHANGELOG.md`, in the docs commit.
+## What it does
+- **A stop from the app** (PTT off, or the stop of a send) ends a KEYER clip or its loop, whoever started it, as it already ended a WSPR beacon.
+- **A run that a front-panel KEY started** notes that KEY's port: FT8, FT4, JS8, a KEYER clip or loop, and now A-CALL, the CW beacon and an SWR sweep. It ends when the port closes, goes silent (5 s) or loses control. `runs_gone` also ends it when a session ends and a new one begins in one pass. The sweep and a tune have no such call for control given back and taken again in one pass.
+- **A KEY on its way** (F2). A stop from the KEY's own link takes it back out of the scan, the double press's wait and the screens' queue (`Pmr171Keys_LinkForget`), and it gets ERROR 7. The stops are PTT off, control given back, and the stop of a send, a tune, a sweep or a scan. A key held by hand is left alone. The same now happens when the link itself goes: before, a pressed key could still act after that.
+- **F1**: KEYER refuses a KEY whose link is gone, so it never keys. **F4**: a refused KEY leaves the note of a hand's loop alone. **F3**: JS8's automatic replies end with their link's session. All three are the review's patch, read and taken.
+- **The knob turned from the app** now counts as the app's on a screen. Before, it counted as a hand's, so a beacon turned on with it would have stayed.
+- The screens say why. A-CALL: "Stopped: its app is gone". CW beacon: "CW beacon off: its app is gone". KEYER: "stopped by the app".
 
-## Against the patches
-- The KEYER patch called `Pmr171Keyer_Stop`, which asks for TX off even when another source took the key-up earlier in the same pass. Here that source keeps its TX.
-- The FT8 and JS8 patch added a second port variable. One is enough: `run_port` is now the KEY's port, or -1 for a hand.
+## The CW beacon turned on by the app's setting message
+It already ended with that link: `bc_start` notes the port of the settings message and `ct_poll` asks for its control on every pass. The one gap was a session that ends and begins in one pass, closed by the same `Pmr171CwText_LinkGone`.
 
-## Tests, on 7fc727120
-| Test | Checks | What it adds |
-|---|---|---|
-| `test_keyer_glue` | 658, 0 failed | by KEY and by hand; asked for, on the air, in the gap; five ends each |
-| `test_send_glue` | 4434, 0 failed | FT8 and JS8 by message, KEY and hand; waiting and on the air; five ends each, FT8's lost link among them |
-| `test_pttend`, `test_tuneoff`, `test_linkburst_glue` | 12947, 4302, 1113, 0 failed | each stop reaches the KEYER; a PTT on doesn't |
-| `test_usbq`, `test_wspr_page` | 2679, 286, 0 failed | DTR down and 5 s of silence end the runs; every place a session ends asks |
+## Everything that can key TX by itself later
+| What | When the link goes |
+|---|---|
+| FT8, FT4, JS8 runs, WSPR beacon, KEYER | end, by message or KEY |
+| JS8 automatic replies | go off with the link that set them; F3 closed the one-pass gap |
+| A-CALL, CW beacon | end: this job |
+| SWR sweep | by message: ended already; by KEY: this job |
+| Tune | ends (`tune_owner_check`, `streams_off`), by message or KEY |
+| Typed CW, RTTY, PSK, Hell, Olivia | ended already by lost control; the one-pass gap closed here |
+| SSTV picture | an armed one goes at HELLO, BYE and a closed port; it is sent only on a PTT |
+| APRS frame from the app | ends at lost control; one frame |
+| KISS frame | queued or on the air, ends when its port closes |
+| The link's PTT | ends (opctl) |
+| **APRS beacon** (`APRS_INT`) | **nothing ends it.** A stored setting, whoever set it |
+| **VOX** and its level | **the setting stays on.** It keys only on sound from the computer |
+| KISS TNC, PTT by RTS, RS-232 CAT, USB control | stored settings; each lets a program or a cable key |
+| Scan, hop, satellite | no TX request of their own in the search for `Request_TxOn` |
+| The old keyer macros (F1 to F3) | not in this radio's build |
 
-Also passed: `test_keyer`, `test_keyerapp`, `test_vox_glue`, `test_usbrx_glue`, `test_send_glue_rx`, `test_btcat`, `test_fwupdate_glue`, `test_linkkeys_glue`, `test_linktxoff_glue`, `test_pttover`, `test_restart_glue`, `test_stopkeys`, `test_streams_glue`, `test_undercover`.
+Not mended: the APRS beacon and VOX. Both are saved settings, and ending them would change what the user saved. That is the owner's choice.
 
-Fifteen parts of the change were undone one at a time in a throwaway copy, and a test failed each time. For the closed port that was `test_wspr_page`; `test_usbq` didn't build there (its stand-in went unused), so it isn't counted.
+## Tests
+New rows in `test_keys`, `test_linkkeys_glue`, `test_kbdask`, `test_linkburst_glue`, `test_keyer_glue`, `test_send_glue`, `test_acall_glue`, `test_cwtext_glue`, `test_hell_glue`, `test_olivia_glue` and `test_tuneoff` (`sweeplink.h`). The A-CALL, beacon and sweep rows each have a KEY's run and a hand's, and the end of its own port and of the other.
 
-`armsyn.sh` since 4769d5bcc: 29 files, 0 errors, run just before the commit; only a check in `test_pttend.c` changed after it. The full host suite was not run. No line was needed in `tools/devpeek-secrets.txt` (it doesn't list the KEYER's, FT8's or JS8's file) or `stubs.c` (no drawn screen calls the new functions).
+29 parts of the change were undone one at a time in a throwaway copy: a test failed each time. The first F4 row had missed its part; it now tests the gap of the loop, where that part matters.
 
-## Where the brief and the code differ
-PTT off alone does not end FT8 or JS8, before or after this change. Their own stop message does, whoever started them, and that is what the tests hold. The brief's list of tests reads as if PTT off ended them too. Left as it is, for the coordinator to decide.
+`armsyn.sh` since 4769d5bcc: 62 files, 0 errors, on the code as committed in a377308dd. The full host suite and panelsim were not run. The counts per test are in the hand-back.
+
+`tools/devpeek-secrets.txt` needs no line: no new static variable is in a file it lists. The two new stand-ins for the drawn A-CALL and sweep screens are in `tools/panelsim/main/scene.c`, beside `Pmr171Oproto_KeyTunes`, not in `stubs.c`.
+
+## The review's own rows
+Not read: at the last look `run.log` had no `ALLDONE`. Its last line was "asis build exit 2".
 
 ## Seen, not changed
-- A PTT off from any client also ends a KEYER loop started by hand, as it ends a hand's WSPR beacon. A program's unkey through the app's `rigctl` server sends one too (`web/app.js:595`).
+- PTT off alone doesn't end FT8 or JS8; their own stop message does. The owner's choice (review, question 5).
+- PTT off from any client also ends a KEYER loop or WSPR beacon started by hand, but not a CW beacon started by hand.
 - CAT's PTT off ends a WSPR beacon but not a KEYER clip.
-- A CW beacon, an automatic call or an SWR sweep that a front-panel KEY starts isn't tied to the link. The review counts the beacon as a setting that stays.
-- JS8's automatic replies stay on when a client leaves and is in control again within one pass (`auto_link` looks only at the tick).
 
 ## On the radio, later
 Under the TX rules of the day.
-1. Start FT8 CQ with the app's front-panel keys and kill the connector while it sends: RX within about 5 s, no further call.
-2. The same with a JS8 message.
-3. Start FT8 CQ by hand at the radio and kill the connector: it goes on to its five calls.
-4. Once the radio can send a clip: a KEYER loop from the app's keys, Stop on the air and again between two sends, then a killed connector.
+1. Start FT8 CQ with the app's front-panel keys and kill the connector while it sends: RX within about 5 s, no further call. The same with a JS8 message.
+2. The same with an A-CALL text at COUNT 3, killed on the air and again between two calls.
+3. The same with the CW beacon.
+4. Start each by hand at the radio and kill the connector: it goes on.
+5. Press an A-CALL key in the app and Stop at once: nothing keys.
+6. Once the radio can send a clip: a KEYER loop, Stop on the air and in the gap, then a kill in each.
 
 ## Next
-The transmit reader, then a firmware build and the merge check.
+The second transmit reader, then a firmware build and the merge check.
