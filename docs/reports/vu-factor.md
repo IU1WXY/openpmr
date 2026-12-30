@@ -50,7 +50,7 @@ On 3238d7dd3, each host test run by itself.
 - **Fails, and did before this branch:** `test_spur`, 6 failures at 052b73243 as here, FM at 144 and 146.52 MHz.
 - **21 broken copies,** one change each: all caught.
 - `newstatics.py`: every new static has its line.
-- `armsyn.sh`: ARMSYN
+- `armsyn.sh`: 172 files, plain and `dev`, 0 with errors, on 42753823e (this report's first commit, the same code).
 
 ## Next
 1. Decide whether a higher value may raise the drive, band by band, after the reading in section 2.
