@@ -285,6 +285,9 @@ static void test_finish(void)
     CHECK(T.state == TUN_MATCHED && T.best_fin && r.most > 1.2 && r.most <= 2.5, "a limit of 1.5 at 0.7 W is finished: %d, %.2f W", T.result, r.most);
     r = tune(14.34e6, one, &cfg, 1, 0, 1);
     CHECK(T.state == TUN_MATCHED && T.kept && T.reads <= 4 && r.most > 1.2 && r.most <= 2.5, "a stored match near, finished: kept %u in %u readings, %.2f W", T.kept, T.reads, r.most);
+    cfg.accept_x100 = 200; cfg.search = TUN_SEARCH_LONG;      /* the long search aims at 1.5: four sets that can only be said to be under 1.54 are told apart by the finish */
+    r = tune(14.2e6, 25 - 25 * I, &cfg, 1, 0, 0);
+    CHECK(T.state == TUN_MATCHED && T.best_fin && r.most > 1.2 && r.most <= 2.5, "the long search, four alike at 0.7 W: %d, SWR %u, %.2f W", T.result, T.best_swr, r.most);
     stock_cfg(&cfg); less = 1;
     r = tune(14.2e6, 12.5, &cfg, 1, 1.5f, 0);        /* Watt protection */
     CHECK(r.most <= 1.5 && T.state == TUN_MATCHED, "Watt protection 1.5 W: %.2f W, %d", r.most, T.result);

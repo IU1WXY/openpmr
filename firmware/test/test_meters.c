@@ -1024,6 +1024,7 @@ static void test_raw_swr(void)
         const double g = (s - 1.0) / (s + 1.0);
         x = raw((float)(60.0 + sqrt(234.0 * 234.0 + 488.0 * 488.0 * w) - 234.0), (float)(60.0 + sqrt(234.0 * 234.0 + 488.0 * 488.0 * w * g * g) - 234.0), 60, 60);
         CHECK(x.kind == METERS_RAW_SWR && fabs(x.swr_x100 / 100.0 - s) < 0.02, "%.1f W into SWR %.1f reads %u", w, s, x.swr_x100);
+        CHECK(fabs(x.rev_w / x.fwd_w - g * g) < 0.003, "%.1f W into SWR %.1f: %.3f of it comes back, not %.3f", w, s, x.rev_w / x.fwd_w, g * g);     /* what the tuner compares its sets by */
     }
     for (unsigned i = 0; i < sizeof bound / sizeof bound[0]; i++) {
         x = raw((float)(60.0 + (sqrt(bound[i].w) - 0.343) / 0.002125), 60, 60, 60);
