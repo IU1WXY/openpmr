@@ -60,7 +60,8 @@ class Pretend {
     const t = { up: true, dec: new O.Decoder(), onData, onClose: onLost };
     this.t = this.fw.t = t;
     this.demo.connect(b => setImmediate(() => { if (t.up) onData(b); }));
-    t.tick = setInterval(() => { this.clock(); if (this.fw.mode !== 'writer') this.demo.tick(performance.now()); }, 10);
+    this.heard = performance.now();
+    t.tick = setInterval(() => { this.clock(); if (performance.now() - this.heard > 5000) this.demo.hello = false; /* the radio's own rule: silent for 5 s, its session is closed */ if (this.fw.mode !== 'writer') this.demo.tick(performance.now()); }, 10);
   }
   clock() { const d = new Date(); for (const m of this.demo.menu) if (CLOCK[m.item]) m.value = CLOCK[m.item](d); }
   close() {
@@ -73,6 +74,7 @@ class Pretend {
   write(bytes) {
     const t = this.t;
     if (!t || !t.up) return;
+    this.heard = performance.now();
     for (const fr of t.dec.feed(bytes, performance.now())) this.tail = this.tail.then(() => this.take(t, fr)).catch(e => { console.error('pretend radio: ' + e.stack); });
   }
   async take(t, fr) {

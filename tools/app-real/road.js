@@ -61,11 +61,14 @@ class Road {
       if (Date.now() < this.awayTo) throw new Error('No such file or directory');
       const me = { id: ++this.id, data: a.data.chan, events: a.events.chan, dec: new O.Decoder(), back: new O.Decoder() };
       await this.under.open(a.path, b => { if (this.open !== me) return; this.watch(me, b); this.dataTo(me.data, b); }, () => {
+        clearInterval(me.pings);
         if (this.open !== me) return;
         this.open = null; if (!this.expectLoss) this.lostItself++;
         this.toPage(me.events, 'event', { kind: 'lost', why: 'No such device' });
       });
       this.open = me;
+      // the app's hub pings the radio every 2 s (app/link/src/hub.rs, PING_EVERY) and the page leaves it to that: a session silent for 5 s is closed by the radio
+      me.pings = setInterval(() => { if (this.open === me && me.hello) this.under.write(Buffer.from(O.encode(T.PING, 0, { token: 0 }))); }, 2000);
       return me.id;
     }
     if (cmd === 'hub_write') {
@@ -80,7 +83,7 @@ class Road {
     if (cmd === 'hub_close') { if (this.open && this.open.id === a.id) await this.drop(); return null; }
     throw new Error('Not here: ' + cmd);
   }
-  async drop() { this.open = null; await this.under.close(); }
+  async drop() { if (this.open) clearInterval(this.open.pings); this.open = null; await this.under.close(); }
   async cut(awayMs) {   // the link pulled by the run itself: the port closed, and no radio to be found for awayMs
     const me = this.open;
     if (!me) return;
@@ -92,6 +95,7 @@ class Road {
     let f = null; this.last = fr.type;
     const no = why => { const k = (NAMES[fr.type] || fr.type) + (why ? ' ' + why : ''); this.stopped.set(k, (this.stopped.get(k) || 0) + 1); return false; };
     try { f = O.decodePayload(fr.type, fr.payload); } catch (e) { return no('unreadable'); }
+    if (fr.type === T.HELLO) this.open.hello = true;
     if (MAY.has(fr.type)) return true;
     if (fr.type === T.CHAN_SET) { if (!this.chans.has(f.index)) return no('for a channel the run did not name'); this.sent.chans++; return true; }
     if (fr.type === T.SET_VALUE || fr.type === T.SET_STEP || fr.type === T.SET_TEXT) {
