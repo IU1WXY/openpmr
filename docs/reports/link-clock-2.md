@@ -59,8 +59,19 @@ A stamp ahead of `now` by the whole limit or more counts as over, so a time that
 - `test_kissport`: the frame's idle limit, both ways.
 - `test_usbq` `newer`: the real `usb_pass` with a KISS frame over two packets and a PTT off in its data.
 
-Not run yet: the computer is kept quiet for a radio run.
+On `e540550dc` (the code is `209aad604`): `test_oproto` 0 failed, `test_opctl` ok, `test_kissport` 31 checks and `test_usbq` 2,703 checks, 0 failed. Fourteen more that build the changed files or sit beside them, 0 failed: `opports`, `btmod`, `btcat`, `usbrx_glue`, `pttend`, `pttover`, `linktxoff_glue`, `linkburst_glue`, `linkkeys_glue`, `streams_glue`, `restart_glue`, `helloack_glue`, `musicapp`, `aprs_glue`. `armsyn.sh`: 31 files, 0 with errors. The full host suite and a firmware build were not run.
+
+Each mend undone in a copy, the test then run:
+
+| Undone | Test | Failed checks |
+|---|---|---|
+| 1. Keep-alive | `test_oproto`; `test_opctl` | 5; 61 |
+| 1. A plain signed compare in place of `oproto_elapsed` | `test_oproto` | 6 |
+| 2. Key-up not in TX | `test_opctl` | 49 |
+| 3. Prompt | `test_opctl` | 25 |
+| 4. Hold-off | `test_opctl` | 25 |
+| 5. KISS frame open | `test_kissport`; `test_usbq` | 4; 12, the transmission ended by the data among them |
 
 ## Next
 
-Run the four tests above, and each against the code without its mend; `armsyn.sh`; the draft pull request.
+The merge check, then a firmware build and a keyed run over the link with the repeats at 250 ms: that the drop is gone on a radio is not known until then.
