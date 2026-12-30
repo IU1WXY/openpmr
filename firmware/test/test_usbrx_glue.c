@@ -142,6 +142,7 @@ static void Pmr171Oproto_PassStart(void);
 static void Pmr171Pll_Poll(void) {}
 static void Pmr171Cat_Init(void) {}
 static void broadcast_poll(void) {}   /* test_broadcast */
+static void Pmr171About_TxPoll(void) {}   /* test_firsttx */
 static void cw_told_pass(void) {}   /* the code CW was told by: test_modeset_glue */
 static bool cat_kept_now(void) { return false; }   /* the CAT mode's hold (test_catfreq_glue) */
 static void Pmr171Chan_Poll(void) {}

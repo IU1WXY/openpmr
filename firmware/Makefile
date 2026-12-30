@@ -2888,6 +2888,17 @@ build/test_startcall: test/test_startcall.c test/glue_cut.awk $(STCALL_UI) $(STC
 	$(CC) $(CFLAGS) -DCALL_FN='"$(abspath build/startcall_fn.c)"' test/test_startcall.c -o $@
 
 GPSO_SRC = $(dir $(OPG_SRC))pmr171_cat_glue.c
+# stock-small M21: ABOUT's first transmission
+FTX_SRC = $(dir $(OPG_SRC))pmr171_uiapps_glue.c
+FTX_T = $(if $(wildcard $(FTX_SRC)),build/test_firsttx)
+test: run-firsttx
+.PHONY: run-firsttx
+run-firsttx: $(FTX_T)
+	$(if $(FTX_T),timeout 60 ./build/test_firsttx,@echo "first transmission: skipped, no $(FTX_SRC)")
+build/test_firsttx: test/test_firsttx.c test/glue_cut.awk $(FTX_SRC) | build
+	awk -f test/glue_cut.awk -v re='^void Pmr171About_TxPoll[(]' $(FTX_SRC) > build/firsttx_fn.c
+	$(CC) $(CFLAGS) -DFTX_FN='"$(abspath build/firsttx_fn.c)"' test/test_firsttx.c -o $@
+
 # stock-small M19: the broadcast radio by CAT
 BCST_T = $(if $(wildcard $(GPSO_SRC)),build/test_broadcast)
 test: run-broadcast

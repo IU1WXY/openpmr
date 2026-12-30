@@ -1530,6 +1530,22 @@ static void draw_links(void)
 #define AB_RH  21   /* UA_ABOUT_SHOWN rows: 48-215, none under the key line (216 and down) */
 /* about-scroll: the knob picks a row (highlighted); a picked value too long for its place scrolls sideways,
  * ua_about_offset's pace; only the picked row redraws while it does. */
+/* stock-small M21, each pass of the main loop: the first transmission's day (the RTC's own date), kept once and saved
+ * with the settings */
+void Pmr171About_TxPoll(void)
+{
+    if (pmr171_first_tx != 0u || ts.txrx_mode != TRX_MODE_TX)
+        return;
+    RTC_TimeTypeDef t = { 0 };
+    RTC_DateTypeDef d = { 0 };
+    if (ts.rtc_present)
+    {
+        Rtc_GetTime(&hrtc, &t, RTC_FORMAT_BIN);
+        HAL_RTC_GetDate(&hrtc, &d, RTC_FORMAT_BIN);   /* after the time: frees the shadow registers */
+    }
+    pmr171_first_tx = ua_first_tx_stamp(2000u + d.Year, d.Month, d.Date);
+    ts.menu_var_changed = 1;
+}
 static ua_about_row_t ab_r[UA_ABOUT_ROWS];
 static unsigned ab_n;
 static unsigned ab_hidden;   /* the picked value's characters cut off at its start (0: it fits) */
@@ -1558,6 +1574,7 @@ static void ab_fill(void)
     in.board = rfp_board_label(&pmr171_board, ab_board, sizeof ab_board) ? ab_board : NULL;
     Pmr171About_Uid(in.uid);
     in.cal = Pmr171About_Cal();
+    in.first_tx = pmr171_first_tx;
     ab_n = ua_about_rows(&in, ab_r);
     ab_hidden = 0;
     if (s.about_sel < ab_n)

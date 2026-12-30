@@ -644,6 +644,7 @@ uint16_t    UiConfiguration_ReadInUse(uint16_t id, uint16_t* value);   // later-
 #define EEPROM_PMR171_FAN_AUTO                      499     // PMR-171 SET: FAN-AUTO 0-1 (on by default)
 #define EEPROM_PMR171_GPS_OUT                       504     // PMR-171 SET: GPS_TRANS 0-1, the GPS module's sentences passed on to the computer (off by default)
 #define EEPROM_PMR171_BURST_TIME                    508     // PMR-171 SPLIT held: L-Time, the FM tone burst's length, 50-300 in 10 ms units (100, 1 s, by default)
+#define EEPROM_PMR171_FIRST_TX                      509     // PMR-171 ABOUT: the day of the first transmission, (year - 2000) << 9 | month << 5 | day; 1 the clock wasn't set, 0 none
 #define EEPROM_PMR171_BAND_PULL                     505     // PMR-171 SET: OUT-BAND-EN 0-1, a band change or recall outside the band goes to band start + 3 kHz (off, keep the frequency, by default)
 #define EEPROM_PMR171_VOX_EN                        506     // PMR-171 SET: VOX_EN 0-1, VOX on USB audio (off by default)
 #define EEPROM_PMR171_VOX_THRESHOLD                 507     // PMR-171 SET: VOX_THRESHOLD 0-100, 0 off (10 by default)
