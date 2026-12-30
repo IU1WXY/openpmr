@@ -301,7 +301,7 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "Speed, keyer, pitch and break-in. Also: MODE twice, turn to CW, press the right arrow." },
     { 13, 4, ST_NUM, 0, A, 1, 5, 48, 1, "CW speed", " wpm", "", NULL, NULL, "The keyer's speed in words a minute." },
     { 14, 4, ST_LIST, 0, A, 1, 0, 4, 1, "Keyer mode", "", "", o_keyer, NULL,
-      "Iambic A or B, or ultimatic, for a paddle; bug: automatic dits, dahs as long as you hold them; straight key for a hand key or a keyer of its own." },
+      "For a paddle: iambic A or B, ultimatic, or bug (dahs as long as held). Straight: a hand key or a keyer of its own." },
     { 388, 4, ST_NUM, 0, A, 1, 50, 150, 1, "Keyer weight", " %", "", NULL, NULL,
       "A dit's length against the space after it: 100 is even, more makes the dits heavier." },
     { 80, 4, ST_NUM, ST_F_TX, A, 1, 400, 2000, 10, "CW pitch", " Hz", "", NULL, NULL,   /* the PMR-171's CW_SIDETONE_FREQ_MAX */
@@ -315,6 +315,8 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "The CW decoder takes a signal above this as a dit or dah. Lower hears weaker signals." },
     { 304, 4, ST_NUM, 0, A, 1, 0, 20, 1, "FM squelch", "", "open", NULL, NULL,
       "How strong an FM signal must be to be heard; open lets everything through. The FM panel sets it too." },
+    { 534, 4, ST_NUM, 0, A, 1, 0, 20, 1, "Squelch, not FM", "", "off", NULL, NULL,
+      "Quiets the speaker until something stands this far over the band's noise. Decoders and the computer hear it all." },
     { ST_KEY_NONE + 4, 4, ST_LIST, ST_F_TX, A, 1, 0, 1, 1, "FM deviation", "", "", o_fmdev, NULL,
       "Narrow (2.5 kHz) or wide (5 kHz) FM, sent and received." },
     { 302, 4, ST_LIST, ST_F_TX, A, 1, 0, 56, 1, "FM TX tone", "", "", o_tones, NULL, "The CTCSS tone sent under your FM signal, or off." },
@@ -556,10 +558,18 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "Tracks the satellite shown above, on the dial's frequency." },
     { 75, 10, ST_NUM, ST_F_TX, ST_M_NONE, 1, -1499, 1499, 1, "Freq. calibration", "", "", NULL, NULL,
       "The oscillator correction in tenths of a ppm. Zero-beat a known signal and adjust to match." },   /* menu-out-fix; freqcal-hide: hidden, nothing applies it yet (development/hidden-settings.md) */
-    { 379, 10, ST_NUM, 0, A, 1, -100, 100, 1, "dBm calibration", " dB", "", NULL, NULL,
+    { 379, 10, ST_NUM, 0, ST_M_NONE, 1, -100, 100, 1, "dBm calibration", " dB", "", NULL, NULL,
       "An offset in dB added to the dBm and dBm/Hz readings." },   /* menu-out-fix */
-    { 178, 10, ST_NUM, 0, A, 1, 0, 200, 1, "Voltmeter cal.", "", "", NULL, NULL,
+    { 178, 10, ST_NUM, 0, ST_M_NONE, 1, 0, 200, 1, "Voltmeter cal.", "", "", NULL, NULL,
       "Adjusts the supply voltage shown. 100 is no correction." },   /* menu-out-fix */
+    { 535, 10, ST_NUM, 0, A, 1, -200, 200, 1, "RX frequency, 0.1 ppm", "", "factory", NULL, NULL,
+      "Zero-beat a known station high up in frequency: (shown - true) / true, in tenths of a ppm. 0 is the factory's." },
+    { 536, 10, ST_NUM, ST_F_TX, A, 1, -200, 200, 1, "TX frequency, 0.1 ppm", "", "factory", NULL, NULL,
+      "The same for transmit, by another radio you trust: (set - measured) / measured. Steps of 10 Hz. 0 is the factory's." },
+    { 537, 10, ST_NUM, 0, A, 1, -30, 30, 1, "Supply reading, 0.1 %", "", "factory", NULL, NULL,
+      "Set it until the voltage shown matches a good meter's. The low voltage cut-off goes by it too. 0 is the factory's." },
+    { 538, 10, ST_NUM, 0, A, 1, -30, 30, 1, "S-meter correction", " dB", "factory", NULL, NULL,
+      "Added to the S-meter and the dBm reading. 0 is the factory's." },
     { 174, 10, ST_LIST, ST_F_TX, A, 1, 0, 4, 1, "Freq. translation", "", "", o_iqmode, NULL,
       "The LO sits 6 or 12 kHz off the receive frequency. AM, FM and CW turn it on at -12 kHz." },   /* menu-out-fix; am-fm-translation */
     { 9, 10, ST_NUM, ST_F_HIOFF, A, 1, 0, 9, 1, "RX codec gain", "", "auto", NULL, NULL,

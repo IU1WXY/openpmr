@@ -122,6 +122,7 @@ Preamp B only keeps RF gain at 48 or less. Back on A, RF gain stays where B left
 | Setting | Values | Default |
 |---|---|---|
 | CW: speed, keyer, weight, pitch, sidetone level, paddles reversed, TX-to-RX delay | 5-48 wpm; iambic B, iambic A, straight, ultimatic, bug; 50-150 %; 400-2000 Hz; 0 (off) to 15; off, on; 0-2000 ms in 40 | 20 wpm; iambic B; 100 %; 750 Hz; 5; off; 320 ms |
+| Squelch, not FM: quiets the speaker in SSB, CW, AM and the data modes | off, 1-20 (3 to 22 dB over the noise) | off |
 | CW: decoder, practice | off, on | on; off |
 | CW: decoder threshold; decoder block | 1000-50000 in 500; 8-128 | 32000; 88 |
 | CW: break-in | shown, not a choice: semi | semi |
@@ -244,3 +245,20 @@ Some of UHSDR's and the stock's settings are left out on purpose. Each is listed
 | Settings backup and restore, FT817 clone, EEPROM reset | Test aids or EEPROM writers. Our firmware never writes the serial EEPROM. The app's backup file does the job. |
 
 <!-- source: development/hidden-settings.md, docs/settings-app.md §1, firmware/settings/settings.c, CHANGELOG.md, pull requests #48, #61, #135, #188 -->
+
+## Squelch outside FM
+
+Settings › Modes › **Squelch, not FM** quiets the speaker and the headphones until something stands out of the band's noise. It learns the noise by itself, so one setting does on a quiet band and a noisy one: start at 6, turn it down if weak stations are cut, up if noise opens it. After a change of band, mode or filter it listens for half a second first. It stays open for most of a second after the last word. When the noise gets louder it closes again within about two seconds; a steady carrier keeps it open.
+
+Only the speaker and the headphones go quiet. The decoders, the app and the sound sent to a computer over USB hear everything. FM has a squelch of its own, **FM squelch**.
+
+## Your own corrections
+
+Settings › System has four, each on top of the values the factory measured for your radio. Those are never written, and **factory** (0) puts them back.
+
+- **RX frequency**, in tenths of a ppm. Tune a station whose frequency you know, a time signal for example, on the highest band you can hear one. Take the frequency shown at zero beat, less the true one, in Hz, and divide by the true one in MHz: that is the ppm. 15 MHz shown as 15.000030 is 30 / 15 = 2 ppm, so set 20.
+- **TX frequency**, the same for transmit, measured on another radio or a counter you trust: the frequency set less the one measured. It moves in steps of 10 Hz. Receive and transmit are made by different parts, so each has its own.
+- **Supply reading**, in steps of about 0.1 %. Set it until the voltage shown matches a good meter at the radio's power plug. The low voltage cut-off and the transmit protection go by the corrected reading, so it moves 3 % at most.
+- **S-meter correction**, in dB. S9 is -73 dBm on HF.
+
+Power and SWR have no correction here.

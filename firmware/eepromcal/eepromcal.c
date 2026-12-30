@@ -916,3 +916,18 @@ int eepromcal_vup_factor(uint8_t model, uint8_t variant, uint8_t band_index, uin
     }
     return 0;
 }
+
+eepromcal_status_t eepromcal_volt_dbm(const uint8_t *img, size_t len, uint16_t *volt, int16_t *dbm)
+{
+    if (!img || !volt || !dbm)
+        return EEPROMCAL_BADARG;
+    if (len < 2u * 379u + 2u)
+        return EEPROMCAL_SHORT;
+    const uint16_t v = (uint16_t)(img[2u * 178u] << 8 | img[2u * 178u + 1u]);
+    const int16_t d = (int16_t)(uint16_t)(img[2u * 379u] << 8 | img[2u * 379u + 1u]);
+    if (v > 200u || d < -100 || d > 100)
+        return EEPROMCAL_OUT_OF_RANGE;
+    *volt = v;
+    *dbm = d;
+    return EEPROMCAL_OK;
+}

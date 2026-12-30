@@ -18,6 +18,7 @@
 #include "txprotect.h"
 #include "tuner.h"                   /* tune-watts: TUN_OUT_* */
 #include "pmr171_meters_glue.h"     /* watts-power: Pmr171Meters_RxVolts */
+#include "pmr171_usercal.h"
 #include "pmr171_txcarrier_glue.h"  /* Pmr171TxCarrier_FmByChip */
 #include "wattset.h"
 #include "drivewin.h"                /* window-guard */
@@ -1454,6 +1455,24 @@ void __attribute__((noinline)) Pmr171EepromCal_LoadTx(void)
     const size_t got_b = Pmr171I2c_EepromReadAt(EEPROMCAL_BLOCK_ADDR, pmr171_hfp_blk, sizeof pmr171_hfp_blk);
     (void)eepromcal_extract_hfp(pmr171_eepromcal_img, got, pmr171_hfp_blk, got_b, model, variant, &pmr171_hfp);
     pmr171_bk_cal_ok = eepromcal_bk_cal(pmr171_eepromcal_img, got, &pmr171_bk_cal) == EEPROMCAL_OK; /* tx-carrier-2 */
+    /* the user's corrections: a value changed on our copy of the factory's (the rows before 30 Dec 2026, an older backup)
+     * becomes a correction on top, and the copy is the factory's again */
+    uint16_t fv;
+    int16_t fd;
+    if (Pmr171EepromCal_Loaded() && eepromcal_volt_dbm(pmr171_eepromcal_img, got, &fv, &fd) == EEPROMCAL_OK)
+    {
+        const int32_t dv = (int32_t)ts.voltmeter_calibrate - fv, dd = ts.dbm_constant - fd;
+        if (dv != 0)
+        {
+            pmr171_user_volt = dv > METERS_USER_CAL_MAX ? METERS_USER_CAL_MAX : dv < -METERS_USER_CAL_MAX ? -METERS_USER_CAL_MAX : dv;
+            ts.voltmeter_calibrate = fv;
+        }
+        if (dd != 0)
+        {
+            pmr171_user_dbm = dd > PMR171_USER_DBM_MAX ? PMR171_USER_DBM_MAX : dd < -PMR171_USER_DBM_MAX ? -PMR171_USER_DBM_MAX : dd;
+            ts.dbm_constant = fd;
+        }
+    }
     pmr171_tx_if_raw = 0;
     pmr171_tx_if_st = (uint8_t)eepromcal_tx_if(pmr171_eepromcal_img, got, &pmr171_tx_if_raw, &pmr171_tx_if_hz); /* txif-import */
     (void)eepromcal_fm_pa_levels(pmr171_eepromcal_img, got, pmr171_fm_pa_lvl);   /* txc-fm-digi: all unset unless read */

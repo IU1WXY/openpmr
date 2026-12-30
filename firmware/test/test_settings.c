@@ -32,7 +32,7 @@ static void test_table(void)
     }
     unsigned hidden = 0;   /* decoders-mode: 523 and 540 on no page, their store ids kept; decoders-own: 410 and the 3 Goertzel row; fix-130-2: 173, CW offset; mode-rows: SAM on Mode; fm-recall: FM on Mode; am-fm-always: AM on Mode; freqcal-hide: 75 */
     for (unsigned r = 0; r < ST_ROWS; r++) hidden += st_table[r].models == ST_M_NONE;
-    CHECK(hidden == 9u && in_groups == ST_ROWS - hidden, "every row but the nine kept ids in a group on the PMR-171: %u", in_groups);
+    CHECK(hidden == 11u && in_groups == ST_ROWS - hidden, "every row but the eleven kept ids in a group on the PMR-171: %u", in_groups);
     for (unsigned r = 0; r < ST_ROWS; r++) {
         const st_entry_t *e = &st_table[r];
         CHECK(e->label && e->unit && e->zero && e->help && strlen(e->label) < ST_LABEL_W && strlen(e->unit) < ST_UNIT_W
@@ -180,7 +180,7 @@ static void test_tx(void)
                        || r == ST_R_PTT_RTS || (r >= ST_R_TUNER_ON && r <= ST_R_TUNER_CLEAR)   /* settings-g89; tuner-memory: the clear row */
                        || r == ST_R_MODEL_ASK
                        || r == ST_R_MIC_TYPE || r == ST_R_CW_OFFSET || (r >= ST_R_BEACON_ON && r <= ST_R_BEACON_DOT)   /* menu-out-fix */
-                       || r == ST_R_FREQ_CAL || r == ST_R_IQ_MODE || r == ST_R_TX_MUTE || r == ST_R_ALC_REL || r == ST_R_ALC_GAIN
+                       || r == ST_R_FREQ_CAL || r == ST_R_USER_TXF || r == ST_R_IQ_MODE || r == ST_R_TX_MUTE || r == ST_R_ALC_REL || r == ST_R_ALC_GAIN
                        || r == ST_R_XVTR_MULT || (r >= ST_R_TXIQ0 && r <= ST_R_TXIQ19)
                        || r == ST_R_TX_FILTER || r == ST_R_PWR_PCT || r == ST_R_PWR_BY   /* watts-power */
                        || (r >= ST_R_SSB_TXF && r <= ST_R_MUTE_LO_TX);   /* menu-out-fix-7: the TX filter disables, line out on TX (fix-8: the band power scales are HELD, no rows) */     /* menu-out-fix-5: the TX audio filter; integ-11: the TCXO rows out */   /* owner-asks: the model question's answer gates TX */   /* settings-move-8 */   /* settings-move-7 */   /* settings-move-6 */   /* settings-move-5: the link's TX items */   /* settings-move-2: the link's TX items; VOX: the glue refuses only arming it; settings-move-4: the filter wiring */
@@ -382,6 +382,11 @@ static void test_fork(void)
         { ST_R_FREQ_CAL, "EEPROM_FREQ_CAL", -1499, 1499, 1, 0, "" },
         { ST_R_DBM_CAL, "EEPROM_DBM_CALIBRATE", -100, 100, 1, 0, "" },
         { ST_R_VOLT_CAL, "EEPROM_VOLTMETER_CALIBRATE", 0, 200, 1, 0, "" },
+        { ST_R_USER_RXF, "EEPROM_PMR171_USER_RX_FREQ", -200, 200, 1, 0, "factory" },
+        { ST_R_USER_TXF, "EEPROM_PMR171_USER_TX_FREQ", -200, 200, 1, 0, "factory" },
+        { ST_R_USER_VOLT, "EEPROM_PMR171_USER_VOLT", -30, 30, 1, 0, "factory" },
+        { ST_R_USER_DBM, "EEPROM_PMR171_USER_DBM", -30, 30, 1, 0, "factory" },
+        { ST_R_RX_SQL, "EEPROM_PMR171_RXSQL", 0, 20, 1, 0, "off" },
         { ST_R_IQ_MODE, "EEPROM_FREQ_CONV_MODE", 0, 4, 1, 0, "" },
         { ST_R_RX_CODEC, "EEPROM_RX_CODEC_GAIN", 0, 9, 1, 0, "auto" },
         { ST_R_TX_MUTE, "EEPROM_TXRX_SWITCH_AUDIO_MUTE_DELAY", 0, 25, 10, 0, "" },

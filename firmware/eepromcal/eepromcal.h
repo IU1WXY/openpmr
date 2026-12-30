@@ -249,6 +249,9 @@ eepromcal_status_t eepromcal_extract_txcal(const uint8_t *img, size_t len, uint8
 #define EEPROMCAL_BK_CAL_ID   546u
 #define EEPROMCAL_BK_CAL_MAX  1499
 eepromcal_status_t eepromcal_bk_cal(const uint8_t *img, size_t len, int32_t *c);
+
+/* The factory's supply (id 178) and S-meter (id 379) values straight from the image, in their ranges. */
+eepromcal_status_t eepromcal_volt_dbm(const uint8_t *img, size_t len, uint16_t *volt, int16_t *dbm);
 /* txif-import: the TX IF, settings +0x4c, in Hz. Not a descriptor row: the stock's load (0x0804a370) reads it
  * with 0x08049a4e as id 74 (high 16 bits) and id 73 (low 16 bits). Valid: the stock's menu clamp. raw gets the
  * value as read (any status but BADARG and SHORT); hz only when OK. Out of range or 0xFFFFFFFF (never written):
