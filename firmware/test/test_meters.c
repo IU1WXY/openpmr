@@ -763,6 +763,14 @@ static void test_meter_fit4(void)
     CHECK(c[0] == 0.0f && c[1] == 0.0f && c[2] == 0.0f, "marker with no row: %g %g %g", c[0], c[1], c[2]);
     meters_init(&m, METERS_PMR171, 0);
     CHECK(c[1] == 0.343f, "marker after a second init: %g", c[1]);
+    /* sweep-low: real watts from either detector's counts: the curve, and with none the Watt protection's factor */
+    const meters_board_t *cb = meters_board(METERS_PMR171, 0);
+    meters_power_t q = { .swr = 1.0f };
+    meters_power_scaled(cb, 953.0f, 62.0f, 100, 100, 100, METERS_SCALE_DEFAULT, &q);
+    CHECK(meters_real_w(cb, 100, 953.0f) == q.shown_w && fabsf(q.shown_w - 5.0f) < 0.02f, "953 counts: %g W, shown %g", meters_real_w(cb, 100, 953.0f), q.shown_w);
+    CHECK(meters_real_w(cb, 100, 40.0f) == meters_real_w(cb, 100, 62.0f) && meters_real_w(cb, 100, 62.0f) < 0.12f && isnan(meters_real_w(cb, 100, NAN)), "at rest, and a failed read");
+    meters_power_scaled(nocurve(), 953.0f, 62.0f, 100, 100, 100, METERS_SCALE_DEFAULT, &q);
+    CHECK(fabsf(meters_real_w(nocurve(), 100, 953.0f) - 14.12f * q.fwd_w) < 0.001f && isnan(meters_real_w(nocurve(), 100, NAN)), "no curve: %g", meters_real_w(nocurve(), 100, 953.0f));
     /* 4: at 300 counts the curve shows about 0.72 W, the stock's watts stay under the 0.25 W gate */
     const meters_board_t *b = meters_board(METERS_PMR171, 0);
     meters_power_t p = { .swr = 1.0f };

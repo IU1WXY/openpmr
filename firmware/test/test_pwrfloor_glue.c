@@ -237,6 +237,7 @@ static bool setup(void) { return tn.lay != NULL; }
 static char over_text[40];
 uint16_t Pmr171EepromCal_KeyedDw(uint32_t hz, uint8_t *most);
 uint8_t Pmr171Tuner_SweepStep(uint32_t lo, uint32_t hi);
+uint8_t Pmr171Tuner_SweepMost(uint32_t lo, uint32_t hi, uint8_t top);
 #include TUNFNS
 
 #define SET_STEP 20u   /* the user's step, not used in watts on a measured band */
@@ -402,6 +403,10 @@ static void under_floor(void)
         pmr171_txcal.range = 1u, pmr171_watt_w = 20u;
         CHECK(Pmr171EepromCal_SweepDw(29500000u, 12) == 0u && Pmr171EepromCal_SweepDw(29500000u, 10) != 0u && Pmr171EepromCal_SweepDw(28200000u, 12) != 0u);
         CHECK(Pmr171Tuner_SweepStep(28000000u, 29700000u) == 10u);
+        /* sweep-low: past it by the meters, still under the range, at whichever end it is; at 28 MHz alone to the stock's step */
+        const uint8_t mt = Pmr171Tuner_SweepMost(28000000u, 29500000u, 10);
+        CHECK(mt < 12u && Pmr171Tuner_SweepMost(29500000u, 28000000u, 10) == mt && Pmr171EepromCal_SweepDw(29500000u, (uint8_t)(mt + 1u)) == 0u
+              && Pmr171Tuner_SweepMost(28000000u, 28200000u, 10) == 25u);
         pmr171_txcal.range = was, pmr171_watt_w = w_was;
     }
     CHECK(key_w(&w) < 1.1f && tune_w(level_for(dial), &w) < 1.1f);

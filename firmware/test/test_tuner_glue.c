@@ -1053,6 +1053,9 @@ int main(void)
     held_level = 15;
     CHECK(Pmr171Tuner_SweepMost(21000000u, 21450000u, 12) == 15, "held at step 15");
     held_level = 0; sweep_table[21] = 14u * 12u;
+    for (unsigned k = 0; k < 8u; k++) sweep_table[k] = 1u;
+    CHECK(Pmr171Tuner_SweepMost(21000000u, 21450000u, 1) == 1, "no step of about 5 W known: the lowest, whatever the table gives above it");
+    for (unsigned k = 0; k < 8u; k++) sweep_table[k] = 0u;
     pmr171_watt_w = 3;   /* 40 m's 4.0 W is over: the table's highest at 3.0 W or less */
     CHECK(Pmr171Tuner_SweepStep(7000000u, 7200000u) == 9 && Pmr171Tuner_SweepStep(21000000u, 21450000u) == 9, "the Watt protection at 3 W");
     pmr171_watt_w = 50; out_table[12] = 501u;       /* the user's own table gives more at that step than the protection allows */
