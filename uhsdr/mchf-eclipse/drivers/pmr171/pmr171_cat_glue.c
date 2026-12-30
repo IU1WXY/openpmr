@@ -1384,7 +1384,53 @@ static int glue_region(int set)
     return pmr171_region < TXP_REGION_COUNT ? region_stock[pmr171_region] : 0;
 }
 
+#ifdef PMR171_BOARD
+/* stock-small M19: CAT 0x02 to 0x04, the broadcast FM radio opened and tuned, 0x07 01 closes it. A seek takes up to some
+ * seconds here (the stock waits in it), so its reply, cmd 02 and the frequency in 10 kHz units, goes out from the main
+ * loop when it has ended, to the link that asked. One asked while the chip starts waits for it; one asked during a seek is dropped. */
+static uint8_t bc_wait, bc_up;         /* 1: asked, 2: seeking */
+static enum cat_iface bc_if;
+static void glue_broadcast(uint8_t what)
+{
+    if (what == CAT_BC_OPEN)
+        (void)Pmr171Fm_Open();         /* refused in TX, as RADIO's */
+    else if (!pmr171_fm_open)
+        return;
+    else if (what == CAT_BC_CLOSE)
+        Pmr171Fm_Close();
+    else if (bc_wait != 2)
+    {
+        bc_up = what == CAT_BC_UP;
+        bc_if = ctx.active;
+        bc_wait = 1;
+    }
+}
+static void broadcast_poll(void)
+{
+    fa_screen_t s;
+    if (!bc_wait)
+        return;
+    if (bc_wait == 1)
+        Pmr171Fm_Seek(bc_up);          /* nothing until the chip is ready: asked again next pass */
+    Pmr171Fm_Screen(&s);
+    if (!s.open)
+        bc_wait = 0;                   /* closed: no reply, as the stock */
+    else if (s.seeking)
+        bc_wait = 2;
+    else if (bc_wait == 2)
+    {
+        const uint8_t d[2] = { (uint8_t)(s.freq >> 8), (uint8_t)s.freq };
+        uint8_t f[CAT_MAX_FRAME];
+        bc_wait = 0;
+        glue_send(bc_if, f, cat_frame_build(f, 0x02, d, sizeof d));
+    }
+}
+#endif
+
 static const struct cat_radio_ops glue_ops = {
+#ifdef PMR171_BOARD
+    .broadcast   = glue_broadcast,           /* 0x02-0x04 */
+#endif
     .region      = glue_region,
     .set_freq    = glue_set_freq,
     .set_mode    = glue_set_mode,
@@ -1724,6 +1770,7 @@ void CatDriver_HandleProtocol(void)
 #endif
 #ifdef PMR171_BOARD
     Pmr171Fm_Poll();       /* broadcast FM: the chip's start-up, STC and status polls */
+    broadcast_poll();      /* a CAT seek's reply */
     Pmr171Compass_Poll();  /* the compass module: the start-up probe, then its set-up */
     Pmr171Lights_Poll();   /* the fan rule; PG12 set up on the first pass */
     Pmr171Nor_Poll();      /* the SPI NOR, read only: the probe, then a chunk nor-read asked for */

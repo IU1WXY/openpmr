@@ -2887,8 +2887,18 @@ build/test_startcall: test/test_startcall.c test/glue_cut.awk $(STCALL_UI) $(STC
 	awk -f test/glue_cut.awk -v re='^static void Pmr171_StartupCall[(]' $(STCALL_UI) >> build/startcall_fn.c
 	$(CC) $(CFLAGS) -DCALL_FN='"$(abspath build/startcall_fn.c)"' test/test_startcall.c -o $@
 
-# stock-small M17: where a GPS sentence goes (GPS_TRANS)
 GPSO_SRC = $(dir $(OPG_SRC))pmr171_cat_glue.c
+# stock-small M19: the broadcast radio by CAT
+BCST_T = $(if $(wildcard $(GPSO_SRC)),build/test_broadcast)
+test: run-broadcast
+.PHONY: run-broadcast
+run-broadcast: $(BCST_T)
+	$(if $(BCST_T),timeout 60 ./build/test_broadcast,@echo "broadcast by CAT: skipped, no $(GPSO_SRC)")
+build/test_broadcast: test/test_broadcast.c test/glue_cut.awk $(GPSO_SRC) cat/cat_proto.c | build
+	awk -f test/glue_cut.awk -v re='^static void glue_broadcast[(]|^static void broadcast_poll[(]' $(GPSO_SRC) > build/broadcast_fn.c
+	$(CC) $(CFLAGS) -DBCST_FN='"$(abspath build/broadcast_fn.c)"' -Icat -Ifmapp test/test_broadcast.c cat/cat_proto.c -o $@
+
+# stock-small M17: where a GPS sentence goes (GPS_TRANS)
 GPSO_T = $(if $(wildcard $(GPSO_SRC)),build/test_gpsout)
 test: run-gpsout
 .PHONY: run-gpsout

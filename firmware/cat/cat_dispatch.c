@@ -199,7 +199,7 @@ static uint8_t remap(const cat_frame_t *fr)
 #define K_GS(a)   [a] = CAT_K_GETSET
 static const uint8_t kinds[CAT_CMD_MAX + 1] = {
     K_SET(0x00), [0x01] = CAT_K_UNKEY,
-    K_ECHO(0x02), K_ECHO(0x03), K_ECHO(0x04), K_ECHO(0x05), K_ECHO(0x06), K_SET(0x07), K_SET(0x08),
+    K_ECHO(0x02), K_SET(0x03), K_SET(0x04), K_SET(0x05), K_ECHO(0x06), K_SET(0x07), K_SET(0x08),
     K_SET(CAT_SET_FREQ), K_SET(CAT_SET_MODE), K_READ(CAT_STATUS), K_SET(CAT_POWER),
     K_SET(CAT_SPK_VOL), K_SET(CAT_HP_VOL), K_SET(CAT_MIC_GAIN), K_SET(CAT_COMPRESSION),
     K_SET(CAT_BASS_EQ), K_SET(CAT_TREBLE_EQ), K_SET(CAT_RF_GAIN), K_SET(CAT_IF_GAIN),
@@ -286,11 +286,18 @@ static void handle(struct cat_ctx *c, const cat_frame_t *fr)
         return;
     case 0x01:                                 /* 0x07 d0 1: unkey          */
         key(c, false);                         /* stock echoes instead when */
+        if (o->broadcast) o->broadcast(CAT_BC_CLOSE);   /* as the stock: an unkey closes the broadcast radio too */
         reply_ack(c, CAT_PTT, 1);              /* its session word is 1     */
         return;
-    case 0x04:                                 /* 0x04, 0x02 d0 1/2: the    */
-    case 0x05:                                 /* stock replies cmd 02 only */
-        return;                                /* on a state we don't keep  */
+    case 0x03:                                 /* 0x03, 0x02 d0 0: the broadcast radio opened, echo */
+        if (o->broadcast) o->broadcast(CAT_BC_OPEN);
+        echo(c, fr);
+        return;
+    case 0x04:                                 /* 0x04, 0x02 d0 1: seek up */
+    case 0x05:                                 /* 0x02 d0 2: seek down. The reply, cmd 02 with the frequency, */
+        if (o->broadcast)                      /* comes at the seek's end; none while the radio is closed */
+            o->broadcast(h == 0x04 ? CAT_BC_UP : CAT_BC_DOWN);
+        return;
     case 0x07:                                 /* 0x08: clamp 5..48, echo   */
         level(c, CAT_KEY_SPEED, clampi(d[0], 5, 48));
         if (dl > 1 && dl - 1u <= CAT_CW_TEXT_MAX && o->cw_text)
