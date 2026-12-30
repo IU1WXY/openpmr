@@ -327,8 +327,18 @@ static _Bool rly_probe(void *ctx)
            expander_relay_check(&pmr171_expanders) == EXP_OK;
 }
 #endif
+#ifdef PMR171_DEV_PEEK
+static relaytry_t rtry;   /* RELAY_TRY (firmware/devpeek/relaytry.h) */
+#define RELAYS_TRIED rt_blocks(&rtry)
+#else
+#define RELAYS_TRIED 0
+#endif
 int Pmr171Tuner_KeyGate(void)
 {
+#ifdef PMR171_DEV_PEEK
+    if (RELAYS_TRIED)   /* on every band: nothing goes out until the bypass is back */
+        return PMR171_TUNER_UNKNOWN;
+#endif
     /* relay-rest-hf (the owner, 21 Dec 2026): the relays-unknown refusal on the HF path only; the TX frequency
      * (split's TX VFO, XIT, the CW offset: tx_hz) on the TX switch's V/UHF path passes it.  No path: not V/UHF */
     const _Bool vu = Pmr171TxSwitch_VuPath(tx_hz()) != 0;
@@ -447,7 +457,7 @@ static void apply(const tun_out_t *o)
 {
     if (o->relays_changed)
         byp_res = TUN_RES_NONE;
-    if ((o->relays_changed || o->state == TUN_BYPASSED) && rly.failed == TUN_RLY_OK)   /* failed: kept at the bypass */
+    if ((o->relays_changed || o->state == TUN_BYPASSED) && rly.failed == TUN_RLY_OK && !RELAYS_TRIED)   /* failed: kept at the bypass */
         rly.want = o->relays;
     if (o->changed)
         change_n++;
@@ -458,6 +468,55 @@ static int sweep_running(void)
     const sws_t *w = Pmr171SwrSweep_State();
     return w && sws_running(w);
 }
+
+#ifdef PMR171_DEV_PEEK
+static int relays_taken(void)
+{
+    return ts.txrx_mode == TRX_MODE_TX || tuning || pend_start || start_req || out_st != OUT_IDLE || sweep_running() ||
+           rly.failed != TUN_RLY_OK || pmr171_expanders.rest_due;
+}
+
+int Pmr171Tuner_RelayTry(const uint8_t req[RT_LEN], uint8_t out[RT_LEN])
+{
+    const uint32_t ms = HAL_GetTick();
+    const int why = rt_ask(&rtry, req, ms, inited && TUN_RELAYS_ON && wiring() && swp == SWP_IN && rly_quiet() && !relays_taken(),
+                           inited ? tn.lay->bypass : 0u);
+    rt_answer(&rtry, ms, rly_quiet(), rly.latched, rly.failed, out);
+    return why;
+}
+
+/* The stock's own drive while it reads a coil: the group's strobe left low. Past the shadow, which keeps the rest, so
+ * any other write of row 5 ends it. */
+static void relay_drive(unsigned relay)
+{
+    const exp_relay_wiring_t *w = wiring();
+    const exp_relay_group_t *g = &w->g[tun_rly_group(rly.map, relay)];
+    const uint16_t r5 = expander_output(&pmr171_expanders, EXP_ROW_STROBE), r6 = expander_output(&pmr171_expanders, EXP_ROW_LATCH);
+    const uint16_t code = (uint16_t)((r6 & ~(0xFu << g->shift)) | (unsigned)tun_rly_code(rly.map, relay, 1u) << g->shift);
+    if (put_reg(EXP_ROW_LATCH, r6 | g->sel) && put_reg(EXP_ROW_LATCH, code | g->sel) && put_reg(EXP_ROW_STROBE, (uint16_t)(r5 & ~g->strobe)))
+        (void)put_reg(EXP_ROW_LATCH, (uint16_t)(code & ~g->sel));
+}
+
+/* Before rly_step, which writes a due rest: the drive is let go before any relay moves */
+static void relay_try_tick(uint32_t ms)
+{
+    const _Bool settled = rly_quiet() && rly.latched == rly.want;
+    if (rt_tick(&rtry, ms, relays_taken() != 0, settled)) {
+        if (!tuning && !pend_start) {   /* the tuner is told: at the bypass */
+            tun_out_t o;
+            tun_bypass(&tn, &o);
+            rly.want = rt_want(&rtry);
+            change_n++;
+        }
+    } else if (rtry.on)
+        rly.want = rt_want(&rtry);
+    const int d = rt_drive(&rtry, ms, rly_quiet() && rly.latched == rly.want && Pmr171Codec_BusFree());
+    if (d > 0)
+        relay_drive(4u + (unsigned)__builtin_ctz(rtry.in >> 4 & 0xFFu));
+    else if (d < 0)
+        pmr171_expanders.rest_due |= (uint8_t)(1u << EXP_ROW_STROBE | 1u << EXP_ROW_LATCH);
+}
+#endif
 
 /* sweep-fix-3: the tick, in receive, after rly_step: a recall or a tune in the same tick goes over what is put back here.
  * A relay that failed: the planner has gone to the bypass for good, so nothing goes back and the tuner is told as bypassed */
@@ -1414,6 +1473,9 @@ const char *Pmr171Tuner_Tick(uint32_t ms)
     const int other_tx = tx && !ts.tune;
     tun_rly_age(&rly, dt);
     rly.safe = tn.lay->bypass;
+#ifdef PMR171_DEV_PEEK
+    relay_try_tick(ms);
+#endif
     rly_step(!tx);   /* tune-power: never in TX, a tune's key-up included */
     if (rly.failed != rly_failed_said) {   /* fix-104-1 (point 4): writes that kept failing: said once */
         rly_failed_said = rly.failed;

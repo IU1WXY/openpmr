@@ -114,5 +114,10 @@ int         Pmr171Tuner_ClearWhy(int slot);
 /* slot k's match as the link lists it (oproto.h): 0 empty (all 0); hz 0 for a carried-over match */
 struct oproto_tuner_slot;
 int         Pmr171Tuner_MemEntry(unsigned k, struct oproto_tuner_slot *s);
+#ifdef PMR171_DEV_PEEK
+#include "relaytry.h"
+/* RELAY_TRY, development builds only: a request answered into out, or ERROR 3's detail (relaytry.h) */
+int         Pmr171Tuner_RelayTry(const uint8_t req[RT_LEN], uint8_t out[RT_LEN]);
+#endif
 
 #endif

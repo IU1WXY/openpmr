@@ -1657,6 +1657,17 @@ static void peek_get(const struct oproto_msg *m, uint8_t seq)
     reply_send(&a, seq);
 }
 
+/* RELAY_TRY (docs/protocol.md, 0xDE): the tuner's relays held while receiving */
+static void relay_try(const struct oproto_msg *m, uint8_t seq)
+{
+    uint8_t out[RT_LEN];
+    if (P != &ports[0]) { send_error_why(OPE_LINK_REFUSED, OP_RELAY_TRY, seq, OPROTO_WHY_NOT_USB); return; }
+    const int why = Pmr171Tuner_RelayTry(m->u.peek.data, out);
+    if (why) { send_error_why(OPE_BAD_VALUE, OP_RELAY_TRY, seq, (uint8_t)why); return; }
+    const struct oproto_msg a = { .type = OP_RELAY_TRY, .u.peek = { .len = RT_LEN, .data = out } };
+    reply_send(&a, seq);
+}
+
 /* screen-usb (docs/protocol.md, SCREEN_GET): the panel's own pixels. A message may arrive between two parts of a pass,
  * so the panel is read where a pass begins (Pmr171Oproto_Poll): no draw is open there, one read a pass. */
 static void screen_get(const struct oproto_msg *m, uint8_t seq)
@@ -2190,6 +2201,9 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
         break;
     case OP_SCREEN_GET:
         screen_get(m, seq);
+        break;
+    case OP_RELAY_TRY:
+        relay_try(m, seq);
         break;
 #endif
     case OP_UPDATE_GET:                     /* idle; the hash, when a size is given, over main loop passes */
