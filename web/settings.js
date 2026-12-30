@@ -162,7 +162,7 @@
     ['tot-timer', [437]], ['tune power level', [313]], ['mic/line select', [5]], ['mic input gain', [78]],
     ['line input gain', [79]], ['tx compressor', [655]], ['tx eq bass', [364]], ['tx eq treble', [365]],
     ['tx eq 500hz', [652]], ['tx eq 1khz', [653]], ['tx eq 2khz', [654]], ['vox_en', [506]], ['vox_threshold', [507]],
-    ['agc wdsp mode', [375]], ['agc wdsp threshold', [376]], ['rx nb setting', [76]], ['dsp nb time', [565]], ['dsp nr strength', [161]], ['dsp nr type', [563]], ['dsp lms gain', [564]], ['dsp notch width', [648]],
+    ['agc wdsp mode', [375]], ['agc wdsp threshold', [376]], ['rx nb setting', [76]], ['dsp nb time', [565]], ['dsp nr strength', [161]], ['dsp nr type', [563]], ['dsp lms gain', [564]], ['dsp notch width', [648]], ['dsp nb', [0x1000 + 65]], ['dsp notch freq', [356]],
     ['rx edge low', [656]], ['rx edge high', [657]], ['cw edge low', [658]], ['cw edge high', [659]], ['band-pull', [505]],
     ['cw keyer speed', [13]], ['cw keyer mode', [14]], ['cw keyer weight', [388]], ['cw side/offset freq', [80]],
     ['cw sidetone gain', [15]], ['cw paddle reverse', [88]], ['cw tx->rx delay', [89]],
@@ -180,6 +180,7 @@
     ['tuner time', [569]], ['tuner steps', [570]], ['low voltage shutdown', [0x1008]], ['low voltage threshold', [387, v => v + 30]],
     ['save out-of-band freq.', [0x1003]], ['rx filter model', [434, v => (v > 7 ? 8 : v)]],
   ]);
+  const DSP_MODE = 0x1000 + 66, FM_ROWS = [4, 17];   // settings.c ST_R_DSP_MODE; the Mode row's FM and APRS
   const RF_GAIN = 0x1000 + 59, PREAMP = 0x1000 + 62;   // settings.c ST_R_RF_GAIN, ST_R_PREAMP
   // fix-344-4: what a row's live range follows on the radio (settings.c row_lo, row_hi): the mode (Tune power's lowest
   // is 5 in FM, 0 outside it on a top-30 board) and the board's step tops, as STATE gives them
@@ -411,7 +412,7 @@
       const i = this.match(s);
       if (i && (i.item === s.item || low(this.path(i)) === low(s.label))) return s;
       const a = V1.get(String(s.label).split(' / ').pop().toLowerCase());
-      return a ? { ...s, item: 0x4000 + a[0], value: a[1] ? a[1](s.value) : s.value } : s;
+      return a ? { ...s, item: a[0] < 0x1000 ? 0x4000 + a[0] : a[0], value: a[1] ? a[1](s.value) : s.value } : s;
     }
     plan(list) {
       const preamp = list.some(s0 => { const s = this.alias(s0), i = this.match(s); return !!i && i.item === PREAMP && !!i.value && Number(s.value) !== i.value.value; });   // the file changes it
@@ -453,6 +454,9 @@
       }
       const at = id => out.findIndex(c => c.item === id), p = at(PREAMP), g = at(RF_GAIN);
       if (g >= 0 && p > g) out.splice(g, 0, ...out.splice(p, 1));   // preamp B holds RF gain to 48, so the preamp goes first (Aram, #414)
+      // app-noise: the radio takes no DSP mode in FM, so it is set while the radio is out of FM: before a Mode that goes there, after one that leaves
+      const d = at(DSP_MODE), m = at(O.MODE_ROW);
+      if (d >= 0 && m >= 0) { const [c] = out.splice(d, 1), k = at(O.MODE_ROW); out.splice(FM_ROWS.includes(out[k].value) ? k : k + 1, 0, c); }
       return { changes: out, missing, clamped, refused, moved, older };
     }
     // Sets each change; TX-related ones only when withTx, or withTx(change) when it is a function. Returns { done, skipped, crypt, errors: [{ label, error }],

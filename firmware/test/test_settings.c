@@ -100,6 +100,23 @@ static void test_preamp(void)
     CHECK(!strcmp(t, "B"), "1 is B: %s", t);
 }
 
+/* app-noise: the DSP panel's NB, state and notch frequency, rows for the link and the app */
+static void test_dsp_rows(void)
+{
+    char t[48];
+    const st_entry_t *nb = &st_table[ST_R_NB_ON], *m = &st_table[ST_R_DSP_MODE], *f = &st_table[ST_R_NOTCH_F];
+    CHECK(nb->key == ST_KEY_NONE + 65 && nb->kind == ST_ONOFF && nb->lo == 0 && nb->hi == 1 && !strcmp(nb->label, "NB"), "0x1000 + 65 is NB");
+    CHECK(m->key == ST_KEY_NONE + 66 && m->kind == ST_LIST && m->lo == 0 && m->hi == 5 && st_choices(ST_R_DSP_MODE) == 6u, "0x1000 + 66 is DSP mode");
+    CHECK(f->key == 356 && f->kind == ST_NUM && f->lo == 200 && f->hi == 5000 && f->step == 5, "356 is the notch's frequency, in the panel's bounds");
+    static const char *const w[] = { "off", "NR", "auto notch", "NR and auto notch", "manual notch", "TONE" };
+    for (int i = 0; i <= 5; i++) {
+        st_text(ST_R_DSP_MODE, i, t, sizeof t);
+        CHECK(!strcmp(t, w[i]), "DSP mode %d: %s", i, t);
+    }
+    CHECK(nb->flags == 0 && m->flags == 0 && f->flags == 0 && nb->group == st_table[ST_R_NB].group && m->group == nb->group && f->group == nb->group, "beside the others, no TX rows");
+    CHECK(ST_R_NB_ON < ST_R_NB, "a restore turns NB on first, which may move its level");
+}
+
 static void test_text(void)
 {
     char t[48];
@@ -319,6 +336,7 @@ static void test_fork(void)
         { ST_R_AGC, "EEPROM_AGC_WDSP_MODE", 0, 5, 1, 0, "" }, { ST_R_AGC_THRESH, "EEPROM_AGC_WDSP_THRESH", -20, 120, 1, 0, "" },
         { ST_R_NB, "EEPROM_NB_SETTING", 0, 15, 1, 0, "" }, { ST_R_NB_TIME, "EEPROM_PMR171_NB_TC", 0, 1000, 1, 0, "" },
         { ST_R_NR, "EEPROM_DSP_NR_STRENGTH", 1, 200, 1, 0, "" }, { ST_R_NR_TYPE, "EEPROM_PMR171_NR_TYPE", 0, 1, 1, 0, "" },
+        { ST_R_NOTCH_F, "EEPROM_MANUAL_NOTCH", 200, 5000, 1, 0, "" },   /* app-noise */
         { ST_R_LMS_GAIN, "EEPROM_PMR171_LMS_GAIN", 1, 1000, 1, 0, "" }, { ST_R_NOTCH_W, "EEPROM_PMR171_NOTCH_BW", 10, 600, 1, 0, "" },
         { ST_R_EDGE_SSB_LO, "EEPROM_PMR171_RX_EDGE_LO", 0, 1000, 1, 0, "" }, { ST_R_EDGE_SSB_HI, "EEPROM_PMR171_RX_EDGE_HI", 1000, 5000, 1, 0, "" },
         { ST_R_EDGE_CW_LO, "EEPROM_PMR171_CW_EDGE_LO", 0, 1500, 1, 0, "" }, { ST_R_EDGE_CW_HI, "EEPROM_PMR171_CW_EDGE_HI", 200, 2000, 1, 0, "" },
@@ -973,6 +991,7 @@ int main(void)
     test_table();
     test_text();
     test_preamp();
+    test_dsp_rows();
     test_tx();
     test_text_kind();
     test_model_name();

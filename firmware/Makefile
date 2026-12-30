@@ -1923,6 +1923,22 @@ build/test_preamp_glue: $(PREG_C) $(PREG_CAT) $(PREG_UA) $(PREG_UK) settings/set
 	awk '/^static void rx_follow_poll\(/{p=1} p{print} p&&/^}/{exit}' $(PREG_UK) > build/preg_follow.c
 	$(CC) $(CFLAGS) $(foreach d,CTL_CASES:ctl GET_CASES:get CAT_FNS:cat ROW_GET:rowget ROW_SET:rowset PAGE_FN:page FOLLOW_FN:follow,-D$(word 1,$(subst :, ,$(d)))='"$(abspath build/preg_$(word 2,$(subst :, ,$(d))).c)"') $(PREG_C) -o $@
 
+# app-noise: the rows NB, DSP mode and Notch frequency are the DSP panel's own values: the glues' own text, cut out
+DSPR_UA ?= $(dir $(CATG_SRC))pmr171_uiapps_glue.c
+DSPR_MG ?= $(dir $(CATG_SRC))pmr171_menu_glue.c
+DSPR_T = $(if $(wildcard $(CATG_SRC)),build/test_dsprows_glue)
+test: run-dsprows-glue
+.PHONY: run-dsprows-glue
+run-dsprows-glue: $(DSPR_T)
+	$(if $(DSPR_T),timeout 300 ./build/test_dsprows_glue,@echo "dsp rows glue: skipped, no $(CATG_SRC)")
+DSPR_C = test/test_dsprows_glue.c settings/settings.c $(UIM) uikeys/uikeys.c dspctl/dspctl.c
+build/test_dsprows_glue: $(DSPR_C) $(DSPR_UA) $(DSPR_MG) settings/settings.h uikeys/uikeys.h dspctl/dspctl.h | build
+	awk '/^int32_t Pmr171Menu_ModeGet\(/{p=1} /^_Static_assert/{q=1} p&&!q{print} q&&/;$$/{q=0} /^void Pmr171Menu_ModeSet\(/{e=1} e&&/^}/{exit}' $(DSPR_MG) > build/dspr_menu.c
+	grep -E '^    case ST_R_(NB_ON|DSP_MODE|NOTCH_F): +return ' $(DSPR_UA) > build/dspr_get.c
+	awk '/^static int row_set\(/{f=1} f&&/^    if \(ts.txrx_mode == TRX_MODE_TX \|\| ts.ptt_req\)/{p=1} p{print} p&&/^    }/{exit}' $(DSPR_UA) > build/dspr_tx.c
+	awk '/^static int row_set\(/{f=1} f&&/^    case ST_R_NB_ON:/{p=1} f&&/^    case ST_R_NB:/{exit} p' $(DSPR_UA) > build/dspr_set.c
+	$(CC) $(CFLAGS) -Idspctl $(foreach d,MENU_FNS:menu ROW_GET:get ROW_TX:tx ROW_SET:set,-D$(word 1,$(subst :, ,$(d)))='"$(abspath build/dspr_$(word 2,$(subst :, ,$(d))).c)"') $(DSPR_C) -o $@
+
 # rit-heard: RIT moves the receiver with the dial still (rx_apply, SetRit and the main loop's own question)
 RITG_UI ?= $(dir $(CATG_SRC))../ui/ui_driver.c
 RITG_T = $(if $(wildcard $(PREG_UK)),build/test_rit_glue)

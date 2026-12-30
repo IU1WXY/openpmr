@@ -107,9 +107,10 @@ The PA key's Power panel has the power, Watt protection, TX range and Tune power
 | AGC; AGC hang; AGC slope | very long, long, slow, medium, fast, off; off, on; 0-200 | slow; off; 70 |
 | AGC decay (very long, long, slow, medium, fast); AGC hang decay | 100-5000 ms in 10 | 4000, 2000, 500, 250, 50 ms; 500 ms |
 | AGC threshold | -20 to 120 dB | 5 dB |
+| NB; DSP mode | off, on; off, NR, auto notch, NR and auto notch, manual notch, TONE | off; off |
 | NB level; NB time | 0-15; 0-1000 ms in 10 | 0; 0 |
 | NR strength; NR type; LMS gain | 1-200 in 5; spectral, leaky LMS; 1-1000 | 160; spectral; 50 |
-| Notch width; notch speed | 10-600 Hz; 0-40 | 80 Hz; 10 |
+| Notch frequency; notch width; notch speed | 200-5000 Hz; 10-600 Hz; 0-40 | 800 Hz; 80 Hz; 10 |
 | SSB edges; CW edges | 0-1000 and 1000-5000 Hz; 0-1500 and 200-2000 Hz | 300 and 2700; 500 and 1000 |
 | Band pull; keep out-of-band frequency | off, on | off; factory |
 | Channel levels ([what it does](03-keys-and-screens.md#levels-saved-with-a-channel)) | off, on | off |

@@ -1164,9 +1164,11 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
     <h3>Noise reduction</h3>
     <label><input type="checkbox" id="dsp-nr"> NR</label>
     <label>NR type <select id="dsp-type"><option value="0">spectral</option><option value="1">LMS</option></select></label>
+    <label>NR strength <input type="number" id="dsp-strength" min="1" max="200"></label>
     <label>LMS gain <input type="number" id="dsp-gain" min="1" max="1000"></label>
     <h3>Noise blanker</h3>
     <label><input type="checkbox" id="dsp-nb"> NB</label>
+    <label>NB level <input type="number" id="dsp-level" min="0" max="15"></label>
     <label>NB time <input type="number" id="dsp-tc" min="0" max="1000" step="10"> ms</label>
     <h3>Notch</h3>
     <label><input type="checkbox" id="dsp-auto"> Auto notch</label>

@@ -23,7 +23,8 @@
   // the ends of a good tune, which clear failed (end_search): 1 matched, 2 recalled, 17 bypass read within the accept
   // limit and no set better (the stock's search), which leaves the T as on, not matched
   const GOOD = new Set([1, 2, 17]);
-  const LABELS = { on: 'Antenna tuner', accept: 'Tuner accepts SWR' };
+  const O = root.Oproto || require('./oproto.js');
+  const KEYS = { on: 'tuner_on', accept: 'tuner_accept' }, LABELS = O.rowLabels(KEYS);
   const T_TEXT = { off: 'Off', on: 'On', tuning: 'Tuning', matched: 'Matched', failed: 'Failed', unknown: '-' };
 
   const endText = e => (e === 0 ? 'none' : ENDS[e] || 'reason ' + e);
@@ -64,15 +65,8 @@
     }
   }
 
-  // { key: menu item } for the LABELS this radio's menu has
-  function find(items) {
-    const out = {};
-    for (const k in LABELS) {
-      const i = items.find(x => x.kind !== 0 && String(x.label).toLowerCase() === LABELS[k].toLowerCase());
-      if (i) out[k] = i;
-    }
-    return out;
-  }
+  // { key: menu item } for the rows of KEYS this radio has
+  const find = items => O.rowsOf(items, KEYS);
   // The tuner on or off by SET_VALUE on "Antenna tuner": the radio answers SETTING as stored, or ERROR when it refuses
   // (while transmitting, as its own menu does). It switches only the tuner: no tune, no key-up.
   function setOn(session, items, on) {

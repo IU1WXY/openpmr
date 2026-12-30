@@ -58,9 +58,10 @@ Written 6 Dec 2026 (settings-design-1). Design only; nothing here is built. The 
 | | RF gain: the RF and IF panel's (ctl-rx) | `pmr171_rfg`, no store id of its own | 0-100 in 2; 0-48 with preamp B | 54 |
 | | Preamp: the RF and IF panel's Preamp A/B (preamp-row); B only limits RF gain | `pmr171_ab`, no store id of its own | A, B | A |
 | | AGC; AGC threshold | AGC_WDSP_MODE; AGC_WDSP_THRESH | UHSDR's 6; -20 to 120 dB | 2; store |
+| | NB; DSP mode: what the DSP panel turns on and off (app-noise) | bits of `ts.dsp.active`, no store id of their own | off, on; off, NR, auto notch, NR and auto notch, manual notch, TONE | off |
 | | NB level; NB time | NB_SETTING; PMR171_NB_TC | UHSDR's | 0; store |
 | | NR strength; NR type; LMS gain | DSP_NR_STRENGTH; PMR171_NR_TYPE; PMR171_LMS_GAIN | UHSDR's; spectral, leaky LMS; 1 to max | store; spectral; store |
-| | Notch width | PMR171_NOTCH_BW | 10-600 Hz | store |
+| | Notch frequency; Notch width | MANUAL_NOTCH; PMR171_NOTCH_BW | 200-5000 Hz; 10-600 Hz | 800 Hz; store |
 | | SSB edges; CW edges | PMR171_RX_EDGE_LO, _HI (656-657); PMR171_CW_EDGE_LO, _HI (658-659) | 0-1000, 1000-5000 Hz in 50; 0-1500, 200-2000 Hz | 300, 2700; 500, 1000 |
 | | Channel levels: a recalled channel sets the volume, squelch, gains and tone saved with it (the stock's "Factory Reset" switch) | PMR171_CHAN_LEVELS (510) | off, on | off |
 | | Band pull; keep out-of-band frequency | PMR171_BAND_PULL; "Save Out-Of-Band Freq." | off, on | store |
