@@ -96,3 +96,10 @@ test('app-real: its guard lets nothing through that transmits, or that the run h
   const begin = flags => may(T.UPDATE_BEGIN, { size: 4096, sha256: new Uint8Array(32), first: new Uint8Array(32), model: 6, variant: 0, flags, chunk: 992 });
   assert.ok(begin(0) && !begin(1));   // never the stock path
 });
+
+test('the radio pushing its clock every second leaves the page\'s line alone, another row\'s change is said', () => {
+  const f = { item: 0x1000 + 29, flags: O.SF.PUSHED, text: '7' };
+  assert.equal(S.pushedWords('Time: second', f), '');
+  assert.equal(S.pushedWords('Sound / Volume', { ...f, item: 16563 }), 'Sound / Volume changed on the radio: 7.');
+  assert.equal(S.pushedWords('Sound / Volume', { ...f, item: 16563, flags: 0 }), '');
+});

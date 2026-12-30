@@ -112,7 +112,10 @@ const goTo = async id => {
   await page.ev(`location.hash = '#' + ${q(v)}`); await until(`document.getElementById(${q(id)}).checkVisibility()`, 5000, 'the page ' + v);
 };
 async function press(sel, ms = 10000) {   // a real click in the middle of the button, as a mouse makes it
-  await until(`(e => !!e && e.checkVisibility() && !e.disabled)(document.querySelector(${q(sel)}))`, ms, 'the button ' + sel);
+  try { await until(`(e => !!e && e.checkVisibility() && !e.disabled)(document.querySelector(${q(sel)}))`, ms, 'the button ' + sel); } catch (e) {
+    if (!(e instanceof Someone)) e.message += ' (' + await page.ev(`(e => !e ? 'not there' : !e.checkVisibility() ? 'hidden' : e.disabled ? 'shut: ' + e.title : 'open now')(document.querySelector(${q(sel)}))`) + ')';
+    throw e;
+  }
   const at = await page.ev(`(() => { const e = document.querySelector(${q(sel)}); e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2, h = document.elementFromPoint(x, y);
     return { x, y, hit: !!h && (h === e || e.contains(h) || (h.closest('label') && h.closest('label').contains(e))) }; })()`);
   if (!at.hit) { notes.push('covered: ' + sel); await page.ev(`document.querySelector(${q(sel)}).click()`); return; }

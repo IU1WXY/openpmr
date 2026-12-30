@@ -187,6 +187,8 @@
   // volume, handset volume, FM squelch, RF gain, preamp, AGC and its threshold, RX bass and treble, mic gain. The app can't
   // tell whether a channel is in use, so with the setting on a settings copy is taken and put back with it off for the while.
   const CLOCK_ROWS = new Set([0x1000 + 27, 0x1000 + 28, 0x1000 + 29]);   // the clock's hour, minute and second: a restore never sets the clock back to the file's
+  // The page's line about a row changed on the radio itself. None for the clock: the radio pushes its second every second, and it wiped "Saved a backup" away
+  const pushedWords = (path, f) => (f.flags & O.SF.PUSHED && !CLOCK_ROWS.has(f.item) ? path + ' changed on the radio: ' + f.text + '.' : '');
   const CHAN_LEVELS = 0x4000 + 510;
   const LEVELS = new Set([0x1000 + 58, 0x4000 + 488, 0x4000 + 304, RF_GAIN, PREAMP, 0x4000 + 375, 0x4000 + 376, 0x4000 + 360, 0x4000 + 361, 0x4000 + 78]);
   // fix-344-4: what a row's live range follows on the radio (settings.c row_lo, row_hi): the mode (Tune power's lowest
@@ -727,7 +729,7 @@
     follow(session) { session.on('access', f => { if (f.access !== O.Access.CONTROL) this.letGoAll(); }); }
   }
 
-  const api = { Settings, Panel, PanelButtons, HOLD_AFTER_MS, panelFor, keyLabel, keyLinked, VFO_KEYS, APP_KEYS, screenLine, storedOnly, keyNote, keyHolds, holdNote, HOLD_MS, PANELS, backup, readBackup, errorText, descParse, wheelGuard, shownValue, leftOut, restored };
+  const api = { Settings, Panel, PanelButtons, HOLD_AFTER_MS, panelFor, keyLabel, keyLinked, VFO_KEYS, APP_KEYS, screenLine, storedOnly, keyNote, keyHolds, holdNote, HOLD_MS, PANELS, backup, readBackup, errorText, descParse, wheelGuard, shownValue, leftOut, restored, pushedWords };
   root.OprotoSettings = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

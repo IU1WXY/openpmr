@@ -63,7 +63,10 @@ class Pretend {
     this.heard = performance.now();
     t.tick = setInterval(() => { this.clock(); if (performance.now() - this.heard > 5000) this.demo.hello = false; /* the radio's own rule: silent for 5 s, its session is closed */ if (this.fw.mode !== 'writer') this.demo.tick(performance.now()); }, 10);
   }
-  clock() { const d = new Date(); for (const m of this.demo.menu) if (CLOCK[m.item]) m.value = CLOCK[m.item](d); }
+  clock() {   // and once the menu was read, each change of it is pushed, as the real radio does every second
+    const d = new Date();
+    for (const m of this.demo.menu) if (CLOCK[m.item] && m.value !== CLOCK[m.item](d)) { if (this.menuRead) this.demo.operatorSet(m.item, CLOCK[m.item](d)); else m.value = CLOCK[m.item](d); }
+  }
   close() {
     const t = this.t;
     if (!t) return;
@@ -82,6 +85,7 @@ class Pretend {
     const out = (type, f) => { if (t.up) setImmediate(() => t.up && t.onData(O.encode(type, fr.seq, f))); };
     const raw = (type, hex) => { const p = O.decodePayload(type, Buffer.from(hex, 'hex')); out(type, p); };
     if (this.fw.mode === 'writer' || UPDATE.has(fr.type)) { this.fw.handle(t, fr, O.decodePayload(fr.type, fr.payload)); return; }
+    if (fr.type === T.MENU_READ) this.menuRead = true;
     if (fr.type === T.CONTROL) this.demo.acceptNext = true;   // the radio's "USB control" at Allow
     if (this.demo.hello && [T.CHAN_INFO_GET, T.CHAN_READ, T.CHAN_SET].includes(fr.type)) {
       if (this.o.paceMs) await new Promise(r => setTimeout(r, this.o.paceMs));
