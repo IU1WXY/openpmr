@@ -75,7 +75,7 @@ SWD_RUN = os.path.join(TOOLS, "swd", "run.py")
 CAT_SYNC = b"\xA5" * 4
 TX_STATE = 0x34                  # OP_TX_STATE: pushed at 5 Hz while keyed to a link that takes METERS
 SET_DESC = 0x87
-DIAG_GET, PEEK, SCREEN_GET = 0xD0, 0xD3, 0xD5   # firmware/oproto/oproto.h; the last two answer in a development image only
+DIAG_GET, PEEK, SCREEN_GET, RELAY_TRY = 0xD0, 0xD3, 0xD5, 0xDE   # firmware/oproto/oproto.h; the last three answer in a development image only
 HAM_HZ = rx.HAM_HZ
 LINK_TO_CAT = dict(rx.CAT_MODES)                     # link STATE mode -> CAT mode (firmware/cat/cat_proto.h)
 CAT_TO_LINK = {c: s for s, c in LINK_TO_CAT.items()}
@@ -243,6 +243,8 @@ def link_guard(data: bytes, tx: bool, spare=frozenset(), text=b"") -> int:
         return mtype                         # reads only: tools/swd/usbpeek.py (run.py --usb)
     if mtype == SCREEN_GET and len(p) == 8:
         return mtype                         # and tools/swd/usbscreen.py
+    if mtype == RELAY_TRY and len(p) == 12:
+        return mtype                         # a development image only, and no key-up goes while it holds
     if mtype == T.CONTROL and len(p) == 1 and p[0] <= 1:
         return mtype
     if mtype == T.SUBSCRIBE and p and p[0] in (Stream.STATE, Stream.METERS, Stream.SPECTRUM):

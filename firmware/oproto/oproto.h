@@ -76,6 +76,7 @@ enum oproto_type {
     OP_DIAG_GET = 0xD0, OP_DIAG = 0xD1, OP_RESTART = 0xD2,   /* diag-link: 0xC0-0xCE are taken by open branches */
     OP_PEEK = 0xD3, OP_PEEK_DATA = 0xD4,   /* dev-peek: development builds only (PMR171_DEV_PEEK); ERROR 1 from any other */
     OP_SCREEN_GET = 0xD5, OP_SCREEN_DATA = 0xD6,   /* screen-usb: as PEEK, development builds only */
+    OP_RELAY_TRY = 0xDE,   /* coil-check: as PEEK, development builds only; 12 bytes both ways (devpeek/relaytry.h) */
 };
 
 /* diag-link (1.6). The first capability word is full, so a second one follows HELLO_ACK's release name.

@@ -31,6 +31,7 @@
 #include "pmr171_menu_glue.h"
 #include "uikeys.h"
 #include "alertline.h"
+#include "uitime.h"   /* tune-wire: a tune's end words */
 #include "txprotect.h"   /* txpr_one_line */
 #include "settings.h"
 #include "txpolicy.h"
@@ -1200,13 +1201,17 @@ void Pmr171UiKeys_Alert(const char *txt)
     }
     alert_poll();
 }
-void Pmr171UiKeys_AlertKey(void) { uk_alert_key(&al, HAL_GetTick()); }
+static bool note_key, note_mode;   /* tune-wire: a key since the main loop last asked; a tune's end words are on a mode's screen */
+void Pmr171UiKeys_AlertKey(void) { uk_alert_key(&al, HAL_GetTick()); note_key = true; note_mode = false; }
+bool Pmr171UiKeys_NoteKey(void) { const bool k = note_key; note_key = false; return k; }
 int Pmr171UiKeys_MainAlert(const char **txt)
 {
     *txt = al_raw;
     return uk_alert_main(&al, main_seen());
 }
-int Pmr171UiKeys_TripUp(void) { return al.main; }
+static bool words_up;   /* tune-wire: a tune's end words are over the main screen's spectrum */
+void Pmr171UiKeys_WordsUp(bool on) { words_up = on; }
+int Pmr171UiKeys_TripUp(void) { return al.main || words_up; }
 int Pmr171UiKeys_TripOn(void) { return al.on; }
 void Pmr171UiKeys_SpectrumStarted(void) { uk_alert_wiped(&al); }
 
@@ -1229,17 +1234,24 @@ bool Pmr171UiKeys_PageNote(const char *txt)
     snprintf(note_line, sizeof note_line, "%s", txt);
     for (char *p = note_line; *p; p++) if (*p == '\n') *p = ' ';   /* a page's line is one */
     note_ms = now ? now : 1u;
-    note_held = false;
+    note_held = note_mode = false;
     if (on_main) note_held = true;
     else if (Pmr171UiApps_Up()) note_held = !Pmr171UiApps_Note(note_line);
     else if (Pmr171ChanUi_ListUp()) Pmr171ChanUi_Note(note_line);
-    else if (st.panel == UK_P_NONE && Pmr171UiModes_Up()) Pmr171UiModes_Note(note_line);
+    else if (st.panel == UK_P_NONE && Pmr171UiModes_Up()) { Pmr171UiModes_Note(note_line); note_mode = Pmr171Tuner_EndWords(txt) != 0; }
     else note_held = true;
     return true;
 }
 const char *Pmr171UiKeys_HeldNote(void)
 {
     const uint32_t age = HAL_GetTick() - note_ms;
+    if (note_mode && !Pmr171UiModes_Up())   /* tune-wire: the radio's own tune keys in CW, so its end words went to the CW screen, which
+                                             * closes as the user's mode comes back: they go on the main screen instead */
+    {
+        note_mode = false;
+        note_held = age < UITIME_WORDS_MS;
+        if (!note_held) { note_ms = 0; }
+    }
     if (note_held && age >= NOTE_KEPT_MS && (int32_t)age > 0)   /* below 0: given at tick 0, kept as 1 */
     {
         note_held = false;

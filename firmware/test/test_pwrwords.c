@@ -129,8 +129,26 @@ static int Pmr171EepromCal_WindowOn(void) { return dial_win; }
 static int Pmr171Tuner_Icon(void) { return 0; }
 static bool Pmr171Tuner_AutoArmed(void) { return false; }
 static void strip_right_now(void) { }
-static void Pmr171MainView_Refresh(void) { drawn++; pwr_read = dial_in != 0; pwr_win = dial_win != 0; }
+static uint8_t pwr_step;
+static struct { bool tune; } ts_tune;
+static void Pmr171MainView_Refresh(void) { drawn++; pwr_read = dial_in != 0; pwr_win = dial_win != 0; pwr_step = RadioManagement_PowerStep(); }
+#define ts ts_tune
 #include ICON_FN
+/* tune-wire: a tune moves its step while keyed: drawn again at each new one, once; not with no tune, nor hidden */
+static void a_tunes_step(void)
+{
+    static const struct { uint8_t step; bool tune, hid; int more; } t[] = {
+        { 5, true, false, 1 }, { 5, true, false, 0 }, { 11, true, false, 1 }, { 4, true, true, 0 }, { 4, true, false, 1 }, { 20, false, false, 0 } };
+    hidden = false; pwr_step = 20;
+    for (unsigned i = 0; i < sizeof t / sizeof t[0]; i++) {
+        const int was = drawn;
+        now.step = t[i].step; ts.tune = t[i].tune; hidden = t[i].hid;
+        Pmr171MainView_TunerIcon();
+        CHECK(drawn - was == t[i].more);
+    }
+    hidden = ts.tune = false;
+}
+#undef ts
 static void over_an_edge(void)
 {
     static const struct { int in, win; bool hid; int more; } t[] = {
@@ -146,6 +164,7 @@ static void over_an_edge(void)
 int main(void)
 {
     over_an_edge();
+    a_tunes_step();
     static const struct { const char *what; uint16_t w; uint8_t by; int by_w; const char *no; wattset_show_t show; uint16_t dw, asked;
                           uint8_t unm, bad, step; const char *main, *label, *panel, *set; } want[] = {
         { "watts set", 50, 0, 1, NULL, WATTSET_SHOW_SET, 50, 0, 0, 0, 14, "PA 5W", "Power", "5W", "5W" },

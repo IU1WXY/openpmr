@@ -1982,6 +1982,11 @@ static void test_tune_out(void)
     OUT_UP(); swr(9.0f, 295); CHECK(!out.unkey, "outside tuner: SWR 9 for 2.95 s, threshold 3: no trip");
     swr(9.0f, 40); CHECK(p.latch == TXPR_VSWR_HIGH, "still keyed past 3 s: the user's trip");
     OUT_UP(); swr(14.0f, 25); CHECK(out.unkey && out.tripped == TXPR_VSWR_HIGH, "outside tuner: over 10 trips");
+    OUT_UP(); in.tune_low = 1; swr(9.0f, 995); CHECK(!out.unkey && p.latch == TXPR_OK, "by stages: SWR 9 for 9.95 s, threshold 3: no trip");
+    swr(9.0f, 40); CHECK(p.latch == TXPR_VSWR_HIGH, "by stages: still keyed past 10 s: the user's trip");
+    OUT_UP(); in.tune_low = 1; swr(14.0f, 25); CHECK(out.unkey && out.tripped == TXPR_VSWR_HIGH, "by stages: over 10 trips");
+    OUT_UP(); in.tune_out = 0; in.tune_low = 1; swr(9.0f, 25); CHECK(out.unkey, "tune_low alone raises nothing");
+    in.tune_low = 0;
     OUT_UP(); swr(NAN, 25); CHECK(out.unkey, "outside tuner: an unknown SWR counts as over");
     OUT_UP(); ticks(26); CHECK(p.latch == TXPR_NO_SWR, "outside tuner: the SWR watchdog stays");
     OUT_UP(); in.tune_out = 0; swr(9.0f, 25); CHECK(out.unkey, "any other carrier: the user's trip at SWR 9");

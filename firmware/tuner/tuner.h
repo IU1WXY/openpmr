@@ -50,6 +50,9 @@
 #define TUN_PMR171          6u      /* the stock's model id (txprotect, eepromcal) */
 #define TUN_BANK_MAX        8u      /* relays per bank (inductors, capacitors) */
 #define TUN_SIDES_MAX       3u
+#define TUN_AIM_X100        200u    /* own-tuner: the stock search goes on until a set reads this or the user's limit, the lower */
+#define TUN_BETTER_PCT      90u     /* over the user's limit, the best set stays when its SWR is this share of the bypass's or less:
+                                     * the stock's 10 % (0x0805d736) */
 #define TUN_BANDS           12u     /* 160, 80, 60, 40, 30, 20, 17, 15, 12, 10, 6, 4 m */
 #define TUN_NO_BAND         0xFFu
 #ifndef TUN_COARSE_N
@@ -74,6 +77,15 @@
 #define TUN_LOW_DWELLS      10u     /* tune-range-3: dwells in a row under it that end a tune at a measured step, while none has been read yet:
                                      * the forward power moves with the load, so a set that reads low says nothing after one that read */
 #define TUN_RANGES          2u      /* the stock's power ranges a tune's steps were read on */
+/* tune-wire: a tune on tunestage.c's stages searches at about 1 W, where a good match shows no reflected power, and reads
+ * the sets that tied that way again at the finishing power */
+#define TUN_STAGE_MIN_W     0.2f    /* its least forward for a reading, from the raw counts (tunestage.c, fwd_least_w) */
+#define TUN_TIES            4u      /* sets kept for the finish (chosen): the finish starts when there are this many */
+#define TUN_FIN_SWR         300u    /* the finish reads only a set at or under this (tunestage.c, ok_x100) */
+#define TUN_FIN_ROOM        10u     /* the long search: a finish that shows no reflected power is a match when what the meter can show there, x100,
+                                     * is this far over the limit at most: 1.51 to 1.53 at D's highest step, for a limit of 1.5 */
+#define TUN_FIN_MS          1200u   /* one set's finish at most: 3 results, then 4 steps up of 2 each, take 0.6 s */
+#define TUN_SIDE_BYP        0xFFu   /* tun_t.tie[].side: bypass */
 #define TUN_SWR_INF         0xFFFFu /* reflected at or above forward, or unread */
 #define TUN_SWR_FAILED      0u      /* the auto trigger: a failed reading (NaN or infinite watts) */
 /* The auto trigger: meter results in a row over the setting before it fires.  A
@@ -115,6 +127,7 @@ typedef struct {
                                      * 0.1 W, rounded up, by the stock's power range, both in CW, the mode a tune keys in
                                      * (tune-range-2); 0 no row: a tune there keys at step 1 (fix-133-10) */
     const tun_rlymap_t *rly;        /* fix-26-5: the relays' coil codes, groups and start; NULL: none driven */
+    uint8_t  first;                 /* own-tuner: the searches use side[first] and up; the ones under it are for stored matches only */
 } tun_layout_t;
 
 typedef struct {
@@ -200,6 +213,13 @@ typedef struct {
     uint8_t       tot_s;            /* TOT-TIMER as stored (txpr_tot_short_s) */
     _Bool         reading;
     float         fwd_w, rev_w;
+    /* tune-wire: the power by stages. fwd_w and rev_w are then from the raw counts, rev_w 0 when none shows */
+    _Bool         staged;
+    _Bool         low_only;         /* the band never gets the finishing power */
+    _Bool         power_moving;     /* the power is on its way to this stage's: nothing is read for a set */
+    _Bool         final;            /* this reading is at the finishing power */
+    uint16_t      swr_x100;         /* the reading's SWR, or the most it can be where no reflected power shows */
+    uint8_t       stage_end;        /* the stages ended the carrier: the tun_result_t it ends with, 0 not */
     uint32_t      hz;               /* fix-133-13: the frequency a key-up now would use (the glue's tx_hz in receive); 0: not given */
     uint32_t      keyed_hz;         /* tune-keyed-band: the frequency the tune's carrier is on (the glue's tx_hz while keyed); 0: not given */
 } tun_in_t;
@@ -210,6 +230,8 @@ typedef struct {
     uint32_t relays;                /* wanted relay positions, bit = relay number */
     _Bool    relays_changed;        /* move them this tick */
     uint8_t  state;                 /* the state byte */
+    _Bool    finishing;             /* tune-wire: a set at or under TUN_FIN_SWR waits for the finishing power */
+    _Bool    restart;               /* tune-wire: start the meter's average again now */
     _Bool    changed;               /* redraw */
 } tun_out_t;
 
@@ -233,6 +255,7 @@ typedef struct {
     float         fwd_sum, rev_sum;
     uint16_t      n_read, reads;
     uint8_t       dropped;          /* this dwell's first reading came (and was dropped) */
+    _Bool         over;             /* own-tuner: the set kept is over the user's limit, but better than bypass */
     uint8_t       low_n;            /* dwells in a row read under TUN_MIN_CALC_W */
     /* the search */
     uint8_t       stage, side, li, ci, grid, step, dir, got_reading;
@@ -254,6 +277,12 @@ typedef struct {
     uint8_t       sk_byp, byp_read;
     uint16_t      byp_swr;
     float         byp_rho;
+    /* tune-wire: the finish */
+    _Bool         best_fin, byp_fin;   /* best_*, byp_*: read at the finishing power */
+    uint8_t       fin, fin_try, n_tie, tie_i, sv_side, sv_li, sv_ci, d_side, d_li, d_ci;
+    uint16_t      s_swr, d_swr;     /* the dwell's reading; the best at the finishing power */
+    float         d_rho;
+    struct { uint8_t side, li, ci; } tie[TUN_TIES];
     tun_result_t  result;
     txp_result_t  refused;
     txpr_reason_t tripped;
@@ -270,6 +299,7 @@ void         tun_cfg_default(tun_cfg_t *c);
 tun_result_t tun_cfg_check(const tun_cfg_t *c);
 uint16_t     tun_trip_cap_x100(const tun_cfg_t *c);
 uint16_t     tun_accept_x100(const tun_cfg_t *c);   /* the highest SWR x100 kept as a match */
+const char  *tun_said_text(const tun_t *t, char *buf, unsigned n);   /* own-tuner: how the last tune ended, for the screen's line */
 /* lay NULL: no tuner. */
 void         tun_init(tun_t *t, const tun_layout_t *lay, const tun_cfg_t *c, const tun_port_t *port);
 uint8_t      tun_band(uint32_t hz);                 /* TUN_NO_BAND outside the bands */

@@ -101,7 +101,9 @@ On some bands there is a range of power where the radio also sends a signal at h
 | 12 m | about 0.3 to 2 W | about 0.3 W |
 | 10 m, 29.0 to 29.7 MHz | about 5 to 14 W (up to 15 W on 13.8 V) | about 3 to 5 W; set 20 W for more |
 
-This is only for the PMR-171 with board variant 2 on power range 1 (the stock's 5 W choice), the one measured. It does not cover SSB, AM, PSK31, a computer's sound in USB or LSB, the SWR sweep or the radio's own tuner. Voice peaks pass through these ranges, so a 13.8 V supply is what helps there. The power meter can't read an SWR at such low power, so the tuner and the sweep keep their own steps. Weaker signals at very low power on 10 and 15 m (steps 5 and 6) are not covered: use step 7 or more. <!-- TX -->
+This is only for the PMR-171 with board variant 2 on power range 1 (the stock's 5 W choice), the one measured. It does not cover SSB, AM, PSK31, a computer's sound in USB or LSB, the SWR sweep, the radio's own tuner or a held TUNE for an outside tuner. Voice peaks pass through these ranges, so a 13.8 V supply is what helps there. The power meter can't read an SWR at such low power, so both ways of tuning and the sweep keep their own steps. Weaker signals at very low power on 10 and 15 m (steps 5 and 6) are not covered: use step 7 or more. <!-- TX -->
+
+Holding TUNE for an outside tuner on 17 or 12 m, or on 10 m from 29.0 to 29.7 MHz, sends a carrier inside the range, so for up to 10 seconds the radio may also send a weaker signal at half your frequency. On 10 m from 29.0 MHz up, tune it just under 29.0 MHz instead, then go to your frequency and look at the SWR. Transmit on 10 m is off until you turn on Settings › Transmit › 10 m and 6 m TX, which is meant for a dummy load or tests. On 12 m, on a supply of 13.8 V or less, 5 W under Settings › Radio › Outside tuner W keeps most of that carrier above the range. That is worked out from one radio's power readings, not yet tried. On 17 m it may not help. <!-- TX -->
 
 If you tune an outside tuner with plain TUNE, set step 11 or more on 17 m and step 10 or more on 12 m first (13 and 12 in FM), since the steps under those give only about 0.3 W. <!-- TX -->
 
@@ -225,13 +227,20 @@ The radio's tuner is off by default. A short press of TUNE switches it on and of
 - A tune trips only above an SWR of 10, so don't repeat it into a bad load.
 - Keep the supply at 13.8 V or less when you hold TUNE. <!-- TX -->
 
+On board variant 2 the radio's own tuner searches at about 1 W (2.2 W at most). It then reads the best settings again at up to 5 W, and keeps one only if that SWR is good enough. At up to 5 W the meter can't show an SWR under about 1.5. With "Tuner accepts SWR" at 1.5, the long search therefore keeps a setting that shows no reflected power, if its SWR can be 1.6 at most. Set under about 1.7, either search may still find no match in its time. With "Tuner search" on Long, set "Tuner time limit" to 40 s. On another board variant it tunes at the lowest power step. <!-- TX -->
+
 ### An outside automatic tuner
 
-Set Settings › Radio › Hold TUNE to "Outside tuner" and switch the radio's own tuner off. Holding TUNE then sends a steady carrier for 3 seconds at most, so your tuner can match. <!-- TX -->
+Set Settings › Radio › Hold TUNE to "Outside tuner" and switch the radio's own tuner off. Holding TUNE then sends a steady carrier for 10 seconds at most, so your tuner can match. <!-- TX -->
 
-- The carrier is about 7 W, never more than the power you set or your watt limit. Some tuners need 5 W or more: set 7 W or more. Under 5.5 W the screen says so.
-- Afterwards the screen shows the result, as in "Tune 5 W: SWR 1.4", or "SWR 6.0: no match, hold TUNE again". "SWR not read" means too little power to tell. After three tries in a row without a match, the next one waits 30 seconds.
-- For those 3 seconds the SWR trip acts only above 10. Every other protection stays on.
+- The carrier starts far under 1 W and goes up to about 1 W. If nothing matches in 1.5 seconds it goes up to about 2.5 W, or after 0.3 seconds if the SWR reads over 10. Once the SWR is 3 or less it goes up to 5 W at most, reads the SWR and ends by itself. It's never more than the power you set or your watt limit.
+- If your tuner needs more to start, set Settings › Radio › Outside tuner W to 5 W. That works on a supply of 13.8 V or less; over it you get 2.5 W at most. Over 15 V the carrier stays at about 1 W until the SWR falls.
+- The power steps are coarse, so the carrier takes the step nearest to the power you chose. By the steps read on one radio, 2.5 W gives 2.4 to 2.6 W on 160, 80, 40, 20 and 17 m, and 5 W gives 3.6 to 4.5 W. With 5 W chosen the carrier may reach about 6.5 W. A power table of your own for the band can bring it closer. On a supply over 13.8 V it stays at or under 2.5 W, often at 1 to 1.5 W.
+- On an antenna that reads over SWR 10, the SWR trip ends the carrier about a second after it starts to read. Your tuner may need more than one try.
+- It may not tune on 60, 6 and 4 m yet. Full power hasn't been measured there, so it sends about 1 W, and it steps down when it reads over 2.2 W. It may end with "no power read".
+- The screen shows the power and the SWR while it runs, and why it ended, as in "Tuned: 4.1 W, SWR under 1.5". "Under" means no reflected power showed, so the SWR is that or better. "PA cooling" means a protection held the power down. After three tries in a row without a match, the next one waits 30 seconds. A try with no reading counts.
+- While it runs, the SWR trip acts only above 10. Every other protection stays on.
+- On another board variant, or with the power not in steps, it works as it did before: 3 seconds at most, at the power your own table gives.
 - It works from 160 m to 10 m on board variant 2. On 10 m, allow 10 m and 6 m TX first.
 - The app's Tune button and a CAT program's long TUNE do the same. <!-- TX -->
 
