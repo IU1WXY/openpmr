@@ -32,5 +32,29 @@ The write order, step by step (R: `0x0805cd58`, `0x0805cbb4`, `0x0805cc00`, `0x0
 
 **Could we have damaged them?** ?. The first reading of these two relays in any record was already all reflected (F), so there is no "before" to compare with. Whether the stock ever used them well on this radio: ?.
 
+**Our relays move only in receive** (F, `rly_step(!tx)`, on the radio's image too): our tune never switched these contacts with power on them.
+
+**Not mended**: the drive that ends early. It would leave a coil driven through a key-up, or hold the main loop longer inside a tune, and nothing shows yet that it helps. `--drive` below answers it: if relay 4 or 5 passes only while driven, this is the mend to make.
+
+## 2. A check that needs no transmitting
+In a development image only (`PMR171_DEV_PEEK=1`): message 0xDE, RELAY_TRY (`firmware/devpeek/relaytry.c`, `docs/protocol.md`), over the USB cable only.
+- It holds any pattern of the 20 relays in receive. Every key-up is refused on every band while it holds and until the bypass is back ("tuner relays not known").
+- It ends when asked, after 2 s without being asked for again, 60 s after its first pattern, and at a tune, a sweep or a transmission. Every end puts the bypass back.
+- Drive: one coil relay's strobe left low as the stock leaves it, 2 s at most.
+- The script: `~/.local/state/openpmr/coil-check/run.py PORT ...`. Its pass mark is at its top, written before any run. OPEN: 20 dB or more below what the relay should give. THROUGH: within 4 dB of it.
+- **It may hear nothing**: whether receive passes the tuner is not known (`hardware-unknowns.md` row 80). The script uses the 4000 nH relay as its proof; when that doesn't take the signal down it says BLIND and nothing else.
+
+## 3. Freeing a stuck contact
+`--exercise 4,5 200`: in and out 200 times in receive, by the same 10 ms pulse as the stock's, at our tuner's pace (a relay a 20 ms, 30 ms to settle), then the check. Part and ratings: ? (`hardware-unknowns.md` rows 78 and 79). Assumed: a latching relay's life is far over 200 moves, and moving it with no power on it wears it least. It can clean a contact; it can't mend a burnt coil or a broken joint.
+
+## Safety
+Transmit protections: one more reason to refuse a key-up, in development images only. In every other image the tuner glue compiles to what it was: all of it is under `PMR171_DEV_PEEK`, but for one test in `apply()` that is a constant 0.
+
+## Tests
+`test_relaytry` 167 checks, 0 failed: the holds, all four ends, 50 times in and out counted at each relay, the drive's 2 s, no key-up while a pattern is in. It caught two faults of mine: an end asked for left the pattern in, and the first time in was skipped. `test_tuner_glue`, `test_tune_glue`, `test_keygate_glue`, `test_devpeek`, `test_scrread`: 0 failed. ARM syntax, development: 0 errors. The script on made-up radios: all pass. `test_usbctl` (guard, link, peek): 125 passed.
+- Not run: a firmware build, the full suite, anything on a radio.
+
 ## Next
-Step 2, the check without transmitting.
+1. Step 4, **not started** (this job's budget): the tuner leaves out a coil that reads all reflected alone while the next one doesn't, for that search only, and the Tuner page says "coils 1, 2 not used". It belongs in the search's first pass over the coils (`firmware/tuner/tuner.c`, `tunestage.c`), after `own-tuner`'s review.
+2. A development image of this branch, then `--check c`, `--check b`, `--drive`, and `--exercise 4,5 200` only when the check says OPEN.
+3. Number 0xDE goes in `codes.md` for this branch.
