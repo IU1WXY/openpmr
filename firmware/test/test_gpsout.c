@@ -10,7 +10,10 @@
 
 #define PMR171_BOARD
 static volatile uint8_t ft817_port, gps_port = CAT_IF_USB;
-static volatile uint32_t usb_cat_n;
+static volatile uint32_t usb_cat_n, gps_cat_ms;
+#define GPS_CAT_QUIET_MS 2000u
+static uint32_t tick = 10000u;
+static uint32_t HAL_GetTick(void) { return tick; }
 static uint32_t bt_in, pass_was_ms;
 static bool rs232_frame, rs232_held;
 static uint8_t pmr171_kiss_tnc;
@@ -32,7 +35,7 @@ int Pmr171Cat_GpsLine(const uint8_t *line, uint32_t n);
 static int fails;
 #define CHECK(c, w) do { if (!(c)) { fails++; printf("FAIL %d: %s\n", __LINE__, w); } } while (0)
 
-static bool only(int want)     /* one sentence goes to `want` alone, or with -1 to nobody */
+static bool line_to(int want)
 {
     memset(sent, 0, sizeof sent);
     const int r = Pmr171Cat_GpsLine((const uint8_t *)"$GNGGA*00\r\n", 11);
@@ -40,9 +43,28 @@ static bool only(int want)     /* one sentence goes to `want` alone, or with -1 
     return r == (want >= 0) && (want < 0 || len_was == 11);
 }
 
+/* one sentence goes to `want` alone, or with -1 to nobody; within 2 s of the last CAT byte never to anybody */
+static bool only(int want)
+{
+    const uint32_t came = tick, was = gps_cat_ms;
+    bool ok = true;
+    if (was == came) {
+        ok = line_to(-1);
+        tick = came + 1999u; ok = ok && line_to(-1);
+        tick = came + 2000u;
+    }
+    return line_to(want) && ok;
+}
+
 int main(void)
 {
     CHECK(only(CAT_IF_USB), "no CAT yet: USB");
+    /* a program asking every second: nothing between any request and its answer; after it has gone, the sentences again */
+    for (int k = 0; k < 10; k++, tick += 500u) {
+        if (k % 2 == 0) (void)ft817_put(CAT_IF_USB, 0x03, 0);
+        CHECK(line_to(-1), "a sentence while a program sends CAT");
+    }
+    tick += 2000u; CHECK(line_to(CAT_IF_USB), "the program gone: the sentences again");
     (void)Pmr171Cat_BtFeed(0xA5);           CHECK(only(CAT_IF_BT), "after CAT on Bluetooth");
     rs232_byte(0x03);                       CHECK(only(CAT_IF_RS232), "after an FT-817 byte on RS-232");
     (void)ft817_put(CAT_IF_USB, 0x03, 0);   CHECK(only(CAT_IF_USB), "after an FT-817 byte on USB");

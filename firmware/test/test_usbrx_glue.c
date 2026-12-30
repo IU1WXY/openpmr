@@ -108,7 +108,8 @@ bool Ft817Cat_TxOnCat(void);
 #include "usbrx_drv.c"
 #undef RadioManagement_Request_TxOnCat
 #define Ft817Cat_InterfaceBufferAddData CatDriver_InterfaceBufferAddData
-static volatile uint8_t ft817_port, gps_port;
+static volatile uint8_t ft817_port;
+static void cat_from(enum cat_iface port) { (void)port; }   /* its own test: test_gpsout.c */
 static struct { uint8_t dev_state; } pmr171_ft817_link;
 static struct cat_ctx ctx;
 static bool RadioManagement_Request_TxOnCat(void) { tx_ons++; return true; }
