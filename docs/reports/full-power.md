@@ -1,6 +1,6 @@
 # full-power: the watts set are the watts that go out
 
-Branch `full-power`, from `stock-day`. State: all five items are written and tested on a computer (`dd0606f52`), the ARM syntax check over the firmware ends with 0 errors. **Nothing here has been on a radio**, no firmware is built, and the drawn screens weren't looked at.
+Branch `full-power`, from `stock-day`. State: all five items are written and tested on a computer (`aaf0388fc`, with stock-day of 30 Dec merged in twice: 4 and 73 commits, one conflict, in `meters.c`, both sides kept), the ARM syntax check over the firmware ends with 0 errors. **Nothing here has been on a radio**, no firmware is built, and the drawn screens weren't looked at.
 
 ## 1. The 80 m drive limit is out
 - `EEPROMCAL_CAP_80M`, its table and `eepromcal_drive_cap` are gone: 80 m has its step's whole drive, in every mode.
