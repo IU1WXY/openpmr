@@ -8,7 +8,8 @@
 #define RISE_BLOCKS  15u      /* a louder noise is believed after 1.5 s of it */
 #define STEADY_X     4.0f     /* 6 dB between a window's loudest and quietest block: speech and keying have more */
 #define SHAPE_LO     0.85f    /* E[x^4] / E[x^2]^2 over noise's own: below, a carrier, in a window or in one block of it */
-#define SHAPE_HI     1.3f     /* above, speech or crashes */
+#define SHAPE_HI     1.3f     /* above, speech, crashes or a noise full of spikes (a supply, a fence): the band's own at 5 MHz had 4 in USB and 15 in AM */
+#define SPIKY_BLOCKS 10u      /* so it is noise only when it is even for longer: a second, and the whole window once a noise is known */
 #define EVEN_50     0.15f    /* the spread of the power over 50 ms, (sigma / mean)^2: noise 300 Hz wide has 0.07 */
 #define EVEN_X      0.5f     /* or, narrower still, no more than this of the spread over 10 ms: noise's evens out, a voice's stays */
 #define LINE_X      0.3f     /* I/Q: this much of the power still there 5 ms later: a carrier. Noise alone has 0.05 */
@@ -69,10 +70,10 @@ static void block(rxsql_t *s, float x2, float x4, bool iq)
     const float shape = m2 > 0.0f ? m4 / (m2 * m2) : 1.0f;
     const bool even = v50 <= EVEN_50 * m2 * m2 || v50 <= EVEN_X * v10;
     const bool carrier = iq ? line > LINE_X * m2 : steady && shape < SHAPE_LO;
-    const bool noise = steady && even && !carrier && shape <= SHAPE_HI;
+    const bool noise = steady && even && !carrier, spiky = shape > SHAPE_HI;
     const bool gap = lo > 0.0f ? (iq ? s->blkc[lk] <= LINE_X * lo : s->blk4[lk] >= SHAPE_LO * lo * lo) : true;   /* a gap holds the band's noise; a station that fades is still a carrier at its weakest */
     if (!s->known) {
-        if (s->count >= FIRST_BLOCKS && noise) {
+        if (s->count >= (spiky ? SPIKY_BLOCKS : FIRST_BLOCKS) && noise) {
             s->floor = m2;
             s->known = true;
         } else if (!steady && !carrier && gap && s->count >= 2u) {   /* a gap in what is there: the noise is no louder than that */
@@ -81,7 +82,7 @@ static void block(rxsql_t *s, float x2, float x4, bool iq)
         }
         return;
     }
-    if (noise && s->count >= RISE_BLOCKS)
+    if (noise && s->count >= (spiky ? RXSQL_BLOCKS : RISE_BLOCKS))
         s->floor = m2;
     else if (x2 < s->floor * DROP_X)
         s->floor = x2;
