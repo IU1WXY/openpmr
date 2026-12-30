@@ -62,6 +62,8 @@ int      Pmr171TxCarrier_CwGap(void);            /* tx-guards */
  * a key-up at hz starts.  0: hz isn't on such a band; -1: its row waits on the bench, no drive; 1: *pf */
 int      Pmr171TxCarrier_VuFactor(uint32_t hz, float *pf);
 int      Pmr171TxCarrier_VuLow(void);            /* vu-join: 1 keyed on V/UHF with no drive level that gives the band's least watts */
+uint8_t  Pmr171TxCarrier_VuFullW(void);          /* vu-full: the stop of a key-up at "Full power", W, and of one just down from it; 0: On's */
+int      Pmr171TxCarrier_VuFull(void);           /* vu-full: 0 the key-up now began at On, 1 it is at full power, 2 it came down from it */
 float    Pmr171TxCarrier_VuOverW(void);          /* vu-17: the reading over the V/UHF cap that took this key-up's drive away, W; 0 none */
 /* vu-watts: 2 m and 70 cm in watts, 0.1 W, 0 or -1 where V/UHF isn't keyed.  narrow: 1 or 0 for a channel's FM width, -1 the sound now */
 int      Pmr171TxCarrier_VuBand(uint32_t hz);          /* TXC_VU_2M or TXC_VU_70, -1 none */

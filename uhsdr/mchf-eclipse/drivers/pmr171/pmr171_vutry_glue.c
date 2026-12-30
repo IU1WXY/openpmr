@@ -13,7 +13,7 @@
 #include "pmr171_cat_glue.h"
 #endif
 
-uint8_t pmr171_vu_try;
+uint8_t pmr171_vu_try, pmr171_vu_full;
 
 /* as the protection's own unkey (pmr171_txprotect_glue.c); one that can't go now is tried again at the next pass */
 static void end_key_up(void)
@@ -35,7 +35,15 @@ static void end_key_up(void)
 void Pmr171VuTry_Poll(void)
 {
     const uint8_t on = pmr171_vu_try == 1u;
-    if (vu_try_on == on)
+    if (!on)
+    {
+        pmr171_vu_full = 0u;
+    }
+    if (pmr171_vu_full == 0u)
+    {
+        vu_full_on = 0u;        /* vu-full: at once: a key-up at full goes on at On from its next reading (vu_full_at), the stop with it */
+    }
+    if (vu_try_on == on && vu_full_on == pmr171_vu_full)
     {
         return;
     }
@@ -46,11 +54,13 @@ void Pmr171VuTry_Poll(void)
     if (ts.txrx_mode == TRX_MODE_RX && !Pmr171TxSwitch_Keyed())
     {
         vu_try_on = on;
+        vu_full_on = pmr171_vu_full;
     }
 }
 
-void Pmr171VuTry_Set(int on)
+void Pmr171VuTry_Set(int v)
 {
-    pmr171_vu_try = on ? 1u : 0u;
+    pmr171_vu_try = v != 0 ? 1u : 0u;
+    pmr171_vu_full = v == 2 ? 1u : 0u;
     Pmr171VuTry_Poll();
 }

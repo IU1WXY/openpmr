@@ -28,7 +28,8 @@ static ua_state_t s;
 static uint32_t now, began;
 static bool on_panel, on_record, from_kbd;
 static int asks, drawn, sets, other;
-static uint8_t pmr171_vu_try;
+static uint8_t pmr171_vu_try, pmr171_vu_full;
+static unsigned fulls;      /* vu-full: times full power was set */
 static bool rs_up, vt_up;
 static uint32_t HAL_GetTick(void) { return now; }
 static const mv_colours_t *C(void) { return NULL; }     /* no main view yet: what is drawn is the panel's own test's */
@@ -48,8 +49,8 @@ static int Pmr171Acall_RowSetText(unsigned r, const char *t) { (void)r; (void)t;
 static bool Pmr171CwBeacon_Running(void) { return false; }
 static int Pmr171Ft8_SetStation(const uint8_t *t, uint16_t n, int whole) { (void)t; (void)n; (void)whole; other++; return 0; }
 static int Pmr171Js8_SetInfo(const char *t) { (void)t; other++; return 0; }
-static void Pmr171VuTry_Set(int on) { pmr171_vu_try = on ? 1u : 0u; sets++; }
-static int32_t row_get(void *ctx, unsigned row) { (void)ctx; return row == ST_R_VU_TRY ? pmr171_vu_try : st_table[row].lo; }
+static void Pmr171VuTry_Set(int v) { pmr171_vu_try = v ? 1u : 0u; pmr171_vu_full = v == 2; fulls += v == 2; sets++; }
+static int32_t row_get(void *ctx, unsigned row) { (void)ctx; return row == ST_R_VU_TRY ? pmr171_vu_try + pmr171_vu_full : st_table[row].lo; }
 
 #include SETS       /* vt_yes, row_set up to its switch, V/UHF transmit's own case, page_set, the links' sets, text_set and the page's io */
 #include ASK        /* the question */
@@ -84,7 +85,7 @@ static void start(int on)
     s.group = 2;
     for (unsigned i = 0; i < n; i++) if (r[i] == ST_R_VU_TRY) s.row = (uint8_t)i;
     now += 100000u;
-    pmr171_vu_try = (uint8_t)on;
+    pmr171_vu_try = on != 0; pmr171_vu_full = on == 2;
     ts.txrx_mode = TRX_MODE_RX; ts.ptt_req = false;
     from_kbd = vt_up = on_panel = on_record = false;
     refused = NULL; sets = asks = drawn = other = 0;
@@ -203,11 +204,77 @@ static void others(void)
     }
 }
 
+/* vu-full: the third choice has a question of its own, whatever was said to the first; no other way goes up to it, and every way comes down */
+static void full(void)
+{
+    const unsigned f0 = fulls;
+    /* from "experimental", by the arrow or the knob: the second page, a yes and each kind of no */
+    for (int way = 0; way < 6; way++) {
+        start(1); right(now, false);
+        if (way & 1) right(now, false); else (void)key(UK_TURN, false, 1);
+        CHECK(vt_up && vt_page == 2u && pmr171_vu_full == 0u && sets == 0, "stepped up from on: page %u, full %u", vt_page, pmr171_vu_full);
+        now += way < 2 ? 999u : 1500u;
+        if (way < 4) right(now, false); else (void)key(UK_MENU, false, 0);
+        if (way < 2) CHECK(vt_up && pmr171_vu_full == 0u, "too early: full %u", pmr171_vu_full);
+        else CHECK(!vt_up && pmr171_vu_try == 1u && pmr171_vu_full == (way < 4), "way %d: full %u", way, pmr171_vu_full);
+    }
+    start(1); right(now, false); (void)key(UK_TURN, false, 1); now += 30000; poll();
+    CHECK(!vt_up && pmr171_vu_full == 0u && pmr171_vu_try == 1u, "30 s: a no, and still on");
+    /* from off straight to it: the first page, then the second, each with its own second before a press counts */
+    for (int no = 0; no < 3; no++) {
+        start(0);
+        CHECK(io.set(NULL, ST_R_VU_TRY, 2) != 0 && vt_want == 2u, "asked for");
+        vt_want = 0; vt_ask(2);
+        CHECK(vt_up && vt_page == 1u && sets == 0, "the first page first: %u", vt_page);
+        now += 2000;
+        if (no == 1) { (void)key(UK_MENU, false, 0); CHECK(!vt_up && pmr171_vu_try == 0u, "a no to the first is off"); continue; }
+        right(now, false);
+        CHECK(vt_up && vt_page == 2u && pmr171_vu_try == 1u && pmr171_vu_full == 0u, "a yes to the first is on, and the second asks: page %u, full %u", vt_page, pmr171_vu_full);
+        right(now, false);
+        CHECK(vt_up && pmr171_vu_full == 0u, "the first page's press doesn't answer the second");
+        now += 1000;
+        if (no == 2) (void)key(UK_LR, false, -1); else right(now, false);
+        CHECK(!vt_up && pmr171_vu_try == 1u && pmr171_vu_full == (no == 0) && vt_yes == 0u, "no %d: full %u", no, pmr171_vu_full);
+    }
+    /* on the air: refused, still on */
+    start(1); right(now, false); (void)key(UK_TURN, false, 1); now += 2000; ts.txrx_mode = TRX_MODE_TX; right(now, false);
+    CHECK(!vt_up && pmr171_vu_full == 0u && pmr171_vu_try == 1u && s.msg == ua_vt_refused, "while transmitting: full %u", pmr171_vu_full);
+    CHECK(fulls - f0 == 3u, "full power by its page's yes alone: %u", fulls - f0);
+    /* every other way, from on and from off, with a page up or not: never up */
+    const unsigned f1 = fulls;
+    const uint16_t id = st_table[ST_R_VU_TRY].key;
+    for (int from = 0; from < 2; from++) for (int up = 0; up < 3; up++) for (int32_t v = 1; v <= 70000; v = v < 300 ? v + 1 : v * 3) {
+        start(from); vt_up = up != 0; vt_page = (uint8_t)up; vt_to = 2u;
+        int32_t x = v;
+        const char *say = NULL;
+        CHECK(mw_row_value(ST_R_VU_TRY, false, &x) == 0, "SET_VALUE %d", (int)v);
+        const int e = Pmr171UiApps_RowSetLink(ST_R_VU_TRY, x);
+        const uint8_t why = Pmr171UiApps_LinkWhy(&say);
+        CHECK(x <= from ? e == 0 : e == 3 && why == 3u && say == ua_vt_here, "from %d, SET_VALUE %d: answer %d, %u", from, (int)v, e, why);
+        Pmr171UiApps_RowSet(ST_R_VU_TRY, v);
+        for (int g = 0; g < 2; g++) (void)mw_ee_write(ST_M_PMR171, id, (uint16_t)v, false, g != 0, Pmr171UiApps_RowSetLink);
+        x = row_get(NULL, ST_R_VU_TRY);
+        if (mw_row_steps(ST_R_VU_TRY, false, 1, &x) == 0)     /* two from on go round to off */
+            (void)Pmr171UiApps_RowSetLink(ST_R_VU_TRY, x);
+        CHECK(pmr171_vu_try == from && pmr171_vu_full == 0u, "from %d, %d: on %u, full %u", from, (int)v, pmr171_vu_try, pmr171_vu_full);
+    }
+    CHECK(fulls == f1, "nothing else sets it: %u times", fulls - f1);
+    start(1); CHECK(text_set(NULL, ST_R_VU_TRY, "full power") != 0 && pmr171_vu_full == 0u, "SET_TEXT");
+    /* down: a link's 1 and 0, the page's one step, at once and with no question */
+    start(2); CHECK(Pmr171UiApps_RowSetLink(ST_R_VU_TRY, 1) == 0 && pmr171_vu_try == 1u && pmr171_vu_full == 0u, "a link takes it down to on");
+    start(2); CHECK(Pmr171UiApps_RowSetLink(ST_R_VU_TRY, 0) == 0 && pmr171_vu_try == 0u && pmr171_vu_full == 0u, "and off");
+    start(2); right(now, false); (void)key(UK_TURN, false, -1);
+    CHECK(!vt_up && pmr171_vu_try == 1u && pmr171_vu_full == 0u, "down by one step at the radio");
+    for (unsigned i = 0; i < UA_VT_LINES; i++) CHECK(strlen(ua_vf_lines[i]) <= 33u && strlen(ua_vt_lines[i]) <= 33u, "line %u is too long", i);
+}
+
 int main(void)
 {
     now = 0xFFFFFFFFu - 1500000u;       /* the tick wraps on the way */
     screen();
     others();
+    CHECK(fulls == 0u, "full power set on the way: %u", fulls);
+    full();
     printf("vutry: %u checks, %u failed\n", checks, fails);
     return fails != 0u;
 }

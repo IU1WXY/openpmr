@@ -292,6 +292,16 @@ const char *const ua_vt_lines[UA_VT_LINES] = {
     "APRS: no radio has tried it yet.",
 };
 const char ua_vt_yes[] = "Yes, turn it on";
+/* vu-full: and before its third choice, whatever was said to the first */
+const char ua_vf_title[] = "FULL POWER";
+const char *const ua_vf_lines[UA_VT_LINES] = {
+    "FM alone: 10 W on 2 m, 3 to 7 W",
+    "on 70 cm, whatever power is set.",
+    "SWR protection isn't proven: use",
+    "a dummy load or a good antenna.",
+    "Check our watts by another meter.",
+};
+const char ua_vf_yes[] = "Yes, full power";
 const char ua_vt_refused[] = "Not turned on: not while in TX";
 const char ua_vt_here[] = "Turn it on at the radio: Settings";
 
@@ -973,11 +983,13 @@ unsigned ua_vul_rows(const ua_vul_t *v, const char *release, ua_about_row_t *o)
         [TXPR_LOW_VOLTAGE] = "supply too low", [TXPR_HIGH_VOLTAGE] = "supply too high", [TXPR_NO_TEMP] = "PA heat not read", [TXPR_NO_SWR] = "SWR not read",
         [TXPR_WATT_HIGH] = "too much power", [TXPR_NO_POWER] = "no power read", [TXPR_VU_LOW] = "too little power" };
     char t[UA_ABOUT_VALUE];
-    snprintf(t, sizeof t, "%lu.%03lu MHz", (unsigned long)(v->hz / 1000000u), (unsigned long)(v->hz / 1000u % 1000u));
+    static const char *const how[3] = { "", ", full", ", full, then less" };
+    snprintf(t, sizeof t, "%lu.%03lu MHz%s", (unsigned long)(v->hz / 1000000u), (unsigned long)(v->hz / 1000u % 1000u), how[v->full < 3u ? v->full : 0u]);
     about_put(&o[0], "Frequency", t);
     snprintf(t, sizeof t, "%lu.%lu s%s", (unsigned long)(v->ms / 1000u), (unsigned long)(v->ms / 100u % 10u), v->packet ? ", a packet" : "");
     about_put(&o[1], "Time on the air", t);
     if (v->w >= 0.0f) snprintf(t, sizeof t, "about %.1f W", v->w < 99.0f ? (double)v->w : 99.0);
+    if (v->w >= 0.0f && v->most >= 0.0f) snprintf(t, sizeof t, "%.1f W, at most %.1f W", v->w < 99.0f ? (double)v->w : 99.0, v->most < 99.0f ? (double)v->most : 99.0);
     about_put(&o[2], "Power (a guide)", v->w >= 0.0f ? t : "not read");
     if (v->swr >= 1.0f && v->swr < 9.95f) snprintf(t, sizeof t, "about %.1f", (double)v->swr);
     else snprintf(t, sizeof t, "%s", v->swr >= 1.0f ? "10 or more" : "not read");

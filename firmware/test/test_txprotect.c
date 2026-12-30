@@ -2184,8 +2184,30 @@ static void test_send_limit(void)
     CHECK(txpr_send_ask(&s, 115000, 0xffffff00u, 0) && txpr_send_in(&s, 0x100u, 1, 0) == 115000, "across the ms counter's wrap");
 }
 
+/* vu-full: the limit with a key-up's own stop in the V/UHF cap's place, and when one may begin and go on */
+static void test_full(void)
+{
+    const txpr_board_t *b = txpr_board(TXPR_PMR171, TXPR_ANY_VARIANT);
+    static const uint32_t hz[] = { 0u, 14200000u, 50100000u, 144000000u, 446000000u };
+    for (unsigned i = 0; i < 5u; i++) for (unsigned u = 0; u < 256u; u++) {
+        const uint8_t w = (uint8_t)u, on = txpr_watt_limit(b, w, hz[i]);
+        CHECK(txpr_watt_limit_full(b, w, hz[i], 0u) == on, "no full power: as ever, %u W at %u", u, (unsigned)hz[i]);
+        for (unsigned f = 11u; f <= 20u; f += 9u) {
+            const uint8_t is = txpr_watt_limit_full(b, w, hz[i], (uint8_t)f);
+            CHECK(is == (hz[i] < 100000000u || w < TXPR_WATT_MIN || w > TXPR_WATT_MAX ? on : w < f ? w : f), "%u W at %u, full %u: %u", u, (unsigned)hz[i], f, is);
+        }
+    }
+    CHECK(txpr_watt_limit_full(NULL, 20u, 146520000u, 20u) == TXPR_WATT_MIN && !txpr_full_may(NULL, 20u, 1.0f, 1, 30, 0), "no row");
+    for (int t = -60; t < 130; t++) for (int k = 0; k < 2; k++) {
+        CHECK(txpr_full_may(b, 20u, 10.44f, 1, (int16_t)t, k != 0) == (t >= b->temp_min_c && (k ? t < 50 : t <= 45)), "%d C, keyed %d", t, k);
+        CHECK(!txpr_full_may(b, 20u, 10.44f, 0, (int16_t)t, k != 0) && !txpr_full_may(b, 10u, 10.44f, 1, (int16_t)t, k != 0) && !txpr_full_may(b, 0u, 0.5f, 1, 30, k != 0) && !txpr_full_may(b, 255u, 0.5f, 1, 30, k != 0), "%d C", t);
+    }
+    CHECK(txpr_full_may(b, 11u, 10.44f, 1, 30, 0) && txpr_full_may(b, 7u, 6.86f, 1, 30, 1), "a limit just over what goes out");
+}
+
 int main(void)
 {
+    test_full();
     test_no_power();
     test_vu_low();
     test_long_timer();

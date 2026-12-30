@@ -1354,6 +1354,8 @@ void Pmr171EepromCal_LinkDw(uint32_t hz, uint16_t *drive, uint16_t *top)
         *top = Pmr171TxCarrier_VuFit(hz, -1, 0xFFFFu);  /* vu-watts */
         if (Pmr171EepromCal_VuDw(hz) != 0u)
             *drive = Pmr171TxCarrier_VuGives(hz, -1, Pmr171EepromCal_VuDw(hz)).aim;     /* one figure: no words for a range */
+        if (*drive > *top)
+            *top = *drive;                      /* vu-full: over the band's own top */
         return;
     }
     in.step = RadioManagement_PowerStepDrive(RadioManagement_PowerStepSet());

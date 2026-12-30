@@ -253,6 +253,46 @@ int32_t txc_vu_pa36(const txc_vu_t *b, int level, uint16_t pct, uint8_t model_b,
     return b != NULL && b->pa36 != 0u ? (int32_t)b->pa36 : txc_fm_pa36(level, pct, model_b, region_itu);
 }
 
+/* vu-full: docs/reports/vu-try.md has the stock's watts beside these.  446.000's strongest stray signal at level 3 is -13.9 dBm (row 3), 449.990's
+ * -13.0 (row 45), 2 m's at 0xFF90 -6.3 (rows 2 and 4): each under the stock's */
+static const txc_vu_full_t vu_fulls[] = {
+    { 6u, 2u, TXC_VU_2M, 144000000u, 0xFF90u, 0u, 10.44f, 20u },   /* the stock's own word; 144.010, 146.520 and 147.990 alike, rows 2 and 4 */
+    { 6u, 2u, TXC_VU_70, VU70_HZ_CHIP, 0u, 0u, 4.763f, 11u },      /* 435.000, row 42 */
+    { 6u, 2u, TXC_VU_70, 440000000u, 0u, 0u, 3.50f, 11u },         /* row 42 */
+    { 6u, 2u, TXC_VU_70, 442000000u, 0u, 1u, 4.695f, 11u },        /* row 46 */
+    { 6u, 2u, TXC_VU_70, 446000000u, 0u, 3u, 6.86f, 11u },         /* row 3; 449.990 6.528, row 45 */
+};
+
+const txc_vu_full_t *txc_vu_full(const txc_vu_t *b, uint32_t hz)
+{
+    const txc_vu_full_t *f = NULL;
+    if (!VU_FULL_NOW || b == NULL || b->path != TXC_VU_CHIP || !row_open(b) || hz < b->lo_hz || hz > b->hi_hz)
+        return NULL;
+    for (size_t i = 0; i < sizeof vu_fulls / sizeof vu_fulls[0]; i++)
+        if (vu_fulls[i].model == b->model && vu_fulls[i].variant == b->variant && vu_fulls[i].band == b->band && hz >= vu_fulls[i].lo_hz)
+            f = &vu_fulls[i];
+    return f;
+}
+
+int32_t txc_vu_full_pa36(const txc_vu_full_t *f, int own, uint8_t model_b, int region_itu)
+{
+    if (f->pa36 != 0u)
+        return (int32_t)f->pa36;
+    return txc_fm_pa36(own < (int)f->level ? own : (int)f->level, 100u, model_b, region_itu);
+}
+
+int txc_vu_full_same(const txc_vu_full_t *a, const txc_vu_full_t *b)
+{
+    return a != NULL && b != NULL && a->band == b->band && a->pa36 == b->pa36 && a->level == b->level && a->stop_w == b->stop_w;
+}
+
+void txc_vu_full_next(txc_vu_loop_t *l, float fwd_w)
+{
+    l->stuck = fwd_w >= l->least_w ? 0u : l->stuck < TXC_VU_STUCK ? (uint8_t)(l->stuck + 1u) : l->stuck;
+    if (l->stuck >= TXC_VU_STUCK)
+        l->low = 1u;
+}
+
 const txc_vu_t *txc_vu_band(uint8_t model, uint8_t variant, uint32_t hz)
 {
     return txc_vu_row(model, variant, hz, 1);

@@ -112,6 +112,9 @@ static float vu_over;
 float Pmr171TxCarrier_VuOverW(void) { return vu_over; }
 static int tones;     /* vu-aprs */
 int Pmr171TxCarrier_Tones(void) { return tones; }
+static int vfull; static uint8_t vfull_w;     /* vu-full */
+int Pmr171TxCarrier_VuFull(void) { return vfull; }
+uint8_t Pmr171TxCarrier_VuFullW(void) { return vfull_w; }
 int Pmr171TxCarrier_VuChip(void) { return 0; }   /* vu-try: test_vu_open has its rule */
 static int vu_if;    /* vu-70-side: 70 cm by the IF path */
 int Pmr171TxCarrier_VuIf(uint32_t hz) { (void)hz; return vu_if; }
@@ -782,24 +785,29 @@ static void t_vu_last(void)
         set_pwr(60, 62);
         (void)updates((METERS_VU_REST_TAIL + METERS_VU_REST_RUN + 1u) * METERS_PWR_SAMPLES);
         ts.txrx_mode = TRX_MODE_TX;
+        Pmr171TxProtect_DriveOn();
+        vfull = i == 1u ? 1 : i == 3u ? 2 : 0;
         Pmr171Meters_TxLastKey(1, 1000u, hz[i], 1, 25);
         set_pwr(396, 100);                              /* the early peak */
         (void)updates(3u * METERS_PWR_SAMPLES);
         set_pwr(230, 75);
+        now_ms += 400u;
         (void)updates(12u * METERS_PWR_SAMPLES);
         tones = i == 1u;
         if (i == 3u) Pmr171Meters_TxLastTrip(TXPR_VSWR_HIGH, 0, 1, 0);
         Pmr171Meters_TxLastKey(1, 4200u, hz[i], 1, 31);
-        ts.txrx_mode = TRX_MODE_RX, tones = 0;
+        ts.txrx_mode = TRX_MODE_RX, tones = 0, vfull = 0;
         Pmr171Meters_TxLastKey(0, 4210u, hz[i], 1, 30);
         const ua_vul_t *v = Pmr171Meters_VuLast();
         if (i == 0u) { CHECK(v == NULL || v->hz > 100000000u, "HF is no V/UHF key-up"); continue; }
         const float want = meters_vu_fwd_w(meters_vu_band(METERS_PMR171, 2u, hz[i < 3u ? 1 : 3]), 230.0f);
         CHECK(v != NULL && v->hz == hz[i < 3u ? 1 : 3] && v->ms == 3200u && v->fwd == 230u && v->rev == 75u && v->temp_c == 31 && v->why == (i < 3u ? 0u : (unsigned)TXPR_VSWR_HIGH), "key-up %u: %u Hz", i, v ? (unsigned)v->hz : 0u);
         CHECK(v != NULL && v->packet == (i < 3u), "key-up %u: a packet kept through HF, voice after it", i);
+        CHECK(v != NULL && v->full == (i < 3u ? 1u : 2u) && fabsf(v->most - v->w) < 0.05f, "key-up %u: full %u, the most %.2f W, the early peak left out", i, v ? v->full : 9u, v ? (double)v->most : 0.0);
         CHECK(v != NULL && want > 2.5f && fabsf(v->w - want) < 0.05f && v->swr > 1.5f && v->swr < 2.2f, "key-up %u: %.2f W, SWR %.2f", i, v ? (double)v->w : 0.0, v ? (double)v->swr : 0.0);
     }
     dial_hz = was, ts.txrx_mode = mode;
+    now_ms += 1000u;
     set_pwr(60, 60);
     (void)updates(2 * METERS_PWR_SAMPLES);
     meters_init(Pmr171Meters_State(), METERS_PMR171, METERS_ANY_VARIANT);

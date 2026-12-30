@@ -276,7 +276,7 @@ extern int sim_wspr_slot;   /* scene.c: 0 the one slot of wspr; 1, 2 the two of 
 static const char* const UI_SCENES[] = { "setout", "wlpage", "wlpageeu", "wlpageend", "wlmarine", "wlunsure", "wldata", "wllong", "wlchan", "wllongch", "wlmenu", "wlcopy", "wlthere", "wlfull", "wllistcopy", "wlscan", "setsysold", "setsysoldd", "vswrup", "vswrstep", "vswrtrip", "vswrnone", "txnoaudio", "alspur", "alpanel0", "alpanel1", "alpanel2", "alpanel3", "allinked0", "allinked1", "allinked2", "allinked3", "alfu0", "alfu1", "alfu2", "alfu3", "allist0", "allist1", "allist2", "alset0", "alset1", "alset2", "alset3", "alft80", "alft81", "alft82", "alft83", "alheld", "alheldgone", "alself", "almain1", "almain2", "almain3", "alfulist", "alfulistref", "chanlist", "chandial", "chanclose", "chandialsave", "pickft8", "pickwspr60", "ft8side", "ft8side144", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setcoil", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrbad", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "js8off", "js8to", "js8cq", "js8edit", "js8ready", "js8refuse", "js8wait", "js8air", "js8stop", "js8free", "js8hz", "js8wrong", "wspr", "wsprfull", "wsprpan", "wsprno", "wsprtx", "wsproff", "modes", "modesdigi", "modeshide", "digipage", "digimain", "declist", "decrtty", "decpsk", "decam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "hfsschan", "setchlev", "sethopch", "radio", "radiopre", "acall", "acallrun", "acallhell", "music", "gpsrun", "hfssrun", "aprsrun", "musicrun", "keyer", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "sulinkstock", "sulinkstockref", "sulinkstockerase", "sulinkstockfile", "sulinkstockgo", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "aprsgrid", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "setsys", "setsysimp", "rxmark", "txmark", "txread", "txreadsplit", "txback", "rxback", "aboutpick", "aboutscroll", "gpscompass", "papanel", "papanelend", "menudir", "bandtip", "bandfirst", "bandlist", "keepdial", "chanclear", "chanhint", "chansave", "chanscan", "chanout", "palow", "pafloor", "pafloortx", "pafloorend", "wattpa", "wattlow", "wattmax", "wattmain", "wattnear", "wattnearp", "wattstep", "cwstored", "txoffnote", "mutenote", "bothnote",
                                            "rsopen", "rsrow", "rsask", "rsask2", "rsask3", "rsask4", "rsask5", "rsno", "rsyes", "rsout", "rsnote", "rstxoff",
                                            "rsleft", "rslong", "rsenc", "rslink", "rsrestore",
-                                           "vtrow", "vtask", "vtknob", "vtlink", "vtyes", "vtno", "vtout", "vtedge", "vtrefused", "vtlast" };
+                                           "vtrow", "vtask", "vtknob", "vtlink", "vtyes", "vtno", "vtout", "vtedge", "vtrefused", "vtlast", "vtfull", "vtfullyes" };
 extern uint16_t pmr171_text_lost;   /* pmr171_font.c */
 /* The SWR sweep's scenes: the engine ticked here with made-up readings, never through the glue's
  * Start and Tick, which key the tune carrier; these scenes only fill the state the view draws. */
@@ -1240,8 +1240,9 @@ bool Pmr171UiApps_ResetStoreUp(void);
 static void rs_fail(const char *s, const char *why) { fprintf(stderr, "%s: %s\n", s, why); host_exit(2); }
 /* vu-try: Settings, Transmit, "V/UHF transmit", and its question.  vtrow: the row picked, off.  vtask: stepped up, the question whole, nothing
  * set.  vtknob, vtlink, vtedge: the knob, a link's RIGHT and the radio's own one begun before the page leave it up and off.  vtyes: the radio's
- * RIGHT begun 2 s after it, on.  vtno, vtout: MENU and 30 s, off.  vtrefused: the refusal's words (87) on the note line. */
-extern uint8_t pmr171_vu_try;
+ * RIGHT begun 2 s after it, on.  vtno, vtout: MENU and 30 s, off.  vtrefused: the refusal's words (87) on the note line.
+ * vtfull: on, and stepped up once more: the second question, whole, full power not set (vu-full).  vtfullyes: its yes. */
+extern uint8_t pmr171_vu_try, pmr171_vu_full;
 extern uint32_t sim_right_began;
 static void vt_scene(const char *s)
 {
@@ -1286,6 +1287,26 @@ static void vt_scene(const char *s)
     if (!Pmr171UiApps_OwnKeysOnly() || pmr171_vu_try) rs_fail(s, "stepped up: no question, or on already");
     if (pmr171_text_lost != lost) rs_fail(s, "the question's text does not fit");
     if (!strcmp(s, "vtask")) return;
+    if (!strncmp(s, "vtfull", 6))
+    {
+        steps(2000);
+        sim_right_began = sim_ms;
+        Pmr171UiApps_Key(UK_LR, false, 1);
+        steps(50);
+        if (Pmr171UiApps_OwnKeysOnly() || !pmr171_vu_try || pmr171_vu_full) rs_fail(s, "the first yes: not on, or more than on");
+        Pmr171UiApps_Key(UK_TURN, false, 1);
+        steps(50);
+        if (!Pmr171UiApps_OwnKeysOnly() || pmr171_vu_full) rs_fail(s, "stepped up again: no second question, or full power already");
+        if (pmr171_text_lost != lost) rs_fail(s, "the second question's text does not fit");
+        if (!strcmp(s, "vtfull")) return;
+        steps(2000);
+        sim_right_began = sim_ms;
+        Pmr171UiApps_Key(UK_LR, false, 1);
+        steps(100);
+        if (Pmr171UiApps_OwnKeysOnly() || !pmr171_vu_full) rs_fail(s, "the second yes: not at full power");
+        if (!Pmr171UiApps_Up() || pmr171_text_lost != lost) rs_fail(s, "the page after it: not back, or its text does not fit");
+        return;
+    }
     int on = 0, stays = 0;
     if (!strcmp(s, "vtknob")) { for (int i = 0; i < 20; i++) { Pmr171UiApps_Key(UK_TURN, false, i & 1 ? 2 : -1); steps(20); } stays = 1; }
     else if (!strcmp(s, "vtlink"))

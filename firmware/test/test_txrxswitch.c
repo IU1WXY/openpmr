@@ -520,6 +520,31 @@ static int vutry(void)
         CHECK(Pmr171TxSwitch_VuRefused(146520000u) && Pmr171TxSwitch_VuRefused(446000000u), "off: both bands refused");
     }
     for (unsigned v = 0; v < 256u; v++) { pmr171_vu_try = (uint8_t)v; Pmr171VuTry_Poll(); CHECK(vu_try_on == (v == 1u), "a stored %u puts it on", v); }
+    /* vu-full: its word on in receive alone, off at once; never with the switch off, never by a stored value */
+    CHECK(vu_full_on == 0u && pmr171_vu_full == 0u, "a start has it off");
+    for (unsigned v = 0; v < 256u; v++) {
+        pmr171_vu_try = (uint8_t)v; pmr171_vu_full = 0u; vu_full_on = 0u; Pmr171VuTry_Poll();
+        CHECK(vu_full_on == 0u, "a stored %u puts full power on", v);
+        pmr171_vu_full = 1u; Pmr171VuTry_Poll();
+        CHECK(vu_full_on == (v == 1u) && pmr171_vu_full == (v == 1u), "%u with it on in memory: %u", v, vu_full_on);
+    }
+    for (int to = 0; to < 2; to++) {
+        Pmr171VuTry_Set(1);
+        CHECK(vu_try_on == 1u && vu_full_on == 0u, "on");
+        df.tune_new = 146520000u;
+        run(TRX_MODE_TX, false, NULL);
+        Pmr171VuTry_Set(2);
+        CHECK(ts.txrx_mode == TRX_MODE_TX && vu_full_on == 0u && pmr171_vu_full == 1u && pmr171_vu_try == 1u, "keyed: it waits for receive");
+        run(TRX_MODE_RX, false, NULL);
+        Pmr171VuTry_Poll();
+        CHECK(vu_full_on == 1u && VU_FULL_NOW, "and is in force there");
+        run(TRX_MODE_TX, false, NULL);
+        Pmr171VuTry_Poll();
+        CHECK(vu_full_on == 1u && ts.txrx_mode == TRX_MODE_TX, "keyed at full: nothing changes");
+        Pmr171VuTry_Set(to);
+        CHECK(vu_full_on == 0u && pmr171_vu_full == 0u && pmr171_vu_try == to && (ts.txrx_mode == TRX_MODE_TX) == (to == 1), "down to %d while keyed: the word off at once, on the air %d", to, ts.txrx_mode == TRX_MODE_TX);
+        if (to) run(TRX_MODE_RX, false, NULL);
+    }
     printf("txrxswitch, V/UHF transmit's setting: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }

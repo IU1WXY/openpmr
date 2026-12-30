@@ -15,7 +15,7 @@ static const st_opt_t o_lsbusb[] ST_BANK2 = { "off", "on", "on, USB on 60m", "" 
 static const st_opt_t o_iqmode[] ST_BANK2 = { "off", "+6 kHz", "-6 kHz", "+12 kHz", "-12 kHz", "" };   /* UHSDR's RX/TX freq xlate */
 static const st_opt_t o_apps[] ST_BANK2 = { "all", "used ones first", "" };
 static const st_opt_t o_offon[] ST_BANK2 = { "off", "on", "" };
-static const st_opt_t o_vutry[] ST_BANK2 = { "off", "experimental", "" };
+static const st_opt_t o_vutry[] ST_BANK2 = { "off", "experimental", "full power", "" };
 static const st_opt_t o_oneeds[] ST_BANK2 = { "1 W", "2.5 W", "5 W", "7 W", "" };   /* tune-wire */
 static const st_opt_t o_thold[] ST_BANK2 = { "Radio's tuner", "Outside tuner", "" };   /* tune-outside */
 static const st_opt_t o_tsearch[] ST_BANK2 = { "stock", "long", "quick", "" };   /* TUN_SEARCH_STOCK, _LONG, _FIT */
@@ -190,8 +190,8 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     { 637, 2, ST_LIST, ST_F_TX, A, 1, 40, 66, 1, "PA throttle from", "", "", o_thr, NULL,
       "From here power is held to step 20, then 15, 10 and 1 by the limit. Off: only the limit acts." },
     /* vu-try: on only by a second press at the radio's own screen (pmr171_uiapps_glue.c, vt_ask); every other way may only turn it off */
-    { 638, 2, ST_LIST, ST_F_TX, A, 1, 0, 1, 1, "V/UHF transmit", "", "", o_vutry, NULL,
-      "Experimental: FM, SSB, CW on 2 m, FM on 70 cm, APRS on both. Turns on only at the radio." },
+    { 638, 2, ST_LIST, ST_F_TX, A, 1, 0, 2, 1, "V/UHF transmit", "", "", o_vutry, NULL,
+      "Experimental: FM, SSB, CW on 2 m, FM on 70 cm, APRS. Full power: FM. On only at the radio." },
     /* tx-meter: the forward and reflected readings x this, so the watt limit acts on real watts */
     { 988, 2, ST_NUM, ST_F_TX, A, 1, 50, 5000, 10, "Power meter scale", " %", "", NULL, NULL,
       "The shown watts x this, after the meter's curve. 100: none. An older scale isn't kept." },

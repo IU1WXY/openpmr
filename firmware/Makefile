@@ -1021,17 +1021,17 @@ test: run-vutry
 run-vutry: $(VTY_T)
 	$(if $(VTY_T),timeout 300 ./build/test_vutry,@echo "vutry: skipped, no $(VTY_SRC)")
 build/test_vutry: test/test_vutry.c $(UIA) $(UIK) $(KEY) rxpanel/rxpanel.c rxpanel/cwpanel.c menuwalk/menuwalk.c $(VTY_SRC) | build
-	awk '/^static bool vt_yes;/{p=1} /^    if \(row == ST_R_CRYPT_SLOT/{p=0} p{print}' $(VTY_SRC) > build/vutry_sets.c
+	awk '/^static uint8_t vt_yes;/{p=1} /^    if \(row == ST_R_CRYPT_SLOT/{p=0} p{print}' $(VTY_SRC) > build/vutry_sets.c
 	(echo '    switch (row)'; echo '    {'; grep '^    case ST_R_VU_TRY:  *Pmr171VuTry_Set' $(VTY_SRC); echo '    default: other++; break;'; echo '    }'; echo '    return 0;'; echo '}') >> build/vutry_sets.c
 	awk '/^static int text_set\(/{p=1} p{print} p&&/^}/{exit}' $(VTY_SRC) >> build/vutry_sets.c
-	awk '/^static bool vt_want;/{p=1} p{print} /^static const ua_io_t io = /{exit}' $(VTY_SRC) >> build/vutry_sets.c
+	awk '/^static uint8_t vt_want;/{p=1} p{print} /^static const ua_io_t io = /{exit}' $(VTY_SRC) >> build/vutry_sets.c
 	awk '/^int Pmr171UiApps_RowSetLink\(/{p=1} p&&/^static int pt_save\(/{exit} p{print}' $(VTY_SRC) >> build/vutry_sets.c
 	awk '/^#define VT_GUARD_MS/{p=1} p{print} /^bool Pmr171UiApps_OwnKeysOnly/{exit}' $(VTY_SRC) > build/vutry_ask.c
 	awk '/^    if \(vt_up\)   \/\* vu-try \*\//{p=1} p{print} p&&/^    }/{exit}' $(VTY_SRC) > build/vutry_key1.c
 	awk '/^        if \(vt_want\)/{p=1} p{print} p&&/^        }/{exit}' $(VTY_SRC) > build/vutry_key2.c
 	awk '/^    if \(vt_up\)   \/\* vu-try: the same \*\//{p=1} p{print} p&&/^    }/{exit}' $(VTY_SRC) > build/vutry_poll.c
-	@test "$$(cat build/vutry_sets.c | grep -c 'Pmr171VuTry_Set') $$(grep -c 'vt_key(' build/vutry_key1.c) $$(grep -c 'vt_ask()' build/vutry_key2.c) $$(grep -c 'vt_answer' build/vutry_poll.c)" = "1 1 1 1" || { echo "vutry: the setting's text not found in $(VTY_SRC)"; exit 1; }
-	@test "$$(grep -rlw --include=*.c -e 'vu_try_on *=' ../uhsdr/mchf-eclipse/drivers ../uhsdr/mchf-eclipse/src | wc -l) $$(grep -rhoE --include=*.c 'Pmr171VuTry_Set\(|pmr171_vu_try *= ' ../uhsdr/mchf-eclipse/drivers ../uhsdr/mchf-eclipse/src | sort | uniq -c | tr -d ' \n')" = "1 1pmr171_vu_try=2Pmr171VuTry_Set(" || { echo "vutry: the setting or its word is written at a new place"; exit 1; }
+	@test "$$(cat build/vutry_sets.c | grep -c 'Pmr171VuTry_Set') $$(grep -c 'vt_key(' build/vutry_key1.c) $$(grep -c 'vt_ask(' build/vutry_key2.c) $$(grep -c 'vt_answer' build/vutry_poll.c)" = "1 1 1 1" || { echo "vutry: the setting's text not found in $(VTY_SRC)"; exit 1; }
+	@test "$$(grep -rlw --include=*.c -e 'vu_try_on *=' ../uhsdr/mchf-eclipse/drivers ../uhsdr/mchf-eclipse/src | wc -l) $$(grep -rhoE --include=*.c 'Pmr171VuTry_Set\(|pmr171_vu_try *= |pmr171_vu_full *= |vu_full_on *= ' ../uhsdr/mchf-eclipse/drivers ../uhsdr/mchf-eclipse/src | sort | uniq -c | tr -d ' \n') $$(grep -cE 'pmr171_vu_full *= |vu_full_on *= ' ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_vutry_glue.c)" = "1 2pmr171_vu_full=1pmr171_vu_try=2Pmr171VuTry_Set(2vu_full_on= 4" || { echo "vutry: the setting or its word is written at a new place"; exit 1; }
 	$(CC) $(CFLAGS) -Wno-unused-function -Imenuwalk -DSETS='"$(abspath build/vutry_sets.c)"' -DASK='"$(abspath build/vutry_ask.c)"' -DKEY1='"$(abspath build/vutry_key1.c)"' -DKEY2='"$(abspath build/vutry_key2.c)"' -DPOLL='"$(abspath build/vutry_poll.c)"' $(sort $(filter-out $(VTY_SRC),$(filter %.c,$^))) -o $@
 
 # the Settings table; with the fork (uhsdr/, gitignored) also its fonts and the store's descriptor

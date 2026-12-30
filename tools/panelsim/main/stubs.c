@@ -332,7 +332,8 @@ unsigned char pmr171_watt_w = 21;
 unsigned char pmr171_pa_temp_limit = 70;   /* pa-temp-limit */
 unsigned char pmr171_pa_throttle = 50;     /* full-power */
 unsigned char pmr171_vu_try;               /* vu-try: off, as the radio's default */
-void Pmr171VuTry_Set(int on) { pmr171_vu_try = on != 0; }
+unsigned char pmr171_vu_full;
+void Pmr171VuTry_Set(int v) { pmr171_vu_try = v != 0; pmr171_vu_full = v == 2; }
 void Pmr171VuTry_Poll(void) {}
 uint32_t sim_right_began;                  /* vu-try: the radio's own RIGHT, for V/UHF transmit's question; weak: the usbkbd run has the real ones */
 __attribute__((weak)) int Pmr171Keys_FromPanel(uint8_t code) { (void)code; return sim_right_began != 0u; }
@@ -967,6 +968,6 @@ const char *Pmr171UsbKbd_Poll(void) { return NULL; }
 const struct ua_vul *Pmr171Meters_VuLast(void)
 {
     static const ua_vul_t v = { .hz = 446000000u, .ms = 12400u, .fwd = 1234u, .rev = 1023u, .w = 14.8f, .swr = 12.3f,
-                                .supply = 1382u, .supply_lo = 1294u, .temp_c = 41, .why = 1u };
+                                .supply = 1382u, .supply_lo = 1294u, .temp_c = 41, .why = 1u, .full = 2u, .most = 16.4f };
     return &v;
 }

@@ -164,6 +164,21 @@ typedef struct {
     uint8_t stuck, low;        /* TXC_VU_STUCK's count; 1: no level gives least_w */
     float   target_w, least_w;
 } txc_vu_loop_t;
+/* vu-full: what narrow FM from the microphone goes out at with "Full power" on (VU_FULL_NOW), from lo_hz to the next row's: the highest level
+ * whose watts the bench has read, never over the stock's own.  Going up the band a level gives less, so one read at or under hz stands for it.
+ * stop_w: just over the most the stock gives; two results over it end the key-up (txpr_in_t's vu_full_w) */
+typedef struct {
+    uint8_t  model, variant, band;
+    uint32_t lo_hz;
+    uint16_t pa36;             /* 2 m: the 0x36 word; 0: by the level */
+    uint8_t  level;
+    float    w;                /* read there at 12.0 V */
+    uint8_t  stop_w;
+} txc_vu_full_t;
+const txc_vu_full_t *txc_vu_full(const txc_vu_t *b, uint32_t hz);     /* NULL: full power isn't on, or b isn't the BK4819's own FM */
+int32_t txc_vu_full_pa36(const txc_vu_full_t *f, int own, uint8_t model_b, int region_itu);    /* never over own, the unit's level; -1 as txc_fm_pa36 */
+int     txc_vu_full_same(const txc_vu_full_t *a, const txc_vu_full_t *b);      /* 1: the same word and stop */
+void    txc_vu_full_next(txc_vu_loop_t *l, float fwd_w);       /* one meter result at full: only the count of results under the least */
 /* The row a sound keys by at hz; NULL: none.  A row that isn't ready gives way to the band's first: with TXC_VU_70_IF_READY 0 every
  * sound on 70 cm finds the BK4819's own row, which refuses all but narrow FM (70, 80, 81); under VU70_HZ_CHIP it has none, and the
  * IF path's, not ready, refuses every sound (57) */
