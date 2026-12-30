@@ -18,6 +18,7 @@ static int fails, checks;
 #define TX_AUDIO_MIC 0
 #define TX_AUDIO_DIG 2
 #define TRX_MODE_RX 0
+#define TRX_MODE_TX 1
 #define MIC_GAIN_MIN 2
 #define MIC_GAIN_MAX 99
 #define TX_AUDIO_COMPRESSION_MIN (-1)
@@ -48,6 +49,12 @@ static void Pmr171Cat_RxSet(int c, int32_t v)   /* pmr171_cat_glue.c: held to th
     }
 }
 static struct chanui_lv_own lv_own;
+static uint8_t lv_was, cui_ready = 1;
+static struct { uint8_t set; } want;
+static struct { uint16_t on; bool scanning; } cui = { CHANUI_ON_NONE, false };
+static int32_t vol_last = 12;                         /* uikeys.c's: the last volume above 0 */
+static int32_t Pmr171UiKeys_UnmuteVol(void) { return vol_last; }
+static void Pmr171UiKeys_SetUnmuteVol(int32_t vol) { vol_last = vol; }
 int Pmr171ChanUi_OwnLevel(const volatile void *p, int32_t *v);
 #include LV_FNS
 
@@ -97,7 +104,12 @@ int main(void)
     rom[4] = rom[1]; rom[4].rx_hz = rom[4].tx_hz = 0;   /* emptied by an older build: the mark left behind */
     static const uint8_t wire[32] = { 0, 4, 5, 5, 0x08, 0xAF, 0x05, 0x20, 0x08, 0xAF, 0x05, 0x20 };
     CHECK(chan_write_wire(4, wire) == 0 && rom[4].rx_hz && !(rom[4].flags & CHAN_FLAG_LEVELS));
-    CHECK(chan_write_wire(1, wire) == 0 && (rom[1].flags & CHAN_FLAG_LEVELS));   /* one in use keeps its own */
+    /* one in use: a write at its frequency (a name, a tone) keeps its levels, one at another is another channel */
+    static const uint8_t same[32] = { 0, 1, 5, 5, 0x08, 0xAC, 0x27, 0x60, 0x08, 0xAC, 0x27, 0x60, 3, 0, 'N', 'E', 'W' };
+    CHECK(chan_write_wire(1, same) == 0 && rom[1].rx_hz == 145500000u && !memcmp(rom[1].name, "NEW", 3) && (rom[1].flags & CHAN_FLAG_LEVELS));
+    const chan_record_t keep = rom[1];
+    CHECK(chan_write_wire(1, wire) == 0 && rom[1].rx_hz != 145500000u && !(rom[1].flags & CHAN_FLAG_LEVELS));
+    rom[1] = keep; chan_init(&be);
 
     /* off, the default: a recall leaves them all alone */
     n_set = 0;
@@ -144,6 +156,35 @@ int main(void)
     CHECK(pmr171_rfg <= 48 && pmr171_ab == 1 && ts.rx_gain[RX_AUDIO_SPKR].value <= 30 && ts.tx_gain[TX_AUDIO_MIC] == MIC_GAIN_MAX);
     CHECK(ts.tx_comp_level == TX_AUDIO_COMPRESSION_MAX && agc_wdsp_conf.mode <= 5 && agc_wdsp_conf.thresh <= 120 && ts.dsp.bass_gain <= 20);
     lv_apply(CHANUI_ON_NONE); CHECK(is(VFO));
+    /* mute is volume 0. Saved while muted: the volume from before it. A channel or the way back leaves mute on, and the
+     * unmute then gives the volume of where the radio is */
+    rom[1] = keep; chan_init(&be);
+    radio(VFO); ts.rx_gain[RX_AUDIO_SPKR].value = 0; vol_last = 12;
+    save(5); CHECK(rom[5].levels[CUI_LV_VOL] == 12 && ts.rx_gain[RX_AUDIO_SPKR].value == 0);
+    lv_apply(1); CHECK(ts.rx_gain[RX_AUDIO_SPKR].value == 0 && vol_last == 20 && pmr171_rfg == 40 && ts.fm_sql_threshold == 9);
+    lv_apply(2); CHECK(ts.rx_gain[RX_AUDIO_SPKR].value == 0 && vol_last == 5);
+    lv_apply(CHANUI_ON_NONE); CHECK(ts.rx_gain[RX_AUDIO_SPKR].value == 0 && vol_last == 12 && pmr171_rfg == 70);
+    lv_apply(1); ts.rx_gain[RX_AUDIO_SPKR].value = (uint8_t)vol_last;   /* unmuted on the channel */
+    lv_apply(CHANUI_ON_NONE); CHECK(is(VFO));                           /* muted when it came there: its volume, not 0 */
+    /* a write to the channel in use, no recall: a volume turned since stays; not for another channel, one that lost its
+     * levels by it, or with none in effect */
+    CHECK(!lv_stay(1, 1));
+    lv_apply(1);
+    CHECK(lv_stay(1, 1) && !lv_stay(1, CHANUI_ON_NONE) && !lv_stay(2, 1) && !lv_stay(3, 3));
+    pmr171_chan_levels = 0; CHECK(!lv_stay(1, 1)); pmr171_chan_levels = 1;
+    CHECK(chan_write_wire(1, wire) == 0 && !lv_stay(1, 1));
+    lv_apply(1); CHECK(is(VFO) && !lv_own.in);
+    rom[1] = keep; chan_init(&be);
+    /* the setting's row: off at once, in a scan too, so what an app writes next is the radio's own; on again, the channel's */
+    lv_was = 1; cui.on = 1; lv_apply(1); CHECK(is(ONE));
+    pmr171_chan_levels = 0; Pmr171ChanUi_LevelsSet(); CHECK(is(VFO) && !lv_own.in);
+    ts.rx_gain[RX_AUDIO_SPKR].value = 7;
+    pmr171_chan_levels = 1; Pmr171ChanUi_LevelsSet(); CHECK(is(ONE));
+    cui.scanning = true; pmr171_chan_levels = 0; Pmr171ChanUi_LevelsSet(); CHECK(ts.rx_gain[RX_AUDIO_SPKR].value == 7 && !lv_own.in);
+    pmr171_chan_levels = 1; Pmr171ChanUi_LevelsSet(); CHECK(!lv_own.in);       /* on waits for the scan's end */
+    cui.scanning = false; ts.txrx_mode = TRX_MODE_TX; Pmr171ChanUi_LevelsSet(); CHECK(!lv_own.in);     /* and for receive */
+    ts.txrx_mode = TRX_MODE_RX; Pmr171ChanUi_LevelsSet(); CHECK(is(ONE));
+    lv_apply(CHANUI_ON_NONE); cui.on = CHANUI_ON_NONE; ts.rx_gain[RX_AUDIO_SPKR].value = 12; CHECK(is(VFO));
     /* the same level twice: nothing is set, so no gap in the audio */
     radio(TWO); n_set = n_mic = n_comp = 0;
     lv_apply(2); CHECK(is(TWO) && n_set == 0 && n_mic == 0 && n_comp == 0);

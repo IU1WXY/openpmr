@@ -1477,6 +1477,10 @@ static void test_lowv(void)
         CHECK(LV(90010, 999, on, true, -20000) == (brk[i].again ? 60 : 10), "case %u: then", i);
         CHECK(LV(100010, 999, on, true, -20000) == (brk[i].again ? 50 : 0), "case %u: and on", i);
     }
+    /* one look at a key-up, then none for as long as it lasts (the main loop held up): that time isn't receive */
+    s = (meters_lowv_t){ 0 };
+    CHECK(LV(0, 999, on, true, -20000) == 60 && LV(50000, 999, on, true, -20000) == 10 && LV(50010, 999, on, false, -20000) == -1, "a key-up after 50 s");
+    CHECK(LV(90010, 999, on, true, -20000) == 10 && LV(100009, 999, on, true, -20000) == 1 && LV(100010, 999, on, true, -20000) == 0, "40 s keyed with one look at it: held, not counted");
     /* a key or a knob puts the end off by 10 s, begins nothing again, and holds nothing on at 5.5 V */
     s = (meters_lowv_t){ 0 };
     CHECK(LV(0, 999, on, true, -1) == 60 && LV(30000, 999, on, true, 29999) == 30, "touched early: the count as it was");

@@ -90,9 +90,15 @@ static void set_time(struct gps *g, uint32_t ms, uint32_t now)
         }
     }
     g->fresh = !(g->polled && g->have_time && ms == g->f.utc_ms);
+    /* A part that is asked gives its last sentence, up to a second old: a time new to us, the first one or one after a
+     * silence, isn't the time now. It counts from the next second, whose start falls between two answers */
+    if (g->fresh)
+        g->begun = !g->polled || (g->have_time && (ms + GPS_DAY_MS - g->f.utc_ms) % GPS_DAY_MS < 1500u && now - g->seen_ms < GPS_MOD_BEGIN_MS);
+    g->seen_ms = now;
     g->have_time = true;
     g->f.utc_ms = ms;
-    g->f.flags |= GPS_F_TIME;
+    if (g->begun) g->f.flags |= GPS_F_TIME;
+    else g->f.flags &= (uint8_t)~GPS_F_TIME;
     if (g->fresh) g->time_ms = now;
 }
 

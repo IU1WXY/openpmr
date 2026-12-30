@@ -812,8 +812,8 @@ build/test_pttover: $(PTTO_G) test/test_pttover.c $(dir $(PTTS_SRC))pmr171_pttpi
 	$(CC) $(CFLAGS) -O2 -Wno-unused-function -Wno-unused-variable -Wno-unused-but-set-variable -Wno-sign-compare -Wno-comment -Wno-unused-parameter -Itest/cwstop_stub -Itest/pttover_stub -idirafter $(dir $(PTTO_PSK)) -Ioproto -Icwtext -Itxpolicy -Ipttpin -Ikeyer -Iinclude $(KEYUP_D) -DCS_CWGEN='"$(abspath build/pttover_cwgen.c)"' -DCS_DIGI='"$(abspath build/pttover_digi.c)"' -DCS_CWTEXT='"$(abspath build/pttover_cwtext.c)"' -DPO_RADIO='"$(abspath build/pttover_radio.c)"' -DPO_PRESS='"$(abspath build/pttover_press.c)"' -DPO_KBD='"$(abspath build/pttover_kbd.c)"' -DPO_TXOFF='"$(abspath build/pttover_txoff.c)"' $(if $(shell grep -l CwGen_KeyAsked $(CWSTOP_CW)),-DCS_KEEP) $(if $(shell grep -l CwGen_PaddleTap $(CWSTOP_CW)),-DPO_NEXT) $(PTTO_X) test/test_pttover.c build/pttover_psk.o build/pttover_rtty.o build/pttover_guard.o decrx/pskrx.c decrx/cwrx.c cwtext/cwtext.c keys/usbkbd.c -lm -o $@
 build/test_pttstop_glue: test/test_pttstop_glue.c $(wildcard test/pttstop_stub/*.h) $(PTTS_SRC) $(dir $(PTTS_SRC))pmr171_keys_glue.c $(dir $(PTTS_SRC))pmr171_pttpin_glue.c $(RM_SRC) $(PTTP) | build
 	grep '^uint32_t Pmr171Keys_Physical(void) {' $(dir $(PTTS_SRC))pmr171_keys_glue.c > build/pttstop_phys.c
-	awk '/ptt_req && Pmr171PttStop_Drops/{p=1} p{print} p&&/^        }$$/{exit}' $(RM_SRC) > build/pttstop_gate.c
-	@grep -q 'ptt_req = false' build/pttstop_gate.c || { echo "pttstop: the PTT handler's gate not found in $(RM_SRC)"; exit 1; }
+	awk '/ptt_req && Pmr171PttStop_Drops/{p=1} p{print} p&&/^        }$$/&&++n==2{exit}' $(RM_SRC) > build/pttstop_gate.c
+	@grep -q 'ptt_req = false' build/pttstop_gate.c && grep -q 'tx_stop_req = true' build/pttstop_gate.c || { echo "pttstop: the PTT handler's gate not found in $(RM_SRC)"; exit 1; }
 	cp $(PTTS_SRC) build/pttstop_src.c
 	cp $(dir $(PTTS_SRC))pmr171_pttpin_glue.c build/pttstop_pin.c
 	$(CC) $(CFLAGS) -DPMR171_CAT -Itest/pttstop_stub -I$(dir $(PTTS_SRC)) -Ipttpin -Ikeys -Ituner -Iswrsweep -DPHYS='"$(abspath build/pttstop_phys.c)"' -DGATE='"$(abspath build/pttstop_gate.c)"' test/test_pttstop_glue.c build/pttstop_src.c build/pttstop_pin.c $(filter %.c,$(PTTP)) -o $@
@@ -2359,7 +2359,7 @@ test: run-hop-glue
 run-hop-glue: $(HOPG_T)
 	$(if $(HOPG_T),timeout 300 ./build/test_hop_glue,@echo "hop glue: skipped, no $(HOPG_SRC)")
 build/test_hop_glue: test/test_hop_glue.c test/glue_cut.awk $(HOPG_SRC) $(dir $(HOPG_SRC))pmr171_chanui_glue.c $(HSY) hop/hopsync.h $(HOP) hop/hop.h $(HRN) hop/hoprun.h $(CRY) crypt/crypt.h packet/ax25.c packet/ax25.h $(TXP) $(EXP) $(RFP) $(RX4) $(TXPR) $(TXSW) $(MONO_OBJ) | build
-	awk -f test/glue_cut.awk -v re='^void Pmr171Hop_(FrameRx|Changed)[(]|^static uint32_t chan_hz[(]|^uint32_t Pmr171ChanUi_RxHz[(]' $(dir $(HOPG_SRC))pmr171_chanui_glue.c $(HOPG_SRC) > build/hop_fns.c
+	awk -f test/glue_cut.awk -v re='^void Pmr171Hop_(FrameRx|Changed)[(]|^static void (path_to|stop)[(]|^static uint32_t chan_hz[(]|^uint32_t Pmr171ChanUi_RxHz[(]' $(dir $(HOPG_SRC))pmr171_chanui_glue.c $(HOPG_SRC) > build/hop_fns.c
 	$(CC) $(CFLAGS) -Ihop -Icrypt -Ikeyslot $(MONO_INC) -DHOPFNS='"$(abspath build/hop_fns.c)"' $(filter-out $(HSY) $(HOPG_SRC) %/pmr171_chanui_glue.c,$(filter %.c %.o,$^)) -o $@
 
 # pttend: how an over ends, whoever keyed it: the PTT handler, its requests and each release's own code, cut out of the
@@ -2799,7 +2799,7 @@ build/test_chanui_keyed: test/test_chanui_keyed.c $(CKG_SRC) $(CATG_SRC) $(dir $
 	awk '/^bool RadioManagement_ModeNeedsTranslation\(/{p=1} p{print} p&&/^}/{exit}' $(RM_SRC) > build/ckg_rm.c
 	@test "$$(grep -c Pmr171ChanUi_KeyUpWait build/ckg_req.c)" = 1 || { echo "chanui keyed: the PTT request's text not found in $(RM_SRC)"; exit 1; }
 	awk '/^#define (QN|LIST_W|SAY_MS|TYPED_MS) / ||(/^static [^(]*;/ && !/ line_(own|cur)/) || /^enum want_how / || /^static void recall_body\(uint16_t idx\);/' $(CKG_SRC) > build/ckg_decl.c
-	awk '/^(static void (recall|recall_body|chan_filter|read_vfo|save_vfo|restore_vfo|scan_vfo|vfo_snap|own_mode|want_put|list_vfo|apply_named|act|list_hide|scan_retune|scan_tick|cat_mode_act|rem_apply|remote_apply|remote_end|wc_start)|void Pmr171ChanUi_(KeyEvent|Turn|CatMode|Tick|FreqMoved|RemoteApply|RemoteWill|RemoteB|MoveTaken|ChanTouched|PowerOff|BandSlot)|static int (ab_on_channel|ab_busy)|static void ab_now|int Pmr171ChanUi_(KeyUpWait|Waiting|Applied|SaveOwn|SwapAB|CopyAB|AbBusy|RemoteSet|SplitSet|LinkScan)|void Pmr171ChanUi_ScanInfo)\(/{p=1} p{print} p&&(/^}/||/^[a-z].*\{.*\}$$/||/^static [^=]*\);$$/){p=0}' $(CKG_SRC) > build/ckg_fn.c
+	awk '/^(static void (lv_follow|recall|recall_body|chan_filter|read_vfo|save_vfo|restore_vfo|scan_vfo|vfo_snap|own_mode|want_put|list_vfo|apply_named|act|list_hide|scan_retune|scan_tick|cat_mode_act|rem_apply|remote_apply|remote_end|wc_start)|void Pmr171ChanUi_(KeyEvent|Turn|CatMode|Tick|FreqMoved|RemoteApply|RemoteWill|RemoteB|MoveTaken|ChanTouched|PowerOff|BandSlot)|static int (ab_on_channel|ab_busy)|static void ab_now|int Pmr171ChanUi_(KeyUpWait|Waiting|Applied|SaveOwn|SwapAB|CopyAB|AbBusy|RemoteSet|SplitSet|LinkScan)|void Pmr171ChanUi_ScanInfo)\(/{p=1} p{print} p&&(/^}/||/^[a-z].*\{.*\}$$/||/^static [^=]*\);$$/){p=0}' $(CKG_SRC) > build/ckg_fn.c
 	@L="$$(grep -rlE --include='*.[ch]' --exclude-dir=test --exclude-dir=build 'chanui\.h"|struct chanui|chanui_set_on' . ../uhsdr | grep -vE '(^|/)chanui/chanui\.[ch]$$' | xargs -r grep -HnE 'chanui_set_on\(|[.>]on[[:space:]]*([-+*/|&^]|<<|>>)?=([^=]|$$)')"; \
 	test "$$(printf '%s\n' "$$L" | grep -c .)" = 1 && printf '%s\n' "$$L" | grep -q 'pmr171_chanui_glue\.c:[0-9]*: *chanui_set_on(&cui, ' \
 	  && test "$$(awk '/^static void apply_named\(void\)$$/{p=1} p{print} p&&/^}/{exit}' $(CKG_SRC) | grep -c 'chanui_set_on(')" = 1 \
@@ -2993,6 +2993,25 @@ build/test_gpsout: test/test_gpsout.c test/glue_cut.awk $(GPSO_SRC) | build
 	awk -f test/glue_cut.awk -v re='^int Pmr171Cat_GpsLine[(]|^static void cat_from[(]|^static int ft817_put[(]|^static void rs232_byte[(]|^int Pmr171Cat_BtFeed[(]' $(GPSO_SRC) > build/gpsout_fn.c
 	$(CC) $(CFLAGS) -DGPSO_FN='"$(abspath build/gpsout_fn.c)"' -Icat test/test_gpsout.c -o $@
 
+# text-ahead-of-nr: the receive sound from the AGC to the speaker, UHSDR's own code cut out of audio_driver.c and audio_nr.c
+# with its AGC, blanker and both noise reductions: what the CW, RTTY and PSK decoders hear, and what the speaker does.
+# build/test_textnr FILE.f32 cw|rtty|psk [SECONDS]: a recording (12 kHz floats) the same way
+TXNR_A = $(dir $(NB_SRC))../audio
+TXNR_T = $(if $(wildcard $(NB_SRC)),build/test_textnr)
+test: run-textnr
+.PHONY: run-textnr
+run-textnr: $(TXNR_T)
+	$(if $(TXNR_T),timeout 300 ./build/test_textnr,@echo "text decoders ahead of NR: skipped, no $(NB_SRC)")
+build/test_textnr: test/test_textnr.c $(wildcard test/textnr_stub/*.h) test/nb_stub/arm_math.h test/glue_cut.awk test/test_textrx.c $(TEXTRX) decrx/textrx.h $(RTTY_SEND) $(NB_SRC) $(LMSNR_SRC) $(TXNR_A)/audio_driver.c $(TXNR_A)/audio_nr.c $(TXNR_A)/audio_nr.h $(TXNR_A)/audio_agc.c $(TXNR_A)/audio_agc.h | build build/test_textrx
+	mkdir -p build/textnr
+	cp $(TXNR_A)/audio_agc.c $(TXNR_A)/audio_agc.h $(TXNR_A)/audio_nr.h $(NB_SRC) $(LMSNR_SRC) $(dir $(NB_SRC))pmr171_nb.h $(dir $(NB_SRC))pmr171_lmsnr.h build/textnr/
+	(awk '/^typedef struct NoiseReduction/{p=1} /^\/\*const float32_t SQRT_van_hann/{exit} p{print}' $(TXNR_A)/audio_nr.c; grep '^const float32_t SQRT_von_Hann_256\[256\]' $(TXNR_A)/audio_nr.c; \
+	 awk -f test/glue_cut.awk -v re='^(int|int8_t|int32_t|void) NR_(in|out)_(buffer_|has_)|^static void AudioNr_RunNoiseReduction[(].*[)]$$|^void AudioNr_HandleNoiseReduction[(]|^void spectral_noise_reduction_3 ' $(TXNR_A)/audio_nr.c) > build/textnr/nr_fns.c
+	(awk '/^static float32_t NR_(decimate|interpolate)_coeffs /{p=1} p{print} p&&/};/{p=0}' $(TXNR_A)/audio_driver.c; \
+	 awk -f test/glue_cut.awk -v re='^static void (AudioDriver_RxProcessor_(Rtty|Bpsk)|AudioDriver_RxProcessorNoiseReduction|RxProcessor_DemodAudioPostprocessing)[(]' $(TXNR_A)/audio_driver.c) > build/textnr/driver_fns.c
+	$(CC) $(CFLAGS) -O2 -Wno-unused-function -Wno-unused-variable -Wno-unused-parameter -Wno-sign-compare -Wno-comment -Wno-double-promotion -Itest/textnr_stub -Ibuild/textnr -Idecrx -DRTTY_SEND_BITS='"$(abspath build/rtty_send_bits.c)"' -DOLD_PSK='"$(OLD_PSK)"' \
+	  test/test_textnr.c build/textnr/audio_agc.c build/textnr/pmr171_nb.c build/textnr/pmr171_lmsnr.c $(TEXTRX) -o $@ -lm
+
 # stock-chan-gps: the levels saved with a channel (M16), and the radio's two GPS parts at the glue's own tick
 CHLV_SRC = $(dir $(OPG_SRC))pmr171_chanui_glue.c
 CHLV_T = $(if $(wildcard $(CHLV_SRC)),build/test_chanlevels build/test_gpsmod)
@@ -3001,7 +3020,7 @@ test: run-chanlevels
 run-chanlevels: $(CHLV_T)
 	$(if $(CHLV_T),timeout 60 ./build/test_chanlevels && timeout 120 ./build/test_gpsmod,@echo "channel levels, GPS part: skipped, no $(CHLV_SRC)")
 build/test_chanlevels: test/test_chanlevels.c test/glue_cut.awk $(CHLV_SRC) $(CUI) $(WCN) $(MMP) channel/channel_manager.c channel/channel_manager.h chanui/chanui.h $(OPR) rxpanel/rxpanel.c | build
-	awk -f test/glue_cut.awk -v re='^static int16_t lv_get[(]|^bool chanui_levels_now[(]|^static void lv_(set|apply)[(]|^int Pmr171ChanUi_OwnLevel[(]' $(CHLV_SRC) > build/chanlevels_fns.c
+	awk -f test/glue_cut.awk -v re='^static int16_t lv_get[(]|^bool chanui_levels_now[(]|^static void lv_(set|apply)[(]|^static bool lv_stay[(]|^static void lv_follow[(]|^void Pmr171ChanUi_LevelsSet[(]|^int Pmr171ChanUi_OwnLevel[(]' $(CHLV_SRC) > build/chanlevels_fns.c
 	$(CC) $(CFLAGS) -I$(dir $(CHLV_SRC)) -DLV_FNS='"$(abspath build/chanlevels_fns.c)"' test/test_chanlevels.c $(CUI) $(WCN) $(MMP) channel/channel_manager.c $(OPR) rxpanel/rxpanel.c -o $@
 build/test_gpsmod: test/test_gpsmod.c test/glue_cut.awk gps/gps.c gps/gps.h $(dir $(OPG_SRC))pmr171_gps_glue.c | build
 	awk -f test/glue_cut.awk -v re='^static void (port_start|port_stop|send_text)[(]|^void Pmr171Gps_Tick[(]' $(dir $(OPG_SRC))pmr171_gps_glue.c > build/gpsmod_fns.c

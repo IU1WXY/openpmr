@@ -56,7 +56,18 @@ typedef struct { uint32_t rx_hz; } rec_t;
 static rec_t one_rec;
 static bool chanui_in_use(uint16_t i) { return i < 4u && chan_rx[i] != 0u; }
 static const rec_t *chan_get(uint16_t i) { one_rec.rx_hz = chan_rx[i]; return &one_rec; }
-static void stop(void) { if (running) { running = 0; hop_end(&hop); memset(rkey, 0, sizeof rkey); } }
+/* the receive path's calls, in order: F the band filters, P the receive LO, A expander 4 and the receive chip, C expander 7's code */
+static volatile uint8_t retuned, pmr171_hop_mute;
+static struct { char what; uint32_t hz; } path[16];
+static unsigned n_path;
+static void path_add(char what, uint32_t hz) { if (n_path < 16u) { path[n_path].what = what; path[n_path].hz = hz; } n_path++; }
+static bool path_is(unsigned i, char what, uint32_t hz) { return i < n_path && path[i].what == what && path[i].hz == hz; }
+static void after_lo(uint32_t hz) { path_add('A', hz); }
+static void (*pmr171_rx_after_lo)(uint32_t hz) = after_lo;
+static void RadioManagement_SetHWFiltersForTune(uint32_t hz) { path_add('F', hz); }
+static void Pmr171TxCarrier_RxCode(uint32_t hz) { path_add('C', hz); }
+static void Pmr171Pll_Tune(uint32_t hz) { path_add('P', hz); }
+static uint32_t RadioManagement_Pmr171SignalHz(uint32_t hz, uint8_t m) { (void)m; return hz + 40u; }   /* RIT */
 static void wipe(void *p, size_t n) { memset(p, 0, n); }
 static hs_clock_t *Pmr171Crypt_Clock(void) { return &clk; }
 static int Pmr171RfPath_GetVariant(rfp_variant_t *v) { *v = (rfp_variant_t){ 1u, TXPR_PMR171, 0u }; return 1; }
@@ -121,9 +132,35 @@ static void t_changed(void)
     running = 0; have_key = 1; kid = 0x1234;
 }
 
+/* the dial on 40 m, the channels on 2 m: the receive path goes to the channels' band when Hop starts, once, and back to
+ * the dial's when it ends, whether a hop was heard or not */
+static void t_path(void)
+{
+    df.tune_new = 7100000u; key_there = 0; note = NULL;
+    pmr171_hop_set = HOP_SET_MEMORIES; pmr171_hop_pattern = HOP_PAT_STOCK; pmr171_hop_mem_first = 1; pmr171_hop_mem_last = 3;
+    pmr171_hop_on = 1; n_path = 0; Pmr171Hop_Changed();
+    CHECK(running && !note && n_path == 3 && path_is(0, 'F', 145500000u) && path_is(1, 'A', 145500000u) && path_is(2, 'C', 145500000u));
+    pmr171_hop_on = 0; n_path = 0; Pmr171Hop_Changed();
+    CHECK(!running && n_path == 4 && path_is(0, 'P', 7112000u) && path_is(1, 'F', 7100040u) && path_is(2, 'A', 7100040u) && path_is(3, 'C', 7100000u));
+    n_path = 0; Pmr171Hop_Changed(); CHECK(n_path == 0);           /* off already: nothing moves */
+    /* a range with its own start, the same */
+    pmr171_hop_set = HOP_SET_RANGE; pmr171_hop_start = 446000000u; pmr171_hop_end = 446100000u;
+    pmr171_hop_on = 1; Pmr171Hop_Changed();
+    CHECK(running && n_path == 3 && path_is(0, 'F', 446000000u) && path_is(1, 'A', 446000000u));
+    /* refused, or asked for in transmit: the path stays the dial's */
+    pmr171_hop_on = 0; Pmr171Hop_Changed();
+    pmr171_hop_set = HOP_SET_MEMORIES; pmr171_hop_mem_last = 5; pmr171_hop_on = 1; n_path = 0; Pmr171Hop_Changed();
+    CHECK(!running && note && n_path == 0);
+    pmr171_hop_mem_last = 3; pmr171_hop_on = 1; ts.txrx_mode = TRX_MODE_TX; Pmr171Hop_Changed();
+    CHECK(!running && n_path == 0);
+    ts.txrx_mode = TRX_MODE_RX; pmr171_hop_on = 0; Pmr171Hop_Changed();
+    running = 0; have_key = 1; kid = 0x1234;
+}
+
 int main(void)
 {
     t_changed();
+    t_path();
     /* a good burst: taken as hs_burst_rx takes it */
     start(4000000u);
     hs_clock_t want = clk;

@@ -1642,6 +1642,9 @@ void Pmr171UiKeys_Char(char c)
 }
 
 /* dead-keys: R/X's XIT for the key-up (RadioManagement_SwitchTxRx), 0 unless XIT is picked */
+int32_t Pmr171UiKeys_UnmuteVol(void) { return uk_unmute_vol(&st); }
+void Pmr171UiKeys_SetUnmuteVol(int32_t vol) { if (vol > 0) st.vol_last = (int16_t)vol; }
+
 int32_t Pmr171UiKeys_XitHz(void)
 {
     return ready ? uk_rx_xit_hz(&st.rx) : 0;

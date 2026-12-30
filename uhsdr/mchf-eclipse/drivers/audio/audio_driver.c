@@ -2215,6 +2215,18 @@ static void RxProcessor_DemodAudioPostprocessing(float32_t (*a_buffer)[AUDIO_BLO
     ts.enable_leaky_LMS = pmr171_nr_type != 0;   // pmr171: the stored NR choice (EEPROM_PMR171_NR_TYPE) rules
 #endif
 
+    // text-ahead-of-nr: the CW, RTTY and PSK decoders hear the sound after the AGC, ahead of the blanker and noise reduction,
+    // which weakens a steady tone as much as noise. The second channel carries it, through the same filters, gain and notch.
+    // In stereo that channel is in use (of their modes only SAM's tune helper), and they hear the first, as the speaker
+#ifdef USE_TWO_CHANNEL_AUDIO
+    const bool text_on = !use_stereo && sampleRateDecim == 12000
+            && (is_demod_rtty() || is_demod_psk() || dmod_mode == DEMOD_CW || dmod_mode == DEMOD_AM || dmod_mode == DEMOD_SAM);
+#else
+    const bool text_on = false;
+#endif
+    bool text_early = false;   // the leaky LMS noise reduction runs ahead of the AGC: their sound is taken before it
+    float32_t * const text = text_on ? a_buffer[1] : a_buffer[0];
+
     if (ts.dsp.inhibit == false)
     {
         if((dsp_active & DSP_NOTCH_ENABLE) && (dmod_mode != DEMOD_CW) && !(dmod_mode == DEMOD_SAM && sampleRateDecim == 24000))       // No notch in CW
@@ -2240,6 +2252,11 @@ static void RxProcessor_DemodAudioPostprocessing(float32_t (*a_buffer)[AUDIO_BLO
         {
             if(ts.enable_leaky_LMS)
             {
+                  if (text_on)
+                  {
+                      arm_copy_f32(a_buffer[0], a_buffer[1], blockSizeDecim);
+                      text_early = true;
+                  }
                   AudioDriver_LeakyLmsNr(a_buffer[0], a_buffer[0], blockSizeDecim, 0);
             }
         }
@@ -2252,7 +2269,7 @@ static void RxProcessor_DemodAudioPostprocessing(float32_t (*a_buffer)[AUDIO_BLO
     {
         Pmr171Afx_RxEdges(a_buffer[0], 0, blockSizeDecim);
 #ifdef USE_TWO_CHANNEL_AUDIO
-        if(use_stereo)
+        if(use_stereo || text_early)
         {
             Pmr171Afx_RxEdges(a_buffer[1], 1, blockSizeDecim);
         }
@@ -2264,7 +2281,7 @@ static void RxProcessor_DemodAudioPostprocessing(float32_t (*a_buffer)[AUDIO_BLO
     {
         arm_iir_lattice_f32(&IIR_PreFilter[0], a_buffer[0], a_buffer[0], blockSizeDecim);
 #ifdef USE_TWO_CHANNEL_AUDIO
-        if(use_stereo)
+        if(use_stereo || text_early)
         {
              arm_iir_lattice_f32(&IIR_PreFilter[1], a_buffer[1], a_buffer[1], blockSizeDecim);
         }
@@ -2278,8 +2295,11 @@ static void RxProcessor_DemodAudioPostprocessing(float32_t (*a_buffer)[AUDIO_BLO
     }
 #endif
     // now process the samples and perform the receiver AGC function
-    AudioAgc_RunAgcWdsp(blockSizeDecim, a_buffer, use_stereo);
-
+    AudioAgc_RunAgcWdsp(blockSizeDecim, a_buffer, use_stereo ? AGC_STEREO : text_early ? AGC_FOLLOW : AGC_MONO);
+    if (text_on && !text_early)
+    {
+        arm_copy_f32(a_buffer[0], a_buffer[1], blockSizeDecim);
+    }
 
     // DSP noise reduction using LMS (Least Mean Squared) algorithm
     // This is the post-filter, post-AGC instance
@@ -2324,7 +2344,7 @@ static void RxProcessor_DemodAudioPostprocessing(float32_t (*a_buffer)[AUDIO_BLO
     // this is the biquad filter, a notch, peak, and lowshelf filter
     arm_biquad_cascade_df1_f32 (&IIR_biquad_1[0], a_buffer[0],a_buffer[0], blockSizeDecim);
 #ifdef USE_TWO_CHANNEL_AUDIO
-    if(use_stereo)
+    if(use_stereo || text_on)
     {
         arm_scale_f32(a_buffer[1],scale_gain, a_buffer[1], blockSizeDecim); // apply fixed amount of audio gain scaling to make the audio levels correct along with AGC
         arm_biquad_cascade_df1_f32 (&IIR_biquad_1[1], a_buffer[1],a_buffer[1], blockSizeDecim);
@@ -2339,18 +2359,18 @@ static void RxProcessor_DemodAudioPostprocessing(float32_t (*a_buffer)[AUDIO_BLO
 #ifdef USE_RTTY_PROCESSOR
         if (is_demod_rtty()) // only works when decimation rate is 4 --> sample rate == 12ksps
         {
-            AudioDriver_RxProcessor_Rtty(a_buffer[0], blockSizeDecim);
+            AudioDriver_RxProcessor_Rtty(text, blockSizeDecim);
         }
 #endif
         if (is_demod_psk()) // only works when decimation rate is 4 --> sample rate == 12ksps
         {
-            AudioDriver_RxProcessor_Bpsk(a_buffer[0], blockSizeDecim);
+            AudioDriver_RxProcessor_Bpsk(text, blockSizeDecim);
         }
 
         if((dmod_mode == DEMOD_CW || dmod_mode == DEMOD_AM || dmod_mode == DEMOD_SAM))
             // switch to use TUNE HELPER in AM/SAM
         {
-            CwDecode_RxProcessor(a_buffer[0], blockSizeDecim);
+            CwDecode_RxProcessor(text, blockSizeDecim);
         }
     }
 

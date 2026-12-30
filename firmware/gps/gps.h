@@ -52,6 +52,8 @@ struct gps {
     /* a part that is asked for its lines (struct gps_mod) gives the same second several times over */
     bool polled;                  /* set by the caller after gps_init: a time already had keeps its time_ms */
     bool have_time, fresh;        /* a time was read; the last RMC or GGA line's time was a new one */
+    bool begun;                   /* polled: the second in utc_ms was seen to begin, so time_ms is right; else no GPS_F_TIME */
+    uint32_t seen_ms;             /* polled: the caller's clock at the last time read, new or not */
 };
 
 void gps_init(struct gps *g);
@@ -75,9 +77,9 @@ int gps_sun(int32_t lat_e7, int32_t lon_e7, uint16_t year, uint8_t month, uint8_
 size_t gps_pcas03(char *out, size_t cap);
 
 /* The radio's other GPS part (stock-chan-gps): a cellular module with a GNSS receiver at 115200, which says nothing until it
- * is asked. The commands are the ones the stock sends, from the module maker's public paper (Quectel, GNSS AT commands
- * manual): AT, AT+QGNSSC (the receiver's power), AT+QGNSSRD="NMEA/..." (its last sentence of a kind). Position and time
- * only: nothing here asks for the SIM, the network or a connection.
+ * is asked. The commands are the ones the stock sends, read in its code (docs/reports/uart-trace.md), commands of the
+ * module's maker, Quectel: AT, AT+QGNSSC (the receiver's power), AT+QGNSSRD="NMEA/..." (its last sentence of a kind).
+ * Position and time only: nothing here asks for the SIM, the network or a connection.
  * gps_mod_tick runs in the main loop and gives a command to send, or NULL, and the speed the port must have in `baud`. It
  * listens at 9600 first. Two sentences' starts there: the plain GPS part, and the speed stays for good. None in
  * GPS_MOD_WAIT_MS: AT at 115200; no answer: back at 9600, and again a few times later (GPS_MOD_TRIES in all). Found: the
@@ -89,6 +91,7 @@ size_t gps_pcas03(char *out, size_t cap);
 #define GPS_MOD_SETTLE_MS 500u    /* after the speed changes, as the stock waits */
 #define GPS_MOD_POLL_MS  200u
 #define GPS_MOD_ROUND_MS 1500u    /* no new second for this long: GGA and VTG all the same (no time yet, no fix) */
+#define GPS_MOD_BEGIN_MS 500u     /* a new second counts as seen to begin when the one before it was still read this long ago */
 #define GPS_MOD_ANSWER_MS 1000u   /* a command's answer; none: counted as failed */
 #define GPS_MOD_FAILS    10u      /* in a row: the module is looked for again */
 enum gps_mod_state { GPS_MOD_LISTEN = 0, GPS_MOD_PLAIN, GPS_MOD_AT, GPS_MOD_POWER, GPS_MOD_ON, GPS_MOD_POLL };

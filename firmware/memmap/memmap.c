@@ -83,6 +83,7 @@ int memmap_from_mem(chan_record_t *r, const struct oproto_msg *m, const struct m
     for (unsigned i = 0; i < m->u.mem.name_len; i++)
         if (m->u.mem.name[i] < 0x20 || m->u.mem.name[i] > 0x7E) return OPE_BAD_VALUE;
 
+    if (r->rx_hz != m->u.mem.rx_hz) r->flags &= ~CHAN_FLAG_LEVELS;   /* another channel here now: not the old one's levels */
     r->rx_hz = m->u.mem.rx_hz;
     r->tx_hz = m->u.mem.tx_hz;
     if (memmap_mode_to_op(r->rx_mode) != m->u.mem.mode) r->rx_mode = memmap_mode_from_op(m->u.mem.mode);
@@ -227,7 +228,7 @@ int memmap_from_chan(chan_record_t *rec, const struct oproto_chan *c, const stru
     }
     if (HAS(OPT_RX_HZ)) { if (!in_ranges(c->rx_hz, lim)) return OPE_BAD_VALUE; t.rx_hz = c->rx_hz; }
     if (!t.rx_hz) return OPE_BAD_VALUE;                /* an empty channel needs its RX first */
-    if (!rec->rx_hz && !HAS(OPT_RAW)) t.flags &= ~CHAN_FLAG_LEVELS;   /* a new channel: its levels only from a backup's raw bytes */
+    if (t.rx_hz != rec->rx_hz && !HAS(OPT_RAW)) t.flags &= ~CHAN_FLAG_LEVELS;   /* another channel here now, or a new one: levels only from a backup's raw bytes */
     if (HAS(OPT_TX_HZ)) {
         if (HAS(OPT_OFFSET_HZ) && c->tx_hz != (uint32_t)(t.rx_hz + (uint32_t)c->offset_hz)) return OPE_BAD_VALUE;
         t.tx_hz = c->tx_hz;

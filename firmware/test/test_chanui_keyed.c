@@ -242,6 +242,8 @@ STUB int Pmr171ChanUi_SplitSet(void);
 static uint8_t pmr171_chan_levels;
 static uint16_t lv_idx; static unsigned n_lv; static int own_level;
 STUB void lv_apply(uint16_t idx) { (void)lv_own; lv_idx = idx; n_lv++; }
+static uint8_t lv_kept;   /* the channel in use written to, its levels in effect: they stay (test_chanlevels has lv_stay itself) */
+STUB bool lv_stay(uint16_t idx, uint16_t keep) { return lv_kept && keep != CHANUI_ON_NONE && idx == keep; }
 STUB int Pmr171ChanUi_OwnLevel(const volatile void *p, int32_t *v) { (void)p; *v = -7; return own_level; }
 #include CKG_FN
 #ifndef CKG_MOVE_TAKEN
@@ -1319,6 +1321,10 @@ static void k_digi_filter(void)   /* review-260h 3: a DIGI channel with its own 
     CHECK(lv_idx == 7);                                             /* M16: its levels */
     n_lv = 0; pmr171_chan_levels ^= 1u; tick(); CHECK(n_lv == 1 && lv_idx == 7); tick(); CHECK(n_lv == 1);   /* the setting, at once and once */
     pmr171_chan_levels ^= 1u; tick();
+    /* the channel in use written to by the app or CAT: its levels stay as they are now; picked again, they are set */
+    n_lv = 0; lv_kept = 1; Pmr171ChanUi_ChanTouched(7); tick(); CHECK(n_lv == 0 && cui.on == 7 && !want.set);
+    want_put(W_FULL, 7, 0, W_NO_MODE); tick(); CHECK(n_lv == 1 && lv_idx == 7);
+    lv_kept = 0; Pmr171ChanUi_ChanTouched(7); tick(); CHECK(n_lv == 2);
     uint32_t hz = df.tune_new; uint8_t dm = ts.dmod_mode;
     save_pick(&hz, &dm);
     CHECK(save_own.digital == 3 && save_fmem(DEMOD_DIGI % FILTER_MODE_MAX, 0) == 31 && dm == DEMOD_FM);

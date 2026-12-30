@@ -187,7 +187,10 @@
     const a = el('a', { href: URL.createObjectURL(new Blob([text], { type: 'application/json' })), download: name });
     a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
-  $('set-backup').addEventListener('click', () => { save('settings-backup.json', S.backup(settings, session.radio)); say('Saved a backup of ' + settings.backup().length + ' settings.'); });
+  $('set-backup').addEventListener('click', async () => {
+    const c = await settings.copy(session, control());
+    save('settings-backup.json', S.backup(settings, session.radio, null, c.list)); say('Saved a backup of ' + c.list.length + ' settings.' + c.note);
+  });
   $('set-restore').addEventListener('change', async () => {
     const file = $('set-restore').files[0];
     $('set-restore').value = '';
@@ -199,7 +202,7 @@
     const others = plan.changes.some(c => c.tx && !c.own);
     $('set-plan-tx').parentNode.hidden = !others;
     for (const c of plan.changes) {   // sec-fixes-3: a TX row has its own box, empty until ticked
-      const text = c.label + ': ' + c.before + ' to ' + c.after + (c.clamped !== null && c.clamped !== undefined ? ' (moved into the radio\'s range)' : '') +
+      const text = c.label + ': ' + (c.vfo ? '' : c.before + ' to ') + c.after + (c.vfo ? ' (the VFO\'s: Channel levels is on)' : '') + (c.clamped !== null && c.clamped !== undefined ? ' (moved into the radio\'s range)' : '') +
         (c.auto ? ' (TX: can transmit by itself, or when a program asks)' : c.crypt ? (c.value ? ' (another key for Crypt and Hop)' : ' (you will send in the clear)') : c.tx ? ' (TX)' : '') + (c.restart ? ' (after a restart)' : '');
       const li = el('li', {}, c.tx ? undefined : text);
       if (c.tx) {
@@ -378,6 +381,10 @@
       enable();
     },
     closed() { buttons.letGoAll(); session = null; enable(); },   // every timer stopped, every held key let go
-    withSettings(channelFile) { return settings ? S.backup(settings, session.radio, channelFile) : channelFile; },
+    async withSettings(channelFile) {   // { file, note }
+      if (!settings) return { file: channelFile, note: '' };
+      const c = await settings.copy(session, control());
+      return { file: S.backup(settings, session.radio, channelFile, c.list), note: c.note };
+    },
   };
 })();

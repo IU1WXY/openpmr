@@ -1082,9 +1082,10 @@
     save('channels-chirp.csv', r.text, 'text/csv'); chErrors(r.lost);
     chSay(r.lost.length ? 'Exported for CHIRP. Its CSV can’t hold everything: what was left out is listed below.' : 'Exported for CHIRP.');
   });
-  ch.backup.addEventListener('click', () => {
-    save('channels-backup.json', window.pmrViews ? window.pmrViews.withSettings(C.backup(chStored, chRadio)) : C.backup(chStored, chRadio), 'application/json'); // settings beside the channels, once read
-    chSay('Saved a backup of the channels the radio holds' + (C.changed(chStored, chWork).length ? '; edits not yet written are not in it.' : '.'));
+  ch.backup.addEventListener('click', async () => {
+    const file = C.backup(chStored, chRadio), w = window.pmrViews ? await window.pmrViews.withSettings(file) : { file, note: '' };
+    save('channels-backup.json', w.file, 'application/json'); // settings beside the channels, once read
+    chSay('Saved a backup of the channels the radio holds' + (C.changed(chStored, chWork).length ? '; edits not yet written are not in it.' : '.') + w.note);
   });
   // for the repeater list import and the world's lists (repeaters-ui.js, world-ui.js): the table, the radio's limits, the confirm step and the write
   window.pmrChannels = { work: () => chWork, info: () => chInfo, pending: () => C.changed(chStored, chWork).length, showPlan, write: chWrite, say: chSay, errors: chErrors };
