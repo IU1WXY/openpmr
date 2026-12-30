@@ -32,6 +32,8 @@ static meters_t *Pmr171Meters_State(void)
         meters_init(&meters, pmr171_rfpath_model, METERS_ANY_VARIANT);
         meters_ready = true;
     }
+    if (pmr171_txcal.ok)
+        meters_set_range(&meters, pmr171_txcal.range);   /* full-power: the shown watts' curve */
     return &meters;
 }
 

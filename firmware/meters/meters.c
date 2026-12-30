@@ -10,10 +10,15 @@
 static const meters_board_t rows[] = {
     /* PMR-171, every variant: traced in its stock image. meter-fit: the shown forward curve (0.343 + 0.002125 x
      * (count - 62))^2 W is aramder's bench fit on one PMR-171 (issue #15, comment 7883473566: 14 pairs, 0.65 to 16.2 W,
-     * -2 % to +4 %), not checked on a second radio yet */
-    { METERS_PMR171, METERS_ANY_VARIANT, 1, { 1, 3, 1, 9, 3, 1, 3, 2 },
-      2500, 210, 2000, 10000, 3435, -40, 125, 25, 14.0f,
-      { METERS_LIMIT_X100, 0 }, 0, 62u, 0.343f, 0.002125f, 100u },   /* V/UHF's factor not known (stock-meter.md: its own k, not traced); not measured on this model */
+     * -2 % to +4 %), on a radio set to power range 1. full-power: on one set to range 0 that curve reads about 0.8 of a
+     * wattmeter, so range 0 has its own, fitted to that wattmeter's readings (docs/reports/full-power.md); which of the
+     * two, the range or the radio, makes the difference is not known. The watt limit reads what it did on both */
+#define PMR171_ROW(range, a, b) \
+    { METERS_PMR171, METERS_ANY_VARIANT, 1, { 1, 3, 1, 9, 3, 1, 3, 2 }, \
+      2500, 210, 2000, 10000, 3435, -40, 125, 25, 14.0f, \
+      { METERS_LIMIT_X100, 0 }, 0, 62u, a, b, 100u, range, 0.343f, 0.002125f }   /* V/UHF's factor not known (stock-meter.md: its own k, not traced); not measured on this model */
+    PMR171_ROW(METERS_RANGE_5W, 0.343f, 0.002125f),     /* the first of a model's: the one till the range is read */
+    PMR171_ROW(METERS_RANGE_20W, 0.452f, 0.002268f),
 };
 
 __attribute__((used)) float pmr171_meter_curve_live[3];   /* meter-fit-4: read over SWD (meters.h); used: only written here, so LTO would drop it (review of #198, 20 Dec) */
@@ -39,10 +44,27 @@ const meters_board_t *meters_board(uint8_t model, uint8_t variant)
             continue;
         if (rows[i].variant == variant)
             return &rows[i];
-        if (rows[i].variant == METERS_ANY_VARIANT)
+        if (rows[i].variant == METERS_ANY_VARIANT && !any)
             any = &rows[i];
     }
     return any ? any : &rows[0];
+}
+
+const meters_board_t *meters_board_range(const meters_board_t *b, uint8_t range)
+{
+    for (size_t i = 0; b && i < sizeof rows / sizeof rows[0]; i++)
+        if (rows[i].model == b->model && rows[i].variant == b->variant && rows[i].range == range)
+            return &rows[i];
+    return b;
+}
+
+void meters_set_range(meters_t *m, uint8_t range)
+{
+    const meters_board_t *b = meters_board_range(m->b, range);
+    if (b == m->b)
+        return;
+    m->b = b;
+    meters_curve_live(b);
 }
 
 uint32_t meters_battery_10mv(const meters_board_t *b, uint32_t avg_count, uint16_t cal)
@@ -261,11 +283,13 @@ void meters_power_scaled(const meters_board_t *b, float fwd_avg, float rev_avg,
     /* meter-fit: the shown forward watts from the row's counts curve, the meter scale a per-unit trim on top. No
      * carrier keeps the floor's figure; fwd_w (the stock's, x1 on a curve row) still feeds the SWR and its users */
     if (fwd_none || !curve)
-        p->shown_w = p->fwd_w;
+        p->shown_w = p->limit_w = p->fwd_w;
     else {
         const float n = fwd_avg > b->fwd_rest_count ? fwd_avg - b->fwd_rest_count : 0.0f;
         const float v = b->fwd_curve_a + b->fwd_curve_b * n;
         p->shown_w = v * v * (meter_scale / 100.0f);
+        const float l = b->limit_curve_a > 0.0f ? b->limit_curve_a + b->limit_curve_b * n : v;
+        p->limit_w = l * l * (meter_scale / 100.0f);
     }
 }
 
@@ -688,7 +712,7 @@ bool meters_feed_pwr_trip(meters_t *m, uint16_t fwd_count, uint16_t rev_count,
     /* meter-users: the larger of a fixed factor on the stock's watts and the shown (scaled) watts, at either
      * trim (power-watts.md 2): a mis-set meter scale can make the limit act sooner, never later; NaN stays NaN */
     const float x1 = m->pwr_other.fwd_x1_w > m->pwr.fwd_x1_w ? m->pwr_other.fwd_x1_w : m->pwr.fwd_x1_w;
-    const float shown = m->pwr_other.shown_w > m->pwr.shown_w ? m->pwr_other.shown_w : m->pwr.shown_w;   /* meter-fit */
+    const float shown = m->pwr_other.limit_w > m->pwr.limit_w ? m->pwr_other.limit_w : m->pwr.limit_w;   /* meter-fit; full-power: by the limit's own curve */
     const uint16_t f = m->b->limit_x100[m->vu ? 1 : 0];   /* meter-followup: 0, not known: NaN (over) */
     const float k = f ? x1 * (f / 100.0f) : NAN;
     m->trip_fwd_w = (k != k || shown != shown) ? NAN : (shown > k ? shown : k);

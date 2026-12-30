@@ -60,7 +60,13 @@ typedef struct {
     uint16_t fwd_rest_count;   /* the forward detector's resting count */
     float    fwd_curve_a, fwd_curve_b;
     uint16_t fwd_none_count;   /* tx-guards: an average forward count under this is no power, whatever the band trim; 0: not known */
+    uint8_t  range;            /* full-power: the power range the forward curve was read on, METERS_RANGE_* */
+    float    limit_curve_a, limit_curve_b;   /* full-power: the curve the watt limit goes on reading beside the stock's
+                                * watts, whatever the shown one is; 0: the shown one */
 } meters_board_t;
+
+#define METERS_RANGE_20W 0u    /* the stock's power range setting: 0 the 20 W choice, 1 the 5 W one */
+#define METERS_RANGE_5W  1u
 
 /* vu-drive: the two detectors above 60 MHz, by model and the stock's variant A, no "any" row: another board's are not
  * known (docs/reports/vu-drive.md).  Watts are a straight line on the average count over the rest, or, where the bench has read more
@@ -123,6 +129,8 @@ bool meters_vu_uncal(const meters_board_t *b);
  * row has none. Set where the row is chosen (meters_init); tools/swd/txrows.py reads it over SWD for its scale
  * advice, and an image without it is one before the marker. */
 extern float pmr171_meter_curve_live[3];
+/* full-power: the row of b's model read on a power range, b itself where there is none; meters_set_range puts it in m */
+const meters_board_t *meters_board_range(const meters_board_t *b, uint8_t range);
 void meters_curve_live(const meters_board_t *b);
 
 /* meter-fit-4 (review of #198, 4): the forward watts the SWR display's gate (SWR_MIN_CALC_POWER) compares: the
@@ -160,6 +168,7 @@ typedef struct {
     float swr;                 /* kept from the last call when no rule sets it */
     float fwd_x1_w;            /* meter-users: forward in the stock's own watts (curve x trim, after its floors), no meter scale */
     float shown_w;             /* meter-fit: the shown forward watts: the row's counts curve x the meter scale (fwd_w with no curve) */
+    float limit_w;             /* full-power: as shown_w by the row's limit curve: the watt limit's (shown_w where it has none) */
     float fwd_count, rev_count; /* meter-users: the average ADC counts the reading came from, before any floor */
     bool swr_none;             /* vu-join: above 60 MHz, this result says nothing of the SWR yet: swr is 1.0, not shown, not kept in the key-up's record */
     bool swr_fault;            /* fix-67-1: swr came from the no-forward fault rule; never kept between 0.05 and 0.08 W */
@@ -348,6 +357,7 @@ typedef struct {
 #endif
 } meters_t;
 
+void meters_set_range(meters_t *m, uint8_t range);     /* full-power: the shown watts by the power range in use */
 void meters_init(meters_t *m, uint8_t model, uint8_t variant);
 /* vu-70fm-rest: the radio's own rest is read on v's band: until then a key-up there is refused */
 bool meters_vu_rested(const meters_t *m, const meters_vu_t *v);
