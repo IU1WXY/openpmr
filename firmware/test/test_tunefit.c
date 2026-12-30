@@ -172,6 +172,7 @@ static void table(void)
                 seed = from;
                 const run_t r = tune(bands[b].hz, g, &c, 0);
                 u15[k] += r.end <= 1.5; u2[k] += r.end <= 2; sets[k] += r.sets; secs[k] += r.secs; trips[k] += r.trip; near[k] += r.end <= best * 1.25 + 0.05;
+                if (k == 2 && getenv("BAD") && ((r.end > 2 && best <= 1.8) || r.trip)) printf("BAD %zu %zu %zu %d end %.2f best %.2f sets %u trip %d stage %u\n", q, b, s, a, r.end, best, r.sets, r.trip, T.stage);
                 if (k == 2) { fell += T.stage != 5 && T.fit.n > 1; if (r.secs > slow) slow = r.secs; if (r.sets > mx) mx = r.sets; }
             }
         }

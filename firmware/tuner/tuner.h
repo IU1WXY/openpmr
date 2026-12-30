@@ -105,6 +105,8 @@
 #define TUN_SEARCH_FIT      2u      /* ours, the default: the antenna is worked out from the readings (tunefit.h) */
 #define TUN_FIT_SETS        14u     /* its sets, at most: then the long search from the best of them */
 #define TUN_FIT_FINS        4u      /* its sets read at the finishing power, at most */
+#define TUN_FIT_HONE        3u      /* sets more, at most, to know the antenna better: where no match is foreseen, and on a band without the finishing power,
+                                     * since no reading there shows the match */
 #define TUN_FIT_LESS        0.03f   /* it goes on while a set is foreseen to reflect this much less than the best one read */
 #define TUN_STOCK_MARGIN_PCT 105u   /* the stock keeps a match up to 5 % over VSWR-TUNER */
 #define TUN_TRIP_CAP_PCT      95u   /* a match at most 95 % of the SWR trip: the trip takes the larger of two readings */
@@ -303,7 +305,7 @@ typedef struct {
     uint8_t       n_oc, oc_ask, oc_asks, oc_net, oc_line;   /* sets in oc; the coil being asked after; asked; a set with the network in read well; line 0 again */
     struct { uint8_t lm; uint16_t swr; float rho; } oc[TUN_OPEN_SETS];
     /* tuner-fit */
-    uint8_t       fit_now;          /* this tune uses it */
+    uint8_t       fit_now, fit_low, fit_hone;   /* this tune uses it; its band never gets the finishing power; TUN_FIT_HONE's sets so far */
     uint8_t       fit_sure, fit_fins;   /* the set under way is the one foreseen to match; sets read at the finishing power */
     tfit_t        fit;
     tun_match_t   was;              /* the stored match in reach that this tune took out (tun_start), and its slot */

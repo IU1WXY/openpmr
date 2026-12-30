@@ -362,50 +362,91 @@ _Bool tfit_best(const tfit_t *f, const tfit_bank_t *b, tfit_set_t *s)
     return 1;
 }
 
-_Bool tfit_next(const tfit_t *f, const tfit_bank_t *b, tfit_set_t *s, _Bool *sure)
+typedef struct { parts_t p[TFIT_LOADS]; float like[TFIT_LOADS]; unsigned n; } likely_t;
+static void likely_of(likely_t *k, const tfit_t *f, const tfit_bank_t *b, float least)
 {
-    parts_t p[TFIT_LOADS];
-    tfit_set_t best[TFIT_LOADS];
-    float like[TFIT_LOADS], other = 0, sum = 1.0f;
-    unsigned n = 1;
-    *sure = 1;
-    if (!tfit_best(f, b, &best[0])) return 0;
-    *s = best[0];
-    like[0] = 1.0f;
-    parts_of(&p[0], f, b, f->load[0].part);
-    for (; n < f->n_load; n++) {
-        like[n] = expf(0.5f * (f->load[0].cost - f->load[n].cost));
-        if (like[n] < LIKELY) break;
-        parts_of(&p[n], f, b, f->load[n].part);
-        sum += like[n];
-        if (foresee(&p[n], b, f->load[n].u, f->load[n].v, s->side, s->lm, s->cm) > s->g + 0.12f) other += like[n];
+    for (k->n = 0; k->n < f->n_load; k->n++) {
+        k->like[k->n] = expf(0.5f * (f->load[0].cost - f->load[k->n].cost));
+        if (k->like[k->n] < least) break;
+        parts_of(&k->p[k->n], f, b, f->load[k->n].part);
     }
-    if (other < 0.2f * sum) return 1;
-    *sure = 0;
-    /* Which set tells them apart: one relay of each bank at most, and each load's own best set. The meter shows nothing under
-     * about 0.4 at the power of the search, and little over 0.85, where the SWR trip counts too */
+}
+
+/* Which set tells the loads apart: one relay of each bank at most, or a load's own best set. The meter shows nothing under about
+ * 0.4 at the power of the search, and little over 0.85, where the SWR trip counts too. A coil not read well yet may be open, and
+ * then its set tells little; ask: that is what is wanted */
+static float tell_of(const tfit_t *f, const tfit_bank_t *b, const likely_t *k, _Bool ask, tfit_set_t *s)
+{
+    const unsigned one = (b->n_l + 1u) * (b->n_c + 1u);
     float most = 0;
-    for (unsigned k = 1; k < n; k++) if (!best_for(f, b, &f->load[k], f->avoid, &best[k])) best[k] = best[0];
     for (uint8_t side = b->first; side < b->n_sides; side++) if (b->net->c_at[side] != TFIT_C_UNKNOWN)
-        for (unsigned i = 0; i < (b->n_l + 1u) * (b->n_c + 1u) + (side == b->first ? n : 0u); i++) {
-            const unsigned one = (b->n_l + 1u) * (b->n_c + 1u);
-            const tfit_set_t c = i < one ? (tfit_set_t){ side, (uint8_t)(1u << i / (b->n_c + 1u) >> 1), (uint8_t)(1u << i % (b->n_c + 1u) >> 1), 0 } : best[i - one];
-            if ((c.lm & f->avoid) || was_read(f, c.side, c.lm, c.cm)) continue;
-            _Bool left_out = 1;
-            for (unsigned k = 0; k < b->n_ls && left_out; k++) left_out = b->l_sort[k] != c.lm;
-            if (left_out) continue;
+        for (unsigned i = 0; i < one + (side == b->first ? k->n : 0u); i++) {
+            tfit_set_t c = { side, (uint8_t)(1u << i / (b->n_c + 1u) >> 1), (uint8_t)(1u << i % (b->n_c + 1u) >> 1), 0 };
+            if (i >= one && !best_for(f, b, &f->load[i - one], f->avoid, &c)) continue;
+            const uint8_t odd = c.lm & f->avoid;
+            if ((odd && !ask) || (c.lm & f->open) || was_read(f, c.side, c.lm, c.cm)) continue;
+            _Bool there = 0;
+            for (unsigned n = 0; n < b->n_ls && !there; n++) there = b->l_sort[n] == c.lm;
+            if (!there) continue;
             float g[TFIT_LOADS], tell = 0;
-            for (unsigned k = 0; k < n; k++) {
-                const float v = foresee(&p[k], b, f->load[k].u, f->load[k].v, c.side, c.lm, c.cm);
-                g[k] = v < 0.38f ? 0.38f : v > 0.88f ? 0.88f : v;
+            for (unsigned n = 0; n < k->n; n++) {
+                const float v = foresee(&k->p[n], b, f->load[n].u, f->load[n].v, c.side, c.lm, c.cm);
+                g[n] = v < 0.38f ? 0.38f : v > 0.88f ? 0.88f : v;
+                for (unsigned m = 0; m < n; m++) {
+                    const float e = fabsf(g[n] - g[m]);
+                    tell += k->like[n] * k->like[m] * (e > 0.25f ? 0.25f : e);
+                }
             }
-            for (unsigned k = 1; k < n; k++) for (unsigned m = 0; m < k; m++) {
-                const float e = fabsf(g[k] - g[m]);
-                tell += like[k] * like[m] * (e > 0.25f ? 0.25f : e);
-            }
+            if (odd && g[0] < 0.8f) tell += 0.05f + 0.1f * (0.8f - g[0]);
+            for (uint8_t n = c.lm & (uint8_t)~f->good; n; n &= (uint8_t)(n - 1u)) tell *= 0.93f;
             if (i >= one) tell *= 1.3f;
             if (tell > most) { most = tell; *s = c; }
         }
-    s->g = foresee(&p[0], b, f->load[0].u, f->load[0].v, s->side, s->lm, s->cm);
+    if (most > 0.0f) s->g = foresee(&k->p[0], b, f->load[0].u, f->load[0].v, s->side, s->lm, s->cm);
+    return most;
+}
+
+_Bool tfit_next(const tfit_t *f, const tfit_bank_t *b, tfit_set_t *s, _Bool *sure)
+{
+    likely_t k;
+    float other = 0, sum = 0;
+    *sure = 1;
+    if (!tfit_best(f, b, s)) return 0;
+    likely_of(&k, f, b, LIKELY);
+    for (unsigned n = 0; n < k.n; n++) {
+        sum += k.like[n];
+        if (foresee(&k.p[n], b, f->load[n].u, f->load[n].v, s->side, s->lm, s->cm) > s->g + 0.12f) other += k.like[n];
+    }
+    if (other < 0.2f * sum) return 1;
+    *sure = tell_of(f, b, &k, 0, s) <= 0.0f;
     return 1;
+}
+
+_Bool tfit_hone(const tfit_t *f, const tfit_bank_t *b, tfit_set_t *s)
+{
+    parts_t p;
+    float most = 0;
+    if (!f->n_load) return 0;
+    parts_of(&p, f, b, f->load[0].part);
+    const float u = f->load[0].u, v = f->load[0].v, d = 0.03f;
+    for (uint8_t side = b->first; side < b->n_sides; side++) if (b->net->c_at[side] != TFIT_C_UNKNOWN)
+        for (unsigned i = 0; i < b->n_ls; i++) {
+            const uint8_t lm = b->l_sort[i];
+            if ((lm & (lm - 1u)) || (lm & (f->avoid | f->open))) continue;
+            for (unsigned c = 0; c <= b->n_c; c++) {
+                const uint8_t cm = (uint8_t)(1u << c >> 1);
+                const float g = foresee(&p, b, u, v, side, lm, cm);
+                if (g < 0.45f || g > 0.8f || was_read(f, side, lm, cm)) continue;
+                const float a = foresee(&p, b, u + d, v, side, lm, cm) - g, e = foresee(&p, b, u, v + d, side, lm, cm) - g, m = a * a + e * e;
+                if (m > most) { most = m; *s = (tfit_set_t){ side, lm, cm, g }; }
+            }
+        }
+    return most > 0.0f;
+}
+
+_Bool tfit_tell(const tfit_t *f, const tfit_bank_t *b, tfit_set_t *s)
+{
+    likely_t k;
+    likely_of(&k, f, b, 0.001f);
+    return tell_of(f, b, &k, 1, s) > 0.004f;
 }

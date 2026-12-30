@@ -76,4 +76,9 @@ float    tfit_foresee(const tfit_t *f, const tfit_bank_t *b, uint8_t side, uint8
 _Bool    tfit_best(const tfit_t *f, const tfit_bank_t *b, tfit_set_t *s);
 /* the set to read next: that one, or while several loads are likely the one that tells them apart best (*sure 0) */
 _Bool    tfit_next(const tfit_t *f, const tfit_bank_t *b, tfit_set_t *s, _Bool *sure);
+/* the set that tells most when no better one is foreseen: the less likely loads count too, and a coil that may be open is asked
+ * after alone. 0: nothing would tell more */
+_Bool    tfit_tell(const tfit_t *f, const tfit_bank_t *b, tfit_set_t *s);
+/* the set whose reading would move most with a small change of the likeliest load, and shows: for a match the meter can't judge */
+_Bool    tfit_hone(const tfit_t *f, const tfit_bank_t *b, tfit_set_t *s);
 #endif
