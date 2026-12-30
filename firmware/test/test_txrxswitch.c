@@ -519,6 +519,27 @@ static int vutry(void)
         ts.ptt_req = false;
         CHECK(Pmr171TxSwitch_VuRefused(146520000u) && Pmr171TxSwitch_VuRefused(446000000u), "off: both bands refused");
     }
+    /* 2 m by the IF path (sideband, CW, wide FM, TUNE): its curve and its stray lines were read at a quarter of channel 1 too */
+    vu_narrow = 0;
+    ts.dmod_mode = DEMOD_USB;
+    for (unsigned i = 0; i < sizeof at / sizeof at[0]; i++) {
+        txsw_op_t got[TXSW_MAX_OPS], raw[TXSW_MAX_OPS];
+        const uint32_t f = at[i].hz;
+        if (at[i].vu != 1) continue;
+        pmr171_vu_try = 1u; Pmr171VuTry_Poll();
+        df.tune_new = f;
+        run(TRX_MODE_TX, false, NULL);
+        CHECK(ts.txrx_mode == TRX_MODE_TX, "%u Hz, the IF path: keyed", (unsigned)f);
+        const unsigned n = Pmr171TxSwitch_DriveOps(got);
+        const unsigned m = txsw_drive_bias(row(), f, Pmr171EepromCal_TxBandIndex(f, NULL), &pmr171_txcal, 2u, bias_pick(), raw);
+        CHECK(n != 0u && n == m, "%u Hz, the IF path: %u drive steps of %u", (unsigned)f, n, m);
+        for (unsigned k = 0; k < n; k++)
+            CHECK(got[k].v == (raw[k].kind == TXSW_OP_DAC && raw[k].a == 1u ? raw[k].v >> 2u : raw[k].v),
+                  "%u Hz, the IF path, step %u: channel %u at %u, the bench's rows were read at %u", (unsigned)f, k, raw[k].a, got[k].v, raw[k].v >> 2u);
+        run(TRX_MODE_RX, false, NULL);
+    }
+    vu_narrow = 1;
+    ts.dmod_mode = DEMOD_FM;
     for (unsigned v = 0; v < 256u; v++) { pmr171_vu_try = (uint8_t)v; Pmr171VuTry_Poll(); CHECK(vu_try_on == (v == 1u), "a stored %u puts it on", v); }
     /* vu-full: its word on in receive alone, off at once; never with the switch off, never by a stored value */
     CHECK(vu_full_on == 0u && pmr171_vu_full == 0u, "a start has it off");

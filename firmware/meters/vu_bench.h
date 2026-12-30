@@ -25,6 +25,8 @@
 /* where a steady carrier starts; the last factor read, which no key-up passes anywhere on the band (the top at a
  * frequency is txc_vuf_top's, mostly under it) */
 #define VU2M_F_START  0.0195f
+#define VU2M_IF_BIAS  2u       /* channel 1 of step 10 shifted right by this: rows 24, 25, 44 and G were read so. Row 47, 144.010: the
+                                * whole of it gives 4.0 W at the start's factor, not 0.25 W, and the oscillator +8 to +10 dBm */
 #define VU2M_F_LAST   0.0378f
 /* the watts at one factor at 144.010 and at 147.990, over those at 146.520 */
 #define VU2M_LO_G     0.78f

@@ -154,7 +154,7 @@ typedef struct {
     const txc_vuc_t *curve;    /* rising, n rows */
     uint8_t  n;
     /* vu-try, TXC_VU_CHIP alone: the one 0x36 word it keys at, never another (0: by the level, txc_fm_pa36), and how far step 10's channel 1 is
-     * shifted down for it.  Such a row is there only while its step is open and the user's switch is on: the band's other row answers else */
+     * shifted down for it (bias: 2 m's IF path too).  Such a row is there only while its step is open and the user's switch is on: the band's other row answers else */
     uint16_t pa36;
     uint8_t  bias;
 } txc_vu_t;
