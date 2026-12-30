@@ -1315,7 +1315,7 @@ static void test_lowv(void)
     CHECK(meters_lowv_left(&s, t, 1000, on, true) == -1, "at the level: not counting");
     CHECK(meters_lowv_left(&s, t, 999, on, true) == 60, "under it: 60 s");
     CHECK(meters_lowv_left(&s, t + 59999, 999, on, true) == 1 && meters_lowv_left(&s, t + 60000, 999, on, true) == 0, "off at 60 s, not before");
-    CHECK(meters_lowv_left(&s, t + 60001, 999, on, true) == 0, "and stays off");
+    CHECK(meters_lowv_left(&s, t + 60001, 999, on, true) == 0 && meters_lowv_left(&s, t + 63000, 999, on, true) == 0, "and stays off");
     /* a key-up (may false), a good reading, an unknown supply and the row off each start the 60 s again */
     static const struct { uint32_t v; uint8_t cfg; bool may; } brk[] = { { 999, 0x80 | 70, false }, { 1000, 0x80 | 70, true }, { 0, 0x80 | 70, true }, { 999, 70, true } };
     for (unsigned i = 0; i < sizeof brk / sizeof brk[0]; i++) {

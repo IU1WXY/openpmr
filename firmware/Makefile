@@ -1710,7 +1710,8 @@ build/test_streams_rx build/test_streams_noaudio: build/test_streams_glue
 build/test_catfreq_glue: test/test_catfreq_glue.c $(CATG_SRC) | build
 	@test "$$(awk '/^void CatDriver_HandleProtocol/{p=1} p{print} p&&/^}/{exit}' $(CATG_SRC) | grep -c 'cat_kept_now();')" = 1 || { echo "catfreq glue: the main loop doesn't look at the CAT mode's dial"; exit 1; }
 	awk '/^static uint32_t (b_told|cat_kept)/ || /^static (void glue_(set_(freq|mode|band)|sleep)|bool cat_kept_now)\(/{p=1} p{print} p&&(/^}/||/^static uint32_t (b_told|cat_kept)/){p=0}' $(CATG_SRC) > build/catfreq_fn.c
-	$(CC) $(CFLAGS) -DCATFREQ='"$(abspath build/catfreq_fn.c)"' test/test_catfreq_glue.c -o $@
+	grep 'case CWP_C33:' $(CATG_SRC) > build/catfreq_33.c
+	$(CC) $(CFLAGS) -DCATFREQ='"$(abspath build/catfreq_fn.c)"' -DCATFREQ_33='"$(abspath build/catfreq_33.c)"' test/test_catfreq_glue.c -o $@
 build/test_catptt_glue: test/test_catptt_glue.c $(CWT) $(CATG_SRC) $(FT817_SRC) $(CATDRV_SRC) $(TXPRG_SRC) | build
 	awk '/^(static )?(void|int|bool|uint8_t|uint32_t) (CatDriver_CatEnableTX|CatDriver_InterfaceBufferHasData|cat_buffer_remove|CatDriver_InterfaceBufferAddData|CatDriver_CatPttActive)\([^;]*$$/{p=1} p{print} p&&/^}/{p=0}' $(CATDRV_SRC) > build/catptt_drv.c
 	awk '/^(static )?(int|void|uint8_t|uint32_t|bool) (ft817_drop|Ft817Cat_CmdPort|Ft817Cat_DropOld|Ft817Cat_AddDataOn|Ft817Cat_TxOnCat|Ft817Cat_KeyPort|Ft817Cat_DropPtt|Ft817Cat_PutCount|Ft817Cat_KeyAt|Ft817Cat_KeyRts|Ft817Cat_DropPort|Ft817Cat_NoteFall|Ft817Cat_TakeFall|Ft817Cat_KeyedNext|Ft817Cat_Room)\([^;]*$$/{p=1} p{print} p&&/^}/{p=0}' $(FT817_SRC) > build/catptt_ft817.c

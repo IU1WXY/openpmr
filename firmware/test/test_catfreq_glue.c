@@ -112,8 +112,20 @@ static void test_mode_then_freq(void)
     CHECK(tune_calls == 1 && keeps == 0);
 }
 
+/* CAT 0x33's own line in glue_cw_ctl: the stock's sound source is Settings' USB row */
+enum { CWP_C33, PMR171_USB_SDR_AUDIO = 0, PMR171_USB_SDR_IQ };
+static uint8_t pmr171_usb_sdr;
+static void set_33(int32_t f)
+{
+    switch ((int)CWP_C33) {
+#include CATFREQ_33
+    }
+}
+
 static void test_sleep_and_bands(void)
 {
+    set_33(2); CHECK(pmr171_usb_sdr == PMR171_USB_SDR_IQ);
+    set_33(1); CHECK(pmr171_usb_sdr == PMR171_USB_SDR_AUDIO);
     static const uint8_t to[17] = { 16, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 10, 14, 15 };   /* UHSDR's ids, by the stock's slot */
     for (uint8_t b = 0; b < 17; b++) {
         glue_set_band(b);
