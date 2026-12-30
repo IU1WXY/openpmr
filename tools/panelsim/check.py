@@ -528,7 +528,7 @@ def check_areas(p, manifest):
 # (lsb, fm, strong). screen-diffs: the battery scene's red supply must leave it as main's, so the
 # supply is drawn once, in the strip ("svolt"); a second readout there fails the scene. Before rx-sound
 # the sim ran SSB on filter path 0 (300 Hz), so no carrier reached the meter in any SSB scene.
-DIFFER = {"lsb": {"freq", "mode"}, "battery": {"svolt"}, "batgreen": {"svolt"}, "batyellow": {"svolt"}, "fm": {"freq", "mode"}, "strong": set()}
+DIFFER = {"lsb": {"freq", "mode"}, "battery": {"svolt"}, "batgreen": {"svolt"}, "batyellow": {"svolt"}, "fm": {"freq", "mode"}, "strong": set(), "sqlshut": set()}
 SIGNAL = {"lsb": {"volt"}, "fm": {"volt"}, "strong": {"volt"}}   # regions not compared: the signal's level
 
 
