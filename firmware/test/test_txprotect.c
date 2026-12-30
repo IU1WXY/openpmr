@@ -1290,6 +1290,14 @@ static void test_vu_own_limit(void)
         CHECK(out.unkey && out.tripped == TXPR_WATT_HIGH, "case %u: %d", i, (int)out.tripped);
         in.vu_row = 0; in.swr_new = 0;
     }
+    /* vu-full: at full the cap is its stop, so 10 W shown and 15 by the old line stay under a limit of 12; at On that is over the cap */
+    for (unsigned full = 0; full < 2u; full++) {
+        fresh(); swr_auto = 0; in.watt_w = 12; in.freq_hz = 146520000u; in.vu_row = 1; in.vu_full_w = full ? 20u : 0u;
+        tick(); key(); in.swr_new = 1; in.swr = 1.0f; in.fwd_w = 15.0f; in.shown_w = 10.0f;
+        ticks(25);
+        CHECK(out.tripped == (full ? TXPR_OK : TXPR_WATT_HIGH), "full %u, a limit of 12: %d", full, (int)out.tripped);
+        in.vu_row = 0; in.swr_new = 0; in.vu_full_w = 0u;
+    }
 }
 /* meter-reads: failing battery and NTC reads end unknown: keyed, the PA temperature trip unkeys; then refused */
 static uint16_t rd_adc1_fail(uint8_t adc, uint8_t ch)

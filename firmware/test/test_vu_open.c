@@ -363,7 +363,8 @@ static void t_full(void)
     /* the user's own Watt protection under what goes out (set lower since) still ends it, by its time */
     if (may(146520000u, S_FM)) { const run_t l = key_up(146520000u, S_FM, 1u, 1.0f, 1.1f, 3u, 8u, 60u, 8000u); CHECK(l.why == (unsigned)TXPR_WATT_HIGH && l.ms <= 2000u, "a limit of 8 W: %u after %u ms", l.why, l.ms); }
     for (unsigned i = 0; i < sizeof hz / sizeof hz[0]; i++) for (unsigned v = 0; v < 2u && may(hz[i], S_FM); v++) {
-        rev_true = rev[v];
+        const float line = hz[i] < 300000000u ? VU2M_FWD_LINE : VU70_FWD_LINE;     /* rev_true is in its parts */
+        rev_true = rev[v] * meters_vu_band(METERS_PMR171, 2u, hz[i])->rev_counts_w / line;     /* of the number the SWR is worked out by, a made-up row's too (vu_waits.sh) */
         if (say || hz[i] == 146520000u || hz[i] == 446000000u) printf("full, %u Hz, reflected's counts a watt x%.1f, trip at 3:", (unsigned)hz[i], (double)rev[v]);
         for (unsigned k = 0; k < 3u; k++) {
             const run_t r = key_up(hz[i], S_FM, 1u, 1.0f, swr[k], 3u, 20u, 60u, 8000u);
