@@ -455,6 +455,7 @@ const ConfigEntryDescriptor ConfigEntryInfo[] =
     { ConfigEntry_UInt8, EEPROM_PMR171_FAN_TEMP, &pmr171_fan_temp, LIGHTS_FAN_TEMP_DEFAULT, LIGHTS_FAN_TEMP_MIN, LIGHTS_FAN_TEMP_MAX},
     { ConfigEntry_UInt8, EEPROM_PMR171_FAN_AUTO, &pmr171_fan_auto, LIGHTS_FAN_AUTO_DEFAULT, 0, 1},
     { ConfigEntry_UInt8, EEPROM_PMR171_BAND_PULL, &pmr171_band_pull, BANDPULL_DEFAULT, 0, 1},
+    { ConfigEntry_UInt8, EEPROM_PMR171_CHAN_LEVELS, &pmr171_chan_levels, PMR171_CHAN_LEVELS_DEFAULT, 0, 1},
     { ConfigEntry_UInt8, EEPROM_PMR171_VOX_EN, &pmr171_vox_en, VOX_ENABLE_DEFAULT, 0, 1},
     { ConfigEntry_UInt8, EEPROM_PMR171_VOX_THRESHOLD, &pmr171_vox_threshold, VOX_THRESHOLD_DEFAULT, 0, VOX_THRESHOLD_MAX},
     { ConfigEntry_UInt8, EEPROM_PMR171_FT8, &pmr171_ft8_mode, FT8_MODE_DEFAULT, 0, FT8_MODE_MAX},
@@ -1635,6 +1636,7 @@ static uint16_t UiConfiguration_WriteOwn(const ConfigEntryDescriptor* ced_ptr)
     uint8_t u8;
     uint16_t u16;
     uint32_t u32;
+    int32_t own_lv;
     ConfigEntryDescriptor d = *ced_ptr;
     switch (ced_ptr->id)
     {
@@ -1649,7 +1651,9 @@ static uint16_t UiConfiguration_WriteOwn(const ConfigEntryDescriptor* ced_ptr)
             | (save_own.vb ? VFO_MEM_MODE_VFO_B : 0u);   // recall-keyed-14: the VFO in use before the channel
         d.val_ptr = &u32;
         break;
-    default: break;
+    default:   // M16: a channel's own levels in effect: the radio's. The low bytes of a word serve every width of row
+        if (Pmr171ChanUi_OwnLevel(ced_ptr->val_ptr, &own_lv)) { d.val_ptr = &own_lv; }
+        break;
     }
     return UiConfiguration_WriteConfigEntryData(&d);
 }

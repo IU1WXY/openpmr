@@ -111,6 +111,7 @@ The PA key's Power panel has the power, Watt protection, TX range and Tune power
 | Notch width; notch speed | 10-600 Hz; 0-40 | 80 Hz; 10 |
 | SSB edges; CW edges | 0-1000 and 1000-5000 Hz; 0-1500 and 200-2000 Hz | 300 and 2700; 500 and 1000 |
 | Band pull; keep out-of-band frequency | off, on | off; factory |
+| Channel levels ([what it does](03-keys-and-screens.md#levels-saved-with-a-channel)) | off, on | off |
 | Receive filter model | 0-7, not set | the board's (6 on the PMR-171) |
 | SAM lock range; step response; PLL bandwidth; fade leveler | 50-8000 Hz in 10; 1-100; 15-1000 Hz in 5; off, on | 2500 Hz; 65; 250 Hz; on |
 | Dynamic tuning; smooth tuning | off, on | off; off |
@@ -161,6 +162,8 @@ Range (the band, two channels, the channel list), from and to (1-1000), what to 
 
 GPS, FT8, FT4, WSPR, JS8 and logs always keep UTC.
 
+The radio finds out by itself which GPS part it has, and there is nothing to set. It listens for the plain GPS receiver first. If nothing comes for 5 seconds, it looks for the other part the stock knows, a cellular module with a GPS receiver in it, and tries a few times before it stops looking. From that module OpenPMR takes position and time only. It needs no SIM card, and the radio never tells it to call, send a message or open a data connection, so the stock's APRS over the cell network is not in OpenPMR. The module has not been tried on a radio yet.
+
 GPS to computer is the stock's GPS_TRANS: with a GPS module in the radio, each sentence it sends (GGA, RMC and VTG, about once a second) goes on to the port that last sent the radio CAT commands: USB, RS-232 or Bluetooth, and USB before any has. A mapping or clock program can read it there. No sentence is sent within 2 seconds of a CAT command, so none comes between a program's request and its answer. A program that asks more often than that gets no sentences on that port. Nothing is sent while the OpenPMR app has the port, or with KISS TNC on (RS-232 still gets them). Not tried on a radio yet.
 
 ### 8 Links
@@ -179,7 +182,16 @@ Fan on at (30-70 °C, default 45) and Fan follows temp (on). Antenna tuner (off 
 
 ### 10 Crypt and hopping
 
-Crypt on, key slot (1-4), receive, own id (1-255), target id (0-255). Hop on, set, start and end, step, first and last channel, rate (1 to 50 a second), pattern, hold. The keys themselves are in the Keys app. Hop sets from memories are refused for now, and so is transmitting while hopping. <!-- TX -->
+Crypt on, key slot (1-4), receive, own id (1-255), target id (0-255). Hop on, set, start and end, step, first and last channel, rate (1 to 50 a second), pattern, hold. The keys themselves are in the Keys app. Transmitting while hopping is refused for now. <!-- TX -->
+
+To hop through your stored channels as the stock does: Hop set "stored channels", Hop first channel and Hop last channel, and Hop pattern "in order", which needs no key. The radio then goes from the first to the last and starts again, by the clock, so that radios with the same channels, rate and time are on the same one. With as many channels as hops a second (10 and 10), the first channel comes at each whole second, as on the stock. Pattern "keyed" works with stored channels too.
+
+- Only the channels' receive frequencies are used. The mode stays the one you are in.
+- All of them must be on one band, as the stock's manual advises: the filter relays never switch while hopping. Otherwise Hop stays off and says which channel it is ("channel 9 needs other filters"). An empty channel in the run is refused the same way.
+- It needs the time, from the GPS, the app or a sync burst. Until it has it, the radio waits on one channel: in order with no key, the first.
+- A channel changed while it hops counts from the next time Hop is turned on.
+
+Built and tested on a computer, not yet tried on a radio or with a stock radio.
 
 ### 11 System
 
@@ -209,6 +221,7 @@ A program can work this receiver by the stock's CAT commands: 0x02 with 0 (or 0x
 | BACKLIGHT; AUTO-SLEEP | Display › Brightness; Screen sleep |
 | KEY-VOLUME | Sound › Key beep |
 | OUT-BAND-EN | Nothing to switch on: the dial leaves the bands unless Receive › Band pull is on |
+| Factory Reset (on some versions; it resets nothing) | Receive › Channel levels |
 | TX-EN | Transmit › TX lock, which works the other way round (on stops transmit). <!-- TX --> |
 | VSWR-THRESHOLD | Transmit › SWR trip, 2 to 10, never off. <!-- TX --> |
 | VSWR-TUNER | Radio › Auto tune at SWR (when a tune starts) and Tuner accepts SWR (what counts as matched). <!-- TX --> |

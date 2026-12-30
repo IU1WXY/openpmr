@@ -269,7 +269,7 @@ extern uint32_t sim_utc_ms;
 extern int sim_wspr_tx;     /* scene.c: the beacon of wsprpan, wsprno, wsprtx and wsproff, 1 to 4 */
 extern int sim_wspr_slot;   /* scene.c: 0 the one slot of wspr; 1, 2 the two of wsprfull */
 #define SETWALK_PARTS 10u   /* fix-338-2: setwalk1 to setwalk10, the settings walk's rows in parts of at most 18.0 of the record's 24 MB (MiB), measured (check.py reads this line) */
-static const char* const UI_SCENES[] = { "wlpage", "wlpageeu", "wlpageend", "wlmarine", "wlunsure", "wldata", "wllong", "wlchan", "wllongch", "wlmenu", "wlcopy", "wlthere", "wlfull", "wllistcopy", "wlscan", "setsysold", "setsysoldd", "vswrup", "vswrstep", "vswrtrip", "vswrnone", "txnoaudio", "alspur", "alpanel0", "alpanel1", "alpanel2", "alpanel3", "allinked0", "allinked1", "allinked2", "allinked3", "alfu0", "alfu1", "alfu2", "alfu3", "allist0", "allist1", "allist2", "alset0", "alset1", "alset2", "alset3", "alft80", "alft81", "alft82", "alft83", "alheld", "alheldgone", "alself", "almain1", "almain2", "almain3", "alfulist", "alfulistref", "chanlist", "chandial", "chanclose", "chandialsave", "pickft8", "pickwspr60", "ft8side", "ft8side144", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrbad", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "js8off", "js8to", "js8cq", "js8edit", "js8ready", "js8refuse", "js8wait", "js8air", "js8stop", "js8free", "js8hz", "js8wrong", "wspr", "wsprfull", "wsprpan", "wsprno", "wsprtx", "wsproff", "modes", "modesdigi", "modeshide", "digipage", "digimain", "declist", "decrtty", "decpsk", "decam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "radio", "radiopre", "acall", "acallrun", "acallhell", "music", "gpsrun", "hfssrun", "aprsrun", "musicrun", "keyer", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "sulinkstock", "sulinkstockref", "sulinkstockerase", "sulinkstockfile", "sulinkstockgo", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "setsys", "setsysimp", "rxmark", "txmark", "txread", "txreadsplit", "txback", "rxback", "aboutpick", "aboutscroll", "gpscompass", "papanel", "papanelend", "menudir", "bandtip", "bandfirst", "bandlist", "keepdial", "chanclear", "chanhint", "chansave", "chanscan", "chanout", "palow", "pafloor", "pafloortx", "pafloorend", "wattpa", "wattlow", "wattmax", "wattmain", "wattnear", "wattnearp", "wattstep", "cwstored", "txoffnote", "mutenote", "bothnote",
+static const char* const UI_SCENES[] = { "wlpage", "wlpageeu", "wlpageend", "wlmarine", "wlunsure", "wldata", "wllong", "wlchan", "wllongch", "wlmenu", "wlcopy", "wlthere", "wlfull", "wllistcopy", "wlscan", "setsysold", "setsysoldd", "vswrup", "vswrstep", "vswrtrip", "vswrnone", "txnoaudio", "alspur", "alpanel0", "alpanel1", "alpanel2", "alpanel3", "allinked0", "allinked1", "allinked2", "allinked3", "alfu0", "alfu1", "alfu2", "alfu3", "allist0", "allist1", "allist2", "alset0", "alset1", "alset2", "alset3", "alft80", "alft81", "alft82", "alft83", "alheld", "alheldgone", "alself", "almain1", "almain2", "almain3", "alfulist", "alfulistref", "chanlist", "chandial", "chanclose", "chandialsave", "pickft8", "pickwspr60", "ft8side", "ft8side144", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrbad", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "js8off", "js8to", "js8cq", "js8edit", "js8ready", "js8refuse", "js8wait", "js8air", "js8stop", "js8free", "js8hz", "js8wrong", "wspr", "wsprfull", "wsprpan", "wsprno", "wsprtx", "wsproff", "modes", "modesdigi", "modeshide", "digipage", "digimain", "declist", "decrtty", "decpsk", "decam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "hfsschan", "setchlev", "sethopch", "radio", "radiopre", "acall", "acallrun", "acallhell", "music", "gpsrun", "hfssrun", "aprsrun", "musicrun", "keyer", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "sulinkstock", "sulinkstockref", "sulinkstockerase", "sulinkstockfile", "sulinkstockgo", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "setsys", "setsysimp", "rxmark", "txmark", "txread", "txreadsplit", "txback", "rxback", "aboutpick", "aboutscroll", "gpscompass", "papanel", "papanelend", "menudir", "bandtip", "bandfirst", "bandlist", "keepdial", "chanclear", "chanhint", "chansave", "chanscan", "chanout", "palow", "pafloor", "pafloortx", "pafloorend", "wattpa", "wattlow", "wattmax", "wattmain", "wattnear", "wattnearp", "wattstep", "cwstored", "txoffnote", "mutenote", "bothnote",
                                            "rsopen", "rsrow", "rsask", "rsask2", "rsask3", "rsask4", "rsask5", "rsno", "rsyes", "rsout", "rsnote", "rstxoff",
                                            "rsleft", "rslong", "rsenc", "rslink", "rsrestore" };
 extern uint16_t pmr171_text_lost;   /* pmr171_font.c */
@@ -304,7 +304,7 @@ static void set_write_check(void)
         ST_R_BT_VOL, ST_R_BT_MIC, ST_R_BT_MUSIC, ST_R_TOT, ST_R_TUNE_PWR, ST_R_MIC_SRC, ST_R_MIC_GAIN, ST_R_LINE_GAIN,
         ST_R_TX_COMP, ST_R_TX_BASS, ST_R_TX_TREBLE, ST_R_TX_EQ500, ST_R_TX_EQ1K, ST_R_TX_EQ2K, ST_R_VOX, ST_R_VOX_LEVEL,
         ST_R_AGC, ST_R_AGC_THRESH, ST_R_NB, ST_R_NB_TIME, ST_R_NR, ST_R_NR_TYPE, ST_R_LMS_GAIN, ST_R_NOTCH_W,
-        ST_R_EDGE_SSB_LO, ST_R_EDGE_SSB_HI, ST_R_EDGE_CW_LO, ST_R_EDGE_CW_HI, ST_R_BAND_PULL, ST_R_OOB_KEEP, ST_R_RX_MODEL,
+        ST_R_EDGE_SSB_LO, ST_R_EDGE_SSB_HI, ST_R_EDGE_CW_LO, ST_R_EDGE_CW_HI, ST_R_BAND_PULL, ST_R_CHAN_LEVELS, ST_R_OOB_KEEP, ST_R_RX_MODEL,
         ST_R_CW_SPEED, ST_R_CW_KEYER_MODE, ST_R_CW_WEIGHT, ST_R_CW_PITCH, ST_R_CW_ST_GAIN, ST_R_CW_PADDLE_REV, ST_R_CW_DELAY,
         ST_R_CW_DECODER, ST_R_FM_SQL, ST_R_FM_DEV, ST_R_FM_TONE_TX, ST_R_FM_TONE_RX, ST_R_FM_BURST, ST_R_FM_BURST_T,
         ST_R_CW_THRESH, ST_R_FT8, ST_R_FT8_WD, ST_R_OLIVIA_PAIR, ST_R_OLIVIA_CENTRE, ST_R_DECODER, ST_R_WEFAX_LPM, ST_R_WEFAX_IOC,   /* settings-move-7: the value alone, no side effect */
@@ -505,6 +505,10 @@ static void set_write_check(void)
     if (pmr171_band_pull != 1) sw_fail(ST_R_BAND_PULL, "on not written to pmr171_band_pull");
     Pmr171UiApps_RowSet(ST_R_BAND_PULL, 0);
     if (pmr171_band_pull != 0) sw_fail(ST_R_BAND_PULL, "off not written to pmr171_band_pull");
+    Pmr171UiApps_RowSet(ST_R_CHAN_LEVELS, 1);
+    if (pmr171_chan_levels != 1) sw_fail(ST_R_CHAN_LEVELS, "on not written to pmr171_chan_levels");
+    Pmr171UiApps_RowSet(ST_R_CHAN_LEVELS, 0);
+    if (pmr171_chan_levels != 0) sw_fail(ST_R_CHAN_LEVELS, "off not written to pmr171_chan_levels");
     pmr171_band_pull = bp;
     /* the out-of-band row is UHSDR's flag; the model's "not set" is the store's unset value */
     const uint16_t f2 = ts.flags2; const int32_t mdl = Pmr171UiApps_RowGet(ST_R_RX_MODEL);
@@ -2010,7 +2014,7 @@ static void ui_scene(const char* s)
         {
             if (!strncmp(s, "vswr", 4)) { if (!strcmp(s, "vswr2m")) sim_sweep(0, 144000000u, 146000000u); else if (!strcmp(s, "vswrdone") || !strcmp(s, "vswrlive") || !strcmp(s, "vswrbad")) { if (!strcmp(s, "vswrbad")) { sim_sweep_dip = 2.6f; sim_sweep_ends_x = 12.0f; } sim_sweep(!strcmp(s, "vswrlive"), 14000000u, 14350000u); } Pmr171UiApps_Key(UK_NUM, false, 6);
                 if (!strcmp(s, "vswrup") || !strcmp(s, "vswrstep") || !strcmp(s, "vswrtrip") || !strcmp(s, "vswrnone")) sim_sweep_ends(s); }   /* the grid's number key 6: VSWR */
-            else { sim_gps_fix = !strcmp(s, "gps") || !strcmp(s, "gpsrun") || !strcmp(s, "gpscompass"); sim_gps_compass = !strcmp(s, "gpscompass"); sim_hop = !strcmp(s, "hfss") || !strcmp(s, "hfssrun") ? 2 : !strcmp(s, "hfssnosync") ? 1 : 0; sim_aprs = !strncmp(s, "aprs", 4) && strcmp(s, "aprsnone"); Pmr171UiApps_Key(UK_TURN, false, !strcmp(s, "tiletext") ? 11 : !strncmp(s, "set", 3) ? 7 : !strncmp(s, "keys", 4) ? 12 : !strncmp(s, "about", 5) ? 8 : !strncmp(s, "gps", 3) ? 2 : !strncmp(s, "hfss", 4) ? 3 : !strncmp(s, "radio", 5) ? 13 : !strncmp(s, "music", 5) ? 4 : !strncmp(s, "keyer", 5) ? 14 : !strncmp(s, "acall", 5) ? 1 : !strncmp(s, "aprs", 4) ? 6 : 9); Pmr171UiApps_Key(UK_ENC, false, 0);
+            else { sim_gps_fix = !strcmp(s, "gps") || !strcmp(s, "gpsrun") || !strcmp(s, "gpscompass"); sim_gps_compass = !strcmp(s, "gpscompass"); sim_hop = !strcmp(s, "hfss") || !strcmp(s, "hfssrun") ? 2 : !strcmp(s, "hfssnosync") ? 1 : !strcmp(s, "hfsschan") ? 3 : 0; sim_aprs = !strncmp(s, "aprs", 4) && strcmp(s, "aprsnone"); Pmr171UiApps_Key(UK_TURN, false, !strcmp(s, "tiletext") ? 11 : !strncmp(s, "set", 3) ? 7 : !strncmp(s, "keys", 4) ? 12 : !strncmp(s, "about", 5) ? 8 : !strncmp(s, "gps", 3) ? 2 : !strncmp(s, "hfss", 4) ? 3 : !strncmp(s, "radio", 5) ? 13 : !strncmp(s, "music", 5) ? 4 : !strncmp(s, "keyer", 5) ? 14 : !strncmp(s, "acall", 5) ? 1 : !strncmp(s, "aprs", 4) ? 6 : 9); Pmr171UiApps_Key(UK_ENC, false, 0);
                    if (!strcmp(s, "aprsdetail")) { Pmr171UiApps_Key(UK_TURN, false, 2); Pmr171UiApps_Key(UK_ENC, false, 0); }
                    if (!strcmp(s, "aprsmsgs")) Pmr171UiApps_Key(UK_NUM, false, 1);
                    if (!strcmp(s, "radiopre")) Pmr171UiApps_Key(UK_NUM, true, 1);   /* a long 1: the station stored on preset 1 too */
@@ -2029,6 +2033,19 @@ static void ui_scene(const char* s)
                 if (!strcmp(s, "keysmake")) Pmr171UiApps_Key(UK_MENU, false, 0);
             }
             if (!strcmp(s, "set")) { set_write_check(); set_help_walk(); }
+            if (!strcmp(s, "setchlev") || !strcmp(s, "sethopch"))   /* stock-chan-gps: Channel levels; hopping through the stored channels in order */
+            {
+                extern uint8_t pmr171_hop_set, pmr171_hop_pattern;
+                const unsigned row = !strcmp(s, "setchlev") ? ST_R_CHAN_LEVELS : ST_R_HOP_SET;
+                if (row != ST_R_CHAN_LEVELS) pmr171_hop_set = pmr171_hop_pattern = 1;
+                for (unsigned g = 0; g < ST_GROUPS; g++)
+                {
+                    uint16_t a[ST_ROWS];
+                    const unsigned n = st_rows(g, ST_M_PMR171, a, ST_ROWS);
+                    for (unsigned r = 0; r < n; r++)
+                        if (a[r] == row) { Pmr171UiApps_Key(UK_TURN, false, (int)g); Pmr171UiApps_Key(UK_ENC, false, 0); Pmr171UiApps_Key(UK_TURN, false, (int)r); g = ST_GROUPS; break; }
+                }
+            }
             if (!strcmp(s, "setgroups")) Pmr171UiApps_Key(UK_TURN, false, 2);   /* Transmit, with its TX state */
             if (!strncmp(s, "setsys", 6))   /* settings-g11: System, its info rows; or Import channels, pressed once then again */
             {

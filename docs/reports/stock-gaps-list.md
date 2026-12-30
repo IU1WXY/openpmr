@@ -20,12 +20,12 @@ Kinds: **M** missing, **N** in ours but not shown on a radio, **D** differs on p
 | M8 | Key `7` held: tunes onto the carrier in the passband (UHSDR's snap) | the code is there, its key path is compiled out; only the CW decoder's own snap is left | small | nothing; no decision found |
 | M9 | KEY MODE's fourth choice, BUG: automatic dots, dashes by hand | iambic A and B, ultimatic, straight | small | nothing; no decision found |
 | M10 | A USB mouse, or a wheel that reports as one, tunes the radio | a mouse is recognised, but nothing reads its movement | small | whether the maker's wheel reports as a mouse is not known: try one |
-| M11 | Hopping through the stored channels, in order | a band range by a keyed pattern; sets from channels refused | a day | nothing for receive; sending while hopping is refused |
+| M11 (built 30 Dec, `stock-chan-gps`) | Hopping through the stored channels, in order | a band range by a keyed pattern; sets from channels refused | a day | nothing for receive; sending while hopping is refused |
 | M12 | CAT 0x33: USB sound or I/Q chosen by the computer | kept, acts on nothing | small | job `stock-gaps`, running |
 | M13 | CAT 0x0C: sleep, and the same command wakes | switches the radio off for good | small | job `stock-gaps`, running |
 | M14 | CAT 0x1D numbers 14 to 16: 4 m (region 2 list), 2200 m, 630 m | stops at 13 | small | job `stock-gaps`, running |
 | M15 | L-Time: length of the lead-in tone, 50 to 300 | fixed at 1 s | small | nothing; no decision found |
-| M16 | A recalled channel can bring back the settings stored with it (squelch, gains), and the VFO is kept aside: the Factory Reset switch | channels keep their own fields; no such switch | a day | nothing; no decision found |
+| M16 (built 30 Dec, `stock-chan-gps`) | A recalled channel can bring back the settings stored with it (squelch, gains), and the VFO is kept aside: the Factory Reset switch | channels keep their own fields; no such switch | a day | nothing; no decision found |
 | M17 | GPS_TRANS: GPS sentences passed on to the computer | none | small | planned for 1.1 (decided 29 Dec) |
 | M18 | Call sign shown at start-up | kept for FT8 only | small | planned for 1.1 (decided 29 Dec) |
 | M19 | CAT 0x02 to 0x05: open, tune and read the broadcast radio | echo or nothing | small | nothing; left open in `cat-parity.md` |

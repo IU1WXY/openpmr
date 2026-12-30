@@ -66,8 +66,8 @@ static const st_opt_t o_meter[] ST_BANK2 = { "S units", "dBm", "supply volts", "
 static const st_opt_t o_aprs_path[] ST_BANK2 = { "none", "WIDE1-1", "WIDE1-1,WIDE2-1", "" };   /* APRS_PATH_MAX 2 */
 static const st_opt_t o_aprs_sym[] ST_BANK2 = { "car", "house", "walker", "bicycle", "truck", "boat", "" };   /* APRS_SYM_MAX 5 */
 static const st_opt_t o_crypt_rx[] ST_BANK2 = { "clear and sealed", "sealed only", "" };   /* settings-g7-10 */
-static const st_opt_t o_hop_set[] ST_BANK2 = { "a range", "memories", "" };
-static const st_opt_t o_hop_pat[] ST_BANK2 = { "keyed", "stock order", "" };
+static const st_opt_t o_hop_set[] ST_BANK2 = { "a range", "stored channels", "" };
+static const st_opt_t o_hop_pat[] ST_BANK2 = { "keyed", "in order", "" };
 static const st_opt_t o_hop_time[] ST_BANK2 = { "auto", "GPS only", "bursts only", "" };
 static const st_opt_t o_usbsdr[] ST_BANK2 = { "receive audio", "I/Q for SDR", "" };   /* PMR171_USB_SDR_* */
 static const st_opt_t o_rs232[] ST_BANK2 = { "off", "stock baud", "4800", "9600", "19200", "38400", "57600", "115200", "" };   /* PMR171_RS232_* */
@@ -262,6 +262,8 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     { 659, 3, ST_NUM, 0, A, 1, 200, 2000, 50, "CW edge high", " Hz", "", NULL, NULL, "The receive passband's high edge in CW on the Custom filter path." },
     { 505, 3, ST_ONOFF, 0, A, 1, 0, 1, 1, "Band pull", "", "", o_offon, NULL,
       "On: a band change or channel recall outside the band goes to band start + 3 kHz. Off keeps it." },
+    { 510, 3, ST_ONOFF, 0, A, 1, 0, 1, 1, "Channel levels", "", "", o_offon, NULL,
+      "A channel comes up with the volume, squelch, gains and tone saved with it. The VFO keeps its own." },
     { ST_KEY_NONE + 3, 3, ST_ONOFF, 0, A, 1, 0, 1, 1, "Keep out-of-band", "", "", o_offon, NULL,
       "On: a frequency outside the bands is saved and restored with the settings." },
     { 434, 3, ST_LIST, ST_F_TX, A, 1, 0, 8, 1, "RX filter model", "", "", o_rxmodel, NULL,
@@ -489,23 +491,23 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     { 623, 9, ST_NUM, 0, A, 1, 0, 255, 1, "Target id", "", "all", NULL, NULL,
       "The id sealed data goes to, 1 to 255, or all." },
     { 624, 9, ST_ONOFF, 0, A, 1, 0, 1, 1, "Hop", "", "", o_offon, NULL,
-      "Receive hopping on the key slot's key. If the hop can't start, it stays off and says why." },
+      "Receive hopping, keyed or in order. If the hop can't start, it stays off and says why." },
     { 625, 9, ST_LIST, 0, A, 1, 0, 1, 1, "Hop set", "", "", o_hop_set, NULL,
-      "What the hop covers: a range of frequencies, or a run of memories." },
+      "What the hop covers: a range of frequencies, or your stored channels, all on one band." },
     { 626, 9, ST_NUM, 0, A, 1, 0, 999999, 1, "Hop start", " kHz", "dial", NULL, NULL,
       "The range's first frequency, in steps of the hop step. Dial starts at the dial's frequency." },
     { 628, 9, ST_NUM, 0, A, 1, 0, 999999, 1, "Hop end", " kHz", "auto", NULL, NULL,
       "The range's last frequency. Auto ends 19 steps above the start." },
     { 630, 9, ST_NUM, 0, A, 1, 1, 1000, 1, "Hop step", " kHz", "", NULL, NULL,
       "The range's step, 1 to 1000 kHz." },
-    { 631, 9, ST_NUM, 0, A, 1, 1, 1000, 1, "Hop first memory", "", "", NULL, NULL,
-      "The first memory a memory hop uses." },
-    { 632, 9, ST_NUM, 0, A, 1, 1, 1000, 1, "Hop last memory", "", "", NULL, NULL,
-      "The last memory a memory hop uses." },
+    { 631, 9, ST_NUM, 0, A, 1, 1, 1000, 1, "Hop first channel", "", "", NULL, NULL,
+      "The first stored channel of the hop. None from here to the last may be empty." },
+    { 632, 9, ST_NUM, 0, A, 1, 1, 1000, 1, "Hop last channel", "", "", NULL, NULL,
+      "The last stored channel of the hop." },
     { 633, 9, ST_NUM, 0, A, 1, 1, 50, 1, "Hop rate", "/s", "", NULL, NULL,
       "Hops a second: 1, 2, 4, 5, 8, 10, 20, 25, 40 or 50." },
     { 634, 9, ST_LIST, 0, A, 1, 0, 1, 1, "Hop pattern", "", "", o_hop_pat, NULL,
-      "The order of the hops: from the key, or the stock firmware's order." },
+      "The order of the hops: from the key, or one after the other as the stock, with no key." },
     { 635, 9, ST_LIST, 0, A, 1, 0, 2, 1, "Hop time", "", "", o_hop_time, NULL,
       "What keeps the hop in time: auto, GPS only, or the bursts only." },
     { 636, 9, ST_NUM, 0, A, 1, 5, 300, 5, "Hop hold", " s", "", NULL, NULL,

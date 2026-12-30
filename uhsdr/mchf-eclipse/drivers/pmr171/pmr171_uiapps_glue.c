@@ -430,6 +430,7 @@ static int32_t row_get(void *ctx, unsigned row)
     case ST_R_EDGE_SSB_LO: case ST_R_EDGE_SSB_HI: case ST_R_EDGE_CW_LO: case ST_R_EDGE_CW_HI:
                          return pmr171_rx_edge[row - ST_R_EDGE_SSB_LO];
     case ST_R_BAND_PULL: return pmr171_band_pull;
+    case ST_R_CHAN_LEVELS: return pmr171_chan_levels;
     case ST_R_OOB_KEEP:  return (ts.flags2 & FLAGS2_FREQ_MEM_LIMIT_RELAX) ? 1 : 0;
     case ST_R_RX_MODEL:  return pmr171_rfpath_model > 7 ? 8 : pmr171_rfpath_model;   /* 8: not set */
     case ST_R_LINKED:    return pmr171_linked_view;
@@ -764,6 +765,7 @@ static int row_set(void *ctx, unsigned row, int32_t v)
         Pmr171Afx_SetEdges(AudioFilter_GetFilterModeFromDemodMode(ts.dmod_mode) == FILTER_MODE_CW);
         break;
     case ST_R_BAND_PULL: pmr171_band_pull = (uint8_t)v; break;   /* read at a band change or recall */
+    case ST_R_CHAN_LEVELS: pmr171_chan_levels = (uint8_t)v; break;   /* taken by channel mode's next look */
     case ST_R_OOB_KEEP:  /* UHSDR's flag, read when the settings are saved and loaded */
         if (v) ts.flags2 |= FLAGS2_FREQ_MEM_LIMIT_RELAX; else ts.flags2 &= ~FLAGS2_FREQ_MEM_LIMIT_RELAX;
         break;
@@ -1739,7 +1741,7 @@ static void hop_body(void)
         const int y = HP_TOP + (int)i * HP_RH, base = mid(y, HP_RH, F11);
         const int lx = text(6, base, r[i].label, dim, bg, F11, 0);
         /* amber: a refused start, a missing key, and hopping with no sync */
-        const bool warn = (i == 0 && !hop_in.on && hop_in.note) || (i == 5 && !hop_in.key_ok)
+        const bool warn = (i == 0 && !hop_in.on && hop_in.note) || (i == 5 && !hop_in.key_ok && !hop_in.pattern)
                        || (i == 6 && hop_in.running && hop_in.sync != UA_HS_SYNCED);
         text(W - 6, base, fit(r[i].value, F11, W - 6 - lx - 10, v, sizeof v), warn ? amb : fg, bg, F11, 2);
         rect(6, y + HP_RH - 1, W - 12, 1, faint);

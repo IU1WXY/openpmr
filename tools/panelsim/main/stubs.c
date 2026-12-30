@@ -750,7 +750,8 @@ int sim_gps_fix;
 int sim_gps_compass;   /* "gpscompass": the fix above, and the compass module at 270.5 degrees, tilted +2.5 and -1.4 */
 
 /* pmr171_hop_glue.c, not built here: "hfssoff" the default rows with no key; "hfss" on, synced from the GPS pulse,
- * on its seventh channel; "hfssnosync" on with no sync, parked on the rendezvous channel. Made-up key id. */
+ * on its seventh channel; "hfssnosync" on with no sync, parked on the rendezvous channel; "hfsschan" on through ten
+ * stored channels in order, with no key (M11). Made-up key id. */
 int sim_hop;
 void Pmr171Hop_Screen(struct ua_hop *h)
 {
@@ -760,8 +761,9 @@ void Pmr171Hop_Screen(struct ua_hop *h)
     if (!sim_hop)
         return;
     h->on = h->running = 1; h->n = 20; h->key_ok = 1; h->key_id = 0x1A2Bu;
-    if (sim_hop == 2) { h->sync = UA_HS_SYNCED; h->src = UA_HSRC_GPS; h->ch = 6; h->hz = 145150000u; }
+    if (sim_hop >= 2) { h->sync = UA_HS_SYNCED; h->src = UA_HSRC_GPS; h->ch = 6; h->hz = 145150000u; }
     else { h->sync = UA_HS_PARKED; h->parked = 1; h->ch = 12; h->hz = 145300000u; }
+    if (sim_hop == 3) { h->set = 1; h->pattern = 1; h->n = 10; h->key_ok = 0; h->key_id = 0; }
 }
 const char *Pmr171Hop_Ui(int what) { (void)what; return NULL; }
 void Pmr171Hop_Cat(uint8_t on) { (void)on; }
