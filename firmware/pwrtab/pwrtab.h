@@ -166,8 +166,8 @@ pwrtab_status_t pwrtab_drive(uint8_t model, uint8_t variant, const eepromcal_hfp
  * factor, never past the slot's top (Q1); PWRTAB_UNMEASURED the user's step's (Q2: the step as today
  * until the band is measured); PWRTAB_FALLING, PWRTAB_NOFACTOR, PWRTAB_BADARG refused. other: the
  * neighbour slot between bands (EEPROMCAL_NO_BAND none): never above what it gives for the same
- * setting. Every factor is eepromcal_hfp_factor's, so its 0.55 ceiling and the per-band cap
- * (eepromcal_drive_cap, cap-80m) hold. 1 and *f; 0 refused, *f 0. out (or NULL): the slot's drive. */
+ * setting. Every factor is eepromcal_hfp_factor's, so its 0.55 ceiling
+ * holds. 1 and *f; 0 refused, *f 0. out (or NULL): the slot's drive. */
 int pwrtab_tx_factor(uint8_t model, uint8_t variant, const eepromcal_hfp_t *t, uint8_t range,
                      const uint16_t tab[PWRTAB_ROWS][PWRTAB_POINTS], uint8_t slot, uint8_t other,
                      pwrtab_kind_t kind, uint16_t set_dw, uint8_t user_step, float *f, pwrtab_drive_t *out);

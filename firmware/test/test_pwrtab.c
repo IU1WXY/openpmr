@@ -99,11 +99,11 @@ static void test_interpolation(void)
         }
         /* 12.5 W between 8 W at step 10 and 18 W at step 15, on the root of P: step 12.5 */
         CHECK(st == PWRTAB_OK && d.measured && near(d.step, 12.5f) && d.top_step == 25u && d.top_dw == 500u);
-        CHECK(near(d.factor, (float)t.row[slot] / 100.0f * 0.55f * 12.5f / 25.0f * eepromcal_drive_cap(P6, 2, slot)));   /* cap-80m's scale (merged) */
+        CHECK(near(d.factor, (float)t.row[slot] / 100.0f * 0.55f * 12.5f / 25.0f));
         CHECK(near(d.peak_dw, 125.0f) && near(d.carrier_dw, 125.0f));
         /* variant 3: the factor between the whole steps' B (12: S 9, 13: S 10) */
         CHECK(pwrtab_drive(P6, 3, &t, slot, 0, pts, PWRTAB_K_STEADY, 125, 0, &d) == PWRTAB_OK && near(d.step, 12.5f));
-        CHECK(near(d.factor, ((float)t.b[slot][8] + (float)t.b[slot][9]) / 2.0f / 100.0f * 0.55f * eepromcal_drive_cap(P6, 3, slot)));
+        CHECK(near(d.factor, ((float)t.b[slot][8] + (float)t.b[slot][9]) / 2.0f / 100.0f * 0.55f));
         /* on a point: its step; 2 W, the anchor's point, is used */
         CHECK(pwrtab_drive(P6, 2, &t, slot, 0, pts, PWRTAB_K_STEADY, 320, 0, &d) == PWRTAB_OK && near(d.step, 20.0f));
         CHECK(pwrtab_drive(P6, 2, &t, slot, 0, pts, PWRTAB_K_STEADY, 20, 0, &d) == PWRTAB_OK && near(d.step, 5.0f));
@@ -217,7 +217,7 @@ static void test_refused(void)
         /* Q2: not measured (blank, or only points under 2 W): the user's step, marked */
         memset(pts, 0xFF, sizeof pts);
         CHECK(pwrtab_drive(P6, 2, &t, slot, 0, pts, PWRTAB_K_STEADY, 100, 7, &d) == PWRTAB_UNMEASURED && !d.measured
-              && near(d.step, 7.0f) && near(d.factor, 0.70f * 0.55f * 7.0f / 25.0f * eepromcal_drive_cap(P6, 2, slot)) && d.top_step == 0u);
+              && near(d.step, 7.0f) && near(d.factor, 0.70f * 0.55f * 7.0f / 25.0f) && d.top_step == 0u);
         /* steps-30 (#214): A 2's top is 30 on ranges 0 and 1, a stored step past it held there */
         CHECK(pwrtab_drive(P6, 2, &t, slot, 0, pts, PWRTAB_K_STEADY, 100, 30, &d) == PWRTAB_UNMEASURED && near(d.step, 30.0f));
         CHECK(pwrtab_drive(P6, 2, &t, slot, 1, pts, PWRTAB_K_STEADY, 100, 30, &d) == PWRTAB_UNMEASURED && near(d.step, 30.0f));   /* range-1-hold: was held at 12 */
@@ -386,15 +386,15 @@ static void test_watts(void)
     }
     square_law(tab[3]);
 
-    /* never past cap-80m: the 80 m slot's factor at the table's top is the capped one, below the uncapped rule */
+    /* full-power: the 80 m slot's factor at the table's top is the rule's own, and never past it */
     const int r80 = pwrtab_row(m, EEPROMCAL_BI_80M);
     CHECK(r80 >= 0);
     CHECK(pwrtab_tx_factor(P6, 2, &t, 0, tab, EEPROMCAL_BI_80M, EEPROMCAL_NO_BAND, PWRTAB_K_STEADY, 500, 25, &f, NULL) == 1);
     const float raw = (float)t.row[EEPROMCAL_BI_80M] / 100.0f * EEPROMCAL_HFP_CAP;
-    CHECK(near(f, raw * eepromcal_drive_cap(P6, 2, EEPROMCAL_BI_80M)) && f < raw);
+    CHECK(near(f, raw));
     for (uint16_t w = 10; w <= 500; w += 10) {
         CHECK(pwrtab_tx_factor(P6, 2, &t, 0, tab, EEPROMCAL_BI_80M, EEPROMCAL_NO_BAND, PWRTAB_K_STEADY, w, 25, &f, NULL) == 1);
-        CHECK(f <= raw * eepromcal_drive_cap(P6, 2, EEPROMCAL_BI_80M) + 1e-6f);
+        CHECK(f <= raw + 1e-6f);
     }
 
     /* a band not measured (Q2): the user's step, as today, at any setting */

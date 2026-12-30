@@ -811,7 +811,7 @@ static float read_at(const float *w, float x)
 static unsigned up_dw(float w) { return (unsigned)ceilf(w * 10.0f - 0.01f); }   /* 0.1 W, up */
 
 /* tune-range-2: power range 0's row. That radio was read in FM only (docs/reports/power-steps-16dec.md: the owner's meter, and
- * ours beside it), before 80 m's drive cap: a tune's step s has the drive of FM step s / 0.875, on 80 m under the cap. The row
+ * ours beside it): a tune's step s has the drive of FM step s / 0.875. The row
  * has the lowest step our meter reads 0.25 W at, and that drive's watts, rounded up: about 5 W at most (160 m's 5.2 is a
  * reading; 80 m's 5.3 is this sum, and the step under it read too little on the radio). A figure of FM's own at the same step number fails here */
 static void test_range0(void)
@@ -819,8 +819,7 @@ static void test_range0(void)
     static const unsigned col[5] = { 0, 1, 3, 5, 6 };   /* the table's columns: 160, 80, 40, 20, 17 m */
     static const uint32_t hz[5] = { 1900000u, 3700000u, 7100000u, 14200000u, 18100000u };
     static float w[TUN_BANDS][26], ours[TUN_BANDS][26];
-    const float fm = src_num("../uhsdr/mchf-eclipse/drivers/audio/tx_processor.c", "FM_MOD_AMPLITUDE_SCALING"),
-                cap = src_num("eepromcal/eepromcal.h", "EEPROMCAL_CAP_80M");
+    const float fm = src_num("../uhsdr/mchf-eclipse/drivers/audio/tx_processor.c", "FM_MOD_AMPLITUDE_SCALING");
     char ln[256];
     unsigned n = 0;
     FILE *f = fopen("../docs/reports/power-steps-16dec.md", "r");
@@ -835,10 +834,10 @@ static void test_range0(void)
         }
     }
     if (f) fclose(f);
-    CHECK(n > 100u && fm < 1.0f && cap < 1.0f, "all read: %u, FM %.3f, 80 m %.4f", n, (double)fm, (double)cap);
+    CHECK(n > 100u && fm < 1.0f, "all read: %u, FM %.3f", n, (double)fm);
     for (unsigned i = 0; i < 5u; i++) {
         const unsigned b = col[i];
-        const float k = b == 1u ? cap / fm : 1.0f / fm;
+        const float k = 1.0f / fm;
         const uint8_t st = L->tune[0].step[b], dw = L->tune[0].dw[b];
         const float cw = read_at(w[b], (float)st * k), m = read_at(ours[b], (float)st * k), under = read_at(ours[b], (float)(st - 1) * k);
         CHECK(L->tune[0].range == 0u && tun_tune_step(L, 2, 0, hz[i]) == st && tun_tune_dw(L, 2, 0, hz[i]) == dw, "range 0, band %u: the row", b);
