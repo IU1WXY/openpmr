@@ -756,7 +756,7 @@ static double s_gamma(void)
     const double g = cabs((z - 50.0) / (z + 50.0));
     return g < 0.9999 ? g : 0.9999;
 }
-static unsigned s_top; static _Bool s_stuck;      /* the highest step keyed; a meter that stands at 0.3 W */
+static unsigned s_top; static _Bool s_stuck, s_none;   /* the highest step keyed; a meter that stands at 0.3 W, and shows nothing reflected */
 static unsigned s_st, s_mixed;     /* the step before; steps changed with the meter's average going on */
 static void s_pass(double g)
 {
@@ -777,7 +777,7 @@ static void s_pass(double g)
         if (w > s_most) s_most = w;
         raw_f = (float)(60.0 + (n > 0 ? n : 0)); raw_r = (float)(60.0 + (m > 0 ? m : 0));
         if (!dws && st <= 30u && st > s_top) s_top = st;
-        if (s_stuck) { raw_f = 156.0f; raw_r = 100.0f; }
+        if (s_stuck) { raw_f = 156.0f; raw_r = s_none ? 60.0f : 100.0f; }
         if (++s_avg >= 5u) { s_avg = 0; Pmr171Tuner_Reading(0.3f, 0.1f); }
     }
     const char *const t = Pmr171Tuner_Tick(now_ms);
@@ -832,6 +832,18 @@ static void t_stages_keyup(void)
     OCHECK(said && Pmr171Tuner_EndWords(said), "own tuner: its end words known");
     OCHECK(up && !tuning && said && strstr(said, "PA cooling"), "a held level, own tuner: said %s", said ? said : "nothing");
     s_held = 0; held_level = 0; s_load = 0; kup = 0; s_wait(31000);
+    /* the own tuner and a forward meter that stands still, nothing reflected: the table holds it to about 5 W, and every tune ends */
+    static const struct { uint16_t tab; unsigned top; } st[] = { { 0, TSG_TOP }, { 70, 15 } };
+    for (unsigned k = 0; k < 2u; k++) for (unsigned q = 0; q < 3u; q++) {
+        s_idle(); pmr171_tuner_on = 1; s_load = 12.5; pmr171_tuner_search = (uint8_t)q; w_gives = st[k].tab;
+        for (unsigned i = 0; i < 100u; i++) s_pass(0);
+        s_stuck = 1; s_none = 1; s_top = 0;
+        (void)Pmr171Tuner_LinkStart(0);
+        for (unsigned i = 0; i < 100u || (i < 6000u && (tuning || pend_start)); i++) s_pass(0);
+        OCHECK(!tuning && ts.txrx_mode != TRX_MODE_TX && s_top > 10u && s_top <= st[k].top, "own tuner, search %u, a meter that stands still, %s: step %u, %.1f W",
+               q, k ? "by the table" : "no table", s_top, s_most);
+        s_stuck = s_none = 0; w_gives = 0; s_load = 0; s_wait(31000);
+    }
     OCHECK(s_floor == 0u, "the watts table's floor isn't the stage's step in %u passes", s_floor);
 }
 /* tune-out-two: the same with a watts table: a step, then 2.5, 5 and 7 W as asked for, while keyed */

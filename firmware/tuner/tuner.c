@@ -1084,19 +1084,22 @@ static _Bool fit_more(tun_t *t)
 
 static void fin_dwell(tun_t *t, const tun_in_t *in)
 {
-    if (t->stage == ST_FIT && in->reading && in->fwd_w > 0.0f && (in->final || (!in->power_moving && in->swr_x100 > TUN_FIN_SWR)))
+    if (t->stage == ST_FIT && in->reading && in->fwd_w > 0.0f && (t->side == TUN_SIDE_BYP || t->lay->net.c_at[t->side] != TFIT_C_UNKNOWN)
+        && (in->final || (!in->power_moving && in->swr_x100 > TUN_FIN_SWR)))
         tfit_add(&t->fit, t->side == TUN_SIDE_BYP ? TFIT_BYPASS : t->side, t->side == TUN_SIDE_BYP ? 0u : t->l_sort[t->li],
                  t->side == TUN_SIDE_BYP ? 0u : t->c_sort[t->ci], in->swr_x100, in->rev_w <= 0.0f, in->fwd_w, 1);
+    /* the best finish's set read again: its new reading stands for it, a worse one too (the antenna or an outside tuner moved) */
+    const _Bool same = t->d_rho < 2.0f && t->side == t->d_side && t->li == t->d_li && t->ci == t->d_ci;
     if (in->reading && in->final) {
         const float rho = in->fwd_w > 0.0f ? in->rev_w / in->fwd_w : 2.0f;
         t->reads++;
         if (t->side == TUN_SIDE_BYP) { t->byp_rho = rho; t->byp_swr = in->swr_x100; t->byp_fin = 1; }
-        else if (rho < t->d_rho) { t->d_rho = rho; t->d_swr = in->swr_x100; t->d_side = t->side; t->d_li = t->li; t->d_ci = t->ci; }
+        else if (same || rho < t->d_rho) { t->d_rho = rho; t->d_swr = in->swr_x100; t->d_side = t->side; t->d_li = t->li; t->d_ci = t->ci; }
     } else if (!(in->reading && !in->power_moving && in->swr_x100 > TUN_FIN_SWR)) {
         if (t->phase_ms < TUN_FIN_MS) return;     /* still going up, and the set still reads good */
     } else if (t->side == TUN_SIDE_BYP && in->fwd_w > 0.0f) {     /* own-tuner-2: bypass is lost on the way up: this is its reading, not what 1 W showed */
         t->byp_rho = in->rev_w / in->fwd_w; t->byp_swr = in->swr_x100;
-    }
+    } else if (same && in->fwd_w > 0.0f) { t->d_rho = in->rev_w / in->fwd_w; t->d_swr = in->swr_x100; }
     const _Bool stock = t->cfg.search == TUN_SEARCH_STOCK;
     const uint16_t aim = stock ? aim_x100(t) : TUN_GOOD_X100;
     if (++t->tie_i < t->n_tie && t->d_swr > aim) { tie_go(t); return; }
@@ -1105,7 +1108,8 @@ static void fin_dwell(tun_t *t, const tun_in_t *in)
         t->fin = 0; t->n_tie = 0;
         if (fit_more(t)) { set_cand(t); rekey(t); return; }
         /* another set read before at 1 W is foreseen to be better: its turn */
-        if (t->d_rho > 0.0f && t->best_rho <= 0.0f && !t->best_fin && t->fit_fins < TUN_FIT_FINS && t->reads < t->cfg.step_limit && fin_begin(t)) return;
+        if (!(t->byp_fin && t->byp_swr <= aim_x100(t)) && t->d_rho > 0.0f && t->best_rho <= 0.0f && !t->best_fin && t->fit_fins < TUN_FIT_FINS
+            && t->reads < t->cfg.step_limit && fin_begin(t)) return;
         t->fin = 1;
         fin_take(t);
         end_search(t, TUN_RES_NO_MATCH);

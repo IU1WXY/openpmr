@@ -68,8 +68,10 @@ static float count(double w)
 }
 
 static txp_result_t yes(void *c, uint32_t hz) { (void)c; (void)hz; return TXP_OK; }
-typedef struct { double end, byp, secs, keyed, most, most_new; unsigned sets; _Bool ok, trip, hot; unsigned foreseen, late, left; _Bool gave_up; } run_t;
+typedef struct { double end, byp, secs, keyed, most, most_new; unsigned sets; _Bool ok, trip, hot; unsigned foreseen, late, left, more; _Bool gave_up, stale; } run_t;
 static _Bool talk;
+static double complex moved;    /* the load becomes this after move_set sets, or move_fin finishes; 0 never */
+static unsigned move_set, move_fin;
 static double plain;            /* not 0: a radio without the power stages, this many watts forward */
 static tfit_bank_t bank(void);
 enum { IN_FIT = 5 };            /* tuner.c's ST_FIT */
@@ -85,6 +87,8 @@ static run_t tune(double hz, double complex g, const tun_cfg_t *cfg, _Bool keep)
     _Bool done[64];
     unsigned n_none = 0, n_seen = 0, avg = 0, busy = 0, wait = 0, over = 0, ms;
     _Bool keyed = 0;
+    uint32_t last_set = 0;          /* the last set read, and what it read */
+    uint16_t last_swr = 0;
     const double *w20 = tun_band((uint32_t)hz) <= 2 ? owner160 : owner20;
     for (unsigned s = 5; s <= TSG_TOP; s++) watt[s] = 0.72 * w20[s - 5];
     for (unsigned s = 4; s >= 1; s--) watt[s] = watt[s + 1] / 1.6;
@@ -96,6 +100,7 @@ static run_t tune(double hz, double complex g, const tun_cfg_t *cfg, _Bool keep)
     tsg_unit(&G, NULL, 0);
     so.step = G.step;
     for (ms = 0; ms < 60000 && T.state == TUN_TUNING; ms += 10) {
+        if ((move_set && T.reads >= move_set) || (move_fin && T.fit_fins >= move_fin)) g = moved;
         if (o.relays_changed) busy = 3;
         const double complex gm = refl(hz, g, o.relays) + R.meter;
         const double a = cabs(gm) < 0.9999 ? cabs(gm) : 0.9999, w = plain > 0 ? plain : watt[so.step ? so.step : 1];
@@ -126,10 +131,13 @@ static run_t tune(double hz, double complex g, const tun_cfg_t *cfg, _Bool keep)
         if (plain > 0) in.power_moving = in.final = 0;
         in.fwd_w = si.r.fwd_w; in.rev_w = si.r.rev_w; in.swr_x100 = si.r.swr_x100;
         if (plain > 0 && in.rev_w <= 0.0f && in.swr_x100) in.swr_x100 = 100;     /* known issue 5: 1.00 where nothing shows */
-        const unsigned reads = T.reads;
+        const unsigned reads = T.reads, fins = T.fit_fins;
+        const _Bool fine = T.stage == IN_FIT && T.byp_fin && T.byp_swr <= 200u && T.byp_swr <= cfg->accept_x100;
         const uint32_t set = o.relays;
         const _Bool sure = T.stage == IN_FIT && T.fit_sure && !T.fin && !G.low, none = res && in.rev_w <= 0.0f && in.fwd_w > 0.0f;
         tun_tick(&T, &in, &o);
+        r.more += T.reads != reads && fine;         /* the bypass is good at the finishing power, and it reads on */
+        if (in.reading && (T.reads != reads || T.fit_fins != fins)) { last_set = set; last_swr = in.swr_x100; }
         if (T.reads != reads && none && !in.final && n_none < N(nothing)) { nothing[n_none] = set; done[n_none++] = 0; }
         if (in.final) for (unsigned i = 0; i < n_none; i++) if (nothing[i] == set) done[i] = 1;
         if (T.reads != reads && sure && none) { r.foreseen++; r.late += !T.fin && T.state == TUN_TUNING; }
@@ -151,6 +159,7 @@ static run_t tune(double hz, double complex g, const tun_cfg_t *cfg, _Bool keep)
     r.secs = ms / 1000.0; r.sets = T.reads; r.byp = swr(cabs(g));
     r.end = swr(cabs(refl(hz, g, T.relays)));
     r.ok = T.state != TUN_TUNING;
+    r.stale = T.state == TUN_MATCHED && T.relays == last_set && last_swr > T.best_swr + T.best_swr / 4u;    /* what it says isn't the set's last reading */
     const _Bool none_found = T.result == TUN_RES_NO_MATCH && T.stage == IN_FIT && T.reads < T.cfg.step_limit;
     r.gave_up = none_found && T.d_rho > 0.0f && !tfit_fits(&T.fit);
     uint8_t sd, lm, cm;
@@ -437,6 +446,60 @@ static void test_round(void)
     }
 }
 
+/* the finish: what it reads counts, once, and as it is now */
+static void test_finish(void)
+{
+    tun_cfg_t c;
+    tun_cfg_default(&c);
+    /* a stored match on the side with no capacitors, tried first and turned down at the finishing power: its reading is no use to the sum */
+    const tun_port_t port = { yes, NULL, NULL };
+    unsigned in = 0, down = 0;
+    for (unsigned i = 0; i < 96; i++) {
+        const double complex g = load_of(0, 3, i % 4u, (int)(i / 4u % ANG));
+        c.accept_x100 = i & 1 ? 150 : 200;
+        tun_init(&T, L, &c, &port);
+        CHECK(tun_mem_store(&T, 7100000u, 0, (uint8_t)(1u << (i % 5u)), 0, 140) >= 0, "stored");
+        (void)tune(7.28e6, g, &c, 1);
+        down += !T.kept;
+        for (unsigned k = 0; k < T.fit.n; k++) in += T.fit.r[k].side == 0;
+    }
+    CHECK(down > 0 && in == 0, "a side with no known capacitors: %u of its readings in the sum, %u turned down", in, down);
+    /* the bypass turns out good at the finishing power: that is the end, and no set is read again */
+    unsigned more = 0, n = 0, stale = 0, moves = 0;
+    c.accept_x100 = 200;
+    for (size_t b = 1; b < N(bands); b++) if (b != 2) for (int a = 0; a < ANG; a++) {
+        const run_t r = tune(bands[b].hz, load_of(0, b, 0, a), &c, 0);
+        more += r.more; n += T.byp_fin;
+    }
+    CHECK(n > 0 && more == 0, "the bypass good at the finishing power %u times, and %u readings after it", n, more);
+    /* the antenna, or an outside tuner, moves after the first finish: a set read again counts as it reads now */
+    move_fin = 1;
+    c.accept_x100 = 300;
+    for (size_t b = 1; b < N(bands); b++) if (b != 2) for (size_t s = 1; s < 5; s++) for (int a = 0; a < ANG; a += 2) {
+        moved = 0.75 * cexp(I * (1.7 * a + (double)s));
+        const run_t r = tune(bands[b].hz, load_of(0, b, s, a), &c, 0);
+        stale += r.stale; moves += T.fit_fins > 1u;
+    }
+    move_fin = 0;
+    CHECK(moves > 0 && stale == 0, "the load moved after the first finish: %u of %u say what the set read before", stale, moves);
+    /* another set that shows nothing at 1 W and is foreseen to be better gets its finish too (band, SWR, angle, accept) */
+    static const unsigned others[][4] = { { 5, 2, 4, 150 }, { 7, 2, 4, 150 }, { 9, 3, 7, 150 }, { 5, 2, 4, 200 }, { 7, 2, 4, 200 }, { 9, 3, 7, 200 } };
+    for (size_t i = 0; i < N(others); i++) {
+        c.accept_x100 = (uint16_t)others[i][3];
+        const run_t r = tune(bands[others[i][0]].hz, load_of(0, others[i][0], others[i][1], (int)others[i][2]), &c, 0);
+        CHECK(r.left == 0, "%s m load %u %u: %u sets left that are foreseen to be better", bands[others[i][0]].name, others[i][1], others[i][2], r.left);
+    }
+    /* the load moves in the middle, nothing explains the readings and there is nothing left to ask: the long search */
+    static const unsigned mixed[][4] = { { 7, 2, 1, 150 }, { 7, 4, 5, 150 }, { 8, 3, 0, 150 }, { 9, 3, 11, 150 }, { 7, 1, 4, 200 }, { 7, 2, 1, 200 } };
+    for (size_t i = 0; i < N(mixed); i++) {
+        c.accept_x100 = (uint16_t)mixed[i][3];
+        move_set = 3u + mixed[i][2] % 6u; moved = 0.7 * cexp(I * (1.3 * mixed[i][2] + mixed[i][1]));
+        (void)tune(bands[mixed[i][0]].hz, load_of(0, mixed[i][0], mixed[i][1], (int)mixed[i][2]), &c, 0);
+        CHECK(T.stage != IN_FIT || tfit_fits(&T.fit), "%s m load %u %u: it gave up with no load that fits", bands[mixed[i][0]].name, mixed[i][1], mixed[i][2]);
+    }
+    move_set = 0;
+}
+
 int main(int argc, char **argv)
 {
     L = tun_layout(TUN_PMR171, 2);
@@ -455,6 +518,7 @@ int main(int argc, char **argv)
     test_sum();
     test_kinds();
     test_round();
+    test_finish();
     test_all();
     printf("test_tunefit: %d checks, %d failed\n", checks, fails);
     return fails != 0;

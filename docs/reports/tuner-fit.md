@@ -20,7 +20,7 @@ Relay pattern 0xC has them on the radio's side, 0x0 on the antenna's side. The s
 - An SWR is taken as it is. Nothing at the reflected detector is "at most" the SWR that can hide there (2.8 at 1 W), never that number. All of it back is "at least". No reading says nothing, and that set isn't asked for again.
 - At the lowest step without the power stages, an SWR under 2.4 with less than 1 W forward counts as "at most 2.4" (known issue 5).
 - Up to 5 loads that explain the readings are kept. The next set is the best one for the likeliest load, or the one that tells the loads apart. Once a set is foreseen to match and shows nothing at 1 W, it goes to the finishing power at once.
-- Over to the long search, from the best set so far: no load explains the readings, or no match by 14 sets or 4 finishes. A coil that may be open is asked after and left out.
+- Over to the long search, which starts afresh when its lines find nothing better than the best set so far: no load explains the readings, or no match by 14 sets or 4 finishes. A coil that may be open is asked after and left out.
 
 ## The three searches on a made-up radio
 72 loads a band: SWR 1.5, 2, 3, 5, 7 and 10, 12 angles each. Parts up to 15 % off, strays to 60 nH and 70 pF, Q 50 to 150, a meter error of 0.02 and its counting noise. "Can": loads that some set brings there, tried one by one. Each search: ends at 1.5 or under, at 2.0 or under, sets, seconds, ended by the SWR trip.

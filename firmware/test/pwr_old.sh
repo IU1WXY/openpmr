@@ -24,6 +24,8 @@ awk '/ UiReadSettingEEPROM_UInt16\(uint16_t addr/{p=1} p{print} p&&/^}/{exit}' "
 sed -n 's/^ *\({ ConfigEntry_UInt16, EEPROM_PMR171_PWR_W, .*}\),.*/\1/p' "$ui" > "$d/row.c"
 [ "$(wc -l < "$d/row.c")" = 1 ] || { echo "pwr $name: the power's row not found"; exit 1; }
 cd "$d/firmware"
+# a source of today's list that the older build didn't have yet (tuner/tunefit.c) is none of its code
+for f; do shift; case $f in *.c) [ -e "$f" ] || { [ -e "$here/$f" ] || { echo "pwr $name: $f is nowhere"; exit 1; }; continue; };; esac; set -- "$@" "$f"; done
 # shellcheck disable=SC2086
 cc $CC_FLAGS -Ituner -DOLD_NAME="\"$name\"" -DB11_TEST="\"$PWD/test/test_pwrfloor_glue.c\"" -DB11_READ="\"$d/read.c\"" -DB11_ROW="\"$d/row.c\"" \
   -DWFLOOR_FNS="\"$PWD/build/wfloor_fns.c\"" -DRMSTEPS="\"$PWD/build/wfloor_rm.c\"" -DTUNFNS="\"$PWD/build/wfloor_tun.c\"" \
