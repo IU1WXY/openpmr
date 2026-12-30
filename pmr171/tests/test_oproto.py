@@ -719,6 +719,13 @@ SPECS_SCAN = [
     ("wspr_state", T.WSPR_STATE, 0, {"run": 0, "flags": 4, "every": 0, "hours": 2, "stop": 9, "dw": 10, "gives_dw": 7, "last_dw": 9,
                                      "last_swr": 125, "tone": 0, "air_hz": 1503, "sent": 12, "next_s": 65535, "end_s": 4294967295,
                                      "text": "Outside the WSPR windows"}),
+    # sweep-app: SWEEP both ways, second word bit 10
+    ("sweep_start", T.SWEEP, 71, {"op": 1}), ("sweep_stop", T.SWEEP, 72, {"op": 0}), ("sweep_ask", T.SWEEP, 73, {"op": 2}),
+    ("sweep_state", T.SWEEP, 71, {"op": 3, "run": 1, "end": 0, "flags": 1, "id": 4, "done": 12, "total": 25, "lo_hz": 7001563,
+                                  "hi_hz": 7298437, "watts": 5, "text": ""}),
+    ("sweep_ended", T.SWEEP, 0, {"op": 3, "run": 2, "end": 3, "flags": 1, "id": 4, "done": 13, "total": 25, "lo_hz": 7001563,
+                                 "hi_hz": 7298437, "watts": 5, "text": "Stopped by PTT: sweep ended"}),
+    ("sweep_points", T.SWEEP, 0, {"op": 4, "id": 4, "first": 11, "points": [[7137645, 131], [7150000, 0], [7162000, 65535]]}),
 ]
 BAD_PAYLOAD_SCAN = [
     ("scan_ctl_action", "bad_value", T.SCAN_CTL, bytes((3, 0, 0))),
@@ -733,7 +740,21 @@ BAD_PAYLOAD_SCAN = [
     ("wspr_ctl_short", "bad_length", T.WSPR_CTL, bytes(6)),
     ("wspr_state_run", "bad_value", T.WSPR_STATE, bytes((4,)) + bytes(24)),
     ("wspr_state_short", "bad_length", T.WSPR_STATE, bytes(24)),
+    ("sweep_empty", "bad_length", T.SWEEP, b""),
+    ("sweep_op_5", "bad_value", T.SWEEP, b"\x05"),
+    ("sweep_state_short", "bad_length", T.SWEEP, bytes((3,)) + bytes(16)),
+    ("sweep_state_run", "bad_value", T.SWEEP, bytes((3, 3)) + bytes(16)),
+    ("sweep_points_none", "bad_length", T.SWEEP, bytes((4, 1, 0, 0))),
+    ("sweep_points_cut", "bad_length", T.SWEEP, bytes((4, 1, 0, 0)) + bytes(8)),
+    ("sweep_points_33", "bad_length", T.SWEEP, bytes((4, 1, 0, 0)) + bytes(33 * 6)),
 ]
+
+
+def test_sweep():
+    from pmr171.oproto import CAP2_SWEEP
+    h = (Path(__file__).resolve().parents[2] / "firmware" / "oproto" / "oproto.h").read_text()
+    assert (T.SWEEP, CAP2_SWEEP) == (0xDD, 1 << 10) and "#define OPROTO_CAP2_SWEEP       (1u << 10)" in h
+    assert [needs_control(T.SWEEP, {"op": o}) for o in range(3)] == [False, True, False]
 
 
 def test_wspr_ctl():

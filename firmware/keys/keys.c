@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "keys.h"
 
-const keys_timing_t keys_default_timing = { 20u, 1500u, 200u };   /* repeats about 5 a second after the hold */
+const keys_timing_t keys_default_timing = { 20u, 1000u, 200u };   /* a long press after 1 s; repeats about 5 a second after the hold */
 
 uint32_t keys_scan_raw(const keys_hooks_t *h, const keys_matrix_key_t *map, unsigned n,
                        const keys_direct_key_t *dmap, unsigned nd)

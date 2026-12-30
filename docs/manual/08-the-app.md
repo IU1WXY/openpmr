@@ -79,7 +79,7 @@ Menu (or F9) opens twelve tiles, the first nine numbered: FT8 and FT4, JS8, Text
 
 The keyboard: Space held transmits; up and down tune one step; left and right change the step; M and F pick the next mode and filter; G types a frequency; C asks for control; `[` and `]` step through the dashboards; F1, F3 and F6 open Power, Filter and Mode. Keys don't act while a text box has focus. <!-- TX -->
 
-SWR sweep opens a sweep saved as a CSV file and draws it, with the 2:1 and 1.5:1 bandwidths. It doesn't read a sweep from the radio yet.
+On the SWR sweep page, **Sweep this band** sweeps the band the radio is on, and the curve is drawn point by point from edge to edge. The radio transmits for about 3 seconds, at the sweep's own power ([The SWR sweep's power](05-transmitting.md#the-swr-sweeps-power)). Press it again to stop; Esc, PTT at the radio and closing the page stop it too. If the radio can't sweep, its reason is shown. The app needs control of the radio, over the cable or Bluetooth: a paired device away from home can't start a sweep. With an older firmware the button is off. You can save a sweep, download it as CSV, open a CSV file, and draw saved sweeps over the one shown. <!-- TX -->
 
 <!-- source: web/menu.js, web/nav.js, web/index.html, web/README.md -->
 
