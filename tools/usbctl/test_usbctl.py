@@ -3260,7 +3260,7 @@ def test_x_steps_needs_no_reading_at_the_step_below(xrig, monkeypatch):
     assert code == 0 and radio.keyups == 2, out
 
 
-@pytest.mark.parametrize("args,says", [(("--steps", "1,6", "--test-step", "5"), "over 40m's --test-step 5"), (("--steps", "1,31", "--test-step", "5"), "over 40m's --test-step 5"),
+@pytest.mark.parametrize("args,says", [(("--steps", "1,6", "--test-step", "5"), "over 40m's --test-step 5"), (("--steps", "1,31", "--test-step", "5"), "--max-step 1 to"),
                                        (("--steps", "1,5", "--test-step", "40m=5,20m=4", "--bands", "40m,20m=14250000"), "over 20m's --test-step 4")])
 def test_x_steps_over_the_test_step_keys_nothing(xrig, args, says, monkeypatch):
     radio, run = xrig
