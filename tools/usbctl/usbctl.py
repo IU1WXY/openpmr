@@ -4506,14 +4506,15 @@ class UsbProbe(Probe):
 
 
 def sector_wants(segs):
-    """{sector: the SHA-256s it may have} for the sectors an ELF's flash segments load into, 1 to 9 only."""
+    """{sector: the SHA-256s it may have} for the sectors an ELF's flash segments load into, 1 to 11 only (the image's
+    part of the flash since layout 11)."""
     segs = sorted((a, bytes(b)) for a, b in segs if len(b))
     if not segs:
         raise Refused("it loads nothing")
     lo, hi = segs[0][0], max(a + len(b) for a, b in segs)
     first, last = (lo - FLASH0) // SECTOR, (hi - 1 - FLASH0) // SECTOR
-    if not 1 <= first <= last <= 9:
-        raise Refused(f"it loads flash 0x{lo:08x} to 0x{hi:08x}, outside sectors 1 to 9")
+    if not 1 <= first <= last <= 11:
+        raise Refused(f"it loads flash 0x{lo:08x} to 0x{hi:08x}, outside sectors 1 to 11")
     out = {}
     for fill in (0xFF, 0x00):
         d = bytearray([0xFF]) * ((last - first + 1) * SECTOR)

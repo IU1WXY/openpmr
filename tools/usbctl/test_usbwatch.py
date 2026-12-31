@@ -329,7 +329,10 @@ def test_the_wanted_hashes():
     segs = [(U.FLASH0 + S, b"a" * 10), (U.FLASH0 + S + 20, b"b" * 4)]
     d = {f: hashlib.sha256((b"a" * 10 + f * 10 + b"b" * 4).ljust(S, b"\xff")).hexdigest() for f in (b"\x00", b"\xff")}
     assert U.sector_wants(segs) == {1: set(d.values())}
-    for bad in ([], [(U.FLASH0, b"x")], [(U.FLASH0 + 9 * S, b"x" * (S + 1))]):
+    two = U.sector_wants([(U.FLASH0 + S, b"a" * S), (U.FLASH0 + 8 * S, b"b" * 7), (U.FLASH0 + 11 * S, b"c" * S)])
+    assert sorted(two) == list(range(1, 12))                 # bank 2's part of the image, to the last byte of sector 11
+    assert two[11] == {hashlib.sha256(b"c" * S).hexdigest()}
+    for bad in ([], [(U.FLASH0, b"x")], [(U.FLASH0 + 11 * S, b"x" * (S + 1))], [(U.FLASH0 + 12 * S, b"x")]):
         with pytest.raises(U.Refused):
             U.sector_wants(bad)
 
