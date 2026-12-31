@@ -12,6 +12,7 @@
 #include <string.h>
 #include "uhsdr_board.h"
 #include "radio_management.h"
+#include "ui_driver.h"   /* UiDriver_SaveAsk */
 #include "cat_driver.h"
 #include "arena.h"
 #include "js8.h"
@@ -308,6 +309,43 @@ int Pmr171Ft8_SetStation(const uint8_t *t, uint16_t n, int whole)
     for (int j = 0; j < 2; j++) pmr171_station_ext[j] = (uint16_t)(ext[2 * j] | (ext[2 * j + 1] << 8));
     pmr171_station_ext[2] = grid[4] ? stn_check(st, ext) : 0u;
     return 0;
+}
+
+/* aprs-page-beacon: the GPS position's grid of 6 goes in the Station row while there is a fix ("Grid from GPS"), so it is there
+ * when the fix is lost or the radio starts again without one. Not with no call set (a grid alone is no station), nor while
+ * something runs that was started with the grid before. A row of 8 characters in the same 6 stays. 1: the row changed */
+static int station_from_gps(const char g6[7])
+{
+    char now[STN_GRID_MAX + 1u], g[STN_GRID_MAX + 1u] = { 0 };
+    if (!(pmr171_ft8_station[0] & 0xFFu) || RUN.run != FXR_IDLE) return 0;
+    memcpy(g, g6, 6);
+    if (stn_grid_len(g) != 6u) return 0;
+    stn_grid_norm(g);
+    Pmr171Ft8_StationGrid(now);
+    if (!memcmp(now, g, 6)) return 0;
+    uint8_t st[16], ext[4] = { (uint8_t)g[4], (uint8_t)g[5], 0, 0 };
+    for (int j = 0; j < 2; j++) pmr171_ft8_station[6 + j] = (uint16_t)((uint8_t)g[2 * j] | ((uint8_t)g[2 * j + 1] << 8));
+    for (int j = 0; j < 8; j++) { st[2 * j] = (uint8_t)pmr171_ft8_station[j]; st[2 * j + 1] = (uint8_t)(pmr171_ft8_station[j] >> 8); }
+    for (int j = 0; j < 2; j++) pmr171_station_ext[j] = (uint16_t)(ext[2 * j] | (ext[2 * j + 1] << 8));
+    pmr171_station_ext[2] = stn_check(st, ext);
+    return 1;
+}
+
+/* once a second, a grid told by two looks in a row. The first change after a start is saved at once, the later ones with the next settings saved or at the
+ * switch-off: a radio on the road changes its grid every few minutes, and each save wears the flash */
+static void station_tick(uint32_t now)
+{
+    static uint32_t at;
+    static bool saved;
+    static char last[7];
+    char g[9];
+    if (now - at < 1000u) return;
+    at = now;
+    if (Pmr171Gps_Grid(g, 6) != 6) g[0] = 0;
+    g[6] = 0;
+    const bool twice = g[0] && !strcmp(g, last);
+    strcpy(last, g);
+    if (twice && station_from_gps(g) && !saved) { saved = true; UiDriver_SaveAsk(); }
 }
 
 /* fix-333-9 (#333): the key-up chain's V/UHF rule (Pmr171TxSwitch_VuModeRefused: FM only there) at the TX dial,
@@ -672,6 +710,9 @@ void Pmr171Ft8_Tick(void)
         if (!a_ok) return;
     }
     clock_tick(now);
+#ifndef PMR171_RX_ONLY
+    station_tick(now);
+#endif
     const uint32_t t_sw = HAL_GetTick();   /* ft8-stall-3: the decoder's close and open below */
     const uint8_t want = pmr171_ft8_mode <= FT8_MODE_MAX ? pmr171_ft8_mode : 0u;
     const uint32_t rate = tap_seen ? tap_seen : FX_RATE;
