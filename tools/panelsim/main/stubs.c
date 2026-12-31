@@ -986,6 +986,6 @@ void Pmr171Gps_Part(struct ua_parts *p)
 const struct ua_vul *Pmr171Meters_VuLast(void)
 {
     static const ua_vul_t v = { .hz = 446000000u, .ms = 12400u, .fwd = 1234u, .rev = 1023u, .w = 14.8f, .swr = 12.3f,
-                                .supply = 1382u, .supply_lo = 1294u, .temp_c = 100, .why = 1u, .full = 2u, .most = 16.4f, .temp_was = -20, .temp_after = 100 };
+                                .supply = 1382u, .supply_lo = 1294u, .temp_c = 100, .why = 1u, .full = 2u, .most = 16.4f, .temp_was = -20, .temp_after = 100, .mode = "TUNE" };
     return &v;
 }

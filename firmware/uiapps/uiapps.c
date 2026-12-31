@@ -990,7 +990,7 @@ unsigned ua_vul_rows(const ua_vul_t *v, const char *release, ua_about_row_t *o)
     static const char *const how[3] = { "", ", full", ", began full" };
     snprintf(t, sizeof t, "%lu.%03lu MHz%s", (unsigned long)(v->hz / 1000000u), (unsigned long)(v->hz / 1000u % 1000u), how[v->full < 3u ? v->full : 0u]);
     about_put(&o[0], "Frequency", t);
-    snprintf(t, sizeof t, "%lu.%lu s%s", (unsigned long)(v->ms / 1000u), (unsigned long)(v->ms / 100u % 10u), v->packet ? ", a packet" : "");
+    snprintf(t, sizeof t, "%lu.%lu s%s%.8s", (unsigned long)(v->ms / 1000u), (unsigned long)(v->ms / 100u % 10u), v->packet || v->mode ? ", " : "", v->packet ? "a packet" : v->mode ? v->mode : "");
     about_put(&o[1], "Time on the air", t);
     const unsigned w = v->w >= 0.0f ? tenths(v->w) : 0u, most = v->most >= 0.0f ? tenths(v->most) : 0u, swr = v->swr >= 1.0f ? tenths(v->swr) : 0u;
     if (v->w >= 0.0f) snprintf(t, sizeof t, "about %u.%u W", w / 10u, w % 10u);

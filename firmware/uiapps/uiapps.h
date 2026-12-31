@@ -233,6 +233,7 @@ typedef struct ua_vul {
     float most;             /* the most watts read once forward had settled; NaN: not known */
     int16_t temp_was, temp_after;   /* gps-find: as it was keyed, and UA_VUL_AFTER_MS after its end, in receive all that time: a reading that is
                              * high only while the radio sends is not heat */
+    const char *mode;       /* vu-19: "USB", "CW", "FM" ..., "TUNE"; NULL: not known.  5 characters at most */
 } ua_vul_t;
 #define UA_VUL_AFTER_MS 6000u   /* two averages of the reading, 2.6 s each */
 #define UA_VUL_NO_TEMP (-32768)

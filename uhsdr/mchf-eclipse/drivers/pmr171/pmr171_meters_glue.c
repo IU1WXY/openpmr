@@ -352,6 +352,24 @@ static const meters_vu_t *vul_row;     /* the key-up's meter row, NULL on HF */
 static ua_vul_t vul;
 static uint8_t vul_pkt;     /* vu-aprs: the key-up is a packet's, by the FM chip's tones */
 static uint8_t vul_full;    /* vu-full: Pmr171TxCarrier_VuFull's, the last word of the key-up */
+static const char *vul_mode;    /* vu-19: the key-up's mode as it was keyed */
+static const char *vul_mode_now(void)
+{
+    if (ts.tune)
+    {
+        return "TUNE";
+    }
+    switch (ts.dmod_mode)
+    {
+    case DEMOD_LSB:  return "LSB";
+    case DEMOD_USB:  return "USB";
+    case DEMOD_CW:   return "CW";
+    case DEMOD_AM:   return "AM";
+    case DEMOD_FM:   return "FM";
+    case DEMOD_DIGI: return "DIGI";
+    default:         return NULL;
+    }
+}
 static uint32_t vul_end;    /* gps-find: the tick it ended */
 static uint8_t vul_cool;    /* 1: the PA's heat after it is still to come */
 static void vul_take(void)
@@ -361,7 +379,7 @@ static void vul_take(void)
     meters_power_t p = { .fwd_w = NAN, .swr = NAN };
     vul = (ua_vul_t){ .hz = r->tx_hz, .ms = r->keyed_ms, .fwd = (uint16_t)r->steady, .rev = (uint16_t)(r->steady >> 16), .supply = (uint16_t)(r->supply >> 16),
                       .supply_lo = (uint16_t)r->supply_lo, .temp_c = (int16_t)(uint16_t)(r->temp_kp >> 16), .why = (uint8_t)(r->flags >> 8), .packet = vul_pkt,
-                      .full = vul_full, .most = NAN, .temp_was = (int16_t)(uint16_t)r->temp_kp, .temp_after = UA_VUL_NO_TEMP };
+                      .full = vul_full, .most = NAN, .temp_was = (int16_t)(uint16_t)r->temp_kp, .temp_after = UA_VUL_NO_TEMP, .mode = vul_mode };
     if (read)
     {
         meters_power_vu(vul_row, 10.0f, (float)vul.fwd, (float)vul.rev, &p);
@@ -385,6 +403,7 @@ void Pmr171Meters_TxLastKey(int keyed, uint32_t ms, uint32_t hz, int temp_known,
         vul_pkt = 0u;
         vul_most = 0.0f;
         vul_full = 0u;
+        vul_mode = vul_mode_now();
     }
     if (keyed && Pmr171TxCarrier_VuFull() != 0)
     {

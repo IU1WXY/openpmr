@@ -619,21 +619,26 @@ static void test_about(void)
     CHECK(!strcmp(r[8].label, "First transmission") && !strcmp(r[8].value, "none recorded"), "about: no transmission yet: %s", r[8].value);
     {   /* vu-try: the last V/UHF transmission, a line a figure, each within its place */
         ua_about_row_t v[UA_VUL_ROWS];
-        const ua_vul_t a = { 146520000u, 3240u, 231u, 64u, 3.28f, 1.24f, 1213u, 1186u, 31, 0, 0, 1, 3.36f, UA_VUL_NO_TEMP, UA_VUL_NO_TEMP };
+        const ua_vul_t a = { 146520000u, 3240u, 231u, 64u, 3.28f, 1.24f, 1213u, 1186u, 31, 0, 0, 1, 3.36f, UA_VUL_NO_TEMP, UA_VUL_NO_TEMP, NULL };
         static const char *const want[UA_VUL_ROWS] = { "146.520 MHz, full", "3.2 s", "3.3 W, most 3.4 W", "about 1.2", "231 out, 64 back", "12.1 V, lowest 11.8 V", "31 C at most", "the key, let go", "test.17" };
         CHECK(ua_vul_rows(&a, "test.17", v) == UA_VUL_ROWS, "last V/UHF: rows");
         for (unsigned i = 0; i < UA_VUL_ROWS; i++) CHECK(v[i].label[0] && !strcmp(v[i].value, want[i]), "last V/UHF, %s: '%s'", v[i].label, v[i].value);
         ua_vul_t h = a;
+        h.mode = "USB"; (void)ua_vul_rows(&h, "", v);
+        CHECK(!strcmp(v[1].value, "3.2 s, USB"), "its mode: '%s'", v[1].value);
+        h.packet = 1; (void)ua_vul_rows(&h, "", v);
+        CHECK(!strcmp(v[1].value, "3.2 s, a packet"), "a packet says so in its place: '%s'", v[1].value);
+        h.packet = 0;
         h.temp_was = 24; h.temp_c = 71; (void)ua_vul_rows(&h, "", v);
         CHECK(!strcmp(v[6].value, "24 to 71 C"), "the PA's heat: '%s'", v[6].value);
         h.temp_after = 26; (void)ua_vul_rows(&h, "", v);
         CHECK(!strcmp(v[6].value, "24 to 71, 6 s later 26 C"), "and after it: '%s'", v[6].value);
-        const ua_vul_t none = { 446000000u, 90u, 0, 0, NAN, NAN, 0, 0, UA_VUL_NO_TEMP, TXPR_WATT_HIGH, 1, 0, NAN, 24, 25 };
+        const ua_vul_t none = { 446000000u, 90u, 0, 0, NAN, NAN, 0, 0, UA_VUL_NO_TEMP, TXPR_WATT_HIGH, 1, 0, NAN, 24, 25, "FM" };
         (void)ua_vul_rows(&none, "", v);
         CHECK(!strcmp(v[1].value, "0.0 s, a packet") && !strcmp(v[7].value, "too much power"), "%s, %s", v[1].value, v[7].value);
         for (unsigned i = 2; i < 7u; i++) CHECK(!strcmp(v[i].value, "not read"), "not read, %s: '%s'", v[i].label, v[i].value);
         for (unsigned w = 0; w <= TXPR_REASON_COUNT; w++) {
-            const ua_vul_t x = { 449999999u, 0xFFFFFFFFu, 4095u, 4095u, 1e9f, 10.0f, 65535u, 65535u, -40, (uint8_t)w, 1, (uint8_t)(w % 5u), 1e9f, -40, 125 };
+            const ua_vul_t x = { 449999999u, 0xFFFFFFFFu, 4095u, 4095u, 1e9f, 10.0f, 65535u, 65535u, -40, (uint8_t)w, 1, (uint8_t)(w % 5u), 1e9f, -40, 125, "a long name" };
             (void)ua_vul_rows(&x, "0123456789012345678901234567890123456789", v);
             for (unsigned i = 0; i < UA_VUL_ROWS; i++) CHECK(v[i].value[0] && strlen(v[i].value) < UA_ABOUT_VALUE, "reason %u, row %u", w, i);
             CHECK(!strcmp(v[3].value, "10 or more"), "SWR 10: '%s'", v[3].value);
@@ -642,7 +647,7 @@ static void test_about(void)
     }
     /* a line of these pages is 296 px wide with 8 between label and value, a character 8.375 px: 34 of them */
     for (unsigned w = 0; w <= TXPR_REASON_COUNT; w++) {
-        const ua_vul_t x = { 449999999u, 299900u, 4095u, 4095u, 25.0f, 9.9f, 1500u, 1500u, 100, (uint8_t)w, 0, 2, 25.0f, -20, 100 };
+        const ua_vul_t x = { 449999999u, 299900u, 4095u, 4095u, 25.0f, 9.9f, 1500u, 1500u, 100, (uint8_t)w, 0, 2, 25.0f, -20, 100, "TUNE" };
         ua_about_row_t v[UA_VUL_ROWS];
         (void)ua_vul_rows(&x, "1.0-beta1-test.18", v);
         for (unsigned i = 0; i < UA_VUL_ROWS; i++) CHECK(strlen(v[i].label) + strlen(v[i].value) <= ROW_CHARS, "reason %u, row %u: %s %s", w, i, v[i].label, v[i].value);
