@@ -272,6 +272,20 @@ int Pmr171Cmp_Read(uint8_t addr7, uint8_t reg, uint8_t *rd, size_t rlen)
     return softi2c_write_read(&pmr171_i2c, addr7, &reg, 1, rd, rlen) == SOFTI2C_OK ? 0 : -1;
 }
 
+/* gps-find: the GPS part's enable line, high: off.  The stock has it high early in its start-up and low just before it looks for the
+ * part, on every variant of the PMR-171.  Another model needs a row of its own; none: the line stays as start-up left it */
+static const struct { uint8_t model, exp; uint16_t mask; } gps_line[] = { { 6u, 2u, 0x0080u } };
+
+int Pmr171Expander_GpsLine(int off)
+{
+    if (ts.txrx_mode != TRX_MODE_RX || ts.ptt_req || !rfp_board_known(&pmr171_board))
+        return 0;
+    for (size_t i = 0; i < sizeof gps_line / sizeof gps_line[0]; i++)
+        if (gps_line[i].model == pmr171_board.model)
+            return expander_set(&pmr171_expanders, gps_line[i].exp, gps_line[i].mask, off ? gps_line[i].mask : 0u) == EXP_OK;
+    return 0;
+}
+
 int Pmr171TxSwitch_SpkMayOn(void);   /* defined in the txswitch glue */
 
 void Pmr171Expander_SpeakerAmp(void)

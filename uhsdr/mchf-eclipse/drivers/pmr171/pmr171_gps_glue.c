@@ -11,6 +11,7 @@
 #include "pmr171_gps_glue.h"
 #include "pmr171_station.h"   /* stn_gps_waits */
 #include "pmr171_compass_glue.h"
+#include "pmr171_expander_glue.h"
 #include "pmr171_crypt_glue.h"
 
 #ifndef USART_CR1_RXNEIE
@@ -34,7 +35,6 @@
 #define GPS_RX_SIZE     512u      /* half a second of NMEA at 9600; five sentences at 115200, where one is asked for at a time */
 #define GPS_TX_SIZE     64u       /* one $PCAS03 */
 #define GPS_SLICE       128u      /* bytes parsed a pass at most */
-#define GPS_START_MS    1000u     /* the module's own start-up before $PCAS03 */
 #define GPS_CLOCK_MS    60000u    /* the clock is set at most this often */
 #define GPS_CLOCK_OFF_S 2         /* and only when off by this much */
 #define GPS_ERR_ICR     (USART_ICR_ORECF | USART_ICR_FECF | USART_ICR_NECF | USART_ICR_PECF)
@@ -55,7 +55,7 @@ static volatile uint32_t tx_head, tx_tail;        /* head: main loop; tail: the 
 static volatile uint32_t line_errors;
 static struct gps G;
 static struct gps_mod mod;    /* which GPS part the radio has, and the port's speed */
-static uint8_t running, pcas_due;
+static uint8_t running, line_off;   /* line_off: the part's enable line is at its off level now */
 static uint8_t out_ok;        /* the sentence goes to the computer: a second told again by the module does not */
 static uint32_t line_ms;      /* the tick at the last NMEA line, good or bad */
 static uint8_t have_line, had_fix;   /* a sentence; a fix: since the start */
@@ -143,9 +143,7 @@ static void port_start(uint32_t baud)
     HAL_NVIC_EnableIRQ(USART2_IRQn);
     HAL_NVIC_EnableIRQ(UART4_IRQn);
     gps_init(&G);
-    G.polled = baud != GPS_BAUD_PLAIN;
     running = 1;
-    pcas_due = baud == GPS_BAUD_PLAIN;
 }
 
 static void port_stop(void)
@@ -243,11 +241,13 @@ void Pmr171Gps_Tick(void)
     }
     if (!running)
         return;
-    if (pcas_due && now >= GPS_START_MS) {
-        pcas_due = 0;
-        char line[GPS_TX_SIZE];
-        send_text(line, gps_pcas03(line, sizeof line));
+    /* the part's enable line follows the search. While a transmission keeps it from being written the search waits, and what
+     * it waits for is counted from the write; a model with no row for the line has nothing to switch, so nothing waits there */
+    if (mod.off != line_off && Pmr171Expander_GpsLine(mod.off != 0u)) {
+        line_off = mod.off;
+        mod.t0 = now;
     }
+    G.polled = mod.st > GPS_MOD_OFF;     /* a module, at either speed: its sentences are asked for */
     for (uint32_t i = 0; i < GPS_SLICE && rx_tail != rx_head; i++) {
         const uint8_t c = rx_buf[rx_tail];
         rx_tail = (rx_tail + 1u) % GPS_RX_SIZE;
@@ -265,10 +265,13 @@ void Pmr171Gps_Tick(void)
     }
     if (rx_tail == rx_head) {     /* all that came is looked at: its answer is in */
         const uint32_t was = mod.baud;
-        const char *const cmd = gps_mod_tick(&mod, &G, now);
+        const char *const cmd = line_off && !mod.off ? NULL : gps_mod_tick(&mod, &G, now);
         if (mod.baud != was)
             port_start(mod.baud);
-        else if (cmd != NULL)
+        else if (cmd == gps_mod_pcas) {
+            char line[GPS_TX_SIZE];
+            send_text(line, gps_pcas03(line, sizeof line));
+        } else if (cmd != NULL)
             send_text(cmd, strlen(cmd));
     }
     clock_tick(now);
