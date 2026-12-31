@@ -36,7 +36,7 @@ Set a low power for your first key-up, on a band your antenna matches. <!-- TX -
 
 ## Tried on a radio
 
-RADIO_LINE
+The [release page](https://github.com/picocryptfan/openpmr/releases/tag/v1.0-beta1-test.18) says what this exact file did on my radio, receive only. This build itself has not transmitted yet, and nobody has tried the GPS search on a radio with the newer part. <!-- TX -->
 
 The rest is tested on a computer. A user's radio has sent on 70 cm with test.17. <!-- TX -->
 
