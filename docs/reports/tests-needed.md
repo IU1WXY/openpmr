@@ -32,7 +32,7 @@ You don't have to do them all, or in one sitting. Start at the top and stop when
 ## Done, or not needed any more
 
 - **3, the stock's stray signals in sideband: done** 31 December, thanks to @aramder. On 446.000 MHz the stock's strongest was +14.1 dBm, ours was +12.7 at most, so 70 cm sideband can open.
-- **13 on the first radio: done** 31 December, thanks to @aramder. From 1.4 W up the watts were within 4 % on five bands and at most 11 % high on 80 m. Step 25 gave 15.9 to 16.8 W on 30, 15 and 12 m, and 9.2 W on 80 m. The 50 ohm half of test 2 is done too.
+- **13 on the first radio: done** 31 December, thanks to @aramder. From 1.4 W up the watts were within 4 % on five bands and at most 11 % high on 80 m. On a 12.0 V supply, step 25 in FM gave 15.9 to 16.8 W on 30, 15 and 12 m, and 9.2 W on 80 m ([every figure](hf-watts-31dec.md)). The 50 ohm half of test 2 is done too.
 - **5, the stock's SWR cut and scan: not needed.** Our sweep and our trip both work on a radio, and nothing we would change waits on the stock's times.
 - **6, most power and heat on 2 m and 70 cm:** now part of test 1.
 - **The first key-ups with the V/UHF switch:** users have done them on both bands. Test 1 keeps only what needs a meter. Leave sideband and CW on 2 m until the next build: their power goes up in it.
@@ -43,7 +43,7 @@ Being done on @picocryptfan's radio, so not on this list: power, tuner and SWR o
 ## Before every test
 
 - Each key-up is your own choice. If something looks wrong, let go and tell us: that is a result too.
-- Write down the firmware (About page), the supply volts, and what was on the antenna port.
+- Write down the firmware (About page), **the supply volts beside every watt figure**, and what was on the antenna port.
 - Check the load with the NanoVNA **at the radio's end of the cable**, on the test's own frequency. Write down what it says.
 - 3 seconds a key-up unless the test says otherwise, 30 seconds between them.
 - Stop if the PA passes 50 °C, the supply falls under 11.5 V, or a carrier doesn't end when you let go.
