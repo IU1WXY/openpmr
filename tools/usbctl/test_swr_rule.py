@@ -1,4 +1,4 @@
-"""The SWR rule of our own key-ups (tools/swr_rule.py) on a made-up radio: the test key-up, a reading under 1.5, then the row."""
+"""The SWR rule of our own key-ups (tools/swr_rule.py) on a made-up radio: the test key-up, a reading under 2, then the row."""
 import io
 import math
 import os
@@ -76,7 +76,7 @@ def tries_file():
 
 # --- the rule itself
 @pytest.mark.parametrize("read,go_", [
-    ({"swr": 1.49}, True), ({"swr": 1.0}, True), ({"swr": 1.5}, False), ({"swr": 1.51}, False), ({"swr": 1.99}, False),
+    ({"swr": 1.99}, True), ({"swr": 1.0}, True), ({"swr": 2.0}, False), ({"swr": 2.01}, False), ({"swr": 3.5}, False),
     ({"swr": math.nan}, False), ({"swr": 0.9}, False), ({"swr": 1.0, "watts": 0.5}, False), ({"watts": 1.99}, False),
     ({"watts": math.nan}, False), ({"t": 880.0}, True), ({"t": 879.0}, False), ({"t": 1001.0}, False), ({"hz": HZ + 1}, False)])
 def test_no_go(read, go_):
@@ -88,8 +88,8 @@ def test_no_reading_is_no_go():
 
 
 @pytest.mark.parametrize("swr,watts,since,most", [
-    (1.49, 3, 1, None), (1.5, 3, 1, 1.5), (1.99, 3, 0.4, None), (3.0, 3, 0.4, 3.0), (1.99, 1.9, 1, None), (2.0, 1.9, 1, 2.0),
-    (1.6, None, 1, 1.5), (math.nan, 3, 1, 1.5), (None, 3, 1, None)])
+    (1.99, 3, 1, None), (2.0, 3, 1, 2.0), (2.99, 3, 0.4, None), (3.0, 3, 0.4, 3.0), (1.99, 1.9, 1, None), (2.0, 1.9, 1, 2.0),
+    (2.1, None, 1, 2.0), (math.nan, 3, 1, 2.0), (None, 3, 1, None)])
 def test_over(swr, watts, since, most):
     assert R.over(swr, watts, since) == most
 
@@ -118,7 +118,7 @@ def test_tries_counts_an_hour_of_one_band(tmp_path):
 
 
 # --- the order: a test key-up, its reading, then the row
-@pytest.mark.parametrize("swr", [1.0, 1.49])
+@pytest.mark.parametrize("swr", [1.0, 1.8, 1.99])
 def test_x_keys_after_a_reading_under_the_go(go, swr):
     radio, run = go
     radio.swrs = [swr, 1.0]
@@ -127,7 +127,7 @@ def test_x_keys_after_a_reading_under_the_go(go, swr):
     assert 0 < radio.ups[0][2] <= 3000 and radio.key_at[1] - radio.key_at[0] >= 30
 
 
-@pytest.mark.parametrize("swr", [1.5, 1.51, 1.99, 2.5, 9.0])
+@pytest.mark.parametrize("swr", [2.0, 2.01, 2.5, 9.0])
 def test_x_leaves_the_band_over_the_go(go, swr):
     radio, run = go
     radio.swrs = [swr]
@@ -187,7 +187,7 @@ def test_x_a_rows_own_reading_stands_too(go):
     assert code == 0 and radio.steps == [3, 1, 2, 3], out
 
 
-@pytest.mark.parametrize("swr,watts,stops", [(1.51, 2.5, True), (1.99, 2.5, True), (1.99, 1.5, False), (2.0, 1.5, True), (1.49, 2.5, False)])
+@pytest.mark.parametrize("swr,watts,stops", [(2.0, 2.5, True), (2.5, 2.5, True), (1.99, 1.5, False), (2.0, 1.5, True), (1.99, 2.5, False)])
 def test_x_the_rows_own_keyup_ends_at_the_limit(go, swr, watts, stops):
     radio, run = go
     radio.watts[1], radio.swrs = watts, [1.2, swr]
@@ -198,9 +198,9 @@ def test_x_the_rows_own_keyup_ends_at_the_limit(go, swr, watts, stops):
 
 def test_each_band_has_its_own_test(go):
     radio, run = go
-    radio.swrs = [1.8, 1.2]
+    radio.swrs = [2.1, 1.2]
     code, out = run("X", "--bands", "40m,20m=14250000", step="40m=11,20m=2")
-    assert radio.steps[0] == 11 and radio.steps[1] == 2 and "40m: SWR 1.80" in out, out
+    assert radio.steps[0] == 11 and radio.steps[1] == 2 and "40m: SWR 2.10" in out, out
 
 
 @pytest.mark.parametrize("row,rest", [("K1", [1]), ("K4", [1]), ("T2", [1, 1]), ("T3", [1])])
@@ -223,7 +223,7 @@ def test_k2_reads_before_each_press(go):
 
 
 @pytest.mark.parametrize("row", ["X", "K1", "K2", "K4", "T2", "T3"])
-@pytest.mark.parametrize("bad", [None, {"swr": 1.51}, {"t": -121.0}, {"hz": 1}, {"watts": 0.5, "swr": 1.0}])
+@pytest.mark.parametrize("bad", [None, {"swr": 2.01}, {"t": -121.0}, {"hz": 1}, {"watts": 0.5, "swr": 1.0}])
 def test_the_gate_is_in_the_keyup_itself(go, row, bad, monkeypatch):
     """Whatever a row does before it, x_keyup and k2_press key nothing without a reading that stands."""
     radio, run = go
@@ -276,7 +276,7 @@ def test_the_word_runs_out(word, go_):
 def test_a_saved_command_keys_no_carrier(go, row):
     radio, run = go
     radio.clock.now += 86400
-    radio.swrs = [1.8]
+    radio.swrs = [2.4]
     code, out = run(row, "--owner-said-tune", "1970-01-01T18:00Z")
     assert radio.steps == ([11] if row == "X" else []) and "is not from the last 2 h" in out and not tries_file(), out
 
@@ -304,14 +304,14 @@ def test_a_carrier_is_no_full_power(go):
 # --- tuning carriers: off unless the maintainer said so, 3 s and 3 tries at most
 def test_no_carrier_without_the_word(go):
     radio, run = go
-    radio.swrs = [1.8, 1.8, 1.2]
+    radio.swrs = [2.4, 2.4, 1.2]
     code, out = run("X")
     assert radio.steps == [11] and "--owner-said-tune" in out and not tries_file(), out
 
 
 def test_a_carrier_then_the_test_again(go):
     radio, run = go
-    radio.swrs = [1.8, 1.8, 1.2, 1.2]
+    radio.swrs = [2.4, 2.4, 1.2, 1.2]
     code, out = run("X", *B.SAID)
     assert code == 0 and radio.steps == [11, 11, 11, 1] and len(tries_file()) == 1, out
     assert radio.ups[0][2] < 1000 and 2500 <= radio.ups[1][2] <= 3000             # the carrier whole, over the limit or not
@@ -320,7 +320,7 @@ def test_a_carrier_then_the_test_again(go):
 
 def test_three_carriers_at_most_and_the_hour_holds_over_runs(go):
     radio, run = go
-    radio.swrs = [1.8]
+    radio.swrs = [2.4]
     code, out = run("X", *B.SAID)
     assert code != 0 and len(radio.steps) == 7 and len(tries_file()) == 3 and "40m had 3 in this run" in out, out
     assert max(ms for _, _, ms in radio.ups) <= 3000
@@ -333,7 +333,7 @@ def test_three_carriers_at_most_and_the_hour_holds_over_runs(go):
 
 def test_no_carrier_when_the_count_is_not_known(go):
     radio, run = go
-    radio.swrs = [1.8]
+    radio.swrs = [2.4]
     os.makedirs(U.KEY_DIR, exist_ok=True)
     with open(os.path.join(U.KEY_DIR, R.TRIES_FILE), "w") as f:
         f.write("no carrier's line\n")

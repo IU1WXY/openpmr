@@ -4670,21 +4670,25 @@ class Compare:
                 raise Stop(f"the probe and the USB watch disagree on {k} for over {USB_SILENCE_S} s: {a} and {b}")
         self.near = [q for q in self.near if tp - q[0] <= BOTH_NEAR_S] + [(tp, vp)]
         got = self.judge()
-        if both and self.on is None:
+        first = both and self.on is None
+        if first:
             self.on = tu
         if both or self.dry and vp["txrx"] == vu["txrx"] == 0:
-            self.held = tu, vu, both, both and self.measured(vp, vu, curve)
+            self.held = tu, vu, both, both and self.measured(vp, vu, curve), first
         return got
 
     def judge(self):
         """The USB pass that waits, against the span of the probe's reads around it (BOTH_NEAR_S before, one read after): on a
-        steady carrier the span is a point, so a value that stands still or is wrong is apart; on a rise it is the rise."""
+        steady carrier the span is a point, so a value that stands still or is wrong is apart; on a rise it is the rise. A key-up's
+        first USB pass may still hold the meter's values at rest, 0 W and SWR 1.00, with the probe already past them."""
         if self.held is None:
             return False
-        (tu, vu, both, measured), self.held = self.held, None
+        (tu, vu, both, measured, first), self.held = self.held, None
         live = set()
         for k in BOTH_TOL if both else ("pa", "volts"):    # in receive neither SWR nor watts is a reading
             seen = [q[k] for _, q in self.near if q["txrx"] == vu["txrx"] and k in q and (k != "swr" or q[k] >= 1.0)]
+            if first and seen and k in ("fwd", "swr"):
+                seen.append({"fwd": 0.0, "swr": 1.0}[k])
             if k in vu and seen:
                 apart = max(min(seen) - vu[k], vu[k] - max(seen), 0.0)
                 if k == "swr" and not measured and apart <= BOTH_TOL[k]:

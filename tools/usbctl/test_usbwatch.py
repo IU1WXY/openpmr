@@ -417,6 +417,16 @@ def test_a_usb_read_on_the_rise_lies_between_the_probes_reads(monkeypatch):
     assert ok and c.worst["fwd"] == 0 and "BOTH fwd     agree" in out, out
 
 
+def test_the_first_usb_read_of_a_key_up_may_still_be_the_meters_rest(monkeypatch):
+    steady = [(6.7, 6.7)] * 12
+    ok, c, out = compared([(6.7, 0.0), *steady], monkeypatch)
+    assert ok and c.worst["fwd"] == 0, out
+    ok, c, out = compared([(6.7, 6.7), (6.7, 0.0), *steady], monkeypatch)       # only the first
+    assert not ok and "BOTH fwd     DIFFER" in out, out
+    ok, c, out = compared([(6.7, 9.0), *steady], monkeypatch)                    # and only up to what the probe saw
+    assert not ok and "BOTH fwd     DIFFER" in out, out
+
+
 @pytest.mark.parametrize("usb", [[4.4] * 12, [6.7] * 8 + [7.0] + [6.7] * 3, [6.7] * 11 + [7.0]])
 def test_a_usb_read_apart_on_a_steady_carrier_fails(monkeypatch, usb):
     ok, c, out = compared([(0.1, 0.1), (6.7, 6.7), *[(6.7, u) for u in usb]], monkeypatch)
