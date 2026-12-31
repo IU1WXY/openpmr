@@ -31,7 +31,6 @@ static struct { uint32_t D2CCIP2R; } rcc;
 #define GPS_RX_SIZE 512u
 #define GPS_TX_SIZE 64u
 #define GPS_SLICE 128u
-#define GPS_START_MS 1000u
 enum { USART2_IRQn, UART4_IRQn };
 static uint32_t ms;
 static uint32_t HAL_GetTick(void) { return ms; }
@@ -54,7 +53,7 @@ static volatile uint32_t rx_head, rx_tail, tx_head, tx_tail;
 static struct gps G;
 static struct gps_mod mod;
 static struct gps_out out_line;
-static uint8_t running, pcas_due, out_ok, have_line, had_fix;
+static uint8_t running, line_off, out_ok, have_line, had_fix;
 static uint32_t line_ms;
 static unsigned out_rmc, out_gga, out_vtg, out_other;
 static int Pmr171Cat_GpsLine(const uint8_t *line, uint32_t n)
@@ -66,6 +65,7 @@ static int Pmr171Cat_GpsLine(const uint8_t *line, uint32_t n)
     else out_other++;
     return 1;
 }
+static int Pmr171Expander_GpsLine(int off);
 void Pmr171Gps_Tick(void);
 #include GPS_FNS
 
@@ -73,6 +73,11 @@ void Pmr171Gps_Tick(void);
 enum part { NONE, PLAIN, MODULE };
 static enum part part;
 static uint32_t from_ms;         /* a part says and answers nothing before this */
+static uint32_t boot;            /* how long it takes to start, again after each time its line was off */
+static uint32_t own_speed;       /* the module's: that of the first bytes it hears once it is up, until its line has been off; 0 none yet */
+static bool cut, sending;        /* the enable line at its off level; a transmission, when it can't be written */
+static uint32_t cut_ms, cut_least;
+static unsigned n_cuts;
 static uint32_t dead_from, dead_to;
 static bool nofix;
 static unsigned n_pcas, n_at, n_cmd, n_bad, n_speeds;
@@ -82,6 +87,16 @@ static char wire[512];           /* what the part is sending, the time each answ
 static uint32_t wire_n, wire_at, wire_done;
 static uint32_t speed(void) { return u2.BRR ? (PCLK1 + u2.BRR / 2u) / u2.BRR : 0u; }
 static bool at_speed(uint32_t want) { const uint32_t s = speed(); return s > want - want / 50u && s < want + want / 50u; }
+
+static int Pmr171Expander_GpsLine(int off)
+{
+    if (sending) return 0;
+    CHECK(cut != (off != 0), "written twice");
+    cut = off != 0;
+    if (cut) { n_cuts++; cut_ms = ms; own_speed = 0; powered = false; wire_n = wire_done = 0; }
+    else { from_ms = ms + boot; if (ms - cut_ms < cut_least) cut_least = ms - cut_ms; }
+    return 1;
+}
 
 /* the true time: 12:00:00 at ms 0; a new second's sentences are ready 60 ms into it */
 static uint32_t shift;           /* where in a second the run starts */
@@ -101,22 +116,25 @@ static void sentence(const char *kind, const char *before)
 }
 static void part_command(const char *c)
 {
-    static const char *const known[] = { "AT\r\n", "AT+QGNSSC?\r\n", "AT+QGNSSC=1\r\n", "AT+QGNSSRD=\"NMEA/RMC\"\r\n",
+    static const char *const known[] = { "AT\r\n", "ATI\r\n", "AT+QGNSSC?\r\n", "AT+QGNSSC=1\r\n", "AT+QGNSSRD=\"NMEA/RMC\"\r\n",
                                          "AT+QGNSSRD=\"NMEA/GGA\"\r\n", "AT+QGNSSRD=\"NMEA/VTG\"\r\n" };
+    const bool up = !cut && ms >= from_ms && !(ms >= dead_from && ms < dead_to);
+    if (part == MODULE && up && !own_speed) own_speed = at_speed(115200) ? 115200u : 9600u;
     if (!strncmp(c, "$PCAS03,", 8)) { n_pcas++; CHECK(at_speed(9600), "PCAS03 at %u", speed()); return; }
     n_cmd++;
     unsigned k = 0;
     while (k < sizeof known / sizeof known[0] && strcmp(c, known[k])) k++;
     CHECK(k < sizeof known / sizeof known[0], "a command that is not the receiver's: %s", c);   /* no SIM, no network, no data */
-    CHECK(at_speed(115200) && u2.CR1 & USART_CR1_FIFOEN, "%s at %u", c, speed());
+    CHECK(at_speed(115200) ? (u2.CR1 & USART_CR1_FIFOEN) != 0u : at_speed(9600), "%s at %u", c, speed());
     if (k == 0) n_at++;
-    if (part != MODULE || ms < from_ms || (ms >= dead_from && ms < dead_to)) return;
+    if (part != MODULE || !up || !at_speed(own_speed)) return;
     say(c);                      /* the module's echo is on */
-    if (k == 1) say(powered ? "\r\n+QGNSSC: 1\r\n" : "\r\n+QGNSSC: 0\r\n");
-    if (k == 2) powered = true;
-    if (k >= 3) {
+    if (k == 1) say("\r\nMaker_Ltd\r\nMC00\r\nRevision: MC00XXR01A02\r\n");
+    if (k == 2) say(powered ? "\r\n+QGNSSC: 1\r\n" : "\r\n+QGNSSC: 0\r\n");
+    if (k == 3) powered = true;
+    if (k >= 4) {
         if (!powered) { say("\r\n+CME ERROR: 7103\r\n"); return; }
-        sentence(k == 3 ? "RMC" : k == 4 ? "GGA" : "VTG", "\r\n+QGNSSRD: ");
+        sentence(k == 4 ? "RMC" : k == 5 ? "GGA" : "VTG", "\r\n+QGNSSRD: ");
     }
     say("\r\nOK\r\n");
 }
@@ -138,7 +156,7 @@ static uint32_t n_time, n_none, first_ms;   /* passes with a fix and the time, w
 static void run(uint32_t until)
 {
     for (; ms < until; ms++) {
-        if (part == PLAIN && ms >= from_ms && true_utc() % 1000u == 60u && at_speed(9600)) { sentence("GGA", ""); sentence("RMC", ""); sentence("VTG", ""); }
+        if (part == PLAIN && !cut && ms >= from_ms && true_utc() % 1000u == 60u && at_speed(9600)) { sentence("GGA", ""); sentence("RMC", ""); sentence("VTG", ""); }
         deliver();
         if (ms % 7u == 0u) Pmr171Gps_Tick();   /* the main loop's pass */
         if (u2.BRR != was_brr) { was_brr = u2.BRR; n_speeds++; if (part != PLAIN) wire_n = wire_done = 0; }
@@ -164,8 +182,8 @@ static void start(enum part p, uint32_t from)
 {
     memset(&u2, 0, sizeof u2); memset(&u4, 0, sizeof u4); memset(&mod, 0, sizeof mod); memset(&out_line, 0, sizeof out_line);
     gps_init(&G);
-    ms = 0; running = pcas_due = have_line = had_fix = out_ok = 0; line_ms = 0;
-    part = p; from_ms = from; dead_from = dead_to = 0; nofix = powered = false;
+    ms = 0; running = line_off = have_line = had_fix = out_ok = 0; line_ms = 0;
+    part = p; from_ms = boot = from; own_speed = 0; cut = sending = false; n_cuts = 0; cut_least = 0xFFFFFFFFu; dead_from = dead_to = 0; nofix = powered = false;
     n_pcas = n_at = n_cmd = n_bad = n_speeds = 0; was_brr = 0; wire_n = wire_done = 0;
     out_rmc = out_gga = out_vtg = out_other = 0; worst = n_time = n_none = first_ms = 0;
     pmr171_gps_en = 1; pmr171_gps_out = 1;
@@ -185,28 +203,43 @@ int main(void)
     run(4000); CHECK(here(), "a fix from the plain part");
     run(900000);
     CHECK(here() && n_pcas == 1 && n_cmd == 0 && n_speeds == 1 && mod.st == GPS_MOD_PLAIN, "%u set-ups, %u commands, %u speeds", n_pcas, n_cmd, n_speeds);
+    CHECK(n_cuts == 0 && mod.heard[0].kinds == 3 && !strcmp(mod.heard[0].kind[0], "GNGGA") && !strcmp(mod.heard[0].kind[1], "GNRMC")
+          && !strcmp(mod.heard[0].kind[2], "GNVTG") && !mod.heard[1].bytes, "never cut off; what was heard, by its kinds");
     CHECK(!(u2.CR1 & USART_CR1_FIFOEN) && !G.polled, "the port as it was");
     CHECK(out_rmc >= 898u && out_rmc == out_gga && out_rmc - out_vtg <= 1u, "every sentence to the computer: %u %u %u", out_rmc, out_gga, out_vtg);
     /* silent for a while mid-way, as with its antenna or supply off: still never left */
     from_ms = 1000000u; run(1100000u);
-    CHECK(here() && n_cmd == 0 && n_speeds == 1, "a plain part is never given up");
-    /* one that is slow to start is found all the same, and set up again */
-    start(PLAIN, 9000);
-    run(12000); CHECK(here() && n_pcas == 2 && mod.st == GPS_MOD_PLAIN, "a slow plain part");
+    CHECK(here() && n_cmd == 0 && n_speeds == 1 && n_cuts == 0, "a plain part is never given up");
+    /* one that is slow to start is found all the same, and set up */
+    for (uint32_t s = 0; s <= 12000u; s += 250u) {
+        start(PLAIN, s);
+        run(45000); CHECK(here() && n_pcas >= 1 && mod.st == GPS_MOD_PLAIN && !cut && (s > 8000u || n_cuts == 0), "a plain part %u ms slow, cut off %u times", s, n_cuts);
+    }
 
     /* no part: a few tries, then 9600 for good */
     start(NONE, 0);
-    run(4900); CHECK(at_speed(9600) && n_cmd == 0, "9600 first");
+    run(2400); CHECK(at_speed(9600) && n_cmd == 0 && n_pcas == 0, "it listens first, and sends nothing");
+    run(4600); CHECK(n_at == 3 && n_pcas == 0, "then AT, before anything at 9600");
     run(400000);
-    CHECK(at_speed(9600) && n_at == 3u * GPS_MOD_TRIES && n_cmd == n_at && n_speeds == 1u + 2u * GPS_MOD_TRIES, "%u AT, %u speeds", n_at, n_speeds);
-    run(900000); CHECK(n_at == 3u * GPS_MOD_TRIES, "no more after that");
+    CHECK(at_speed(9600) && n_at == 6u * GPS_MOD_TRIES && n_cmd == n_at && n_pcas == GPS_MOD_TRIES && n_speeds == 1u + 2u * GPS_MOD_TRIES, "%u AT, %u speeds", n_at, n_speeds);
+    CHECK(n_cuts == GPS_MOD_TRIES - 1u && !cut && cut_least >= GPS_MOD_OFF_MS, "off %u times, %u ms at least", n_cuts, cut_least);
+    run(900000); CHECK(n_at == 6u * GPS_MOD_TRIES && n_cuts == GPS_MOD_TRIES - 1u, "no more after that");
+    /* a part that comes alive after all that is heard */
+    part = PLAIN; from_ms = 900000u; run(905000); CHECK(here(), "it still listens");
+    /* a transmission: the line isn't written, and a part that was off for it has its whole time after it */
+    start(NONE, 0); run(9500); CHECK(cut && n_cuts == 1u, "off after the first round");
+    sending = true; run(200000); CHECK(cut && n_cuts == 1u && n_at == 6u, "nothing is asked of a part that is off: %u", n_at);
+    sending = false; part = MODULE; boot = 4000; run(208000); CHECK(here() && own_speed == 115200u, "and then it is found");
+    start(NONE, 0); sending = true; run(100000); CHECK(!cut && n_cuts == 0 && n_at >= 18u, "the search goes on without it: %u", n_at);
 
     /* the module, its receiver off: found, switched on, polled */
     start(MODULE, 0);
-    run(9000);
-    CHECK(here() && powered && at_speed(115200) && G.polled, "a fix from the module");
+    run(6000);
+    CHECK(here() && powered && at_speed(115200) && G.polled && n_pcas == 0 && n_cuts == 0, "a fix from the module");
+    CHECK(own_speed == 115200u && !strcmp(mod.name, "MC00XXR01A02"), "the first it heard was at 115200; its name %s", mod.name);
+    CHECK(!mod.heard[0].bytes && !memcmp(mod.heard[1].raw, "AT....OK", 8), "what was heard");
     out_rmc = out_gga = out_vtg = out_other = 0; worst = 0;
-    run(69000);
+    run(66000);
     CHECK(here() && have_line && ms - line_ms < 400u, "it goes on");
     CHECK(worst <= 400u, "the time is %u ms out at worst", worst);
     CHECK(out_rmc >= 59u && out_rmc <= 61u && out_gga >= 59u && out_gga <= 61u && out_vtg >= 59u && out_vtg <= 61u && !out_other,
@@ -216,9 +249,17 @@ int main(void)
     { struct gps_fix f; gps_now(&G, ms, &f); CHECK(!f.fix, "no fix while it is away"); }
     powered = false; run(140000);
     CHECK(here() && powered, "found again");
-    /* it starts after the first look */
-    start(MODULE, 12000); run(40000);
-    CHECK(here(), "a module slow to start");
+    /* it starts late: found all the same, and at whichever speed the first word it heard had */
+    for (uint32_t s = 0; s <= 15000u; s += 250u) {
+        start(MODULE, s); run(75000);
+        CHECK(here() && at_speed(own_speed), "a module %u ms slow", s);
+    }
+    /* gps-find: it took 9600 before, from a firmware that spoke first at that speed, and its supply stayed on: found there, its time a little later */
+    start(MODULE, 0); own_speed = 9600u; run(9000);
+    CHECK(here() && powered && at_speed(9600) && G.polled && n_cuts == 0, "a module at 9600: state %u, fix %u, powered %u, %u baud", mod.st, here(), powered, speed());
+    out_rmc = out_gga = out_vtg = out_other = 0; worst = 0; run(69000);
+    CHECK(here() && worst <= 700u && out_rmc >= 59u && out_rmc <= 61u && out_gga >= 59u && out_gga <= 61u && out_vtg >= 59u && out_vtg <= 61u && !out_other,
+          "at 9600: %u ms out at worst, %u %u %u", worst, out_rmc, out_gga, out_vtg);
     /* no fix and no time: the satellites' line is read all the same */
     start(MODULE, 0); nofix = true; run(20000);
     CHECK(have_line && ms - line_ms < 400u && G.have_gga && ms - G.gga_ms < 2000u && G.f.fix == 0 && !had_fix, "no fix yet");
@@ -234,7 +275,7 @@ int main(void)
         start(MODULE, 0); shift = i * 25u; powered = true;
         run(20000);
         CHECK(n_time && worst <= 400u, "shift %u: %u ms out at worst", shift, worst);
-        CHECK(first_ms && first_ms < 9000u, "shift %u: no time until %u ms", shift, first_ms);
+        CHECK(first_ms && first_ms < 6500u, "shift %u: no time until %u ms", shift, first_ms);
         worst = n_none = 0; run(30000);
         CHECK(n_none == 0 && worst <= 400u, "shift %u: %u passes with no time, %u ms", shift, n_none, worst);
         dead_from = 30000u + i * 37u; dead_to = dead_from + 900u;       /* under the 3 s a fix is held */

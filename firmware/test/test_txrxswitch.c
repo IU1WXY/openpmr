@@ -107,11 +107,12 @@ static struct { struct { uint32_t dial_value; } band[2]; } vfo[2];
 static bool radioManagement_SwitchTxRx_running;
 static int32_t radioManagement_xit_on_air;
 static uint8_t tx_by, keyup_by;
+static uint32_t reads_from;     /* the clock where a test of many presses began this one (test_unknown_board.c); 0: the whole run */
 static uint32_t now_read(void) { return reads; }
 static void mute_at(void) { mute_seen = true; mute_left = ts.audio_dac_muting_buffer_count; mute_read = reads; }
 static uint32_t HAL_GetTick(void)
 {
-    if (++reads > 400000u) { printf("FAIL: the switch never ended\n"); exit(1); }
+    if (++reads - reads_from > 400000u) { printf("FAIL: the switch never ended\n"); exit(1); }
     if (!stopped && reads % 4u == 0u && ts.audio_dac_muting_buffer_count > 0u) ts.audio_dac_muting_buffer_count--;
     return reads / 4u;
 }
@@ -156,8 +157,6 @@ static int vu_narrow = 1;
 static int Pmr171TxCarrier_VuTryOff(uint32_t hz) { (void)hz; return 0; }
 static int Pmr171TxCarrier_VuNarrow(uint32_t hz) { (void)hz; return vu_narrow; }    /* vu-70-side */
 static unsigned Pmr171TxCarrier_Refused(uint32_t hz) { (void)hz; return 0; }
-static int vu_held;      /* vu-watts-3: the txpr_reason_t of a hold under what V/UHF needs */
-static int Pmr171TxCarrier_VuHeld(uint32_t hz) { (void)hz; return vu_held; }
 static void Pmr171TxProtect_Refused(txpr_reason_t r) { (void)r; }
 static void CatDriver_DropPtt(void) { drops++; }
 static int Board_PttDahLinePressed(void) { return 0; }
@@ -624,11 +623,7 @@ int main(void)
     CHECK(pmr171_dev_bias == 0u, "the developer row is off at start");
 #endif
     bias_offset();
-    /* vu-watts-3: V/UHF held under the least it is keyed at: the key-up's refusal, by the protection's own reason */
-    CHECK(Pmr171TxSwitch_KeyUpRefused(14200000u) == 0, "not held: may key");
-    vu_held = (int)TXPR_PA_DUTY;
-    CHECK(Pmr171TxSwitch_KeyUpRefused(14200000u) == (int)TXPR_PA_DUTY, "held: refused for it");
-    vu_held = 0;
+    CHECK(Pmr171TxSwitch_KeyUpRefused(14200000u) == 0, "may key");
     printf("txrxswitch: %d checks, %d failed, %u of %u frequencies refused\n", checks, fails, vu, (unsigned)(sizeof hz / sizeof hz[0]));
     return fails != 0;
 }

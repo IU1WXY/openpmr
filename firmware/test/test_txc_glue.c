@@ -51,7 +51,6 @@ static uint8_t watt_lim;         /* vu-watts-3: the Watt protection, 0: none ask
 uint8_t Pmr171TxProtect_WattLimit(uint32_t hz) { (void)hz; return watt_lim; }
 static uint8_t full_lim = 20; static int full_c = 30, full_known = 1;     /* vu-full: the user's Watt protection and the PA's heat, by the real rule's numbers (test_txprotect) */
 int Pmr171TxProtect_FullMay(float w, int keyed) { return (float)full_lim >= w && full_known && (keyed ? full_c < 50 : full_c <= 45); }
-int Pmr171TxProtect_HeldFor(void) { return held_level ? 77 : 0; }
 float Pmr171EepromCal_LoopTargetW(float step_w, float max_w) { (void)max_w; return w_target >= 0.0f ? w_target : step_w; }
 uint8_t Pmr171EepromCal_LoopCapStep(uint8_t step_cap) { return w_cap ? w_cap : step_cap; }
 int Pmr171EepromCal_LoopFit(void) { return w_target >= 0.0f; }   /* pwr-watts-up-2: the table's watts, the fit's reading */
@@ -891,9 +890,9 @@ static int on_word(uint32_t hz, uint16_t w, unsigned lvl) { return hz < 30000000
 static void t_full(void)
 {
     static const struct { uint32_t hz; uint16_t word; uint8_t stop; float w; } at[] = {
-        { 144000000u, 0xFF90u, 20u, 10.44f }, { 144010000u, 0xFF90u, 20u, 10.44f }, { 146520000u, 0xFF90u, 20u, 10.44f }, { 148000000u, 0xFF90u, 20u, 10.44f },
-        { 435000000u, 0xFF90u, 11u, 4.763f }, { 439999990u, 0xFF90u, 11u, 4.763f }, { 440000000u, 0xFF90u, 11u, 3.50f }, { 441999990u, 0xFF90u, 11u, 3.50f },
-        { 442000000u, 0xFF91u, 11u, 4.695f }, { 445999990u, 0xFF91u, 11u, 4.695f }, { 446000000u, 0xFF93u, 11u, 6.86f }, { 450000000u, 0xFF93u, 11u, 6.86f } };
+        { 144000000u, 0xFF90u, 25u, 10.44f }, { 144010000u, 0xFF90u, 25u, 10.44f }, { 146520000u, 0xFF90u, 25u, 10.44f }, { 148000000u, 0xFF90u, 25u, 10.44f },
+        { 435000000u, 0xFF90u, 14u, 4.763f }, { 439999990u, 0xFF90u, 14u, 4.763f }, { 440000000u, 0xFF90u, 14u, 3.50f }, { 441999990u, 0xFF90u, 14u, 3.50f },
+        { 442000000u, 0xFF91u, 14u, 4.695f }, { 445999990u, 0xFF91u, 14u, 4.695f }, { 446000000u, 0xFF93u, 14u, 6.86f }, { 450000000u, 0xFF93u, 14u, 6.86f } };
     uint16_t w = 0;
     plan_v = EEPROMCAL_PLAN_ITU2;
     for (unsigned i = 0; i < 256u; i++) fm_lvl[i] = 6;
@@ -969,12 +968,17 @@ static void t_full(void)
         CHECK(Pmr171TxCarrier_VuFull() == 2 && pa_writes(&w) == 0u && !Pmr171TxCarrier_VuLow(), "%u Hz, case %u: it never goes back up, and On goes on", (unsigned)hz, c);
         unkey();
     }
-    /* the long-sending hold and the last step of the heat's (step 10, 2.5 W) are under what On gives on 2 m and near 446.000: down, then the key-up ends there */
+    /* gps-find: the stop a key-up has at On: the BK4819's own FM's; at full, full's, the same; 0 (the 6 W cap) off the band */
+    CHECK(Pmr171TxCarrier_VuStopW(435000000u) == 14u && Pmr171TxCarrier_VuStopW(446000000u) == 14u && Pmr171TxCarrier_VuStopW(146650000u) == 25u && Pmr171TxCarrier_VuStopW(14200000u) == 0u
+          && Pmr171TxCarrier_VuStopW(434800000u) == 14u && Pmr171TxCarrier_VuStopW(VU70_HZ_CHIP) == 14u, "On's stops: %u at 146.650", Pmr171TxCarrier_VuStopW(146650000u));
+    CHECK(Pmr171TxCarrier_Key(146520000u) == 0 && Pmr171TxCarrier_VuFull() == 1 && Pmr171TxCarrier_VuStopW(146520000u) == 25u, "at full: full's");
+    unkey();
+    /* the long-sending hold and the last step of the heat's (step 10, 2.5 W) are under what On gives on 2 m and near 446.000: down to On, which goes on */
     for (unsigned a = 0; a < 2u; a++) {
         CHECK(Pmr171TxCarrier_Key(a ? 446000000u : 146520000u) == 0 && Pmr171TxCarrier_VuFull() == 1, "keyed at full");
         held_level = PMR171_POWER_STEPS - 10u;
         for (unsigned i = 0; i < 20u; i++) { tick_ms += 50u; Pmr171TxCarrier_Reading(3.3f, 0.0f); }
-        CHECK(Pmr171TxCarrier_VuFull() == 2 && Pmr171TxCarrier_VuLow(), "%s, held to 2.5 W: ends %d", a ? "446.000" : "146.520", Pmr171TxCarrier_VuLow());
+        CHECK(Pmr171TxCarrier_VuFull() == 2 && !Pmr171TxCarrier_VuLow() && !txc_vu.capped, "%s, held to 2.5 W: goes on at On, %d", a ? "446.000" : "146.520", Pmr171TxCarrier_VuLow());
         held_level = 0;
         unkey();
     }
@@ -1300,10 +1304,17 @@ static void t_vuwatts(void)
     CHECK(vu_target_at(446000000u) == 3.5f && vu_target_at(14200000u) == txc_vu_target_w(1), "the figure on V/UHF alone: %f", (double)vu_target_at(446000000u));
     vu_dw_set = 200u;
     CHECK(vu_target_at(446000000u) == 5.0f, "20 W asked: the band's top");
+    const float least_446 = txc_vu_need_w(vu_row(446000000u), 446000000u);
+    CHECK(least_446 >= 3.0f && least_446 < 4.5f, "the least there: %f", (double)least_446);
     cap_step = 5u;
-    CHECK(vu_target_at(446000000u) == txc_vu_target_w(5), "a cap");
+    CHECK(vu_target_at(446000000u) == least_446, "a cap: down to the least there, %f", (double)vu_target_at(446000000u));
     cap_step = 0, held_level = PMR171_POWER_STEPS - 7u;
-    CHECK(vu_target_at(446000000u) == txc_vu_target_w(7), "the heat's hold");
+    CHECK(vu_target_at(446000000u) == least_446, "the heat's hold");
+    held_level = PMR171_POWER_STEPS - 23u;
+    CHECK(vu_target_at(446000000u) == txc_vu_target_w(23) && txc_vu_target_w(23) > least_446, "a hold over the least: as it is");
+    ts.dmod_mode = DEMOD_USB, held_level = PMR171_POWER_STEPS - 7u;
+    CHECK(vu_target_at(446000000u) == txc_vu_target_w(7), "speech goes under it");
+    ts.dmod_mode = DEMOD_FM;
     held_level = 0, vu_dw_set = 0, pwr_step = 14;
     CHECK(vu_target_at(446000000u) == txc_vu_target_w(14), "in steps: as before");
     /* vu-watts-2: a set under the least is the least before any mode's rule, watts or a step; a protection's limit still goes under it */
@@ -1312,7 +1323,7 @@ static void t_vuwatts(void)
     vu_dw_set = 10u;
     CHECK(vu_target_at(446000000u) == 3.0f && vu_target_at(146520000u) == vu_row(146520000u)->least_w, "1 W asked: the least");
     cap_step = 2u;
-    CHECK(vu_target_at(446000000u) == txc_vu_target_w(2), "a cap under the least");
+    CHECK(vu_target_at(446000000u) == 3.0f, "a cap under the least: the figure, which is no more than the least there");
     cap_step = 25u, vu_dw_set = 35u;
     CHECK(vu_target_at(446000000u) == 3.5f, "a cap over the figure never raises it");
     cap_step = 0, vu_dw_set = 0;
@@ -1352,21 +1363,27 @@ static void t_vuwatts(void)
                 CHECK(Pmr171TxCarrier_VuNo(lims[k].hz) == TXR_NONE, "a shut band asks for neither at %u", (unsigned)lims[k].hz);
                 least_w = open, rested = 1, plan_v = EEPROMCAL_PLAN_ITU2;
             }
-            CHECK(Pmr171TxCarrier_VuUnder(lims[k].hz) == (lims[k].says != NULL) && Pmr171TxCarrier_VuHeld(lims[k].hz) == 0, "and to the words");
+            CHECK(Pmr171TxCarrier_VuUnder(lims[k].hz) == (lims[k].says != NULL), "and to the words");
             if (watt_lim != 0u && !by && lims[k].hz > 300000000u)
                 CHECK(vu_target_at(lims[k].hz) <= (float)watt_lim, "%u W: aims at %f", watt_lim, (double)vu_target_at(lims[k].hz));
         }
     watt_lim = 0;
-    /* a hold under it: the key-up waits, by the protection's own reason; at it or over, it goes on */
+    /* gps-find: a hold under it refuses nothing, at any step, and takes the watts down to the least there, no further: from 50 degC near 435 MHz the
+     * heat's 4.2 W refused a key-up whose least is 4.76 W, as "PA too hot" */
     for (unsigned by = 0; by < 2u; by++) {
-        vu_dw_set = by ? 0u : 35u;
-        held_level = PMR171_POWER_STEPS - 12u;
-        CHECK(txc_vu_target_w(12) < 3.0f && Pmr171TxCarrier_VuHeld(438000000u) == 77 && Pmr171TxCarrier_VuNo(438000000u) == 0u && Pmr171TxCarrier_VuHeld(14200000u) == 0, "held to step 12");
-        held_level = PMR171_POWER_STEPS - 13u;
-        CHECK(txc_vu_target_w(13) == 3.0f && Pmr171TxCarrier_VuHeld(438000000u) == 0 && Pmr171TxCarrier_VuHeld(440000000u) == 77 && Pmr171TxCarrier_VuHeld(446000000u) == 77, "held to step 13: 3 W");
+        static const uint32_t at[] = { 435000000u, 438000000u, 440000000u, 446000000u };
+        vu_dw_set = by ? 0u : 50u, pwr_step = 25;
+        for (unsigned k = 0; k < sizeof at / sizeof at[0]; k++)
+            for (uint8_t st = 1; st <= 25u; st++) {
+                const float need = txc_vu_need_w(vu_row(at[k]), at[k]), t = txc_vu_target_w(st);
+                held_level = PMR171_POWER_STEPS - st;
+                CHECK(Pmr171TxCarrier_VuNo(at[k]) == TXR_NONE && Pmr171TxCarrier_VuUnder(at[k]) == 0 && vu_target_at(at[k]) == (t > need ? t < 5.0f ? t : 5.0f : need),
+                      "%u Hz held to step %u: %u, aims at %f, the least %f", (unsigned)at[k], st, Pmr171TxCarrier_VuNo(at[k]), (double)vu_target_at(at[k]), (double)need);
+            }
     }
+    CHECK(txc_vu_target_w(20) < 4.763f && txc_vu_need_w(vu_row(435000000u), 435000000u) == 4.763f, "the case it was found by");
     held_level = 0;
-    /* keyed: the hold or a lower limit comes: a steady carrier ends, never raised */
+    /* keyed: a lower limit comes: a steady carrier ends, never raised; a hold only lowers it */
     for (unsigned k = 0; k < 3u; k++) {
         sw_vu = 1, least_w = 3.0f, vu_dw_set = k == 2u ? 0u : 35u, pwr_step = 20;
         CHECK(Pmr171TxCarrier_Key(440000000u) == 0 && txc_vu_on, "keyed");
@@ -1374,7 +1391,8 @@ static void t_vuwatts(void)
         CHECK(!Pmr171TxCarrier_VuLow(), "goes on");
         if (k == 1u) watt_lim = 2u; else held_level = PMR171_POWER_STEPS - 10u;
         tick_ms += 50u, Pmr171TxCarrier_Reading(3.3f, 3.3f);
-        CHECK(Pmr171TxCarrier_VuLow() && txc_vu.level == 0u, "case %u: ends", k);
+        if (k == 1u) CHECK(Pmr171TxCarrier_VuLow() && txc_vu.level == 0u, "case %u: ends", k);
+        else CHECK(!Pmr171TxCarrier_VuLow() && !txc_vu.capped && txc_vu.target_w <= 3.5f, "case %u: a hold goes on at the least, aims at %f", k, (double)txc_vu.target_w);
         Pmr171TxCarrier_Abort(rx_tune);
         held_level = 0, watt_lim = 0, sw_vu = 0;
     }
@@ -1458,7 +1476,7 @@ static void t_vuwatts(void)
         ts.flags2 = FLAGS2_FM_MODE_DEVIATION_5KHZ, ts.dmod_mode = DEMOD_FM;
         CHECK(Pmr171TxCarrier_VuGives(449990000u, -1, 30u).dw == 30u, "wide FM");
     }
-    /* a hold in the key-up: wide FM ends, speech goes down with it; a limit set lower the same */
+    /* a hold in the key-up: wide FM goes down to the least, speech under it; a limit set lower ends wide FM */
     for (unsigned k = 0; k < 4u; k++) {
         vu_dw_set = 35u, ts.dmod_mode = k & 1u ? DEMOD_USB : DEMOD_FM;
         CHECK(Pmr171TxCarrier_Key(440000000u) == 0 && txc_vuf_on && !Pmr171TxCarrier_VuChip() && !Pmr171TxCarrier_VuLow() && ts.tx_power_factor > 0.0f, "keyed");
@@ -1467,6 +1485,7 @@ static void t_vuwatts(void)
         if (k < 2u) held_level = PMR171_POWER_STEPS - 10u; else watt_lim = 2u;
         tick_ms += 200u, Pmr171TxCarrier_Reading(1.0f, 1.0f);
         if (k & 1u) CHECK(!Pmr171TxCarrier_VuLow() && txc_vuf.aim_w == (k < 2u ? txc_vu_target_w(10) : 2.0f) && ts.tx_power_factor > 0.0f && ts.tx_power_factor < f0, "case %u: speech under it, %f W", k, (double)txc_vuf.aim_w);
+        else if (k == 0u) CHECK(!Pmr171TxCarrier_VuLow() && ts.tx_power_factor > 0.0f, "case %u: wide FM goes on at the least, %f W", k, (double)txc_vuf.aim_w);
         else CHECK(Pmr171TxCarrier_VuLow() && ts.tx_power_factor == 0.0f, "case %u: wide FM ends", k);
         Pmr171TxCarrier_Abort(rx_tune);
         held_level = 0, watt_lim = 0;

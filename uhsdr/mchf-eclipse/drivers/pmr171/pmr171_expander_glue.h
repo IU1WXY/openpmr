@@ -30,6 +30,8 @@ void Pmr171Expander_WaitMs(unsigned ms);   /* ms on the bus delay's cycle counte
  * it from Board_InitMinimal just before UiLcdHy28_Init, so the display driver
  * (shared with tools/panelsim, which has no expanders) keeps its plain wait. */
 void Pmr171Expander_PanelReset(void);
+/* The GPS part's enable line at its off level or back on. Main loop, in receive; 0: not now, or this model has no row for it */
+int Pmr171Expander_GpsLine(int off);
 /* The speaker amp (expander 0 bit 3) set: the stock's mode 1. Clear (mode 2) is silent
  * on this unit (docs/reports/audio-stock.md, test 7), so ours never clears it. */
 void Pmr171Expander_SpeakerAmp(void);

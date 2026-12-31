@@ -196,8 +196,9 @@ int main(int argc, char **argv)
 
 #if PMR171_VU_CHIP_TONES && PMR171_VU_TRY_AT_START
     lists(146520000u);
+    lists(430000000u);
     lists(446000000u);
-    CHECK(!txc_tones_here(143999999u) && !txc_tones_here(148000001u) && !txc_tones_here(434999999u) && !txc_tones_here(450000001u)
+    CHECK(!txc_tones_here(143999999u) && !txc_tones_here(148000001u) && !txc_tones_here(429999999u) && !txc_tones_here(450000001u)
           && !txc_tones_here(28500000u), "outside the two bands");
 #else
     CHECK(txc_tones_here(146520000u) == 0 && txc_tones_here(446000000u) == 0, "open with a switch off");

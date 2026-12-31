@@ -25,7 +25,7 @@ Code `a601cbed1`, app `04bb1df72`, protocol page `ec12fb384`.
 - With none set there, the band takes HF's figure, held to what it can give ("about 4W MAX").
 - A step set by hand, on any band, clears both. On a channel, its own power or what is set while on it counts alone (`pmr171_vu_chan`), and the VFO's three figures come back after it.
 - A figure under the least is kept, and the least goes out, in every mode: "about 3W MIN".
-- Watt protection, a heat or duty hold and a protection's cap each lower the target, and are never raised to the least (section 6).
+- Watt protection, a heat or duty hold and a protection's cap each lower the target. Watt protection is never raised to the least (section 6). Since 31 Dec 2026 a hold is, for a steady carrier: it had refused and ended FM from 50 °C near 435 MHz.
 
 **The app and the link**: no new message, field or capability bit. STATE's three watts fields are the band's own there, with "about". A figure over the top is held to it. The app's box stops at the band's most and says the least. The library reads the same fields and needed no change. An older radio sends 0 for the most, and the app shows what it did. CAT's percent goes through the same setter.
 

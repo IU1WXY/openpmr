@@ -1,6 +1,31 @@
-Test build 17, ready to post once the release is published (the download link works only then). The earlier posts are kept below.
+Test build 18, ready to post once the release is published (the download link works only then). The earlier posts are kept below.
 
 ---
+
+OpenPMR test build 18 is out for the Guohetec PMR-171. It is a small one, for what you met with test 17.
+
+70 cm FM is now open from 430 to 450 MHz. Test 17 started at 435, and below that it said "TX off: V/UHF drive not known".
+
+If your radio stopped on 2 m or 70 cm and said the PA was too hot, or "WATT PROTECTION: 9.9 W > 6 W": both were our mistakes, and both are mended. Heat and long sending now only take the power down, well before the limit. The watt stop is 25 W on 2 m and 14 W on 70 cm.
+
+GPS: if yours worked on the stock firmware and not on ours, please try this one. The radio looks for the newer GPS part in another way. Nobody has tried it on a radio with that part yet.
+
+There is a new page, Apps > ABOUT > "Parts in this radio". It shows your board, your GPS part, Bluetooth, the compass, the PA's heat and the supply, with no serial number or call sign on it. A photo of that page and of "Last V/UHF transmission" tells us most of what we need.
+
+2 m and 70 cm transmit is still an experiment, off until you turn it on. On a 12 V supply we measured about 5.5 W on 430, 4.8 W on 435 and 3.9 W on 446 MHz, and about 10 W on 2 m with "Full power", where the stock firmware gives about 6.6 W on 70 cm and 11 W on 2 m. More volts give more watts: a user's radio showed 9.9 W on 2 m from a full battery pack. SWR protection isn't proven there, so use a matched antenna or a dummy load.
+
+Thank you to everyone who sent reports and photos, to Aram (@aramder) for the bench measurements and code reviews, to @IU1WXY for app fixes and notes on the stock firmware, and to Erwin / PE2SIX (@pe2six) for the PMR-171 Test Studio, a virtual radio we run our firmware in.
+
+Test build. Keep your stock FW-NEW.bin.
+
+Download: https://github.com/picocryptfan/openpmr/releases/tag/v1.0-beta1-test.18
+SimpleX group: https://smp9.simplex.im/c#Ixki4hzee9br677QHpBZWGd1RBneFeV3H1YMBsyfN50
+GitHub: https://github.com/picocryptfan/openpmr
+Facebook group: https://www.facebook.com/share/g/1AQC6XLp1Q/
+
+---
+
+Test build 17.
 
 OpenPMR test build 17 is out for the Guohetec PMR-171.
 

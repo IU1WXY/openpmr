@@ -159,12 +159,7 @@ int Pmr171TxSwitch_KeyUpRefused(uint32_t hz)
             && Pmr171EepromCal_PwrWBad(hz) == 0            /* review-66 note 6: no 0.1-0.9 W setting */
             && Pmr171EepromCal_PwrTableBad(hz) == 0)       /* #66 blocking 1: watts set, the band's table usable */
     {
-        const int held = Pmr171TxCarrier_VuHeld(hz);  /* vu-watts-3: V/UHF held under the least it is keyed at: TX waits, as a tune does on HF */
-        if (held == 0)
-        {
-            return 0;
-        }
-        why = (txpr_reason_t)held;
+        return 0;
     }
     if (r == TXSW_MAY_KEY && (Pmr171EepromCal_PwrWBad(hz) != 0 || Pmr171EepromCal_PwrTableBad(hz) != 0))
     {

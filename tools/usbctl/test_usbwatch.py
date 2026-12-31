@@ -329,7 +329,10 @@ def test_the_wanted_hashes():
     segs = [(U.FLASH0 + S, b"a" * 10), (U.FLASH0 + S + 20, b"b" * 4)]
     d = {f: hashlib.sha256((b"a" * 10 + f * 10 + b"b" * 4).ljust(S, b"\xff")).hexdigest() for f in (b"\x00", b"\xff")}
     assert U.sector_wants(segs) == {1: set(d.values())}
-    for bad in ([], [(U.FLASH0, b"x")], [(U.FLASH0 + 9 * S, b"x" * (S + 1))]):
+    two = U.sector_wants([(U.FLASH0 + S, b"a" * S), (U.FLASH0 + 8 * S, b"b" * 7), (U.FLASH0 + 11 * S, b"c" * S)])
+    assert sorted(two) == list(range(1, 12))                 # bank 2's part of the image, to the last byte of sector 11
+    assert two[11] == {hashlib.sha256(b"c" * S).hexdigest()}
+    for bad in ([], [(U.FLASH0, b"x")], [(U.FLASH0 + 11 * S, b"x" * (S + 1))], [(U.FLASH0 + 12 * S, b"x")]):
         with pytest.raises(U.Refused):
             U.sector_wants(bad)
 
@@ -388,6 +391,36 @@ def test_the_pa_may_be_2_c_apart(go, pa, want):
     go.radio.events.append(ev(2.5, usb_pa=30))
     code, out = go("both")
     assert ("BOTH pa      agree" in out) == (want == 0) and "2.0 allowed" in out, out
+
+
+def compared(pairs, monkeypatch, every=0.11):
+    """Compare over one key-up's passes of (the probe's watts, USB's watts), the USB read 0.05 s after the probe's."""
+    monkeypatch.setattr(U, "swr_read", lambda *a: True)
+    monkeypatch.setattr(U, "record_scale", lambda *a: 1000)
+    c, t = U.Compare(lambda: 0.0), 0.0
+    txl = [0, 7, 0, 3000] + [0] * 7 + [1] + [0] * 10
+
+    def one(w, tx=1):
+        return dict(txrx=tx, step=16, dial=7165000, mode=1, txl=txl, swr=1.2, fwd=w, pa=25.0, volts=13200)
+    c.start()
+    for p, u in pairs:
+        c.step(t, one(p), t + 0.05, one(u), None)
+        t += every
+    c.step(t, one(0.0, 0), t + 0.05, one(0.0, 0), None)          # the finished key-up's record
+    ctx = type("Ctx", (), {"rec": lambda *a: None, "out": io.StringIO()})()
+    return c.table(ctx), c, ctx.out.getvalue()
+
+
+def test_a_usb_read_on_the_rise_lies_between_the_probes_reads(monkeypatch):
+    steady = [(6.7, 6.7)] * 12
+    ok, c, out = compared([(0.1, 0.1), (0.1, 4.4), (6.7, 4.4), (6.7, 6.7), *steady], monkeypatch)
+    assert ok and c.worst["fwd"] == 0 and "BOTH fwd     agree" in out, out
+
+
+@pytest.mark.parametrize("usb", [[4.4] * 12, [6.7] * 8 + [7.0] + [6.7] * 3, [6.7] * 11 + [7.0]])
+def test_a_usb_read_apart_on_a_steady_carrier_fails(monkeypatch, usb):
+    ok, c, out = compared([(0.1, 0.1), (6.7, 6.7), *[(6.7, u) for u in usb]], monkeypatch)
+    assert not ok and "BOTH fwd     DIFFER" in out and "BOTH apart: fwd" in out and "ms after TX came on" in out, out
 
 
 def test_a_record_that_differs_after_the_key_up_stops(go):

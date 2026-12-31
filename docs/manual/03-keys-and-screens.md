@@ -256,7 +256,7 @@ Press MENU or hold the knob on the main screen. A grid of tiles, four across, op
 | FT8 | The FT8 screen. BAND tunes to the band's FT8 frequency; MENU calls CQ. <!-- TX --> |
 | TEXT | The CW, RTTY and PSK31 text screen |
 | VSWR | The SWR sweep across the band <!-- TX --> |
-| GPS | Grid square, position, speed, heading, height, satellites, sunrise and sunset, and a compass. Without a GPS module it says "No GPS data". |
+| GPS | Grid square, position, speed, heading, height, satellites, sunrise and sunset, and a compass. Without a GPS module it says "No GPS data". If your radio has GPS and it says so, open ABOUT › Parts in this radio and send us a photo of that page. |
 | RADIO | The broadcast FM receiver: the knob steps 100 kHz, seek, volume, 10 presets, no RDS. Hold a key to store a preset. Its sound goes to the speaker and the headphones only: over USB and in the app you still hear the main receiver. |
 | MUSIC | Plays Bluetooth music and ends when you key up <!-- TX --> |
 | KEYER | A voice keyer. It records received audio into a clip and plays it back. Sending a clip refuses until recording from the mic exists. <!-- TX --> |
@@ -264,7 +264,7 @@ Press MENU or hold the knob on the main screen. A grid of tiles, four across, op
 | KEYS | Crypt keys: four slots, net name and id |
 | LINKS | USB, Bluetooth and LAN, and who is in control |
 | DMR | Digital voice on DMR, not built yet |
-| ABOUT | Version, build, board, serial number, calibration source, the day of the first transmission, licence and, in the last row, your last transmission on 2 m or 70 cm: press the knob there to see it. The day is taken once, at the first key-up on this firmware, from the radio's clock; if the clock wasn't set it says so instead of a day. The board line shows the model and board variant, such as "PMR-171, board variant A 2", or "not known: receive only". The calibration line may say "all but the 2 m drive value", or the 70 cm one: your radio has no usable value stored for that band, so a standard one is used. |
+| ABOUT | Version, build, board, serial number, calibration source, the day of the first transmission, licence and two rows that open a page when you press the knob: "Parts in this radio" and, last, your last transmission on 2 m or 70 cm. The parts page shows the board, the GPS part and what was heard from it at each speed (digits as #, so no position), satellites, compass, Bluetooth, the switching chips, the PA's heat, the supply and the version. It has no serial number, call sign or position, so you can photograph it for us. The day is taken once, at the first key-up on this firmware, from the radio's clock; if the clock wasn't set it says so instead of a day. The board line shows the model and board variant, such as "PMR-171, board variant A 2", or "not known: receive only". The calibration line may say "all but the 2 m drive value", or the 70 cm one: your radio has no usable value stored for that band, so a standard one is used. |
 
 Not all of these have been seen on a radio.
 

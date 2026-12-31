@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.0-beta1-test.18 - 2026-12-31
+
+The seventeenth firmware build for testers, not a release. A small one, made for what testers of test.17 met on 2 m, 70 cm and GPS. Read [the release notes](docs/public/release-notes-test18.md) first. From test.14 or older you need test.15 first, or a USB stick. The app is test.17's but for one line of help.
+
+Changes since test.17. Where a line does not say it was tried on the radio, no radio test is recorded here.
+
+- With "V/UHF transmit" on, FM voice, APRS and packets now also go out from 430 to 435 MHz, so all of 430 to 450 MHz is open. Before, the radio said "TX off: V/UHF drive not known" there. The power is about 5 to 5.5 W at 12 V, and up to about 6.7 W by our sums at 13.8 V. That is the lowest level the radio's FM chip has and the only one measured there, so "Full power" sends the same. The stock firmware sends 6.6 W on 430.1 MHz at 12 V. The stray signals there haven't been measured yet. Tested on a computer. <!-- TX -->
+- FM on 2 m and 70 cm no longer stops at 6 W at "experimental". A user's radio on a full battery pack showed 9.9 W on 146.650 MHz and was stopped with "WATT PROTECTION: 9.9 W > 6 W", where the radio we measured gives 3.3 W at 12 V. Now two readings in a row over 25 W on 2 m, or over 14 W on 70 cm, end the transmission, at "experimental" and at "full power" (20 and 11 W before). By our sums that is just over what the stock firmware sends from a full pack. Your own Watt protection still stops it if that is lower. SSB and CW on 2 m keep the 6 W limit. Tested on a computer. <!-- TX -->
+- ABOUT's "Last V/UHF transmission" page now shows the power and the SWR. In test.17 the numbers were missing on the radio: "W, most W" and "about". Tested on a computer. <!-- TX -->
+- A warm PA no longer ends a transmission on 2 m and 70 cm long before its limit. From 50 °C the heat rule asked for less power than the radio can send near 435 MHz, so the radio stopped there and then said "TX off: PA too hot", 20 °C under the limit. From 55 °C the same happened near 440 and 446 MHz, and from 60 °C on 2 m. Long sending did it too. Now both take the power down to the lowest there is and the transmission goes on. The PA temp limit (70 °C unless you set it lower) still ends it. Tested on a computer. <!-- TX -->
+- GPS: the radio now looks for the newer GPS part, a cellular module, before it says anything to the older one, and tries both speeds in turn. Before, it spoke to the older part first, at the older part's speed, and the newer one takes the first speed it hears for its own and may then have stayed silent. The stock firmware's later versions changed their order too. A user's radio had GPS on the stock and "No GPS data" on ours. Whether this is why isn't known yet: it was tested on a computer with a made-up module, and needs a radio that has one.
+- ABOUT has a new row, "Parts in this radio". Press the knob there for one page with your board, the GPS part and what was heard from it, the compass, Bluetooth, the PA's heat and the supply. It shows no serial number, call sign or position, so you can photograph it for us.
+- ABOUT's "Last V/UHF transmission" page now shows the PA's heat before the transmission, the most during it, and 6 seconds after it. If the most is far over the other two, the reading was disturbed by the transmission and the PA wasn't that hot. <!-- TX -->
+
 ## 1.0-beta1-test.17 - 2026-12-31
 
 The sixteenth firmware build for testers, not a release. TX Lock is on in this build when your radio has no TX Lock setting saved yet. Read "Read this before you update" in [the release notes](docs/public/release-notes-test17.md) first: a power step on 80 m can give more watts than before, and from test.14 or older you need test.15 first, or a USB stick. Update the app along with the radio.

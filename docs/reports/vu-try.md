@@ -6,7 +6,7 @@
 - **The setting,** id 638, "V/UHF transmit" in Settings › Transmit: off or experimental, off as it comes, kept over a restart.
 - **It goes on only at the radio.** Picking "experimental" opens a page that asks. The yes is ▶ on the radio's own keys, begun a second or more after the page came up. The knob does nothing, any other key is a no, and so are 30 seconds. A link, CAT, a backup, a file or a USB keyboard can turn it off, never on (c4a9792d5).
 - **One writer:** `pmr171_vutry_glue.c` alone writes the word in force, `vu_try_on`, and only in receive. Turned off while keyed on either band, it ends the key-up first.
-- **What it opens:** narrow FM from the microphone, 144 to 148 and 435 to 450 MHz. CTCSS goes out under the voice when it is set; the manual says so. Everything else is refused with its reason, and 87 names the setting's place. **2 m has one level and no power control:** the one row 48 read, 3.28 W at 146.520 MHz and 12.0 V.
+- **What it opens:** narrow FM from the microphone, 144 to 148 and 430 to 450 MHz (435 to 450 until 31 Dec 2026: the edge was our own 6 W stop's). CTCSS goes out under the voice when it is set; the manual says so. Everything else is refused with its reason, and 87 names the setting's place. **2 m has one level and no power control:** the one row 48 read, 3.28 W at 146.520 MHz and 12.0 V.
 - **A faster stop:** two readings in a row over 9 W end the key-up (397bd8cf4). In the first 320 ms a reading counts as half, since the meter reads high just after key-down.
 - **"~" in front of the live watts and SWR** on these bands, and About's last row, "Last V/UHF transmission": one page to photograph (e7b356b15). It is kept in memory only, so switching the radio off clears it.
 - **Words:** manual 03, 04, 05, 06, 10 and 12, known issues and the CHANGELOG, in a place of their own under test.17 (3f1fc578c). The README has no table row on these bands, so it is unchanged.
@@ -59,15 +59,19 @@ Nothing keyed, no radio. Narrow FM from the microphone alone, by the BK4819's ow
 
 | Dial | Level (0x36) | Watts read at 12.0 V | Stop | Under the stock |
 |---|---|---|---|---|
-| 144 to 148 MHz | 0xFF90, the driver's bias as at On | 10.44 (rows 2, 4) | 20 W | 0.3 dB |
-| 435 to 442 | 0, as On | 4.76 at 435, 3.50 at 440 (row 42) | 11 W | 1.5 to 2.8 dB |
-| 442 to 446 | 1 | 4.70 at 442 (row 46) | 11 W | about 1.5 dB |
-| 446 to 450 | 3, never over the unit's own | 6.86 at 446, 6.53 at 449.990 (rows 3, 45) | 11 W | level |
+| 144 to 148 MHz | 0xFF90, the driver's bias as at On | 10.44 (rows 2, 4) | 25 W | 0.3 dB |
+| 430 to 435 | 0, as On, with the same stop there | 5.45 at 430.010 (row 12) | 14 W | 0.8 to 0.9 dB |
+| 435 to 442 | 0, as On | 4.76 at 435, 3.50 at 440 (row 42) | 14 W | 1.5 to 2.8 dB |
+| 442 to 446 | 1 | 4.70 at 442 (row 46) | 14 W | about 1.5 dB |
+| 446 to 450 | 3, never over the unit's own | 6.86 at 446, 6.53 at 449.990 (rows 3, 45) | 14 W | level |
+
+- **The stops, 31 Dec 2026:** 20 and 11 W until then, and 6 W at On. A user's radio (variant 2) read 9.9 W at On on 146.650 from a full pack, 16.8 V, and the 6 W stop ended it; the bench's reads 3.3 at 12.0 V. On and Full power share one stop a band now, just over the most the stock sends from a full pack. Read: 17.4 W on 2 m and 9.5 W on 70 cm at 14.8 V. Worked out for 16.8 V from the rise between 12.0 and 14.8: about 21.8 and 11.5 W. The table in section 3 is from before.
+- **The same radio, two more key-ups at On, by its own page:** 435.500, 28.0 s, 173 counts out, 61 back, 16.3 V, PA 20 °C at most; 446.500, 32.2 s, 163 and 62, 16.4 V, 24 °C. By our table about 3.8 and 3.4 W. Reflected at its rest. Both ended by the key.
 
 - **Starts at full only** with the setting at 2, an ITU region, no heat or long-sending hold, Watt protection at or over the table's watts, and the PA's heat known and at 45 °C or under. Else it goes out at On.
 - **Goes down to On,** for the rest of the key-up: any hold, 50 °C, the setting turned down, Watt protection set under the watts, or a keyed move over 500 kHz or to another level. The word goes out before the carrier moves; if that write fails the key-up stays at full with its stop, and a move is refused. The stop stays 310 ms after the step down, while old watts still come in.
 - **Ends it:** two results over the stop (the first 320 ms halved), Watt protection's time, the SWR trip, 8 results under the least watts, 70 °C, supply, TX timer, TX lock, the setting turned off. No time limit of its own.
-- **A hold can end it, as it does at On today.** After 150 s keyed in 300 s the hold is step 10, 2.5 W. On's least is 3.3 W on 2 m, 3.5 at 440, 3.9 at 446, so the key-up goes down and then ends. The PA's heat, with PA throttle from at 50: step 20 (4.2 W) at 50 °C ends it near 435 MHz (4.8 W), step 15 (3.3 W) at 55 °C near 440 and 446, step 10 at 60 °C on 2 m. From the code, not timed on a radio.
+- **A hold takes it down to On, which goes on (31 Dec 2026).** Until then the hold ended it, as here. After 150 s keyed in 300 s the hold is step 10, 2.5 W. On's least is 3.3 W on 2 m, 3.5 at 440, 3.9 at 446, so the key-up goes down and then ends. The PA's heat, with PA throttle from at 50: step 20 (4.2 W) at 50 °C ends it near 435 MHz (4.8 W), step 15 (3.3 W) at 55 °C near 440 and 446, step 10 at 60 °C on 2 m. From the code, not timed on a radio.
 - **Who may set it:** `Pmr171VuTry_Set(2)`, only from the second question's yes on the radio's own key. A link's, CAT's, a backup's or a reset's 2 is refused with "Turn it on at the radio". The store holds 1. A backup made at full holds 2, and restoring it is refused where the radio is at off or on.
 - **SWR trip at 3, at 10.4 and 6.9 W (model):** with reflected as trusted, a true SWR of 5 ends after 450 ms and 10 after 200. With half its counts, 3, 5 and 10 read 2.09, 2.78 and 3.75, and only 10 ends, after 850 ms.
 - **Model, 12.0 to 14.8 V:** a good radio goes through at every frequency read, with forward reading up to 1.98 times high at first. 5 % over a stop ends within 450 ms.

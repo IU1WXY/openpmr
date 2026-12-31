@@ -80,29 +80,47 @@ size_t gps_pcas03(char *out, size_t cap);
  * is asked. The commands are the ones the stock sends, read in its code (docs/reports/uart-trace.md), commands of the
  * module's maker, Quectel: AT, AT+QGNSSC (the receiver's power), AT+QGNSSRD="NMEA/..." (its last sentence of a kind).
  * Position and time only: nothing here asks for the SIM, the network or a connection.
- * gps_mod_tick runs in the main loop and gives a command to send, or NULL, and the speed the port must have in `baud`. It
- * listens at 9600 first. Two sentences' starts there: the plain GPS part, and the speed stays for good. None in
- * GPS_MOD_WAIT_MS: AT at 115200; no answer: back at 9600, and again a few times later (GPS_MOD_TRIES in all). Found: the
- * RMC sentence five times a second, so that a new second is seen soon after it starts, and GGA and VTG once a second. */
+ * gps_mod_tick runs in the main loop and gives a command to send (gps_mod_pcas: the $PCAS03 line), or NULL, the speed the
+ * port must have in `baud`, and in `off` whether the part's enable line is to be at its off level.
+ * gps-find: the order. Quectel's modules take their speed from the first bytes they hear (likely this one too: the stock's
+ * V3.7.6 asks for the module first, "old GPS modules" in its notes; V3.7.2 sent its $PCAS03 at 9600 first), so nothing is sent
+ * at 9600 before AT at 115200 has had no answer. A round: it listens at 9600 and sends nothing; two sentences' starts there:
+ * the plain GPS part, set up once, and the speed stays for good. None: AT at 115200, then AT at 9600 (a module that took that
+ * speed before), then $PCAS03 at 9600 and a last listen, for a plain part that says nothing by itself. None of them: the
+ * enable line off for GPS_MOD_OFF_MS, as the stock has it at each start, and on, and the next round after a longer listen;
+ * GPS_MOD_TRIES in all, then it only listens. Found: the module's name once (ATI: its maker, model and version, no number of
+ * its own), the RMC sentence five times a second (three at 9600), so that a new second is seen soon after it starts, and GGA
+ * and VTG once a second. */
 #define GPS_BAUD_PLAIN   9600u
 #define GPS_BAUD_MOD     115200u
-#define GPS_MOD_WAIT_MS  5000u    /* silence at 9600 before the first try at 115200; 4 and 12 times that before the later ones */
+#define GPS_MOD_WAIT_MS  2500u    /* the first round's listen at 9600; 2, 8 and 24 times that before the later ones */
+#define GPS_MOD_ASK_MS   2500u    /* the listen after $PCAS03 */
+#define GPS_MOD_OFF_MS   1000u    /* the enable line at its off level between two rounds */
 #define GPS_MOD_TRIES    4u
 #define GPS_MOD_SETTLE_MS 500u    /* after the speed changes, as the stock waits */
 #define GPS_MOD_POLL_MS  200u
+#define GPS_MOD_POLL_SLOW_MS 330u /* at 9600, where an answer takes 130 ms */
 #define GPS_MOD_ROUND_MS 1500u    /* no new second for this long: GGA and VTG all the same (no time yet, no fix) */
 #define GPS_MOD_BEGIN_MS 500u     /* a new second counts as seen to begin when the one before it was still read this long ago */
 #define GPS_MOD_ANSWER_MS 1000u   /* a command's answer; none: counted as failed */
 #define GPS_MOD_FAILS    10u      /* in a row: the module is looked for again */
-enum gps_mod_state { GPS_MOD_LISTEN = 0, GPS_MOD_PLAIN, GPS_MOD_AT, GPS_MOD_POWER, GPS_MOD_ON, GPS_MOD_POLL };
+enum gps_mod_state { GPS_MOD_LISTEN = 0, GPS_MOD_PLAIN, GPS_MOD_AT, GPS_MOD_ASK, GPS_MOD_OFF, GPS_MOD_NAME, GPS_MOD_POWER, GPS_MOD_ON, GPS_MOD_POLL };
+/* gps-find: what came in at each speed since the start, for the page that shows a radio's parts: how much, the kinds of its first
+ * three sentences ("GNGGA"), and the first bytes of all while no sentence was seen. Never a sentence's figures: they say where the radio is */
+struct gps_heard { uint32_t bytes; uint8_t raw_n, kinds, at; char raw[8], word[6], kind[3][6]; };
 struct gps_mod {
     uint32_t baud;
     uint8_t st, tries, sent, fails, step;
     uint8_t starts, last;         /* "$G" or "$B" seen at 9600; the byte before */
     uint8_t n, answer, power;     /* the answer's line so far; 1 OK, 2 an error; the receiver's power as it told it */
-    char line[12];
+    uint8_t off;                  /* 1: the enable line at its off level */
+    char line[40], name[24];      /* name: the module's version line, "" none told */
     uint32_t t0, sent_ms, poll_ms, round_ms;
+    struct gps_heard heard[2];    /* 0 at 9600, 1 at 115200 */
 };
+/* that in words: the kinds with a space between, and the first characters, a digit as #: they could be the middle of a position */
+void gps_heard_text(const struct gps_heard *h, char kinds[18], char raw[9]);
+extern const char gps_mod_pcas[]; /* gps_mod_tick's word for the $PCAS03 line, by its address */
 void gps_mod_init(struct gps_mod *m, uint32_t now_ms);
 void gps_mod_rx(struct gps_mod *m, uint8_t c);      /* each byte from the port, beside gps_feed */
 const char *gps_mod_tick(struct gps_mod *m, const struct gps *g, uint32_t now_ms);

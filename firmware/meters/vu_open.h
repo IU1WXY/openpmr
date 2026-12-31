@@ -65,8 +65,8 @@ __attribute__((weak)) uint8_t vu_full_on = 0u;
     X(VU_70_FM, VU70_CHIP_LEAST_W, 3.0f, "row 13, worked out", 0) \
     X(VU_70_FM, VU70_HZ_CHIP, 432000000u, "row 42", 0) \
     X(VU_70_FM, VU70_HOLD, 0u, "row 46", 1) \
-    X(VU_70_FM, VU70_EDGE_W, 0.0f, "row 42, level 0 at VU70_HZ_CHIP", 0) \
-    X(VU_70_FM, VU70_EDGE_HZ, 0u, "row 42, the frequency of VU70_EDGE_W", 0) \
+    X(VU_70_FM, VU70_EDGE_W, 0.0f, "row 12, level 0 at VU70_HZ_CHIP", 0) \
+    X(VU_70_FM, VU70_EDGE_HZ, 0u, "row 12, the frequency of VU70_EDGE_W", 0) \
     X(VU_2M_FM, VU2M_CHIP_REV_LINE, 0.0f, "row 14", VU_TRUST) \
     X(VU_2M_FM, VU2M_CHIP_LEAST_W, 0.0f, "row 14, worked out", 0) \
     X(VU_2M_FM, VU2M_CHIP_W, 0.0f, "row 48", 0) \
@@ -112,7 +112,8 @@ __attribute__((weak)) uint8_t vu_full_on = 0u;
 #define VU_OVER_AT(n, ...) n(__VA_ARGS__)
 /* VU_OVER_AT(VU_OVER_2 or _3, VU_OVER_YES_##ours, 0.0f, 0.0f, 0): the dB and the watts of that yes, 0 for every other figure (txcarrier.c, VU_STRAY) */
 #define VU_STRAYS(X) \
-    X(VU_70_FM, VU70_FM_EDGE_DBM, VU70_EDGE_W, VU70_FM_STOCK_DBM, "row 42, at VU70_HZ_CHIP itself", 0.0f, 0) \
+    X(VU_70_FM, VU70_FM_430_DBM, VU70_EDGE_W, VU70_FM_STOCK_DBM, "asked 31 Dec 2026, 430.010, level 0", 0.0f, VU_TRUST) \
+    X(VU_70_FM, VU70_FM_EDGE_DBM, VU70_ON_W, VU70_FM_STOCK_DBM, "row 42, 435.000", 0.0f, 0) \
     X(VU_70_FM, VU70_FM_LOW_DBM, 3.50f, VU70_FM_STOCK_DBM, "row 42, 440.000", 0.0f, 0) \
     X(VU_70_FM, VU70_FM_446_DBM, 3.95f, VU70_FM_STOCK_DBM, "row 3, 446.000", 0.0f, 0) \
     X(VU_70_FM, VU70_FM_449_DBM, 2.92f, VU70_FM_STOCK_DBM, "row 45, 449.990", 0.0f, 0) \

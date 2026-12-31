@@ -29,6 +29,7 @@
 #include "pmr171_font.h"
 #include "pmr171_txpolicy_glue.h"
 #include "pmr171_gps_glue.h"
+#include "pmr171_compass_glue.h"   /* gps-find: the parts page */
 #include "pmr171_acall_glue.h"   /* the A-CALL app (acall) */
 #include "pmr171_keyer_glue.h"   /* the KEYER app (keyer-ui) */
 #include "keyerapp.h"
@@ -2684,11 +2685,13 @@ static void cover_linked(void)
 
 static bool rs_up;   /* Reset store's question (below), cleared when its page goes */
 static bool vt_up;   /* vu-try: V/UHF transmit's question, the same */
-static bool vl_up;   /* vu-try: the last V/UHF transmission's page, over About */
+static uint8_t vl_up;   /* over About: 1 the last V/UHF transmission's page (vu-try), 2 the radio's parts (gps-find) */
+static uint32_t vl_ms;   /* when the second was last filled */
 static void home(void)
 {
     up = false;
-    rs_up = vt_up = vl_up = false;
+    rs_up = vt_up = false;
+    vl_up = 0u;
     ks_leave(&kscr);   /* a passphrase or a run never outlives the screen */
     s.keys_page = 0;
     s.view = UA_V_NONE;
@@ -2888,7 +2891,8 @@ static void ma_page_draw(void);
 /* The question gone: the screen under it again, as home() leaves the home screen. */
 void Pmr171UiApps_Restore(void)
 {
-    rs_up = vt_up = vl_up = false;   /* store-v2-fix-5 4: no question outlives a redraw of its page; a RIGHT then edits */
+    rs_up = vt_up = false;   /* store-v2-fix-5 4: no question outlives a redraw of its page; a RIGHT then edits */
+    vl_up = 0u;
     fu_up = false;
     fu_stock = false; fu_serial = false;
     fu_note = false;
@@ -3230,18 +3234,43 @@ static void vt_key(unsigned key, bool is_long, int arg)
 /* a question that takes only the radio's own keys is up: the key loop drops a link's and a USB keyboard's (but for its no) */
 bool Pmr171UiApps_OwnKeysOnly(void) { return rs_up || vt_up; }
 /* vu-try: the last V/UHF transmission, whole on one page, so that one photograph has it.  Any key goes back to About */
+static ua_about_row_t vl_r[UA_PARTS_ROWS];
+static unsigned vl_n;
+_Static_assert(UA_PARTS_ROWS >= UA_VUL_ROWS, "the rows hold either page");
+static BANK2_CODE void vl_fill(void)
+{
+    if (vl_up != 2u)
+    {
+        const ua_vul_t *v = Pmr171Meters_VuLast();
+        vl_n = v != NULL ? ua_vul_rows(v, Pmr171_FirmwareName(), vl_r) : 0u;
+        return;
+    }
+    static char board[40];
+    static ua_parts_t p;
+    int16_t t = 0;
+    memset(&p, 0, sizeof p);
+    p.board = rfp_board_label(&pmr171_board, board, sizeof board) ? board : NULL;
+    p.chips = pmr171_expanders_failed;
+    Pmr171Gps_Part(&p);
+    p.compass = pmr171_compass.probe.type;
+    p.bt = Pmr171Bt_Family();
+    p.temp_c = Pmr171Meters_PaTempC(&t) ? t : (int16_t)UA_VUL_NO_TEMP;
+    p.supply = (uint16_t)Pmr171Meters_Supply10mv();
+    vl_n = ua_parts_rows(&p, Pmr171_FirmwareName(), vl_r);
+    vl_ms = HAL_GetTick();
+}
 static void vl_page_draw(void)
 {
-    static ua_about_row_t r[UA_VUL_ROWS];
     const mv_colours_t *c = C();
     const uint16_t bg = col(c->bg);
-    const ua_vul_t *v = Pmr171Meters_VuLast();
-    const unsigned n = v != NULL ? ua_vul_rows(v, Pmr171_FirmwareName(), r) : 0u;
+    const bool parts = vl_up == 2u;
+    const ua_about_row_t *const r = vl_r;
+    const unsigned n = vl_n;
     rect(0, 0, W, 240, bg);
-    fu_centre(26, ua_vul_title, col(c->fg), bg, F17B);
+    fu_centre(26, parts ? ua_parts_title : ua_vul_title, col(c->fg), bg, F17B);
     for (unsigned i = 0; i < n; i++)
     {
-        const int y = 52 + 18 * (int)i, lx = text(FU_M, y, r[i].label, col(c->dim), bg, F11, 0);
+        const int y = parts ? 48 + 16 * (int)i : 52 + 18 * (int)i, lx = text(FU_M, y, r[i].label, col(c->dim), bg, F11, 0);
         fu_fits(r[i].value, F11, W - FU_M - 8 - lx);
         text(W - FU_M, y, r[i].value, col(c->fg), bg, F11, 2);
     }
@@ -3281,7 +3310,7 @@ bool Pmr171UiApps_Key(unsigned key, bool is_long, int arg)
     }
     if (vl_up)
     {
-        vl_up = false;
+        vl_up = 0u;
         draw();
         return false;
     }
@@ -3404,9 +3433,10 @@ bool Pmr171UiApps_Key(unsigned key, bool is_long, int arg)
         if (a == FU_OK) { return false; }   /* the page is up: no key line over it */
         break;
     }
-    case UA_A_VULAST:   /* vu-try */
-        if (Pmr171Meters_VuLast() == NULL) break;
-        vl_up = true;
+    case UA_A_VULAST:   /* vu-try; gps-find: 1, the radio's parts */
+        if (o.arg == 0 && Pmr171Meters_VuLast() == NULL) break;
+        vl_up = o.arg == 0 ? 1u : 2u;
+        vl_fill();
         banded(0, 240, vl_page_draw);
         return false;
     case UA_A_RESETSTORE: rs_ask(); return false;   /* store-v2-fix-4: the question over the page */
@@ -3542,7 +3572,14 @@ void Pmr171UiApps_Poll(bool home_free)
         return;
     }
     if (vl_up)
+    {
+        if (vl_up == 2u && HAL_GetTick() - vl_ms >= 1000u)   /* the search goes on while it is read */
+        {
+            vl_fill();
+            banded(38, 180, vl_page_draw);
+        }
         return;
+    }
     if (vt_up)   /* vu-try: the same */
     {
         const unsigned left = vt_left_now();

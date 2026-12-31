@@ -28,10 +28,10 @@ int Pmr171Keyer_Sound(void);    /* pmr171_keyer_glue.c */
 
 int Pmr171RfPath_GetVariant(rfp_variant_t *v);   /* defined in the rfpath glue */
 int Pmr171TxProtect_LevelHeld(void);             /* and the txprotect glue */
-int Pmr171TxProtect_HeldFor(void);
 uint8_t Pmr171TxProtect_WattLimit(uint32_t hz);
 static int vu_under(uint32_t hz, uint8_t *limit_w, float *need_w);
 static float vu_hold_w(void);
+static int vuf_held(const txc_in_t *in);
 static int plan_itu(void);
 int Pmr171TxProtect_FullMay(float w, int keyed);
 
@@ -520,17 +520,24 @@ static float vu_hold_w(void)
     return c > 0.0f && (!(h > 0.0f) || c < h) ? c : h;
 }
 
-/* What keeps V/UHF at hz under the least that goes out there: 1 the user's Watt protection, 2 a hold; 0 nothing does.  Neither is raised
- * to the least: a key-up is refused, a steady carrier keyed already ends (79), and speech goes on under it, as HF does */
+/* gps-find: the least a hold takes V/UHF down to at hz: what goes out there at least, so it never refuses or ends a steady carrier (the PA's limit
+ * and the long-sending stop do that).  It did from 50 degC near 435 MHz: 4.2 W asked, 4.8 the least, "PA too hot".  Speech goes under it, as on HF */
+static float vu_hold_least(uint32_t hz)
+{
+    txc_in_t in;
+    txc_path_in(&in, hz);
+    return vuf_held(&in) ? 0.0f : txc_vu_need_w(vu_row_in(&in, hz), hz);
+}
+
+/* 1: the user's Watt protection is under the least that goes out at hz.  It is never raised to it: a key-up is refused, a steady carrier keyed already
+ * ends (79), and speech goes on under it, as HF does */
 static int vu_under(uint32_t hz, uint8_t *limit_w, float *need_w)
 {
-    const float need = txc_vu_need_w(vu_row(hz), hz), hold = need > 0.0f ? vu_hold_w() : 0.0f;
+    const float need = txc_vu_need_w(vu_row(hz), hz);
     const uint8_t lim = need > 0.0f ? Pmr171TxProtect_WattLimit(hz) : 0u;
     if (limit_w != NULL) *limit_w = lim;
     if (need_w != NULL) *need_w = need;
-    if (lim != 0u && (float)lim < need)
-        return 1;
-    return hold > 0.0f && hold < need ? 2 : 0;
+    return lim != 0u && (float)lim < need;
 }
 
 int Pmr171TxCarrier_VuUnder(uint32_t hz)
@@ -538,17 +545,13 @@ int Pmr171TxCarrier_VuUnder(uint32_t hz)
     return Pmr171TxSwitch_VuLeastW(hz) > 0.0f ? vu_under(hz, NULL, NULL) : 0;
 }
 
-int Pmr171TxCarrier_VuHeld(uint32_t hz)
-{
-    return vu_under(hz, NULL, NULL) == 2 ? Pmr171TxProtect_HeldFor() : 0;
-}
-
 /* The watts V/UHF's drive rules aim at at hz: the power set, in steps or watts, at least the band's least; then what the Watt protection
- * and a hold take it down to.  vu-watts: watts are V/UHF's own figure, at most the band's top; the step kept beside HF's says nothing of it */
+ * and a hold take it down to, the hold a steady carrier never under the least (vu_hold_least).  vu-watts: watts are V/UHF's own figure, at most the
+ * band's top; the step kept beside HF's says nothing of it */
 static float vu_target_at(uint32_t hz)
 {
     const uint16_t dw = Pmr171EepromCal_VuDw(hz);
-    const float hold = vu_hold_w();
+    float hold = vu_hold_w();
     float w;
     if (dw != 0u)
     {
@@ -563,9 +566,14 @@ static float vu_target_at(uint32_t hz)
         const uint8_t s = RadioManagement_PowerStepUse(RadioManagement_PowerStepSet()), n = RadioManagement_PowerStep();
         w = vu_raise(hz, Pmr171EepromCal_LoopTargetW(txc_vu_target_w(s), TXC_VU_TOP_W));
         if (n < s && txc_vu_target_w(n) < w)    /* a step held down lowers it; one over the Watt protection trips on it, as on HF */
-            w = txc_vu_target_w(n);
+            hold = hold > 0.0f && hold < txc_vu_target_w(n) ? hold : txc_vu_target_w(n);
     }
-    return hold > 0.0f && hold < w ? hold : w;
+    if (hold > 0.0f && hold < w)
+    {
+        const float least = vu_hold_least(hz);
+        w = hold > least ? hold : least < w ? least : w;
+    }
+    return w;
 }
 
 static float vu_target_w(void) { return vu_target_at(txc_key_hz); }     /* keyed */
@@ -856,6 +864,12 @@ uint8_t Pmr171TxCarrier_VuFullW(void)
     return txc_full_stop;
 }
 
+uint8_t Pmr171TxCarrier_VuStopW(uint32_t hz)
+{
+    const uint8_t full = Pmr171TxCarrier_VuFullW();
+    return full != 0u ? full : txc_vu_on_stop_w(vu_row(hz), hz);
+}
+
 /* 0: this key-up began at On; 1: it is at full; 2: it came down from it */
 int Pmr171TxCarrier_VuFull(void)
 {
@@ -881,7 +895,7 @@ void Pmr171TxCarrier_Reading(float fwd_w, float fit_w)
             txc_vul_add(vul(txc_vuf.b), txc_vuf.b, txc_key_hz, was, fwd_w);
         }
         if (!txc_vuf.held && vu_under(txc_key_hz, NULL, NULL) != 0)
-        {   /* vu-watts-3: a hold, or the limit set lower, under the least: a steady carrier would be raised to it, so it ends */
+        {   /* vu-watts-3: the limit set lower, under the least: a steady carrier would be raised to it, so it ends */
             txc_vuf.low = txc_vuf.capped = 1u;
             txc_vuf.f = 0.0f;
         }

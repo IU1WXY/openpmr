@@ -58,6 +58,8 @@ On my radio, 30 Dec 2026, on earlier builds of this code:
 - Watts asked and shown agreed from 5 to 20 W. <!-- TX -->
 - The SWR sweep drew five HF bands. <!-- TX -->
 
+This exact file was run on my radio on 31 Dec 2026, receive only. The update from the build before it, over the cable, kept every setting and channel, the seven decoders missed no audio, a saved setting came back after a restart, and V/UHF transmit was off. Nothing was transmitted with this file.
+
 APRS receive was read on a user's radio. Everything else is tested on a computer unless the changelog says otherwise.
 
 ## Known not to work
@@ -70,9 +72,66 @@ APRS receive was read on a user's radio. Everything else is tested on a computer
 
 [Known issues](../known-issues.md) has more.
 
-## What to test
+## What we need tested before 1.0
 
-2 m and 70 cm with the experiment on, if you have a matched antenna or a load: watts, SWR, and whether anyone decodes your APRS. Then watts against your meter on HF, which bands the quick search matched, whether the SWR sweep's dip is right, and how the key click and squelch sound. <!-- TX -->
+Most of this has only been tried on one or two radios, and some of it on none. Pick anything you can do. "It works" helps as much as "it doesn't". The first four groups matter most.
+
+### 1. 2 m and 70 cm
+
+- Receive: a repeater, a weather channel or a handheld. Is it clear, and as sensitive as the stock was?
+- FM voice at "Experimental" and at "Full power": the watts on your meter, the watts on the screen, your supply voltage and the frequency. Low, middle and top of each band if you can. 3 seconds is enough.
+- How your voice sounds on another radio.
+- CTCSS: does it open your repeater, and does tone squelch work on receive?
+- USB, LSB and CW on 2 m: does the other station hear you well?
+- SWR and PA heat on the screen while you send.
+- After you turn the radio off and on, "Full power" should be back to "Experimental".
+
+### 2. GPS and APRS
+
+- Open Apps › GPS, with the antenna plugged in and a clear view of the sky. Do you get a fix, and how long did it take?
+- If your GPS worked on the stock firmware and said "No GPS data" on our older builds, we really need you. Your radio likely has the other GPS part. This is the first build that reads it, and nobody has tried it yet.
+- Are the time and the grid square right? Just say right or wrong, don't send your position.
+- APRS receive: do you see stations?
+- APRS transmit on 2 m or 70 cm: does your beacon reach a digipeater, an APRS map or a second radio? We don't know yet if anyone can decode it.
+
+### 3. Power, SWR and the tuner on HF
+
+- Watts on your meter beside the watts on the screen, at 5, 10 and 20 W, on any band. 30, 15 and 12 m need it most.
+- SWR on your meter beside the screen, at 5 W or more.
+- The radio's own tuner: which bands did it match, and the SWR before and after?
+- The SWR sweep: is the dip where your meter or analyzer has it?
+- FT8 or JS8 for ten minutes or more: how hot does the PA get, and does the radio turn its power down?
+
+### 4. Voice, CW and digital
+
+- SSB voice: how it sounds on another receiver, and on the right sideband.
+- MIC gain, CMP, BAS and TRB: do you hear a difference?
+- CW with a paddle, a straight key or a bug. VOX, and A-CALL.
+- FT8 and JS8 contacts with the radio alone, and with WSJT-X, JS8Call or fldigi over USB.
+- RTTY, Hellschreiber and marine DSC on VHF: does it read a real station?
+
+### 5. The app and updates
+
+- Windows: does it install, start and find the radio? We build on Linux and have not run the Windows installers ourselves.
+- Backup, channel editing, and an update over USB. Is everything the same afterwards?
+- Going back to stock with a USB stick. The app can do it over the cable too, but nobody has tried that on a real radio, so have your stock file on a stick first.
+
+### 6. Things you plug in, and your ears
+
+- Hand microphone keys, the PTT key on the front, headphones and headset.
+- Bluetooth music, and a phone program over Bluetooth.
+- RS232, and the PTT output on the ACC socket.
+- Key click and squelch: do they sound right?
+
+### What to send
+
+The firmware name from the About page, your supply voltage, the band, what you did and what you saw. A photo of the screen is great, but cover your serial number. Post it on GitHub, in the SimpleX group or in the Facebook group (links below).
+
+### Before you transmit
+
+Use a matched antenna or a dummy load. For full power on 2 m the load has to take 15 W. Stop if the PA passes 50 °C, the supply falls under 11.5 V, or the radio keeps sending when you let go.
+
+If you have a power meter, a dummy load, a NanoVNA or a spectrum analyzer, [a longer list](../reports/tests-needed.md) has every step.
 
 ## Install or update
 
@@ -108,7 +167,8 @@ Send a photo of the screen, what you did, the firmware name and your radio's ver
 
 ## Thanks
 
-- Aram ([@aramder](https://github.com/aramder)): bench measurements on 10 m and code reviews.
+- Aram ([@aramder](https://github.com/aramder)): bench measurements on 10 m, 2 m and 70 cm, and code reviews.
 - [@IU1WXY](https://github.com/IU1WXY): app fixes (#442) and stock firmware notes, the CW text command among them.
+- Erwin ([@pe2six](https://github.com/pe2six)): the [PMR-171 Test Studio](https://github.com/pe2six/PMR171-Test-Studio), a virtual PMR-171 that runs our firmware file on a computer. We ran test.16 in it and our app talked to it; test.17 is next.
 
 GPLv3 or later ([LICENSE](../../LICENSE)). The firmware's source is in this repository under `uhsdr/`.

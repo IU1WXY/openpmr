@@ -482,7 +482,7 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   | 1 | 14 | follows the setting byte `+0x24c` (`0x0806ccf8`): not traced | - |
   | 2 | 1-4 | VHF/UHF TX-side select (`0x0806cfc4`): bit 3 high up to 174 MHz, bit 4 above; both cleared on unkey. Variant B 3: a 4-bit code on bits 2, 1, 4, 3 (71-134 MHz 0xA, 135-174 9, 175-299 5, 300 up 6). Confirm by SWD before driving. On a collaborator's unit bits 3 and 4 also alternate in receive across a frequency sweep (measured), read there as a receive filter A/B; both may hold (UR 75) | one |
   | 2 | 5, 6 | switched with the PC13 power hold (`0x0806cd24`) | one |
-  | 2 | 7 | cleared by `0x0805fe94`, set in a start-up path (`0x0806d8a0`): not traced | - |
+  | 2 | 7 | the GPS part's enable: high at start-up (`0x0806d8a0`), low before the search for it (`0x0805fe94`), on every variant; high is off (image). Not checked on a radio | one |
   | 3 | 2, 3 | bit 2 high from 70 MHz (variant A 1) or above 74 MHz: HF / VHF-UHF path or antenna (guess); bit 3 high when the frequency set calls with 3, low from `0x080462a0`. Confirm by SWD | one |
   | 3 | 10 | set before each low-pass change: relay driver enable (guess) | guess |
   | 3 | 11-15 | low-pass latching relays: bits 12-15 a coil number 0-11, bit 11 a strobe (low, short delay, high). Confirm by SWD | two |

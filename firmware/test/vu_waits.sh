@@ -14,7 +14,7 @@ builds() { build "$@" || { head -5 "$dir/err"; no "step $*: doesn't build"; }; }
 
 numbers='8:VU2M_CHIP_REV_LINE:0.0f 8:VU2M_CHIP_LEAST_W:0.0f 8:VU2M_CHIP_W:0.0f 1:VU70_CHIP_REV_LINE:0.0f 1:VU70_CHIP_LEAST_W:3.0f 1:VU70_HZ_CHIP:432000000u 1:VU70_HOLD:0u 1:VU70_EDGE_W:0.0f 1:VU70_EDGE_HZ:0u 2:VU2M_REV_LINE:0.0f 2:VU2M_LEAST_W:2.0f 2:VU2M_TONES_READ:0u
 4:VU70_REV_LINE:0.0f 4:VU70_LEAST_W:3.0f 4:VU70_LOW_READ:0u 4:VU70_MID_READ:0u 4:VU70_SUPPLY_READ:0u 4:VU70_SETTLE:250u 4:VU70_TONES_READ:0u'
-strays='8:VU2M_FM_146_DBM:VU2M_FM_STOCK_DBM 1:VU70_FM_EDGE_DBM:VU70_FM_STOCK_DBM 1:VU70_FM_LOW_DBM:VU70_FM_STOCK_DBM 1:VU70_FM_446_DBM:VU70_FM_STOCK_DBM 1:VU70_FM_449_DBM:VU70_FM_STOCK_DBM 2:VU2M_SB_WEAK_DBM:VU2M_SB_STOCK_DBM 2:VU2M_SB_1W_DBM:VU2M_SB_STOCK_DBM
+strays='8:VU2M_FM_146_DBM:VU2M_FM_STOCK_DBM 1:VU70_FM_430_DBM:VU70_FM_STOCK_DBM 1:VU70_FM_EDGE_DBM:VU70_FM_STOCK_DBM 1:VU70_FM_LOW_DBM:VU70_FM_STOCK_DBM 1:VU70_FM_446_DBM:VU70_FM_STOCK_DBM 1:VU70_FM_449_DBM:VU70_FM_STOCK_DBM 2:VU2M_SB_WEAK_DBM:VU2M_SB_STOCK_DBM 2:VU2M_SB_1W_DBM:VU2M_SB_STOCK_DBM
 2:VU2M_SB_3W_DBM:VU2M_SB_STOCK_DBM 2:VU2M_SB_5W_DBM:VU2M_SB_STOCK_DBM 2:VU2M_SB_LO_1W_DBM:VU2M_SB_STOCK_DBM 2:VU2M_SB_LO_3W_DBM:VU2M_SB_STOCK_DBM 2:VU2M_SB_TONES_DBM:VU2M_SB_STOCK_DBM
 2:VU2M_SB_HI_1W_DBM:VU2M_SB_STOCK_DBM 2:VU2M_SB_HI_3W_DBM:VU2M_SB_STOCK_DBM 4:VU70_SB_430_DBM:VU70_SB_STOCK_DBM 4:VU70_SB_446_DBM:VU70_SB_STOCK_DBM
 4:VU70_SB_449_DBM:VU70_SB_STOCK_DBM 4:VU70_SB_430_4W_DBM:VU70_SB_STOCK_DBM 4:VU70_SB_446_4W_DBM:VU70_SB_STOCK_DBM'
@@ -48,7 +48,7 @@ done
 [ "$(grep -c '^ *X(VU_[A-Z0-9_]*, [A-Z0-9_]*, [^,]*, ".*", \([01]\|VU_TRUST\))' meters/vu_open.h)" = "$n" ] || no "vu_open.h lists another number: put it here too"
 # every number of vu_bench.h that a build can set is on one of the two lists
 for name in $(sed -n 's/^#ifndef \(VU[A-Z0-9_]*\)$/\1/p' meters/vu_bench.h); do
-    case "$name" in VU_BENCH_H | VU2M_GAIN | *_DBM) continue;; esac
+    case "$name" in VU_BENCH_H | VU2M_GAIN | VU70_ON_W | *_DBM) continue;; esac
     case "$numbers" in *":$name:"*) ;; *) no "$name of vu_bench.h is on no list";; esac
 done
 
@@ -76,14 +76,15 @@ out 8 "VU2M_FM_146_DBM was read under the least watts" -DVU2M_CHIP_W=1.4f
 out 2 "VU2M_LEAST_W: no room" -DVU2M_LEAST_W=21.0f
 out 1 "VU70_CHIP_LEAST_W: no room" -DVU70_CHIP_LEAST_W=4.0f
 out 4 "VU70_LEAST_W: no room" -DVU70_LEAST_W=26.0f
-for hz in 430000000u 446000000u 43300000u 4330000000u; do out 1 "VU70_HZ_CHIP is out of reason" -DVU70_HZ_CHIP=$hz; done
-out 1 "VU70_EDGE_W is too high" -DVU70_HZ_CHIP=430100000u -DVU70_EDGE_W=5.42f
+for hz in 429990000u 446000000u 43300000u 4330000000u; do out 1 "VU70_HZ_CHIP is out of reason" -DVU70_HZ_CHIP=$hz; done
 out 1 "VU70_EDGE_W was read at another frequency" -DVU70_HZ_CHIP=430100000u     # the edge moved alone
-out 1 "VU70_EDGE_W was read at another frequency" -DVU70_EDGE_HZ=433010000u
+out 1 "VU70_EDGE_W was read at another frequency" -DVU70_EDGE_HZ=433010001u     # over 10 kHz off
+out 1 "VU70_EDGE_W was read at another frequency" -DVU70_EDGE_HZ=432999999u     # under the edge
+builds 1 -DVU70_EDGE_HZ=433010000u
 builds 1 -DVU70_HZ_CHIP=435000000u -DVU70_EDGE_HZ=435000000u
-out 1 "VU70_EDGE_W is too high" -DVU70_EDGE_W=4.88f
-builds 1 -DVU70_EDGE_W=4.87f
-out 1 "VU70_FM_EDGE_DBM was read under the least watts of narrow FM" -DVU70_EDGE_W=2.8f
+out 1 "VU70_EDGE_W is too high" -DVU70_EDGE_W=8.10f
+builds 1 -DVU70_EDGE_W=8.09f
+out 1 "VU70_FM_430_DBM was read under the least watts of narrow FM" -DVU70_EDGE_W=2.8f
 for ms in 0u 25u 25000u; do out 4 "VU70_SETTLE is out of reason" -DVU70_SETTLE=$ms; done
 # the stock's two figures already read, held here a second time: with one typed wrong, ours beside it would pass
 for e in 'VU70_FM_STOCK_DBM (-11.0f)' 'VU2M_SB_STOCK_DBM 4.8f'; do grep -qF "#define $e " meters/vu_bench.h || no "vu_bench.h doesn't have $e"; done
@@ -110,7 +111,7 @@ for e in $strays; do
     # vu-modes: on trust, by name: only while nothing is typed in, and only while the list says so
     over=0.0f
     case $name in
-        VU2M_SB_WEAK_DBM)
+        VU2M_SB_WEAK_DBM | VU70_FM_430_DBM)
             builds "$bit" "-D$name=VU_NOT_READ"
             stops "$bit" "$name is read now, and VU_STRAYS still has it on trust" "-D$name=3.0f"
             stops "$bit" "$name is over $stock" "-D$name=($stock+0.1f)"
@@ -144,7 +145,7 @@ yes "VU2M_SB_LO_1W_DBM over " 's/VU2M_SB_LO_1W_DBM, 1\.33f/VU2M_SB_LO_1W_DBM, 1.
 yes "VU2M_SB_TONES_DBM over " 's/VU2M_SB_TONES_DBM, 2\.20f/VU2M_SB_TONES_DBM, 0.47f/'
 yes "VU2M_SB_OVER_DB is over the 1.8 dB" 's/^#define VU2M_SB_OVER_DB 1\.8f/#define VU2M_SB_OVER_DB 1.9f/'
 [ "$(grep -c '^#define VU_OVER_YES_' meters/vu_open.h)" = 2 ] || no "the owner's yes covers two figures"
-[ "$(grep -c "_DBM, .*, VU_TRUST) " meters/vu_open.h) $(grep -c "_DBM, .*, VU2M_SB_OVER_DB, 0) " meters/vu_open.h)" = "1 2" ] || no "vu_open.h trusts or allows another stray signal"
+[ "$(grep -c "_DBM, .*, VU_TRUST) " meters/vu_open.h) $(grep -c "_DBM, .*, VU2M_SB_OVER_DB, 0) " meters/vu_open.h)" = "2 2" ] || no "vu_open.h trusts or allows another stray signal"
 echo "vu waits: $n numbers and $s stray signals each stop their step alone, and so do $wrong wrong numbers"
 
 # bit 1 as the file stands: refused, for row 13's two alone (and the stray signal at 449.990, read at 2.92 W, as long as the least stands at 3).  With them
