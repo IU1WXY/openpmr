@@ -3907,10 +3907,10 @@ def swr_gate(ctx, hz):
 
 
 def step_list(text):
-    """--steps: the steps, lowest first."""
+    """--steps: the steps, lowest first.  The image's top isn't read yet: x_steps holds each to the band's --test-step, itself held to it."""
     got = sorted({int(n) if n.strip().isdigit() else 0 for n in text.split(",")})
-    if not 1 <= got[0] <= got[-1] <= STEPS:
-        raise argparse.ArgumentTypeError(f"steps 1 to {STEPS} with commas between them, not {text}")
+    if got[0] < 1:
+        raise argparse.ArgumentTypeError(f"steps from 1 up with commas between them, not {text}")
     return got
 
 
