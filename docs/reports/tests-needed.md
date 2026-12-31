@@ -52,10 +52,10 @@ This one starts when we post the build. No probe needed.
 1. Settings, Transmit, V/UHF transmit. It should warn you, and ask twice.
 2. 50 ohm load or attenuator on the V/UHF port. FM, microphone.
 3. 446.000 MHz: key 3 seconds. Note the outside meter's watts beside the radio's own.
-4. The same on 435.100 and 449.900 MHz.
+4. The same on 430.100, 435.100 and 449.900 MHz. On an analyzer, note the strongest other line at 430.010 MHz: nobody has read it there yet, and the stock's was -11 dBm at 446.000 MHz (test.18 on).
 5. 146.520 MHz: the same, then 144.100 and 147.900 MHz.
 6. If the build has sideband and CW on 2 m: 146.520 MHz, USB, a few spoken words, then CW, a few slow letters. Note the watts, and on an analyzer the strongest other line at 144.050 MHz.
-7. Now "full power" in the same setting. It should ask once more. Then steps 3, 4 and 5 again, FM, 3 seconds each, 30 seconds between, the outside meter beside the radio's own. We expect about 10 W on 2 m, 4.8 W on 435.100, 6.9 W on 446.000 and 6.5 W on 449.900 at 12 V. At 13.8 V it may be a third more. Your load and attenuator have to take 15 W.
+7. Now "full power" in the same setting. It should ask once more. Then steps 3, 4 and 5 again, FM, 3 seconds each, 30 seconds between, the outside meter beside the radio's own. We expect about 10 W on 2 m, 5.5 W on 430.100, 4.8 W on 435.100, 6.9 W on 446.000 and 6.5 W on 449.900 at 12 V. At 13.8 V it may be a third more. Your load and attenuator have to take 15 W.
 8. Switch the radio off and on. The setting should say "experimental".
 9. Only if step 7 went well, and only into a load: 146.520 MHz at full power, one key-up of up to 2 minutes, with the TX timer set to 2 minutes. Write down the PA heat every 5 seconds. At 50 °C the power should go down by itself to about 3 W.
 10. Turn the switch off again. A key-up on either band should be refused, with the reason on the screen.
