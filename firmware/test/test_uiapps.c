@@ -10,6 +10,7 @@
 #include <math.h>
 #include "uikeys.h"
 
+#define ROW_CHARS 34u   /* gps-find: see the check of the pages behind ABOUT */
 static int failed, checks;
 #define CHECK(c, ...) do { checks++; if (!(c)) { failed++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
 
@@ -624,9 +625,9 @@ static void test_about(void)
         for (unsigned i = 0; i < UA_VUL_ROWS; i++) CHECK(v[i].label[0] && !strcmp(v[i].value, want[i]), "last V/UHF, %s: '%s'", v[i].label, v[i].value);
         ua_vul_t h = a;
         h.temp_was = 24; h.temp_c = 71; (void)ua_vul_rows(&h, "", v);
-        CHECK(!strcmp(v[6].value, "24, most 71 C"), "the PA's heat: '%s'", v[6].value);
+        CHECK(!strcmp(v[6].value, "24 to 71 C"), "the PA's heat: '%s'", v[6].value);
         h.temp_after = 26; (void)ua_vul_rows(&h, "", v);
-        CHECK(!strcmp(v[6].value, "24, most 71, 6 s later 26 C"), "and after it: '%s'", v[6].value);
+        CHECK(!strcmp(v[6].value, "24 to 71, 6 s later 26 C"), "and after it: '%s'", v[6].value);
         const ua_vul_t none = { 446000000u, 90u, 0, 0, NAN, NAN, 0, 0, UA_VUL_NO_TEMP, TXPR_WATT_HIGH, 1, 0, NAN, 24, 25 };
         (void)ua_vul_rows(&none, "", v);
         CHECK(!strcmp(v[1].value, "0.0 s, a packet") && !strcmp(v[7].value, "too much power"), "%s, %s", v[1].value, v[7].value);
@@ -639,6 +640,13 @@ static void test_about(void)
             CHECK(!strcmp(v[0].value, w % 5u == 1u ? "449.999 MHz, full" : w % 5u == 2u ? "449.999 MHz, began full" : "449.999 MHz"), "the choice: '%s'", v[0].value);
         }
     }
+    /* a line of these pages is 296 px wide with 8 between label and value, a character 8.375 px: 34 of them */
+    for (unsigned w = 0; w <= TXPR_REASON_COUNT; w++) {
+        const ua_vul_t x = { 449999999u, 299900u, 4095u, 4095u, 25.0f, 9.9f, 1500u, 1500u, 100, (uint8_t)w, 0, 2, 25.0f, -20, 100 };
+        ua_about_row_t v[UA_VUL_ROWS];
+        (void)ua_vul_rows(&x, "1.0-beta1-test.18", v);
+        for (unsigned i = 0; i < UA_VUL_ROWS; i++) CHECK(strlen(v[i].label) + strlen(v[i].value) <= ROW_CHARS, "reason %u, row %u: %s %s", w, i, v[i].label, v[i].value);
+    }
     CHECK(!strcmp(r[11].label, "Parts in this radio") && !strcmp(r[12].label, "Last V/UHF transmission"), "the two pages behind it");
     {   /* gps-find: the parts, a line each */
         ua_about_row_t v[UA_PARTS_ROWS];
@@ -647,23 +655,23 @@ static void test_about(void)
         p.board = "PMR-171, board variant A 2"; p.gps = UA_PG_MODULE; p.gps_fast = 1; p.gps_tries = 4; strcpy(p.gps_name, "MC00XXR01A02");
         p.heard[1].bytes = 4000; strcpy(p.heard[1].kinds, "GNRMC GNGGA GNVTG"); strcpy(p.heard[1].raw, "AT....OK");
         p.sats = 8; p.fix = 1; p.compass = 3; p.bt = 1; p.temp_c = 24; p.supply = 1234u;
-        static const char *const want[UA_PARTS_ROWS] = { "PMR-171, board variant A 2", "found, a cellular module, 115200", "MC00XXR01A02", "nothing", "GNRMC GNGGA GNVTG",
+        static const char *const want[UA_PARTS_ROWS] = { "PMR-171, board variant A 2", "found: cellular module, 115200", "MC00XXR01A02", "nothing", "GNRMC GNGGA GNVTG",
             "8, a fix", "MPU-6050", "found, type A", "all 8 answered", "24 C, 12.3 V", "test.18" };
         CHECK(ua_parts_rows(&p, "test.18", v) == UA_PARTS_ROWS, "parts: rows");
         for (unsigned i = 0; i < UA_PARTS_ROWS; i++) CHECK(v[i].label[0] && !strcmp(v[i].value, want[i]), "parts, %s: '%s'", v[i].label, v[i].value);
         memset(&p, 0, sizeof p);
         p.gps = UA_PG_LOOKING; p.gps_try = 2; p.gps_tries = 4; p.heard[0].bytes = 12; strcpy(p.heard[0].raw, "x.##.#.y"); p.heard[1].bytes = 123456u; strcpy(p.heard[1].raw, "........");
         p.chips = 0x81; p.temp_c = UA_VUL_NO_TEMP; p.bt = 4;
-        static const char *const none[UA_PARTS_ROWS] = { "not known", "looking for it, try 2 of 4", "none told", "12 characters: x.##.#.y", "over 9999 characters: ........",
-            "0, no fix yet", "none found", "none found", "6 of 8 answered, not: 81", "not read, supply not read", "not known" };
+        static const char *const none[UA_PARTS_ROWS] = { "not known", "looking for it, try 2 of 4", "none told", "12 bytes: x.##.#.y", "9999+ bytes: ........",
+            "0, no fix yet", "none found", "none found", "6 of 8, not: 81", "not read, not read", "not known" };
         (void)ua_parts_rows(&p, "", v);
         for (unsigned i = 0; i < UA_PARTS_ROWS; i++) CHECK(!strcmp(v[i].value, none[i]), "parts, %s: '%s'", v[i].label, v[i].value);
         for (unsigned g = 0; g < 7u; g++) for (unsigned b = 0; b < 7u; b++) {
-            p.gps = (uint8_t)g; p.bt = p.compass = (uint8_t)b; p.gps_try = p.gps_tries = 255; p.supply = 65535u; p.temp_c = -40; p.sats = 255;
+            p.gps = (uint8_t)g; p.bt = p.compass = (uint8_t)b; p.gps_try = p.gps_tries = 4; p.supply = 1500u; p.temp_c = -40; p.sats = 255; strcpy(p.gps_name, "MC00XXR01A02M04_01.0010");
             (void)ua_parts_rows(&p, "test.18", v);
-            for (unsigned i = 0; i < UA_PARTS_ROWS; i++) CHECK(v[i].value[0] && strlen(v[i].value) < UA_ABOUT_VALUE - 1u, "parts %u %u, row %u", g, b, i);
+            for (unsigned i = 0; i < UA_PARTS_ROWS; i++) CHECK(v[i].value[0] && strlen(v[i].label) + strlen(v[i].value) <= ROW_CHARS, "parts %u %u, row %u: %s %s", g, b, i, v[i].label, v[i].value);
         }
-        p.gps = UA_PG_PLAIN; (void)ua_parts_rows(&p, "", v); CHECK(!strcmp(v[1].value, "found, a plain receiver") && !strcmp(v[2].value, "a plain one tells none"), "plain: %s", v[2].value);
+        p.gps = UA_PG_PLAIN; p.gps_name[0] = 0; (void)ua_parts_rows(&p, "", v); CHECK(!strcmp(v[1].value, "found: a plain receiver") && !strcmp(v[2].value, "a plain one tells none"), "plain: %s", v[2].value);
         p.gps = UA_PG_OFF; (void)ua_parts_rows(&p, "", v); CHECK(!strcmp(v[1].value, "off in Settings"), "off: %s", v[1].value);
         p.gps = UA_PG_NONE; p.gps_tries = 4; (void)ua_parts_rows(&p, "", v); CHECK(!strcmp(v[1].value, "none found in 4 tries"), "none: %s", v[1].value);
     }

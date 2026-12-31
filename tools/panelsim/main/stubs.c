@@ -967,6 +967,8 @@ const char *Pmr171UsbKbd_Poll(void) { return NULL; }
 /* gps-find: the parts page's sources, each at its longest words */
 #include "compass.h"
 cmp_t pmr171_compass = { .probe = { .type = CMP_MPU9250 } };
+uint8_t pmr171_expanders_failed;
+int Pmr171Meters_PaTempC(int16_t *deg_c) { *deg_c = 38; return 1; }
 void Pmr171Gps_Part(struct ua_parts *p)
 {
     p->gps = UA_PG_MODULE;

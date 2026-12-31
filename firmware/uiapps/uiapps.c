@@ -1001,9 +1001,9 @@ unsigned ua_vul_rows(const ua_vul_t *v, const char *release, ua_about_row_t *o)
     about_put(&o[5], "Supply", v->supply && v->supply_lo ? t : "not read");
     snprintf(t, sizeof t, "%d C at most", v->temp_c);
     if (v->temp_was != UA_VUL_NO_TEMP && v->temp_after != UA_VUL_NO_TEMP)
-        snprintf(t, sizeof t, "%d, most %d, 6 s later %d C", v->temp_was, v->temp_c, v->temp_after);
+        snprintf(t, sizeof t, "%d to %d, 6 s later %d C", v->temp_was, v->temp_c, v->temp_after);
     else if (v->temp_was != UA_VUL_NO_TEMP)
-        snprintf(t, sizeof t, "%d, most %d C", v->temp_was, v->temp_c);
+        snprintf(t, sizeof t, "%d to %d C", v->temp_was, v->temp_c);
     about_put(&o[6], "PA heat", v->temp_c == UA_VUL_NO_TEMP ? "not read" : t);
     snprintf(t, sizeof t, "a protection, %u", v->why);
     about_put(&o[7], "Ended by", v->why < sizeof why / sizeof why[0] && why[v->why] ? why[v->why] : t);
@@ -1016,39 +1016,39 @@ static void heard_put(ua_about_row_t *o, const char *label, uint32_t bytes, cons
 {
     char t[UA_ABOUT_VALUE];
     if (kinds[0]) snprintf(t, sizeof t, "%.17s", kinds);
-    else snprintf(t, sizeof t, "%s%lu characters: %.8s", bytes > 9999u ? "over " : "", (unsigned long)(bytes > 9999u ? 9999u : bytes), raw);
+    else snprintf(t, sizeof t, "%lu%s bytes: %.8s", (unsigned long)(bytes > 9999u ? 9999u : bytes), bytes > 9999u ? "+" : "", raw);
     about_put(o, label, bytes ? t : "nothing");
 }
 
 unsigned ua_parts_rows(const ua_parts_t *p, const char *release, ua_about_row_t *o)
 {
     static const char *const compass[] = { "none found", "MPU-9250", "LSM303", "MPU-6050" };
-    static const char *const bt[] = { "looking for it", "found, type A", "found, type B", "found, set up at the next start", "none found" };
+    static const char *const bt[] = { "looking for it", "found, type A", "found, type B", "found, set up next start", "none found" };
     char t[UA_ABOUT_VALUE], u[16];
     about_put(&o[0], "Board", p->board ? p->board : "not known");
     switch (p->gps) {
     case UA_PG_LOOKING: snprintf(t, sizeof t, "looking for it, try %u of %u", p->gps_try, p->gps_tries); break;
-    case UA_PG_PLAIN:   snprintf(t, sizeof t, "found, a plain receiver"); break;
-    case UA_PG_MODULE:  snprintf(t, sizeof t, "found, a cellular module, %s", p->gps_fast ? "115200" : "9600"); break;
+    case UA_PG_PLAIN:   snprintf(t, sizeof t, "found: a plain receiver"); break;
+    case UA_PG_MODULE:  snprintf(t, sizeof t, "found: cellular module, %s", p->gps_fast ? "115200" : "9600"); break;
     case UA_PG_NONE:    snprintf(t, sizeof t, "none found in %u tries", p->gps_tries); break;
     default:            snprintf(t, sizeof t, "off in Settings"); break;
     }
     about_put(&o[1], "GPS", t);
-    about_put(&o[2], "GPS part's name", p->gps_name[0] ? p->gps_name : p->gps == UA_PG_PLAIN ? "a plain one tells none" : "none told");
-    heard_put(&o[3], "GPS heard at 9600", p->heard[0].bytes, p->heard[0].kinds, p->heard[0].raw);
-    heard_put(&o[4], "GPS heard at 115200", p->heard[1].bytes, p->heard[1].kinds, p->heard[1].raw);
+    about_put(&o[2], "GPS name", p->gps_name[0] ? p->gps_name : p->gps == UA_PG_PLAIN ? "a plain one tells none" : "none told");
+    heard_put(&o[3], "GPS at 9600", p->heard[0].bytes, p->heard[0].kinds, p->heard[0].raw);
+    heard_put(&o[4], "GPS at 115200", p->heard[1].bytes, p->heard[1].kinds, p->heard[1].raw);
     snprintf(t, sizeof t, "%u, %s", p->sats, p->fix ? "a fix" : "no fix yet");
     about_put(&o[5], "Satellites", t);
     about_put(&o[6], "Compass", p->compass < sizeof compass / sizeof compass[0] ? compass[p->compass] : "none found");
     about_put(&o[7], "Bluetooth", p->bt < sizeof bt / sizeof bt[0] ? bt[p->bt] : "none found");
     unsigned n = 0;
     for (unsigned i = 0; i < 8u; i++) n += (p->chips >> i & 1u) == 0u;
-    snprintf(t, sizeof t, n == 8u ? "all 8 answered" : "%u of 8 answered, not: %02X", n, p->chips);
+    snprintf(t, sizeof t, n == 8u ? "all 8 answered" : "%u of 8, not: %02X", n, p->chips);
     about_put(&o[8], "Switching chips", t);
     if (p->temp_c == UA_VUL_NO_TEMP) snprintf(u, sizeof u, "not read");
     else snprintf(u, sizeof u, "%d C", p->temp_c);
     if (p->supply) snprintf(t, sizeof t, "%s, %u.%u V", u, p->supply / 100u, p->supply / 10u % 10u);
-    else snprintf(t, sizeof t, "%s, supply not read", u);
+    else snprintf(t, sizeof t, "%s, not read", u);
     about_put(&o[9], "PA heat, supply", t);
     about_put(&o[10], "Firmware", release);
     return UA_PARTS_ROWS;
