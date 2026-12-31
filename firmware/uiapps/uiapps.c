@@ -19,7 +19,7 @@ const ua_app_t ua_apps[UA_APPS] = {
     { "HFSS", "FHS", "Frequency hopping, kept from the stock.", UA_K_HOP },
     { "MUSIC", "MUS", "A phone's music over Bluetooth to the speaker.", UA_K_MUSIC },
     { "VSWR", "SWR", "SWR sweep across the band.", UA_K_SWR },
-    { "APRS", "APR", "APRS stations and messages heard. Receive only.", UA_K_APRS },
+    { "APRS", "APR", "Stations and messages heard, and your beacon.", UA_K_APRS },
     { "Settings", "SET", "Every setting, in groups.", UA_K_SET },
     { "ABOUT", "ABT", "Version, serial number, licences.", UA_K_ABOUT },
     { "LINKS", "LNK", "USB, Bluetooth and LAN: who is in control.", UA_K_LINKS },
@@ -321,12 +321,27 @@ static ua_out_t open_group(ua_state_t *s, unsigned g)
     s->row = 0;
     s->edit = 0;
     s->msg = NULL;
+    s->set_from = 0;
+    return out(UA_A_DRAW, 0);
+}
+
+/* aprs-page-beacon: a page's own key opens a setting's row; a hold there comes back to the page (to_groups) */
+static ua_out_t open_row(ua_state_t *s, unsigned e)
+{
+    const uint8_t from = s->view;
+    uint16_t idx[ST_ROWS];
+    (void)open_group(s, st_table[e].group);
+    const unsigned n = ua_set_rows(s, idx);
+    for (unsigned i = 0; i < n; i++)
+        if (idx[i] == e) s->row = (uint16_t)i;
+    s->set_from = from;
     return out(UA_A_DRAW, 0);
 }
 
 static ua_out_t to_groups(ua_state_t *s)
 {
-    s->view = UA_V_SET;
+    s->view = s->set_from ? s->set_from : UA_V_SET;
+    s->set_from = 0;
     s->edit = 0;
     s->msg = NULL;
     return out(UA_A_DRAW, 0);
@@ -738,7 +753,7 @@ static ua_out_t fm_key(ua_state_t *s, unsigned key, int is_long, int arg)
     return c.op ? out(UA_A_FM, fa_pack(c)) : none(s);
 }
 
-/* APRS: see uiapps.h; nothing here sends */
+/* APRS: see uiapps.h; nothing here sends. 2 opens the beacon's row in Settings, or the call and grid's while one is missing */
 static ua_out_t aprs_key(ua_state_t *s, unsigned key, int is_long, int arg)
 {
     if ((key == UK_ENC || key == UK_MENU) && is_long)
@@ -751,6 +766,8 @@ static ua_out_t aprs_key(ua_state_t *s, unsigned key, int is_long, int arg)
     } else if (key == UK_NUM && arg == 1) {
         s->aprs_view = v == UA_APRS_MSGS ? UA_APRS_LIST : UA_APRS_MSGS;
         s->aprs_top = 0;
+    } else if (key == UK_NUM && arg == 2) {
+        return open_row(s, s->aprs_need ? ST_R_FT8_STATION : ST_R_APRS_INT);
     } else if (key == UK_ENC || key == UK_MENU) {
         if (v != UA_APRS_LIST) s->aprs_view = UA_APRS_LIST;
         else if (key == UK_ENC && s->aprs_n) s->aprs_view = UA_APRS_DETAIL;
@@ -1113,7 +1130,9 @@ static const ua_pair_t b_mu[] = { { "press", "on/off" }, { "knob", "volume" }, {
 static const ua_pair_t b_hop[] = { { "press", "on/off" }, { "2", "hop set" }, { "MENU", "hold: back" } };
 static const ua_pair_t b_acall[] = { { "1-8", "send" }, { "knob", "change" }, { "press", "next" }, { "MENU", "hold: back" } };
 static const ua_pair_t b_ka[] = { { "1-4", "REC PLAY SEND LOOP" }, { "knob", "row" }, { "L/R", "set" }, { "MENU", "hold: back" } };
-static const ua_pair_t b_aprs[] = { { "press", "detail" }, { "1", "messages" }, { "MENU", "hold: back" } };
+static const ua_pair_t b_aprs[] = { { "press", "detail" }, { "1", "msgs" }, { "2", "beacon" }, { "hold", "back" } };
+static const ua_pair_t b_aprs0[] = { { "1", "messages" }, { "2", "beacon" }, { "MENU", "hold: back" } };   /* no station heard yet */
+static const ua_pair_t b_aprsc[] = { { "1", "msgs" }, { "2", "call, grid" }, { "MENU", "hold: back" } };     /* the call or the grid first */
 static const ua_pair_t b_aprsd[] = { { "knob", "next" }, { "press", "list" }, { "MENU", "hold: back" } };
 static const ua_pair_t b_aprsm[] = { { "knob", "scroll" }, { "1", "list" }, { "MENU", "hold: back" } };
 
@@ -1133,7 +1152,8 @@ size_t ua_bar(const ua_state_t *s, const ua_pair_t **o)
     case UA_V_FM:    *o = b_fm; return 4;
     case UA_V_MUSIC: *o = b_mu; return 3;
     case UA_V_KEYER: *o = b_ka; return 4;
-    case UA_V_APRS:  *o = s->aprs_view == UA_APRS_DETAIL ? b_aprsd : s->aprs_view == UA_APRS_MSGS ? b_aprsm : b_aprs; return 3;
+    case UA_V_APRS:  *o = s->aprs_view == UA_APRS_DETAIL ? b_aprsd : s->aprs_view == UA_APRS_MSGS ? b_aprsm : s->aprs_need ? b_aprsc : s->aprs_n ? b_aprs : b_aprs0;
+                     return *o == b_aprs ? 4 : 3;
     default:         *o = NULL;    return 0;
     }
 }

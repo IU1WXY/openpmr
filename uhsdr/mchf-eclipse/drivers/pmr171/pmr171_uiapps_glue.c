@@ -1804,7 +1804,7 @@ static void hop_body(void)
         rect(6, y + HP_RH - 1, W - 12, 1, faint);
     }
 }
-/* ---- APRS: the station list, a station's detail, the messages (receive only) ---- */
+/* ---- APRS: the station list, a station's detail, the messages; 2 opens the beacon's row in Settings ---- */
 #define AP_TOP  17    /* the detail's first row */
 #define AP_H1   13    /* the beacon and messages line, then who and where (station-grid): text 16-31 and 32-47 */
 #define AP_H2   29
@@ -1820,6 +1820,7 @@ static void aprs_read(void)
     Pmr171Aprs_Screen(&ap);
     s.aprs_n = (uint8_t)aa_stations(ap.st, ap_ord);
     s.aprs_m = (uint8_t)aa_messages(ap.st, ap_mord);
+    s.aprs_need = ap.wait == AA_WAIT_STATION;
     if (s.aprs_n && s.aprs_sel >= s.aprs_n) s.aprs_sel = (uint8_t)(s.aprs_n - 1u);
     if (s.aprs_m && s.aprs_top >= s.aprs_m) s.aprs_top = (uint8_t)(s.aprs_m - 1u);
     if (s.aprs_view == UA_APRS_DETAIL && !s.aprs_n) s.aprs_view = UA_APRS_LIST;

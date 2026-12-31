@@ -1,8 +1,8 @@
 'use strict';
 // UHSDR's menu tree as a radio from before the settings table was all there is sent it, made up: for the tests of that
 // path only (new DemoRadio({ tree })). The app's own demo has the radio's table and nothing else (app-noise).
-// [id, parent, kind, flags, label, value, min or list, max, unit]; the group "UHSDR menu" 0xD00E holds it.
-const U = 0xD00E, ON = 1, TXR = 3, RS = 5;
+// [id, parent, kind, flags, label, value, min or list, max, unit]; the group "UHSDR menu" 0xD00F holds it.
+const U = 0xD00F, ON = 1, TXR = 3, RS = 5;
 module.exports = [
   [U, 0, 0, ON, 'UHSDR menu'],
   [1, U, 0, ON, 'Receive'], [2, U, 0, ON, 'Transmit'], [3, U, 0, ON, 'CW'], [4, U, 0, ON, 'Display'], [5, U, 0, ON, 'System'],

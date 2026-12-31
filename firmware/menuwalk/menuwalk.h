@@ -8,7 +8,7 @@
  * 0xC000 + its group index.  A parent is its group's id, 0 the top.
  *
  * With the settings table (docs/settings-app.md §3, capability bit 29) the walk starts with the table: each
- * group 0xD000 + its number (1-11), then its rows on this model, each 0x4000 + its store id or, for a row with
+ * group 0xD000 + its number (1-14), then its rows on this model, each 0x4000 + its store id or, for a row with
  * none, its key 0x1000 + n. These ids are stable across builds. UHSDR's tree follows under one group,
  * "UHSDR menu" (MW_ID_UHSDR), with the build-fixed ids above. */
 #ifndef MENUWALK_H
@@ -23,7 +23,7 @@ enum { MW_K_GROUP = 0, MW_K_LIST, MW_K_NUMBER, MW_K_ONOFF, MW_K_INFO, MW_K_ACTIO
 #define MW_ID_TEXT   0xA000u
 #define MW_ID_GROUP  0xC000u
 #define MW_ID_ROW    0x4000u    /* + store id: a row of the settings table */
-#define MW_ID_SGROUP 0xD000u    /* + the group's number (1-11): a group of the settings table */
+#define MW_ID_SGROUP 0xD000u    /* + the group's number (1-14): a group of the settings table */
 #define MW_MF_ON     0x01u      /* MENU_ITEM flags, as docs/protocol.md */
 #define MW_MF_TX     0x02u
 #define MW_MF_RESTART 0x04u

@@ -275,28 +275,31 @@ int aa_who_text(const char *call, int fix, int32_t lat, int32_t lon, const char 
 {
     char g[8];
     const size_t cl = strcspn(call, "-"), gl = strlen(grid);
-    if (cl == 0) { snprintf(out, n, "No call: Settings, Modes, Station"); return AA_WAIT_STATION; }
+    if (cl == 0) { snprintf(out, n, "No call sign yet"); return AA_WAIT_STATION; }
     bool ax = cl <= 6;                              /* AX.25: 1 to 6 letters and digits */
     for (size_t i = 0; i < cl; i++)
         if (!((call[i] >= 'A' && call[i] <= 'Z') || (call[i] >= '0' && call[i] <= '9'))) ax = false;
-    if (!ax) { snprintf(out, n, "APRS call: 6 letters and digits"); return AA_WAIT_STATION; }
+    if (!ax) { snprintf(out, n, cl > 6 && !memchr(call, '/', cl) ? "Too long: call, a space, then grid" : "APRS call: 6 letters and digits"); return AA_WAIT_STATION; }
     if (fix == AA_FIX_GPS) {
         aa_grid(lat, lon, g, sizeof g);
         snprintf(out, n, "%s, %s (GPS)", call, g);
         return AA_WAIT_NONE;
     }
     if (!from) { snprintf(out, n, "%s: no GPS fix", call); return AA_WAIT_FIX; }
-    if (gl < 6) { snprintf(out, n, "6-character grid or GPS needed"); return AA_WAIT_STATION; }
+    if (gl < 6) {                                   /* no fix: what is typed, and what is missing */
+        if (gl) snprintf(out, n, "Grid %s is too short: enter 6", grid); else snprintf(out, n, "No grid yet: enter 6 characters");
+        return AA_WAIT_STATION;
+    }
     snprintf(out, n, "%s, %s (grid)", call, grid);
     return AA_WAIT_NONE;
 }
 
-const char *aa_wait_text(int wait) { return wait == AA_WAIT_FIX ? "Beacon waits for GPS" : "Set Station in Modes:"; }
+const char *aa_wait_text(int wait) { return wait == AA_WAIT_FIX ? "Beacon waits for GPS" : "Press 2 to set it:"; }
 
 void aa_beacon_text(unsigned minutes, int sent, uint32_t ago_s, char *out, size_t n)
 {
     char t[8];
-    if (!minutes) { snprintf(out, n, "Beacon off"); return; }
+    if (!minutes) { snprintf(out, n, "Beacon off: press 2"); return; }
     if (!sent) { snprintf(out, n, "Beacon %u min, none sent yet", minutes); return; }
     aa_age_text(ago_s, t, sizeof t);
     snprintf(out, n, strcmp(t, "now") ? "Beacon %u min, last %s ago" : "Beacon %u min, last %s", minutes, t);
