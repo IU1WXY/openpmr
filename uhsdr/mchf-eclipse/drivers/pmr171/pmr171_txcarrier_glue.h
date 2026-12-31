@@ -71,9 +71,8 @@ int      Pmr171TxCarrier_VuBand(uint32_t hz);          /* TXC_VU_2M or TXC_VU_70
 uint16_t Pmr171TxCarrier_VuStop(uint32_t hz, int narrow, uint16_t dw, int dir);
 uint16_t Pmr171TxCarrier_VuTop(uint32_t hz);           /* the band's own top */
 uint16_t Pmr171TxCarrier_VuFit(uint32_t hz, int narrow, uint16_t dw);
-/* vu-watts-3: 1 where the user's Watt protection is under the least that goes out at hz, 2 where a heat or long-sending hold is: no TX there */
+/* vu-watts-3: 1 where the user's Watt protection is under the least that goes out at hz: no TX there */
 int      Pmr171TxCarrier_VuUnder(uint32_t hz);
-int      Pmr171TxCarrier_VuHeld(uint32_t hz);          /* the second's txpr_reason_t for a key-up's refusal, 0 none */
 /* vu-watts-2: what a figure there gives, for the words, 0.1 W.  low: not 0 where no level was read near hz and none keyed there: from
  * low to dw can go out.  aim: what the rule aims at (the link's figure).  raised: dw is the least there, over the figure ("MIN") */
 typedef struct { uint16_t dw, low, aim; uint8_t raised; } pmr171_vu_gives_t;
