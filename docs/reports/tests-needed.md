@@ -141,6 +141,8 @@ Receive only.
 1. Signal generator on the HF port, 7.100 MHz, -73 dBm. That is S9.
 2. Note the S-meter in OpenPMR, with preamp and attenuator off. Then -93 and -53 dBm.
 3. The same three with the stock firmware.
+4. The V/UHF port, 146.520 and 446.000 MHz, FM 2.5 kHz, a 1 kHz tone at 1.5 kHz deviation: the S-meter at -73 dBm, and the lowest level at which you can still hear the tone clearly. Ours first, then the stock.
+5. No signal, the port into 50 ohm: tune 146.440 to 146.560 MHz slowly. Is there a weak carrier every 40 kHz? We see them on one radio with a probe and a computer beside it, and don't know where they come from.
 
 ### 12. The tuner's two smallest coils
 

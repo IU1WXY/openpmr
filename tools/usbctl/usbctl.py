@@ -3906,6 +3906,14 @@ def swr_gate(ctx, hz):
         raise (Stop if ctx.x_keyups else Refused)(f"not keyed: {why}")
 
 
+def step_list(text):
+    """--steps: the steps, lowest first.  The image's top isn't read yet: x_steps holds each to the band's --test-step, itself held to it."""
+    got = sorted({int(n) if n.strip().isdigit() else 0 for n in text.split(",")})
+    if got[0] < 1:
+        raise argparse.ArgumentTypeError(f"steps from 1 up with commas between them, not {text}")
+    return got
+
+
 def test_steps(a):
     """--test-step: {band: step}, one bare step for every band under ""."""
     got = {}
@@ -4055,6 +4063,17 @@ def keyed_tries(ctx, keyfn, log_row, state, ready=None):
         return res, tries
 
 
+def x_steps(a, name):
+    """The steps row X keys on the band: 1 to --max-step, or --steps' own, none of them over the band's --test-step."""
+    if not a.steps:
+        return range(1, a.max_step + 1)
+    top = test_step(a, name)
+    over = [n for n in a.steps if n > top]
+    if over:
+        raise Refused(f"--steps {', '.join(map(str, over))}: over {name}'s --test-step {top}, whose key-up is what reads the SWR for them")
+    return a.steps
+
+
 def x_blind_ok(a, bands):
     """--swr-blind-ok's bands, each one of --bands."""
     names = [n.replace(" ", "").lower() for n in (a.swr_blind_ok or "").split(",") if n.strip()]
@@ -4068,6 +4087,8 @@ def row_X(ctx):
     a, dry = ctx.a, is_dry(ctx)
     bands, _ = x_prologue(ctx, X_CAT)
     blind_ok, rng = x_blind_ok(a, bands), touch_start(ctx).get("range")
+    for name, _ in bands:                    # all refused before the first key-up
+        x_steps(a, name)
     done, nomatch, refused, state = 0, [], [], {"last": None, "wait": a.gap}
     skip = [] if on_usb(ctx) else [n for n in range(1, a.max_step + 1) if not cat_sets(rng, n)]
 
@@ -4079,13 +4100,13 @@ def row_X(ctx):
     try:
         for name, hz in bands:
             below = None                     # (the last step keyed on this band, whether its SWR was measured)
-            for step in range(1, a.max_step + 1):
+            for step in x_steps(a, name):
                 if step in skip:             # never the neighbour CAT would round it to
                     why = f"skipped: CAT 0x28 can't set step {step} in power range {rng}"
                     ctx.rec("cat", f"{name} step {step}", step, "", None, why)
                     x_row(ctx, name, hz, step, None, 0, why)
                     continue
-                if below is not None and not below[1] and name not in blind_ok:
+                if not a.steps and below is not None and not below[1] and name not in blind_ok:
                     why = f"{name} step {step} needs an SWR reading at step {below[0]}, or --swr-blind-ok {name}"
                     if not dry:
                         ctx.rec("probe", f"{name} step {step}", "", f"refused: {why}", None)
@@ -4104,7 +4125,8 @@ def row_X(ctx):
                 done, below = done + 1, (step, res.get("swr_ok"))
     finally:
         ctx.x_file.close()
-    figs = (f"{done} {'dry ' if dry else ''}key-ups at steps 1-{a.max_step} on {', '.join(n for n, _ in bands)}, "
+    steps = ", ".join(map(str, a.steps)) if a.steps else f"1-{a.max_step}"
+    figs = (f"{done} {'dry ' if dry else ''}key-ups at steps {steps} on {', '.join(n for n, _ in bands)}, "
             f"{a.secs} s each"
             + (f"; no match on {', '.join(nomatch)}" if nomatch else "")
             + (f"; steps {', '.join(map(str, skip))} skipped (CAT 0x28 can't set them in range {rng})" if skip else "")
@@ -4506,14 +4528,15 @@ class UsbProbe(Probe):
 
 
 def sector_wants(segs):
-    """{sector: the SHA-256s it may have} for the sectors an ELF's flash segments load into, 1 to 9 only."""
+    """{sector: the SHA-256s it may have} for the sectors an ELF's flash segments load into, 1 to 11 only (the image's
+    part of the flash since layout 11)."""
     segs = sorted((a, bytes(b)) for a, b in segs if len(b))
     if not segs:
         raise Refused("it loads nothing")
     lo, hi = segs[0][0], max(a + len(b) for a, b in segs)
     first, last = (lo - FLASH0) // SECTOR, (hi - 1 - FLASH0) // SECTOR
-    if not 1 <= first <= last <= 9:
-        raise Refused(f"it loads flash 0x{lo:08x} to 0x{hi:08x}, outside sectors 1 to 9")
+    if not 1 <= first <= last <= 11:
+        raise Refused(f"it loads flash 0x{lo:08x} to 0x{hi:08x}, outside sectors 1 to 11")
     out = {}
     for fill in (0xFF, 0x00):
         d = bytearray([0xFF]) * ((last - first + 1) * SECTOR)
@@ -4610,10 +4633,12 @@ class Compare:
         self.clock, self.n = clock, {k: 0 for k in (*BOTH_SAME, *BOTH_TOL)}
         self.off, self.worst, self.keyed, self.near = {k: 0 for k in BOTH_SAME}, {}, 0, []
         self.longest, self.since = {k: 0.0 for k in (*BOTH_SAME, *BOTH_TOL)}, {}
+        self.held, self.on, self.diffs = None, None, []     # the USB pass not judged yet; when TX came on; what was apart
         self.tops = {}                               # band: the highest step with SWR and watts compared by both
 
     def start(self):
-        self.near, self.since = [], {}
+        self.judge()
+        self.near, self.since, self.on = [], {}, None
 
     @staticmethod
     def measured(vp, vu, curve):
@@ -4624,7 +4649,8 @@ class Compare:
                     and vp["fwd"] * 1000 * 100 > SWR_FWD_MIN_MW * record_scale(p, curve))
 
     def step(self, tp, vp, tu, vu, curve):
-        """One pass of each; whether it compared both the SWR and the watts of a key-up."""
+        """One pass of each; whether it compared both the SWR and the watts of a key-up: those of the USB pass before this
+        one, which waits for the probe's next read, as on a rise the two reads of a pass lie on either side of it."""
         p, u = vp["txl"], vu["txl"]
         both = vp["txrx"] == vu["txrx"] == 1
         self.keyed += both
@@ -4643,13 +4669,24 @@ class Compare:
             if tu - t0 > USB_SILENCE_S and not self.dry:   # the two reads are up to a pass apart; longer is no lag
                 raise Stop(f"the probe and the USB watch disagree on {k} for over {USB_SILENCE_S} s: {a} and {b}")
         self.near = [q for q in self.near if tp - q[0] <= BOTH_NEAR_S] + [(tp, vp)]
-        if not both and not (self.dry and vp["txrx"] == vu["txrx"] == 0):
+        got = self.judge()
+        if both and self.on is None:
+            self.on = tu
+        if both or self.dry and vp["txrx"] == vu["txrx"] == 0:
+            self.held = tu, vu, both, both and self.measured(vp, vu, curve)
+        return got
+
+    def judge(self):
+        """The USB pass that waits, against the span of the probe's reads around it (BOTH_NEAR_S before, one read after): on a
+        steady carrier the span is a point, so a value that stands still or is wrong is apart; on a rise it is the rise."""
+        if self.held is None:
             return False
-        live, measured = set(), both and self.measured(vp, vu, curve)
+        (tu, vu, both, measured), self.held = self.held, None
+        live = set()
         for k in BOTH_TOL if both else ("pa", "volts"):    # in receive neither SWR nor watts is a reading
             seen = [q[k] for _, q in self.near if q["txrx"] == vu["txrx"] and k in q and (k != "swr" or q[k] >= 1.0)]
             if k in vu and seen:
-                apart = min(abs(vu[k] - x) for x in seen)
+                apart = max(min(seen) - vu[k], vu[k] - max(seen), 0.0)
                 if k == "swr" and not measured and apart <= BOTH_TOL[k]:
                     self.since.pop(k, None)          # no reading, so no comparison; two that differ still count against it
                     continue
@@ -4659,12 +4696,15 @@ class Compare:
                 self.worst[k] = max(self.worst.get(k, 0.0), apart)
                 if apart > BOTH_TOL[k]:
                     self.longest[k] = max(self.longest[k], tu - self.since.setdefault(k, tu))
+                    self.diffs.append(f"{k} {(tu - (self.on or tu)) * 1000:.0f} ms after TX came on: USB {vu[k]:.2f}, "
+                                      f"probe {min(seen):.2f} to {max(seen):.2f}")
                 else:
                     self.since.pop(k, None)
         return live >= {"swr", "fwd"}
 
     def table(self, ctx):
         """Each field's line, in the CSV and printed; whether every field agrees (the SWR may be never compared)."""
+        self.judge()
         ok, never = self.keyed > 0 or self.dry, []
         for k in (*BOTH_SAME, *BOTH_TOL):
             if not self.n[k]:
@@ -4681,6 +4721,9 @@ class Compare:
             ok &= good is not False
             ctx.rec("both", f"probe and USB agree: {k}", "", text, good)
             print(f"BOTH {k:7} {'-' if good is None else 'agree' if good else 'DIFFER'}: {text}", file=ctx.out)
+        for text in self.diffs[:20]:
+            ctx.rec("both", "apart", "", text, None)
+            print(f"BOTH apart: {text}", file=ctx.out)
         return ok and (self.dry or not set(never) - {"swr"})
 
 
@@ -5890,6 +5933,8 @@ def parser():
     ap.add_argument("--r7-redo", action="store_true", help="R7: a record of a protection off or out of range, left "
                     "by a run cut short, is replaced by the radio's value when that is on and in range")
     ap.add_argument("--max-step", type=int, default=1, help="X: steps 1 to this, one per key-up")
+    ap.add_argument("--steps", type=step_list, default=None, metavar="LIST", help="X: only these steps, as 1,5,10,14: none over a band's "
+                    "--test-step, whose key-up has just read the SWR at no less power, so none needs a reading at the step below")
     ap.add_argument("--bands", default="40m", help="X: comma list of BAND=HZ (40m alone is 7165000)")
     ap.add_argument("--case", default="repeats", help="T3: repeats, close, cat or rig")
     ap.add_argument("--load", default="", help="TX rows, X, K: above 30 MHz, the load on the port it keys")
@@ -5947,6 +5992,11 @@ def main(argv=None, **inject) -> int:
     if a.row not in ROWS:
         print(f"{a.row}: no such row")
         return 3
+    if a.steps:
+        if a.row != "X":
+            print("--steps is row X's")
+            return 3
+        a.max_step = a.steps[-1]
     if tx_row(a.row) and not 30 <= a.gap < math.inf:      # nan fails both
         print(f"{a.row}: refused: --gap under 30 s or not a finite number")
         return 3
