@@ -114,7 +114,7 @@ static int tones;     /* vu-aprs */
 int Pmr171TxCarrier_Tones(void) { return tones; }
 static int vfull; static uint8_t vfull_w;     /* vu-full */
 int Pmr171TxCarrier_VuFull(void) { return vfull; }
-uint8_t Pmr171TxCarrier_VuFullW(void) { return vfull_w; }
+uint8_t Pmr171TxCarrier_VuStopW(uint32_t hz) { (void)hz; return vfull_w; }
 int Pmr171TxCarrier_VuChip(void) { return 0; }   /* vu-try: test_vu_open has its rule */
 static int vu_if;    /* vu-70-side: 70 cm by the IF path */
 int Pmr171TxCarrier_VuIf(uint32_t hz) { (void)hz; return vu_if; }

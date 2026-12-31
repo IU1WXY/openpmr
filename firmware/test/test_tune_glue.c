@@ -71,7 +71,7 @@ static float swr_last = 1.5f, fwd_last = 0.3f, shown_last = 0.02f, fwd_x1_last =
 static _Bool carr_due, carr_none, carr_rev;   /* tx-guards */
 static int Pmr171TxCarrier_VuLow(void) { return 0; }   /* vu-join: V/UHF only */
 static float Pmr171TxCarrier_VuOverW(void) { return 0.0f; }
-static uint8_t Pmr171TxCarrier_VuFullW(void) { return 0u; }
+static uint8_t Pmr171TxCarrier_VuStopW(uint32_t hz) { (void)hz; return 0u; }
 static int Pmr171TxCarrier_VuChip(void) { return 0; }
 static _Bool watt_early;   /* vu-join: 2 m's first 200 ms; not on HF */
 static int cat_ptt, beacon_on, cwtext_on, olivia_on, hell_on, aprs_on, keyer_on;   /* tune-arms-auto: auto_source_held's world */

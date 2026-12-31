@@ -179,9 +179,10 @@ VU_WAITS(VU_READ)
     _Static_assert(!(PMR171_VU_OPEN & (bit)) || (least) < 4.0f, #least ": no room under the 6 W stop");
 VU_PAIRS(VU_PAIR)
 #undef VU_PAIR
-_Static_assert(VU70_HZ_CHIP > VU70_HZ_A && VU70_HZ_CHIP < VU70_HZ_B, "VU70_HZ_CHIP is out of reason: 430 to 446 MHz");
-_Static_assert(!(PMR171_VU_OPEN & VU_70_FM) || VU70_EDGE_W * 1.23f < TXC_VU_CAP_W, "VU70_EDGE_W is too high: VU70_HZ_CHIP has to go up");
-_Static_assert(!(PMR171_VU_OPEN & VU_70_FM) || VU70_EDGE_HZ == VU70_HZ_CHIP, "VU70_EDGE_W was read at another frequency than VU70_HZ_CHIP: read it again");
+_Static_assert(VU70_HZ_CHIP >= VU70_HZ_A && VU70_HZ_CHIP < VU70_HZ_B, "VU70_HZ_CHIP is out of reason: 430 to 446 MHz");
+_Static_assert(!(PMR171_VU_OPEN & VU_70_FM) || VU70_EDGE_W * 1.43f < (float)VU70_ON_STOP_W, "VU70_EDGE_W is too high: VU70_HZ_CHIP has to go up");
+_Static_assert(!(PMR171_VU_OPEN & VU_70_FM) || VU70_ON_W * 1.23f < TXC_VU_CAP_W, "VU70_ON_W is too high: VU70_HZ_ON has to go up");
+_Static_assert(!(PMR171_VU_OPEN & VU_70_FM) || (VU70_EDGE_HZ >= VU70_HZ_CHIP && VU70_EDGE_HZ - VU70_HZ_CHIP <= 10000u), "VU70_EDGE_W was read at another frequency than VU70_HZ_CHIP: read it again");
 /* the stock's own FM on 2 m rises 1.33 times from 12.0 to 13.8 V (vu-rows-28dec.md); the band's strong end as by the IF path */
 _Static_assert(!(PMR171_VU_OPEN & VU_2M_FM) || VU2M_CHIP_W * 1.33f * VU2M_HI_G < TXC_VU_CAP_W, "VU2M_CHIP_W is too high: no room under the 6 W stop");
 _Static_assert(VU2M_CHIP_PA36 == BK4819_PA_2M_FM, "the BK4819 driver lets another word through than 2 m's one level");
@@ -257,7 +258,8 @@ int32_t txc_vu_pa36(const txc_vu_t *b, int level, uint16_t pct, uint8_t model_b,
  * -13.0 (row 45), 2 m's at 0xFF90 -6.3 (rows 2 and 4): each under the stock's */
 static const txc_vu_full_t vu_fulls[] = {
     { 6u, 2u, TXC_VU_2M, 144000000u, 0xFF90u, 0u, 10.44f, 20u },   /* the stock's own word; 144.010, 146.520 and 147.990 alike, rows 2 and 4 */
-    { 6u, 2u, TXC_VU_70, VU70_HZ_CHIP, 0u, 0u, 4.763f, 11u },      /* 435.000, row 42 */
+    { 6u, 2u, TXC_VU_70, VU70_HZ_CHIP, 0u, 0u, VU70_EDGE_W, VU70_ON_STOP_W },      /* 430.010, row 12 */
+    { 6u, 2u, TXC_VU_70, 435000000u, 0u, 0u, 4.763f, 11u },        /* row 42 */
     { 6u, 2u, TXC_VU_70, 440000000u, 0u, 0u, 3.50f, 11u },         /* row 42 */
     { 6u, 2u, TXC_VU_70, 442000000u, 0u, 1u, 4.695f, 11u },        /* row 46 */
     { 6u, 2u, TXC_VU_70, 446000000u, 0u, 3u, 6.86f, 11u },         /* row 3; 449.990 6.528, row 45 */
@@ -272,6 +274,20 @@ const txc_vu_full_t *txc_vu_full(const txc_vu_t *b, uint32_t hz)
         if (vu_fulls[i].model == b->model && vu_fulls[i].variant == b->variant && vu_fulls[i].band == b->band && hz >= vu_fulls[i].lo_hz)
             f = &vu_fulls[i];
     return f;
+}
+
+/* gps-find: where the least the BK4819 can send is near On's own stop */
+static const struct { uint8_t model, variant, band; uint32_t lo_hz, hi_hz; uint8_t stop_w; } vu_on_stops[] = {
+    { 6u, 2u, TXC_VU_70, VU70_HZ_CHIP, VU70_HZ_ON - 1u, VU70_ON_STOP_W },
+};
+
+uint8_t txc_vu_on_stop_w(const txc_vu_t *b, uint32_t hz)
+{
+    for (size_t i = 0; b != NULL && b->path == TXC_VU_CHIP && row_open(b) && i < sizeof vu_on_stops / sizeof vu_on_stops[0]; i++)
+        if (vu_on_stops[i].model == b->model && vu_on_stops[i].variant == b->variant && vu_on_stops[i].band == b->band
+                && hz >= vu_on_stops[i].lo_hz && hz <= vu_on_stops[i].hi_hz)
+            return vu_on_stops[i].stop_w;
+    return 0u;
 }
 
 int32_t txc_vu_full_pa36(const txc_vu_full_t *f, int own, uint8_t model_b, int region_itu)
@@ -420,7 +436,7 @@ static const struct { uint8_t model, variant, band; float w; } vu_tops[] = {
  * Read too, and left out, as the screen would offer watts no key-up settles at while the least is 2.92 W or under (TXC_VU_UP): 449.990's level 2,
  * 5.02 W, and level 3, 6.53 (row 45); 442.000's level 1, 4.695 (row 46), whose level 0, about 3.0 W, isn't read */
 static const struct { uint8_t model, variant, band; uint32_t hz; float w; } vu_chip_w[] = {
-    { 6u, 2u, TXC_VU_70, 430010000u, 5.45f },   /* level 0; vu-bench row 12, 26 Dec 2026.  Over the top: no narrow FM by it there (VU70_HZ_CHIP) */
+    { 6u, 2u, TXC_VU_70, 430010000u, 5.45f },   /* level 0; vu-bench row 12, 26 Dec 2026.  Over the top, which the screen says */
     { 6u, 2u, TXC_VU_70, 435000000u, 4.763f },  /* level 0; row 42, 28 Dec 2026 */
     { 6u, 2u, TXC_VU_70, 440000000u, 3.50f },   /* level 0, the same row */
     { 6u, 2u, TXC_VU_70, 446000000u, 2.13f },   /* level 0; row 12 */

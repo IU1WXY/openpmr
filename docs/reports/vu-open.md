@@ -25,10 +25,10 @@ Numbers in `firmware/meters/vu_bench.h`, lists in `vu_open.h`. The bench reads, 
 |---|---|---|---|---|
 | 1 | `VU70_CHIP_REV_LINE`, 0 counts a watt | 13 | SWR reads low: **the trip comes late or never** | good antennas trip |
 | 1 | `VU70_CHIP_LEAST_W`, 3.0 W | 13, worked out | over 2.92 W 449.990 settles at level 2, 5.02 W: the build stops there until its stray signal is typed in | **SWR 2 doesn't show at the least power** |
-| 1 | `VU70_HZ_CHIP`, 435000000 Hz: in | 42 | a stretch stays shut that needn't | its lowest level is over 5 W there: key-ups end at the 6 W stop |
+| 1 | `VU70_HZ_CHIP`, 430000000 Hz since 31 Dec 2026 (435000000 before): in | 12, 42 | a stretch stays shut that needn't | none: from 430 to 435 MHz a key-up at On has Full power's stop, 11 W (`VU70_ON_STOP_W`), just over the most the stock gives there |
 | 1 | `VU70_HOLD`, 0: confirmed | 46 | 1 for nothing: 2.7 to 3 W stands, SWR 2 shows from about 2.1 | level 0 just under the least: level 1 follows, 4.7 W at 442 MHz (read) |
-| 1 | `VU70_EDGE_W`, 4.763 W: level 0 at `VU70_HZ_CHIP` itself: in | 42 | a stretch stays shut that needn't | key-ups at the edge end at the 6 W stop at 13.8 V |
-| 1 | `VU70_EDGE_HZ`, 435000000 Hz, in: the frequency `VU70_EDGE_W` and `VU70_FM_EDGE_DBM` were read at, typed in digits | 42 | the build stops unless it is `VU70_HZ_CHIP` | the same |
+| 1 | `VU70_EDGE_W`, 5.45 W: level 0 at `VU70_HZ_CHIP`, read at 430.010: in | 12 | a stretch stays shut that needn't | key-ups at the edge end at that stop on a high supply |
+| 1 | `VU70_EDGE_HZ`, 430010000 Hz, in: the frequency `VU70_EDGE_W` was read at, typed in digits | 12 | the build stops unless it is within 10 kHz of `VU70_HZ_CHIP` | the same |
 | 8 | `VU2M_CHIP_REV_LINE`, `VU2M_CHIP_LEAST_W`, `VU2M_CHIP_W`, and the stray signal `VU2M_FM_146_DBM` | 14, 48 | [vu-try.md](vu-try.md) | the same |
 | 2 | `VU2M_REV_LINE`, 51 counts a watt: forward's, on trust ([vu-modes.md](vu-modes.md)) | 14 | as bit 1's | as bit 1's |
 | 2 | `VU2M_LEAST_W`, 1.36 W, worked out from it | 14 | 79 ("too little power here") where the drive is short | as bit 1's |
@@ -41,14 +41,15 @@ Numbers in `firmware/meters/vu_bench.h`, lists in `vu_open.h`. The bench reads, 
 | 4 | `VU70_SETTLE`, 250 ms: the meter's wait and the drive rule's, one number | 41 | a slower climb | power turned down on a high reading, SWR read low that long |
 | 4 | `VU70_TONES_READ`, 0 | G | sideband opens unseen | - |
 
-- **It also stops on a number out of reason:** reflected under 0.7 or over 1.35 times forward's counts a watt (two detectors alike give 1.3 at most); under 7 counts back at SWR 2 and the least watts, since the meter reads 6 as none; a least of 4 W or more; `VU70_HZ_CHIP` not between 430 and 446 MHz; 1.23 times `VU70_EDGE_W` at 6 W or more; `VU70_HZ_CHIP` moved without its watts read again; a settle time not between 100 and 1000 ms. A wrong number inside those bounds still builds: the review and O1 to O3 are what is left for it. Reflected at half of forward's counts a watt stops the build: every least would double, which the 6 W stop has no room for. On a radio whose reflected detector reads as its forward one, any number inside them still trips on a 3:1.
+- **It also stops on a number out of reason:** reflected under 0.7 or over 1.35 times forward's counts a watt (two detectors alike give 1.3 at most); under 7 counts back at SWR 2 and the least watts, since the meter reads 6 as none; a least of 4 W or more; `VU70_HZ_CHIP` not between 430 and 446 MHz; 1.43 times `VU70_EDGE_W` at 11 W or more, 1.23 times the watts at 435.000 at 6 W or more; `VU70_HZ_CHIP` moved without its watts read again; a settle time not between 100 and 1000 ms. A wrong number inside those bounds still builds: the review and O1 to O3 are what is left for it. Reflected at half of forward's counts a watt stops the build: every least would double, which the 6 W stop has no room for. On a radio whose reflected detector reads as its forward one, any number inside them still trips on a 3:1.
 - **A number the bench confirms as it stands** keeps its row in the list, with a 1 at its end, and the row and date beside it in `vu_bench.h`.
 
 **The stray signals each step rests on,** dBm at the port of one radio on one bench, ours against the stock's strongest on that band in that mode. Each is the analyzer's figure with its 40 dB attenuator added back, never dBc, and the sweep's file is named beside it in `vu_bench.h` as it is typed in, so the reviewer can open it; the files behind the figures already there aren't named in this repository. The build stops where ours is over, where either isn't read, and where ours is more than 20 dB under the stock's: that is the 40 dB forgotten or dBc typed in, before it is a clean radio. A wrong sign, or the highest of several sweeps that scatter, still passes: the review looks at the sweeps. `test_vu_waits` holds the two stock figures already read a second time. The watts are checked too: sideband needs a row on each band at 3.5 W or more, the most a key-up aims at, and no row of narrow FM is under its least.
 
 | Bit | Name | Row, watts | Ours | Stock's |
 |---|---|---|---|---|
-| 1 | `VU70_FM_EDGE_DBM` | 42, at `VU70_HZ_CHIP` itself, 4.763 | -15.4 | -11.0 (446.000, 6.8 W) |
+| 1 | `VU70_FM_430_DBM` | asked 31 Dec 2026: 430.010, level 0, 5.45 W | not read, on trust: 0.6 dB more power than at 435.000, where the line is 4.4 dB under the stock's | -11.0 (446.000, 6.8 W) |
+| 1 | `VU70_FM_EDGE_DBM` | 42, at 435.000, 4.763 | -15.4 | -11.0 (446.000, 6.8 W) |
 | 1 | `VU70_FM_LOW_DBM` | 42, 440.000, 3.50 | -20.1 | -11.0 |
 | 1 | `VU70_FM_446_DBM` | 3, 446.000, 3.95 | -17.1 | -11.0 |
 | 1 | `VU70_FM_449_DBM` | 45, 449.990, 2.92, where a least of 1.5 to 2.92 W settles (level 2, for a least over that: -15.9 at 5.02) | -19.6 | -11.0 |

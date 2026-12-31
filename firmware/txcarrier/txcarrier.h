@@ -176,6 +176,8 @@ typedef struct {
     uint8_t  stop_w;
 } txc_vu_full_t;
 const txc_vu_full_t *txc_vu_full(const txc_vu_t *b, uint32_t hz);     /* NULL: full power isn't on, or b isn't the BK4819's own FM */
+/* gps-find: the stop of a key-up at On there, in place of the V/UHF cap, W; 0: the cap */
+uint8_t txc_vu_on_stop_w(const txc_vu_t *b, uint32_t hz);
 int32_t txc_vu_full_pa36(const txc_vu_full_t *f, int own, uint8_t model_b, int region_itu);    /* never over own, the unit's level; -1 as txc_fm_pa36 */
 int     txc_vu_full_same(const txc_vu_full_t *a, const txc_vu_full_t *b);      /* 1: the same word and stop */
 void    txc_vu_full_next(txc_vu_loop_t *l, float fwd_w);       /* one meter result at full: only the count of results under the least */

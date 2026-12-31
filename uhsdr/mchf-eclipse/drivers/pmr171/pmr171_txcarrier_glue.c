@@ -856,6 +856,12 @@ uint8_t Pmr171TxCarrier_VuFullW(void)
     return txc_full_stop;
 }
 
+uint8_t Pmr171TxCarrier_VuStopW(uint32_t hz)
+{
+    const uint8_t full = Pmr171TxCarrier_VuFullW();
+    return full != 0u ? full : txc_vu_on_stop_w(vu_row(hz), hz);
+}
+
 /* 0: this key-up began at On; 1: it is at full; 2: it came down from it */
 int Pmr171TxCarrier_VuFull(void)
 {

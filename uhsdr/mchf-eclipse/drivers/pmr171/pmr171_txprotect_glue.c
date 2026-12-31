@@ -219,7 +219,7 @@ uint8_t Pmr171TxProtect_Band(uint32_t hz)
 uint8_t Pmr171TxProtect_WattLimit(uint32_t hz)
 {
     const txpr_t *p = Pmr171TxProtect_State();
-    return p->b ? txpr_watt_limit_full(p->b, pmr171_watt_w, hz, Pmr171TxCarrier_VuFullW()) : 0u;   // watt-protect: always on, the V/UHF cap under it
+    return p->b ? txpr_watt_limit_full(p->b, pmr171_watt_w, hz, Pmr171TxCarrier_VuStopW(hz)) : 0u;   // watt-protect: always on, the V/UHF cap under it
 }
 
 int Pmr171TxProtect_FullMay(float w, int keyed)
@@ -313,7 +313,7 @@ const char *Pmr171TxProtect_Tick(uint32_t ms)
         .swr_new = swr_new,
         .watt_early = watt_early,
         .vu_chip = Pmr171TxCarrier_VuChip() != 0,   // vu-try
-        .vu_full_w = Pmr171TxCarrier_VuFullW(),     // vu-full
+        .vu_full_w = Pmr171TxCarrier_VuStopW(freq), // vu-full; gps-find: and On's own under 435 MHz
         .vu_low = Pmr171TxCarrier_VuLow() != 0,
         .vu_over_w = Pmr171TxCarrier_VuOverW(),   // vu-17
         .swr = swr_last,
