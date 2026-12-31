@@ -276,7 +276,7 @@ extern int sim_wspr_slot;   /* scene.c: 0 the one slot of wspr; 1, 2 the two of 
 static const char* const UI_SCENES[] = { "setout", "wlpage", "wlpageeu", "wlpageend", "wlmarine", "wlunsure", "wldata", "wllong", "wlchan", "wllongch", "wlmenu", "wlcopy", "wlthere", "wlfull", "wllistcopy", "wlscan", "setsysold", "setsysoldd", "vswrup", "vswrstep", "vswrtrip", "vswrnone", "txnoaudio", "alspur", "alpanel0", "alpanel1", "alpanel2", "alpanel3", "allinked0", "allinked1", "allinked2", "allinked3", "alfu0", "alfu1", "alfu2", "alfu3", "allist0", "allist1", "allist2", "alset0", "alset1", "alset2", "alset3", "alft80", "alft81", "alft82", "alft83", "alheld", "alheldgone", "alself", "almain1", "almain2", "almain3", "alfulist", "alfulistref", "chanlist", "chandial", "chanclose", "chandialsave", "pickft8", "pickwspr60", "ft8side", "ft8side144", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setcoil", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrbad", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "js8off", "js8to", "js8cq", "js8edit", "js8ready", "js8refuse", "js8wait", "js8air", "js8stop", "js8free", "js8hz", "js8wrong", "wspr", "wsprfull", "wsprpan", "wsprno", "wsprtx", "wsproff", "modes", "modesdigi", "modeshide", "digipage", "digimain", "declist", "decrtty", "decpsk", "decam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "hfsschan", "setchlev", "sethopch", "radio", "radiopre", "acall", "acallrun", "acallhell", "music", "gpsrun", "hfssrun", "aprsrun", "musicrun", "keyer", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "sulinkstock", "sulinkstockref", "sulinkstockerase", "sulinkstockfile", "sulinkstockgo", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "aprsgrid", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "setsys", "setsysimp", "rxmark", "txmark", "txread", "txreadsplit", "txback", "rxback", "aboutpick", "aboutscroll", "gpscompass", "papanel", "papanelend", "menudir", "bandtip", "bandfirst", "bandlist", "keepdial", "chanclear", "chanhint", "chansave", "chanscan", "chanout", "palow", "pafloor", "pafloortx", "pafloorend", "wattpa", "wattlow", "wattmax", "wattmain", "wattnear", "wattnearp", "wattstep", "cwstored", "txoffnote", "mutenote", "bothnote",
                                            "rsopen", "rsrow", "rsask", "rsask2", "rsask3", "rsask4", "rsask5", "rsno", "rsyes", "rsout", "rsnote", "rstxoff",
                                            "rsleft", "rslong", "rsenc", "rslink", "rsrestore",
-                                           "vtrow", "vtask", "vtknob", "vtlink", "vtyes", "vtno", "vtout", "vtedge", "vtrefused", "vtlast", "vtfull", "vtfullyes" };
+                                           "vtrow", "vtask", "vtknob", "vtlink", "vtyes", "vtno", "vtout", "vtedge", "vtrefused", "vtlast", "vtparts", "vtfull", "vtfullyes" };
 extern uint16_t pmr171_text_lost;   /* pmr171_font.c */
 /* The SWR sweep's scenes: the engine ticked here with made-up readings, never through the glue's
  * Start and Tick, which key the tune carrier; these scenes only fill the state the view draws. */
@@ -1256,16 +1256,18 @@ static void vt_scene(const char *s)
     }
     Pmr171UiKeys_Event(false, KEY_MENU);
     steps(50);
-    if (!strcmp(s, "vtlast"))   /* About, its last row: the last V/UHF transmission's page, every line whole */
+    const bool parts = !strcmp(s, "vtparts");   /* gps-find: the row before it: the radio's parts, the same */
+    if (parts || !strcmp(s, "vtlast"))   /* About, its last row: the last V/UHF transmission's page, every line whole */
     {
         Pmr171UiApps_Key(UK_TURN, false, 8);
         Pmr171UiApps_Key(UK_ENC, false, 0);
         steps(50);
         Pmr171UiApps_Key(UK_TURN, false, 20);
+        if (parts) Pmr171UiApps_Key(UK_TURN, false, -1);
         steps(50);
         const uint16_t was = pmr171_text_lost;
         Pmr171UiApps_Key(UK_ENC, false, 0);
-        steps(50);
+        steps(parts ? 2500 : 50);   /* its figures are read again each second */
         if (pmr171_text_lost != was) rs_fail(s, "a line of the page is cut off");
         return;
     }
@@ -2928,6 +2930,12 @@ int main(int argc, char** argv)
         area("vtlasttitle", 0, 14, 320, 20, 150);
         area("vtlastrows", 0, 44, 320, 160, 1500);
         area("vtlastfoot", 0, 218, 320, 20, 150);
+    }
+    if (ui && !strcmp(ui, "vtparts"))
+    {
+        area("vtpartstitle", 0, 14, 320, 20, 150);
+        area("vtpartsrows", 0, 40, 320, 176, 1800);
+        area("vtpartsfoot", 0, 218, 320, 20, 150);
     }
     if (ui && !strncmp(ui, "about", 5))   /* the About screen: its title, its rows, the scroll's mark */
     {

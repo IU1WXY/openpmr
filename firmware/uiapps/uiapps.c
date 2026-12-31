@@ -623,7 +623,7 @@ static ua_out_t about_key(ua_state_t *s, unsigned key, int is_long, int arg)
         return out(moved ? UA_A_DRAW : UA_A_NONE, 0);
     }
     case UK_ENC: case UK_MENU:
-        return is_long ? back_to_apps(s) : s->about_sel == UA_ABOUT_ROWS - 1u ? out(UA_A_VULAST, 0) : none(s);
+        return is_long ? back_to_apps(s) : s->about_sel >= UA_ABOUT_ROWS - 2u ? out(UA_A_VULAST, s->about_sel == UA_ABOUT_ROWS - 2u) : none(s);
     default:
         return none(s);
     }
@@ -971,7 +971,8 @@ unsigned ua_about_rows(const ua_about_t *in, ua_about_row_t *o)
     about_put(&o[8], "First transmission", first);
     about_put(&o[9], "Source code", UA_ABOUT_URL);
     about_put(&o[10], "Licence", UA_ABOUT_LICENCE);
-    about_put(&o[11], "Last V/UHF transmission", in->vu_last == 2u ? "packet, press to see it" : in->vu_last ? "press to see it" : "none yet");
+    about_put(&o[11], "Parts in this radio", "press to see them");
+    about_put(&o[12], "Last V/UHF transmission", in->vu_last == 2u ? "packet, press to see it" : in->vu_last ? "press to see it" : "none yet");
     return UA_ABOUT_ROWS;
 }
 
@@ -999,11 +1000,58 @@ unsigned ua_vul_rows(const ua_vul_t *v, const char *release, ua_about_row_t *o)
     if (v->supply && v->supply_lo) snprintf(t, sizeof t, "%u.%u V, lowest %u.%u V", v->supply / 100u, v->supply / 10u % 10u, v->supply_lo / 100u, v->supply_lo / 10u % 10u);
     about_put(&o[5], "Supply", v->supply && v->supply_lo ? t : "not read");
     snprintf(t, sizeof t, "%d C at most", v->temp_c);
+    if (v->temp_was != UA_VUL_NO_TEMP && v->temp_after != UA_VUL_NO_TEMP)
+        snprintf(t, sizeof t, "%d, most %d, 6 s later %d C", v->temp_was, v->temp_c, v->temp_after);
+    else if (v->temp_was != UA_VUL_NO_TEMP)
+        snprintf(t, sizeof t, "%d, most %d C", v->temp_was, v->temp_c);
     about_put(&o[6], "PA heat", v->temp_c == UA_VUL_NO_TEMP ? "not read" : t);
     snprintf(t, sizeof t, "a protection, %u", v->why);
     about_put(&o[7], "Ended by", v->why < sizeof why / sizeof why[0] && why[v->why] ? why[v->why] : t);
     about_put(&o[8], "Firmware", release);
     return UA_VUL_ROWS;
+}
+
+const char ua_parts_title[] = "Parts in this radio";
+static void heard_put(ua_about_row_t *o, const char *label, uint32_t bytes, const char *kinds, const char *raw)
+{
+    char t[UA_ABOUT_VALUE];
+    if (kinds[0]) snprintf(t, sizeof t, "%.17s", kinds);
+    else snprintf(t, sizeof t, "%s%lu characters: %.8s", bytes > 9999u ? "over " : "", (unsigned long)(bytes > 9999u ? 9999u : bytes), raw);
+    about_put(o, label, bytes ? t : "nothing");
+}
+
+unsigned ua_parts_rows(const ua_parts_t *p, const char *release, ua_about_row_t *o)
+{
+    static const char *const compass[] = { "none found", "MPU-9250", "LSM303", "MPU-6050" };
+    static const char *const bt[] = { "looking for it", "found, type A", "found, type B", "found, set up at the next start", "none found" };
+    char t[UA_ABOUT_VALUE], u[16];
+    about_put(&o[0], "Board", p->board ? p->board : "not known");
+    switch (p->gps) {
+    case UA_PG_LOOKING: snprintf(t, sizeof t, "looking for it, try %u of %u", p->gps_try, p->gps_tries); break;
+    case UA_PG_PLAIN:   snprintf(t, sizeof t, "found, a plain receiver"); break;
+    case UA_PG_MODULE:  snprintf(t, sizeof t, "found, a cellular module, %s", p->gps_fast ? "115200" : "9600"); break;
+    case UA_PG_NONE:    snprintf(t, sizeof t, "none found in %u tries", p->gps_tries); break;
+    default:            snprintf(t, sizeof t, "off in Settings"); break;
+    }
+    about_put(&o[1], "GPS", t);
+    about_put(&o[2], "GPS part's name", p->gps_name[0] ? p->gps_name : p->gps == UA_PG_PLAIN ? "a plain one tells none" : "none told");
+    heard_put(&o[3], "GPS heard at 9600", p->heard[0].bytes, p->heard[0].kinds, p->heard[0].raw);
+    heard_put(&o[4], "GPS heard at 115200", p->heard[1].bytes, p->heard[1].kinds, p->heard[1].raw);
+    snprintf(t, sizeof t, "%u, %s", p->sats, p->fix ? "a fix" : "no fix yet");
+    about_put(&o[5], "Satellites", t);
+    about_put(&o[6], "Compass", p->compass < sizeof compass / sizeof compass[0] ? compass[p->compass] : "none found");
+    about_put(&o[7], "Bluetooth", p->bt < sizeof bt / sizeof bt[0] ? bt[p->bt] : "none found");
+    unsigned n = 0;
+    for (unsigned i = 0; i < 8u; i++) n += (p->chips >> i & 1u) == 0u;
+    snprintf(t, sizeof t, n == 8u ? "all 8 answered" : "%u of 8 answered, not: %02X", n, p->chips);
+    about_put(&o[8], "Switching chips", t);
+    if (p->temp_c == UA_VUL_NO_TEMP) snprintf(u, sizeof u, "not read");
+    else snprintf(u, sizeof u, "%d C", p->temp_c);
+    if (p->supply) snprintf(t, sizeof t, "%s, %u.%u V", u, p->supply / 100u, p->supply / 10u % 10u);
+    else snprintf(t, sizeof t, "%s, supply not read", u);
+    about_put(&o[9], "PA heat, supply", t);
+    about_put(&o[10], "Firmware", release);
+    return UA_PARTS_ROWS;
 }
 
 /* KEYER: keyerapp.h's keys; MENU or the press held goes back; every other key goes to the glue, which stops a run */

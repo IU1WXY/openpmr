@@ -964,10 +964,26 @@ uint16_t pmr171_meter_scale = 100;   /* tx-meter */
 #include "pmr171_usbkbd_glue.h"
 const char *Pmr171UsbKbd_Poll(void) { return NULL; }
 
+/* gps-find: the parts page's sources, each at its longest words */
+#include "compass.h"
+cmp_t pmr171_compass = { .probe = { .type = CMP_MPU9250 } };
+void Pmr171Gps_Part(struct ua_parts *p)
+{
+    p->gps = UA_PG_MODULE;
+    p->gps_tries = 4;
+    p->gps_fast = 1;
+    snprintf(p->gps_name, sizeof p->gps_name, "%s", "MC00XXR01A02M04_01.001");
+    p->heard[0].bytes = 123456u;
+    memcpy(p->heard[0].raw, "WMWMWMWM", 9);
+    p->heard[1].bytes = 4000u;
+    memcpy(p->heard[1].kinds, "GNRMC GNGGA GNVTG", 18);
+    p->sats = 12;
+}
+
 /* vu-try: a V/UHF key-up to show on About's last page, one a protection ended, so every line has its longest words */
 const struct ua_vul *Pmr171Meters_VuLast(void)
 {
     static const ua_vul_t v = { .hz = 446000000u, .ms = 12400u, .fwd = 1234u, .rev = 1023u, .w = 14.8f, .swr = 12.3f,
-                                .supply = 1382u, .supply_lo = 1294u, .temp_c = 41, .why = 1u, .full = 2u, .most = 16.4f };
+                                .supply = 1382u, .supply_lo = 1294u, .temp_c = 100, .why = 1u, .full = 2u, .most = 16.4f, .temp_was = -20, .temp_after = 100 };
     return &v;
 }

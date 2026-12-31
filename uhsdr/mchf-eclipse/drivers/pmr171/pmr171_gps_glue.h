@@ -36,6 +36,9 @@ int      Pmr171Gps_ClockSync(uint32_t *utc_ms, uint32_t *at);
  * (UINT32_MAX when none or the port is off), the clock, and today's sunrise and sunset here */
 struct ua_gps;
 void     Pmr171Gps_Screen(struct ua_gps *g);
+/* gps-find: which part it is or how far the search is, and what was heard, for the page of the radio's parts; no position */
+struct ua_parts;
+void     Pmr171Gps_Part(struct ua_parts *p);
 /* the menu's read-only line: OFF, NO FIX and satellites, or satellites and the 6-character grid */
 void     Pmr171Gps_StatusText(char *out, size_t n);
 

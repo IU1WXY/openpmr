@@ -205,7 +205,7 @@ typedef struct {
     uint16_t first_tx;      /* ua_first_tx_stamp's, 0: none recorded */
     uint8_t vu_last;        /* vu-try: 1, or 2 for a packet (vu-aprs): a key-up on 2 m or 70 cm since the start, its page behind the last row */
 } ua_about_t;
-#define UA_ABOUT_ROWS   12u
+#define UA_ABOUT_ROWS   13u
 #define UA_ABOUT_SHOWN  8u   /* the rows the body holds below its title */
 #define UA_ABOUT_VALUE  40u
 /* A picked value too long for its place scrolls sideways: a pause at its start, then one character each
@@ -226,16 +226,39 @@ typedef struct ua_vul {
     uint16_t fwd, rev;      /* the meter's counts once settled, 0 and 0: none read */
     float w, swr;           /* what those say; NaN: not known */
     uint16_t supply, supply_lo;     /* 0.01 V, the mean and the lowest; 0 not read */
-    int16_t temp_c;         /* the hottest; UA_VUL_NO_TEMP not known */
+    int16_t temp_c;         /* the hottest; UA_VUL_NO_TEMP not known, as the two below */
     uint8_t why;            /* txprotect's reason, 0: no protection ended it */
     uint8_t packet;         /* vu-aprs: 1: APRS or a packet, by the FM chip's own tones */
     uint8_t full;           /* vu-full: 1: at full power to its end, 2: down from it on the way */
     float most;             /* the most watts read once forward had settled; NaN: not known */
+    int16_t temp_was, temp_after;   /* gps-find: as it was keyed, and UA_VUL_AFTER_MS after its end, in receive all that time: a reading that is
+                             * high only while the radio sends is not heat */
 } ua_vul_t;
+#define UA_VUL_AFTER_MS 6000u   /* two averages of the reading, 2.6 s each */
 #define UA_VUL_NO_TEMP (-32768)
 #define UA_VUL_ROWS 9u
 extern const char ua_vul_title[], ua_vul_foot[];
 unsigned ua_vul_rows(const ua_vul_t *v, const char *release, ua_about_row_t *out);
+/* gps-find: the parts the radio has found in itself, one line each, for a photograph: read only, and nothing in it that says whose radio it
+ * is or where (no serial number, no position). Behind About's row before the last */
+typedef struct ua_parts {
+    const char *board;      /* rfp_board_label: NULL when no board was found */
+    uint8_t chips;          /* a bit for each of the 8 I/O chips that didn't answer at the start */
+    uint8_t gps;            /* enum ua_parts_gps */
+    uint8_t gps_try, gps_tries;     /* looking: the round, from 1, and of how many */
+    uint8_t gps_fast;       /* 1: its port runs at 115200, 0: 9600 */
+    char gps_name[24];      /* the cellular module's own version line; "" none told */
+    struct { uint32_t bytes; char kinds[18], raw[9]; } heard[2];   /* at 9600 and 115200: how much, the first kinds of sentence, or the first characters */
+    uint8_t sats, fix;
+    uint8_t compass;        /* compass.h's cmp_type */
+    uint8_t bt;             /* btmod.h's bt_family */
+    int16_t temp_c;         /* the PA; UA_VUL_NO_TEMP not known */
+    uint16_t supply;        /* 0.01 V; 0 not read */
+} ua_parts_t;
+enum ua_parts_gps { UA_PG_OFF = 0, UA_PG_LOOKING, UA_PG_PLAIN, UA_PG_MODULE, UA_PG_NONE };
+#define UA_PARTS_ROWS 11u
+extern const char ua_parts_title[];
+unsigned ua_parts_rows(const ua_parts_t *p, const char *release, ua_about_row_t *out);
 /* stock-small M21: the day of the first transmission, kept in 16 bits. The stock stamps the day TX-EN is first turned on
  * and takes the clock as it stands; ours transmits from the start, so it is the first key-up, and a clock never set (before
  * 2026, or no date at all) is kept as "not known", never as a made-up day. Never 0. */

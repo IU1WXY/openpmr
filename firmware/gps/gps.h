@@ -118,6 +118,8 @@ struct gps_mod {
     uint32_t t0, sent_ms, poll_ms, round_ms;
     struct gps_heard heard[2];    /* 0 at 9600, 1 at 115200 */
 };
+/* that in words: the kinds with a space between, and the first characters, a digit as #: they could be the middle of a position */
+void gps_heard_text(const struct gps_heard *h, char kinds[18], char raw[9]);
 extern const char gps_mod_pcas[]; /* gps_mod_tick's word for the $PCAS03 line, by its address */
 void gps_mod_init(struct gps_mod *m, uint32_t now_ms);
 void gps_mod_rx(struct gps_mod *m, uint8_t c);      /* each byte from the port, beside gps_feed */

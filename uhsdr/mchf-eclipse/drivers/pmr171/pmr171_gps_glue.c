@@ -277,6 +277,25 @@ void Pmr171Gps_Tick(void)
     clock_tick(now);
 }
 
+void Pmr171Gps_Part(ua_parts_t *p)
+{
+    struct gps_fix f;
+    gps_now(&G, HAL_GetTick(), &f);
+    p->gps = !running ? UA_PG_OFF : mod.st == GPS_MOD_PLAIN ? UA_PG_PLAIN : mod.st > GPS_MOD_OFF ? UA_PG_MODULE
+           : mod.tries < GPS_MOD_TRIES ? UA_PG_LOOKING : UA_PG_NONE;
+    p->gps_try = (uint8_t)(mod.tries + 1u);
+    p->gps_tries = GPS_MOD_TRIES;
+    p->gps_fast = mod.baud == GPS_BAUD_MOD;
+    p->sats = running ? f.sats : 0u;
+    p->fix = running && f.fix;
+    memcpy(p->gps_name, mod.name, sizeof p->gps_name);
+    for (unsigned i = 0; i < 2u; i++) {
+        const struct gps_heard *const h = &mod.heard[i];
+        p->heard[i].bytes = h->bytes;
+        gps_heard_text(h, p->heard[i].kinds, p->heard[i].raw);
+    }
+}
+
 _Bool Pmr171Gps_Waits(void)
 {
     const uint32_t now = HAL_GetTick();

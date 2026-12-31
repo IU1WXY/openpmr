@@ -289,6 +289,19 @@ static void heard_byte(struct gps_heard *h, uint8_t c)
     if (h->kinds < 3u) memcpy(h->kind[h->kinds++], h->word, sizeof h->word);
 }
 
+void gps_heard_text(const struct gps_heard *h, char kinds[18], char raw[9])
+{
+    unsigned n = 0;
+    for (unsigned i = 0; i < h->kinds && i < 3u; i++) {
+        if (i) kinds[n++] = ' ';
+        memcpy(kinds + n, h->kind[i], 5);
+        n += 5u;
+    }
+    kinds[n] = 0;
+    for (n = 0; n < h->raw_n && n < sizeof h->raw; n++) raw[n] = h->raw[n] >= '0' && h->raw[n] <= '9' ? '#' : h->raw[n];
+    raw[n] = 0;
+}
+
 void gps_mod_rx(struct gps_mod *m, uint8_t c)
 {
     heard_byte(&m->heard[m->baud == GPS_BAUD_MOD], c);
