@@ -15,6 +15,7 @@ static rfp_board_t pmr171_board;
 static uint8_t pmr171_rfpath_model;
 static txsw_cal_t pmr171_txcal;
 static int board_known;
+static eepromcal_vud_t pmr171_vud = { { EEPROMCAL_VUD_STD, EEPROMCAL_VUD_STD }, 3u };
 int rfp_board_known(const rfp_board_t *b) { (void)b; return board_known; }
 static uint8_t Pmr171EepromCal_TxBandIndex(uint32_t hz, uint8_t *other)
 {
@@ -74,6 +75,13 @@ int main(void)
     CHECK(Pmr171EepromCal_VuFactor(146520000u, 1u, &f) == -1);
     pmr171_txcal.ok = 1, board_known = 0;
     CHECK(Pmr171EepromCal_VuFactor(146520000u, 1u, &f) == -1);
+    /* vu-factor: by this radio's own stored values, each band its own */
+    board_known = 1, own_ret = 0, f = -1;
+    pmr171_vud = (eepromcal_vud_t){ { 1u, 20u }, 0u };
+    CHECK(Pmr171EepromCal_VuFactor(446000000u, 25u, &f) == 1 && f > 0.1999f && f < 0.2001f);
+    CHECK(Pmr171EepromCal_VuFactor(146520000u, 25u, &f) == 1 && f > 0.000499f && f < 0.000501f);     /* vu-17: never over what its FM was measured with */
+    pmr171_vud.pct[1] = 10u, pmr171_txcal.range = 1;
+    CHECK(Pmr171EepromCal_VuFactor(446000000u, 1u, &f) == 1 && f > 0.00999f && f < 0.01001f);
     printf("vufactor: %s\n", fails ? "FAILED" : "ok");
     return fails != 0;
 }

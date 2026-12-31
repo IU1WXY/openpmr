@@ -364,15 +364,33 @@ float eepromcal_hfp_move(float keyed, int ret, float at_new);
 int eepromcal_hfp_factor(uint8_t model, uint8_t variant, const eepromcal_hfp_t *t, uint8_t band_index,
                          uint8_t range, uint8_t s, float *f);
 #define EEPROMCAL_BI_80M      1u     /* the 80 m slot of every plan */
-/* vu-pra: the V/UHF drive at our power step 1-25 (0 taken as 1): the stock's I/Q factor ts+0x44 as keyed on one unit
- * (docs/reports/vuhf-stock-readings.md), its lowest read at step 1, its highest at step 25, straight between: step 1 never
- * above the stock's lowest read drive, no step above its highest.  fix-333: no step above the stock's rule as inferred
- * from those reads (the highest read x S / sdiv, S as eepromcal_hfp_factor's table B; the lowest read at least), and only in
- * the mode the row was read in (mode: EEPROMCAL_VUP_FM for an FM key-up, else EEPROMCAL_VUP_OTHER).  1 with *f; 0 for
+/* vu-factor: the radio's own V/UHF drive, stock ids 486 (2 m, ts+0x5d0) and 487 (its other V/UHF bands, ts+0x5d1), percent, 0-250: the I/Q
+ * factor ts+0x44 is that / 100 x S / 20 on power range 0, S / 10 on range 1, 0.55 at most (0x08045978, variant A 2).  Read only.
+ * std, bit 0 2 m, bit 1 the rest: nothing usable stored (never written, 0, over 250), so the lower of the stock's two defaults, 45
+ * (V3.7.7; V3.7.2 has 100) */
+#define EEPROMCAL_VUD_ID_2M   486u
+#define EEPROMCAL_VUD_ID_REST 487u
+#define EEPROMCAL_VUD_MAX     250u
+#define EEPROMCAL_VUD_STD     45u
+/* The most a radio's own value may raise our drive over the bench radio's.  1: never.  The value says how the stock drives that radio, not
+ * what drive it needs: on 2 m the bench radio's puts the stock's top under the lowest row of its own drive curve, and the default is
+ * many times it (docs/reports/vu-factor.md).  A lower value lowers ours with it */
+#ifndef EEPROMCAL_VUD_RAISE
+#define EEPROMCAL_VUD_RAISE   1.0f
+#endif
+typedef struct { uint8_t pct[2], std; } eepromcal_vud_t;
+void eepromcal_vu_drive(const uint8_t *img, size_t len, eepromcal_vud_t *d);
+/* vu-pra: the V/UHF drive at our power step 1-25 (0 taken as 1) by that rule, S = step x 20 or 10 / 25 rounded down, 1 at least, never over
+ * what our images gave at that step before it (vup_rows: 2 m 0.0005; vu-17), and only
+ * in the mode the bench radio was read in (mode: EEPROMCAL_VUP_FM for an FM key-up, else EEPROMCAL_VUP_OTHER).  1 with *f; 0 for
  * a model, variant, band index or mode with no row, or a range not 0 or 1 (no drive). */
 #define EEPROMCAL_VUP_OTHER 0u
 #define EEPROMCAL_VUP_FM    1u
+#define EEPROMCAL_VUP_2M    12u     /* the band indexes with a row */
+#define EEPROMCAL_VUP_70    13u
 int eepromcal_vup_factor(uint8_t model, uint8_t variant, uint8_t band_index, uint8_t range, uint8_t mode, uint8_t step,
-                         float *f);
+                         const eepromcal_vud_t *d, float *f);
+/* this radio's drive over the bench radio's, for a factor read there: 1 on the bench radio itself, 0 (no drive) for a band with no row */
+float eepromcal_vup_own(uint8_t model, uint8_t band_index, const eepromcal_vud_t *d);
 
 #endif

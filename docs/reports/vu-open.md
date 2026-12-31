@@ -9,12 +9,12 @@
 |---|---|---|---|
 | 0 | nothing | - | as it ships |
 | 1 | 70 cm: narrow FM from the microphone, from `VU70_HZ_CHIP` to 450 MHz | the BK4819's own FM | `TXC_VU_70_CHIP_READY`, 70 cm's bit of `PMR171_VU_CONFIRM` |
-| 2 | 2 m: LSB and USB from the microphone, and TUNE in them | the IF path | `TXC_VU_2M_READY`, `TXSW_VU_2M_OPEN`, 2 m's bit, 2 m out of the stray-signal refusal |
+| 2 | 2 m: LSB and USB from the microphone, TUNE in them, and CW ([vu-modes.md](vu-modes.md)) | the IF path | `TXC_VU_2M_READY`, `TXSW_VU_2M_OPEN`, 2 m's bit, 2 m out of the stray-signal refusal |
 | 4 | 70 cm: the same | the IF path | `TXC_VU_70_IF_READY`, `TXSW_VU_70_OPEN`, 70 cm's bit |
 
 **In no step:**
 - **FM by the IF path:** `PMR171_VU_FM_IF`, 0. Its stray signals are 6 to 8 dB over the stock's in FM on 2 m at 2 to 3.5 W, and 17 dB or more over on 70 cm. The cost: no FM on 2 m, and on 70 cm none with the 5 kHz deviation, from the computer, the voice keyer, APRS or packets, or from 430 MHz to `VU70_HZ_CHIP`.
-- **CW, AM and data:** nobody has read the stock's stray signals in them. Sideband from the computer, a program, the voice keyer or the radio's own tones counts as data here: `PMR171_VU_SB_SOUND`, 0. That is this job's choice, for the coordinator to change if it should open with sideband.
+- **CW on 70 cm, AM and data:** nobody has read the stock's stray signals in them. Sideband from the computer, a program, the voice keyer or the radio's own tones counts as data here: `PMR171_VU_SB_SOUND`, 0. That is this job's choice, for the coordinator to change if it should open with sideband.
 - **The higher limits (2 m 15 W, 70 cm 8 W):** `TXC_VU_CAP_W` and `vu_watt_cap_w` are one figure for both bands, so each needs its own first, after the SWR trip has been seen to act on both (question 196). The 6 W stop is unchanged.
 - **The SWR sweep** on both bands: `TXSW_VU_SWEEP_OPEN`. It keys with the SWR trip at 10.
 
@@ -29,9 +29,10 @@ Numbers in `firmware/meters/vu_bench.h`, lists in `vu_open.h`. The bench reads, 
 | 1 | `VU70_HOLD`, 0: confirmed | 46 | 1 for nothing: 2.7 to 3 W stands, SWR 2 shows from about 2.1 | level 0 just under the least: level 1 follows, 4.7 W at 442 MHz (read) |
 | 1 | `VU70_EDGE_W`, 4.763 W: level 0 at `VU70_HZ_CHIP` itself: in | 42 | a stretch stays shut that needn't | key-ups at the edge end at the 6 W stop at 13.8 V |
 | 1 | `VU70_EDGE_HZ`, 435000000 Hz, in: the frequency `VU70_EDGE_W` and `VU70_FM_EDGE_DBM` were read at, typed in digits | 42 | the build stops unless it is `VU70_HZ_CHIP` | the same |
-| 2 | `VU2M_REV_LINE`, 0 counts a watt | 14 | as bit 1's | as bit 1's |
-| 2 | `VU2M_LEAST_W`, 2.0 W | 14, worked out | 79 ("too little power here") where the drive is short | as bit 1's |
-| 2 | `VU2M_TONES_READ`, 0 | 43 | sideband opens unseen | - |
+| 8 | `VU2M_CHIP_REV_LINE`, `VU2M_CHIP_LEAST_W`, `VU2M_CHIP_W`, and the stray signal `VU2M_FM_146_DBM` | 14, 48 | [vu-try.md](vu-try.md) | the same |
+| 2 | `VU2M_REV_LINE`, 51 counts a watt: forward's, on trust ([vu-modes.md](vu-modes.md)) | 14 | as bit 1's | as bit 1's |
+| 2 | `VU2M_LEAST_W`, 1.36 W, worked out from it | 14 | 79 ("too little power here") where the drive is short | as bit 1's |
+| 2 | `VU2M_TONES_READ`, 1: read | G | - | - |
 | 4 | `VU70_REV_LINE`, 0 counts a watt | 39 | as bit 1's | as bit 1's |
 | 4 | `VU70_LEAST_W`, 3.0 W | 39, worked out | 449.990 gives 2.64 W at the last factor read: every key-up there ends with 79 | as bit 1's |
 | 4 | `VU70_LOW_READ`, 0 | 36 | the start is too strong | a slower climb |
@@ -51,10 +52,11 @@ Numbers in `firmware/meters/vu_bench.h`, lists in `vu_open.h`. The bench reads, 
 | 1 | `VU70_FM_LOW_DBM` | 42, 440.000, 3.50 | -20.1 | -11.0 |
 | 1 | `VU70_FM_446_DBM` | 3, 446.000, 3.95 | -17.1 | -11.0 |
 | 1 | `VU70_FM_449_DBM` | 45, 449.990, 2.92, where a least of 1.5 to 2.92 W settles (level 2, for a least over that: -15.9 at 5.02) | -19.6 | -11.0 |
-| 2 | `VU2M_SB_WEAK_DBM` | the three key-ups asked after row 42, 146.520, 0.32 | **not read** | +4.8 (146.520 USB) |
+| 2 | `VU2M_SB_WEAK_DBM` | the three key-ups asked after row 42, 146.520, 0.32 | **not read, on trust** | +4.8 (146.520 USB) |
 | 2 | `VU2M_SB_1W_DBM`, `VU2M_SB_3W_DBM`, `VU2M_SB_5W_DBM` | 27 and 28 Dec, 146.520, 1.18, 2.99, 5.03 | +4.5, +2.5, -2.5 | +4.8 |
-| 2 | `VU2M_SB_LO_1W_DBM`, `VU2M_SB_LO_3W_DBM` | 44, 144.010, 1.2 and 3 | **not read** | +4.8 |
-| 2 | `VU2M_SB_HI_1W_DBM`, `VU2M_SB_HI_3W_DBM` | 44, 147.990, 1.2 and 3 | **not read** | +4.8 |
+| 2 | `VU2M_SB_LO_1W_DBM`, `VU2M_SB_LO_3W_DBM` | 44, 144.010, 1.33 and 3.66 | **+6.6**, allowed (`VU2M_SB_OVER_DB`, 1.8 dB), +3.4 | +4.8 |
+| 2 | `VU2M_SB_TONES_DBM` | G, two tones at 144.200, 2.20 | **+6.3**, allowed the same: these two alone (`VU_OVER_YES_`) | +4.8 |
+| 2 | `VU2M_SB_HI_1W_DBM`, `VU2M_SB_HI_3W_DBM` | 44, 147.990 | +3.3, +1.1 | +4.8 |
 | 4 | `VU70_SB_430_DBM`, `VU70_SB_446_DBM`, `VU70_SB_449_DBM` | 26, 2.57, 2.72, 2.64 | +9.0, +8.4, +8.7 | **not read**: row C |
 | 4 | `VU70_SB_430_4W_DBM`, `VU70_SB_446_4W_DBM` | 26, 430.010 at 4.11, 446.000 at 4.16 | +12.7, +12.7 | **not read** |
 

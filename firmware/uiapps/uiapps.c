@@ -5,6 +5,7 @@
 #include "musicapp.h"
 #include "keyerapp.h"
 #include "uiapps.h"
+#include "txprotect.h"   /* vu-try: why a key-up ended */
 #include "uikeys.h"
 #include <stdio.h>
 #include <string.h>
@@ -281,6 +282,28 @@ const char *const *ua_rs_text(unsigned offer, int over)
 const char ua_rs_yes[] = "Yes, reset";
 const char ua_rs_refused[] = "Not reset: in TX, or the erase failed";
 const char ua_rs_going[] = "Store reset, restarting";
+/* vu-try: asked before setting 638 goes on (the owner, 30 Dec 2026: "a switch that says experimental or something when you try to turn it on") */
+const char ua_vt_title[] = "EXPERIMENTAL";
+const char *const ua_vt_lines[UA_VT_LINES] = {
+    "2 m: FM, LSB, USB, CW. 70 cm: FM.",
+    "SWR protection isn't proven here,",
+    "and the stock has none. Antenna",
+    "under SWR 1.5, or a dummy load.",
+    "APRS: no radio has tried it yet.",
+};
+const char ua_vt_yes[] = "Yes, turn it on";
+/* vu-full: and before its third choice, whatever was said to the first */
+const char ua_vf_title[] = "FULL POWER";
+const char *const ua_vf_lines[UA_VT_LINES] = {
+    "FM: 10 to 14 W on 2 m, 3 to 9 W",
+    "on 70 cm, whatever power is set.",
+    "TX may not stop at a bad SWR: use",
+    "a dummy load or a good antenna.",
+    "Check our watts by another meter.",
+};
+const char ua_vf_yes[] = "Yes, full power";
+const char ua_vt_refused[] = "Not turned on: not while in TX";
+const char ua_vt_here[] = "Turn it on at the radio: Settings";
 
 int ua_set_entry(const ua_state_t *s)
 {
@@ -327,8 +350,9 @@ static ua_out_t groups_key(ua_state_t *s, unsigned key, int is_long, int arg)
     }
 }
 
-/* a value as it steps: set through the glue (the same setter the link uses) */
-static ua_out_t apply(ua_state_t *s, unsigned e, int32_t v, const ua_io_t *io)
+/* a value as it steps: set through the glue (the same setter the link uses).  A name no other file has: the layout check
+ * follows calls by name, and pmr171_uikeys_glue.c's apply, in bank 1, writes the store */
+static ua_out_t set_value(ua_state_t *s, unsigned e, int32_t v, const ua_io_t *io)
 {
     s->msg = NULL;
     if (io->set(io->ctx, e, st_clamp(e, v)) != 0)
@@ -435,18 +459,18 @@ static ua_out_t edit_key(ua_state_t *s, unsigned e, unsigned key, int is_long, i
         for (int k = 0; k < c && k < 1000; k++)
             v = st_step(e, v, arg);
         s->typing = 0;
-        return apply(s, e, v, io);
+        return set_value(s, e, v, io);
     }
     case UK_NUM:
         if (t->kind != ST_NUM || arg < 0 || arg > 9)
             return none(s);
         s->typed = s->typing && s->typed < 10000 ? s->typed * 10 + arg : arg;
         s->typing = 1;
-        return apply(s, e, st_from_shown(e, s->typed), io);
+        return set_value(s, e, st_from_shown(e, s->typed), io);
     case UK_ENC: case UK_MENU:
         s->typing = 0;
         if (is_long) {
-            const ua_out_t o = apply(s, e, s->undo, io);   /* held: the value from before the edit */
+            const ua_out_t o = set_value(s, e, s->undo, io);   /* held: the value from before the edit */
             if (o.act != UA_A_MSG)
                 s->edit = 0;                   /* refused (transmitting): the edit stays open, its undo kept */
             return o;
@@ -500,6 +524,8 @@ static ua_out_t page_key(ua_state_t *s, unsigned key, int is_long, int arg, cons
             return none(s);
         if (st_table[e].kind == ST_TEXT) {
             st_text_value(e, s->text, sizeof s->text);
+            for (char *c = s->text; *c; c++)        /* station-grid: FN44aa; the entry's characters are capitals */
+                if (*c >= 'a' && *c <= 'z') *c = (char)(*c - 'a' + 'A');
             s->tpos = (uint8_t)strlen(s->text);
         }
         s->edit = 1;
@@ -597,7 +623,7 @@ static ua_out_t about_key(ua_state_t *s, unsigned key, int is_long, int arg)
         return out(moved ? UA_A_DRAW : UA_A_NONE, 0);
     }
     case UK_ENC: case UK_MENU:
-        return is_long ? back_to_apps(s) : none(s);
+        return is_long ? back_to_apps(s) : s->about_sel == UA_ABOUT_ROWS - 1u ? out(UA_A_VULAST, 0) : none(s);
     default:
         return none(s);
     }
@@ -618,9 +644,11 @@ void ua_about_cal(unsigned cal, const char **source, const char **state)
 {
     static const char *const st[] = { "not read yet", "read at this start", "kept from an earlier start",
                                       "not read: flash store failing", "not read: a flash write failed", "not read: the check failed" };
-    const int own = cal == UA_CAL_IMPORTED || cal == UA_CAL_KEPT;
+    static const char *const less[] = { NULL, "all but the 2 m drive value", "all but the 70 cm drive value", "all but the V/UHF drive values" };
+    const unsigned vu = (cal & (UA_CAL_NO_2M | UA_CAL_NO_70)) / UA_CAL_NO_2M, read = cal & ~(UA_CAL_NO_2M | UA_CAL_NO_70);
+    const int own = read == UA_CAL_IMPORTED || read == UA_CAL_KEPT;
     *source = own ? "stock, serial EEPROM" : "defaults, not this unit's";
-    *state = cal < sizeof st / sizeof *st ? st[cal] : "not known";
+    *state = own && vu != 0u ? less[vu] : cal < sizeof st / sizeof *st ? st[cal] : "not known";
 }
 
 static void about_put(ua_about_row_t *r, const char *label, const char *v)
@@ -943,7 +971,39 @@ unsigned ua_about_rows(const ua_about_t *in, ua_about_row_t *o)
     about_put(&o[8], "First transmission", first);
     about_put(&o[9], "Source code", UA_ABOUT_URL);
     about_put(&o[10], "Licence", UA_ABOUT_LICENCE);
+    about_put(&o[11], "Last V/UHF transmission", in->vu_last == 2u ? "packet, press to see it" : in->vu_last ? "press to see it" : "none yet");
     return UA_ABOUT_ROWS;
+}
+
+const char ua_vul_title[] = "Last V/UHF transmission";
+const char ua_vul_foot[] = "Photograph this. Any key: back";
+unsigned ua_vul_rows(const ua_vul_t *v, const char *release, ua_about_row_t *o)
+{
+    static const char *const why[] = { [0] = "the key, let go", [TXPR_VSWR_HIGH] = "SWR too high", [TXPR_TOT] = "TX timer", [TXPR_HIGH_TEMP] = "PA too hot",
+        [TXPR_LOW_VOLTAGE] = "supply too low", [TXPR_HIGH_VOLTAGE] = "supply too high", [TXPR_NO_TEMP] = "PA heat not read", [TXPR_NO_SWR] = "SWR not read",
+        [TXPR_WATT_HIGH] = "too much power", [TXPR_NO_POWER] = "no power read", [TXPR_VU_LOW] = "too little power" };
+    char t[UA_ABOUT_VALUE];
+    static const char *const how[3] = { "", ", full", ", began full" };
+    snprintf(t, sizeof t, "%lu.%03lu MHz%s", (unsigned long)(v->hz / 1000000u), (unsigned long)(v->hz / 1000u % 1000u), how[v->full < 3u ? v->full : 0u]);
+    about_put(&o[0], "Frequency", t);
+    snprintf(t, sizeof t, "%lu.%lu s%s", (unsigned long)(v->ms / 1000u), (unsigned long)(v->ms / 100u % 10u), v->packet ? ", a packet" : "");
+    about_put(&o[1], "Time on the air", t);
+    if (v->w >= 0.0f) snprintf(t, sizeof t, "about %.1f W", v->w < 99.0f ? (double)v->w : 99.0);
+    if (v->w >= 0.0f && v->most >= 0.0f) snprintf(t, sizeof t, "%.1f W, most %.1f W", v->w < 99.0f ? (double)v->w : 99.0, v->most < 99.0f ? (double)v->most : 99.0);
+    about_put(&o[2], "Power (a guide)", v->w >= 0.0f ? t : "not read");
+    if (v->swr >= 1.0f && v->swr < 9.95f) snprintf(t, sizeof t, "about %.1f", (double)v->swr);
+    else snprintf(t, sizeof t, "%s", v->swr >= 1.0f ? "10 or more" : "not read");
+    about_put(&o[3], "SWR (a guide)", t);
+    if (v->fwd | v->rev) snprintf(t, sizeof t, "%u out, %u back", v->fwd, v->rev);
+    about_put(&o[4], "Meter counts", v->fwd | v->rev ? t : "not read");
+    if (v->supply && v->supply_lo) snprintf(t, sizeof t, "%u.%u V, lowest %u.%u V", v->supply / 100u, v->supply / 10u % 10u, v->supply_lo / 100u, v->supply_lo / 10u % 10u);
+    about_put(&o[5], "Supply", v->supply && v->supply_lo ? t : "not read");
+    snprintf(t, sizeof t, "%d C at most", v->temp_c);
+    about_put(&o[6], "PA heat", v->temp_c == UA_VUL_NO_TEMP ? "not read" : t);
+    snprintf(t, sizeof t, "a protection, %u", v->why);
+    about_put(&o[7], "Ended by", v->why < sizeof why / sizeof why[0] && why[v->why] ? why[v->why] : t);
+    about_put(&o[8], "Firmware", release);
+    return UA_VUL_ROWS;
 }
 
 /* KEYER: keyerapp.h's keys; MENU or the press held goes back; every other key goes to the glue, which stops a run */

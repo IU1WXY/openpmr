@@ -459,7 +459,11 @@ extern uint16_t pmr171_burst_time;          // ui_configuration.c
 
 #define	MIN_BEEP_FREQUENCY	200			// minimum beep frequency in Hz
 #define	MAX_BEEP_FREQUENCY	3000		// maximum beep frequency in Hz
+#ifdef PMR171_BOARD
+#define	DEFAULT_BEEP_FREQUENCY	1500	// the stock's
+#else
 #define	DEFAULT_BEEP_FREQUENCY	1000	// default beep frequency in Hz
+#endif
 
 #define	BEEP_DURATION		2			// duration of beep in 100ths of a second
 

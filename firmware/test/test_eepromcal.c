@@ -1084,44 +1084,92 @@ static void test_import_boot(void)
     }
 }
 
-/* vu-pra: the V/UHF factor at our steps from the stock's keyed reads (vuhf-stock-readings.md) */
+/* vu-factor: the bench radio's readings (vuhf-stock-readings.md): ts+0x44 at the stock's top setting, 2 m and 70 cm */
+static const float vup_bench[2] = { 0.0100f, 0.400f };
+/* vu-17: what the image's table gave before, held here a second time: no radio, with any value or none, gets more in the BK4819's own FM */
+static float vup_was(unsigned k, unsigned s) { return k == 0u ? 0.0005f : 0.020f + 0.380f * (float)((s == 0u ? 1u : s) - 1u) / 24.0f; }
+static eepromcal_vud_t vud(unsigned pct) { return (eepromcal_vud_t){ { (uint8_t)pct, (uint8_t)pct }, 0u }; }
+
+/* vu-pra, vu-factor: the V/UHF factor at our steps by the stock's rule, from the radio's own stored values */
 static void test_vup(void)
 {
     float f = -1.0f;
     for (unsigned p = 0; p < EEPROMCAL_PLAN_COUNT; p++) {
-        CHECK(eepromcal_band_index(P6, EEPROMCAL_ANY_VARIANT, (uint8_t)p, 146520000u) == 12u);
-        CHECK(eepromcal_band_index(P6, EEPROMCAL_ANY_VARIANT, (uint8_t)p, 446000000u) == 13u);
+        CHECK(eepromcal_band_index(P6, EEPROMCAL_ANY_VARIANT, (uint8_t)p, 146520000u) == EEPROMCAL_VUP_2M);
+        CHECK(eepromcal_band_index(P6, EEPROMCAL_ANY_VARIANT, (uint8_t)p, 446000000u) == EEPROMCAL_VUP_70);
     }
     const uint8_t FM = EEPROMCAL_VUP_FM, OT = EEPROMCAL_VUP_OTHER;
-    for (uint8_t rg = 0; rg <= 1u; rg++) {
-        CHECK(eepromcal_vup_factor(P6, 2, 12, rg, FM, 1, &f) && f <= 0.0005f && f > 0.0f);   /* never above the lowest read */
-        CHECK(eepromcal_vup_factor(P6, 2, 12, rg, FM, 25, &f) && f <= 0.0005f);              /* 2 m: the setting maps to no value */
-        CHECK(eepromcal_vup_factor(P6, 2, 13, rg, FM, 1, &f) && f <= 0.020f && near(f, 0.020f));
-        CHECK(eepromcal_vup_factor(P6, 2, 13, rg, FM, 0, &f) && near(f, 0.020f));            /* no step: the lowest */
-        CHECK(eepromcal_vup_factor(P6, 2, 13, rg, FM, 25, &f) && near(f, 0.400f));
-        CHECK(eepromcal_vup_factor(P6, 2, 13, rg, FM, 200, &f) && near(f, 0.400f));          /* never past the highest read */
-        float prev = 0.0f;
-        const unsigned sdiv = rg == 0u ? 20u : 10u;
-        for (uint8_t s = 1; s <= EEPROMCAL_POWER_STEPS; s++) {
-            CHECK(eepromcal_vup_factor(P6, 2, 13, rg, FM, s, &f) && f >= prev && f <= 0.400f && f <= EEPROMCAL_HFP_CAP);
-            /* fix-333: never above the stock's rule as inferred from those reads: 0.4 x S / sdiv, S = s x sdiv / 25, 1 at least */
-            const unsigned st = s * sdiv / EEPROMCAL_POWER_STEPS;
-            CHECK(f <= 0.4f * (float)(st < 1u ? 1u : st) / (float)sdiv + 1e-6f);
-            prev = f;
+    for (unsigned k = 0; k < 2u; k++) {
+        const uint8_t bi = (uint8_t)(12u + k);
+        unsigned bench = 0;
+        for (unsigned v = 1; v <= EEPROMCAL_VUD_MAX; v++) {
+            const eepromcal_vud_t d = vud(v);
+            const float own = eepromcal_vup_own(P6, bi, &d), stock = (float)v / 100.0f, most = vup_bench[k] * EEPROMCAL_VUD_RAISE;
+            CHECK(near(own, (stock < most ? stock : most) / vup_bench[k]) && own <= EEPROMCAL_VUD_RAISE);
+            if (bench == 0u && near(stock, vup_bench[k])) {
+                bench = v;
+                CHECK(own == 1.0f);         /* the bench radio: every number read there as it was, to the last bit */
+            }
+            for (uint8_t rg = 0; rg <= 1u; rg++) {
+                const unsigned sdiv = rg == 0u ? 20u : 10u;
+                float prev = 0.0f;
+                for (uint8_t s = 0; s <= EEPROMCAL_POWER_STEPS; s++) {
+                    const unsigned st = (s == 0u ? 1u : s) * sdiv / EEPROMCAL_POWER_STEPS;
+                    const float full = stock < most ? stock : most, rule = full * (float)(st < 1u ? 1u : st) / (float)sdiv;
+                    const float was = vup_was(k, s), want = rule < was ? rule : was;
+                    CHECK(eepromcal_vup_factor(P6, 2, bi, rg, FM, s, &d, &f) && near(f, want < 0.55f ? want : 0.55f) && f >= prev && f > 0.0f && f <= 0.55f && f <= was + 1e-7f);
+                    prev = f;
+                }
+            }
         }
-        CHECK(eepromcal_vup_factor(P6, 2, 13, rg, FM, 13, &f) && f <= 0.2f + 1e-6f);        /* the review's step 13 */
-        f = -1.0f;   /* fix-333: only the mode read (NFM); USB, CW, digital: no row, no drive */
-        CHECK(!eepromcal_vup_factor(P6, 2, 12, rg, OT, 1, &f) && !eepromcal_vup_factor(P6, 2, 13, rg, OT, 25, &f) && f == -1.0f);
+        CHECK(bench != 0u);
+        /* what was read on it: 70 cm 0.020 and 0.400 on range 0.  2 m stays at the 0.0005 its FM was measured with, and range 1's lowest at 0.020 */
+        const eepromcal_vud_t d = vud(bench);
+        CHECK(eepromcal_vup_factor(P6, 2, bi, 0, FM, 1, &d, &f) && near(f, k ? 0.020f : 0.0005f));
+        CHECK(eepromcal_vup_factor(P6, 2, bi, 0, FM, 25, &d, &f) && near(f, k ? 0.400f : 0.0005f));
+        CHECK(eepromcal_vup_factor(P6, 2, bi, 0, FM, 200, &d, &f) && near(f, k ? 0.400f : 0.0005f));     /* never past the top */
+        CHECK(k == 0u || (eepromcal_vup_factor(P6, 2, bi, 1, FM, 1, &d, &f) && near(f, 0.020f)));
     }
-    CHECK(eepromcal_vup_factor(P6, 2, 13, 0, FM, 2, &f) && near(f, 0.020f));               /* the review's step 2, range 0 */
+    /* each band by its own value */
+    const eepromcal_vud_t two = { { 1u, 20u }, 0u }, seventy = { { 100u, 10u }, 0u };
+    CHECK(near(eepromcal_vup_own(P6, 13, &two), 0.5f) && near(eepromcal_vup_own(P6, 13, &seventy), 0.25f) && near(eepromcal_vup_own(P6, 12, &seventy), 100.0f < EEPROMCAL_VUD_RAISE ? 100.0f : EEPROMCAL_VUD_RAISE));
+    const eepromcal_vud_t d = vud(EEPROMCAL_VUD_STD);
     f = -1.0f;
-    CHECK(!eepromcal_vup_factor(P6, 2, 13, 2, FM, 1, &f) && f == -1.0f);                   /* fix-333: range 2: no drive */
-    CHECK(eepromcal_vup_factor(P6, 0, 13, 0, FM, 1, &f) && eepromcal_vup_factor(P6, 7, 13, 0, FM, 1, &f));   /* any variant */
+    for (uint8_t rg = 0; rg <= 1u; rg++)   /* fix-333: only the mode read (NFM); USB, CW, digital: no row, no drive */
+        CHECK(!eepromcal_vup_factor(P6, 2, 12, rg, OT, 1, &d, &f) && !eepromcal_vup_factor(P6, 2, 13, rg, OT, 25, &d, &f) && f == -1.0f);
+    CHECK(!eepromcal_vup_factor(P6, 2, 13, 2, FM, 1, &d, &f) && f == -1.0f);                   /* fix-333: range 2: no drive */
+    CHECK(eepromcal_vup_factor(P6, 0, 13, 0, FM, 1, &d, &f) && eepromcal_vup_factor(P6, 7, 13, 0, FM, 1, &d, &f));   /* any variant */
     f = -1.0f;
-    CHECK(!eepromcal_vup_factor(P6, 2, 14, 0, FM, 1, &f) && f == -1.0f);                   /* no row: no drive */
-    CHECK(!eepromcal_vup_factor(P6, 2, 3, 0, FM, 1, &f));                                  /* HF: not this rule */
-    CHECK(!eepromcal_vup_factor(5, 2, 12, 0, FM, 1, &f));                                  /* another model: no row */
-    CHECK(!eepromcal_vup_factor(P6, 2, 12, 0, FM, 1, NULL));
+    CHECK(!eepromcal_vup_factor(P6, 2, 14, 0, FM, 1, &d, &f) && f == -1.0f);                   /* no row: no drive */
+    CHECK(!eepromcal_vup_factor(P6, 2, 3, 0, FM, 1, &d, &f));                                  /* HF: not this rule */
+    CHECK(!eepromcal_vup_factor(5, 2, 12, 0, FM, 1, &d, &f));                                  /* another model: no row */
+    CHECK(!eepromcal_vup_factor(P6, 2, 12, 0, FM, 1, &d, NULL) && !eepromcal_vup_factor(P6, 2, 12, 0, FM, 1, NULL, &f) && f == -1.0f);
+    CHECK(eepromcal_vup_own(5, 12, &d) == 0.0f && eepromcal_vup_own(P6, 3, &d) == 0.0f && eepromcal_vup_own(P6, 12, NULL) == 0.0f);
+    /* nothing loaded: no drive */
+    const eepromcal_vud_t none = { { 0u, 0u }, 0u };
+    CHECK(eepromcal_vup_own(P6, 12, &none) == 0.0f && eepromcal_vup_factor(P6, 2, 13, 0, FM, 25, &none, &f) && f == 0.0f);
+}
+
+/* vu-factor: ids 486 and 487 from the chip's image; made-up values */
+static void test_vud(void)
+{
+    static const struct { uint16_t raw; int ok; } c[] = { { 1, 1 }, { 5, 1 }, { 45, 1 }, { 100, 1 }, { 250, 1 }, { 0, 0 }, { 251, 0 }, { 256 + 60, 0 }, { 0x8000, 0 }, { 0xFFFF, 0 } };
+    eepromcal_vud_t d;
+    memset(img, 0xFF, sizeof img);
+    for (unsigned i = 0; i < sizeof c / sizeof c[0]; i++)
+        for (unsigned j = 0; j < sizeof c / sizeof c[0]; j++) {
+            put(486, c[i].raw), put(487, c[j].raw);
+            memset(&d, 0x55, sizeof d);
+            eepromcal_vu_drive(img, sizeof img, &d);
+            CHECK(d.pct[0] == (c[i].ok ? c[i].raw : 45u) && d.pct[1] == (c[j].ok ? c[j].raw : 45u) && d.std == (c[i].ok ? 0u : 1u) + (c[j].ok ? 0u : 2u));
+        }
+    put(486, 60), put(487, 70);
+    eepromcal_vu_drive(img, sizeof img - 1u, &d);
+    CHECK(d.pct[0] == 45u && d.pct[1] == 45u && d.std == 3u);
+    memset(&d, 0, sizeof d);
+    eepromcal_vu_drive(NULL, sizeof img, &d);
+    CHECK(d.pct[0] == 45u && d.pct[1] == 45u && d.std == 3u);
+    eepromcal_vu_drive(img, sizeof img, NULL);
 }
 
 int main(void)
@@ -1149,6 +1197,7 @@ int main(void)
     test_txcal();
     test_hfp();
     test_vup();
+    test_vud();
     test_read_at();
     {   /* tx-carrier-2: the BK4819 calibration, id 546, made-up values */
         int32_t c = 7;

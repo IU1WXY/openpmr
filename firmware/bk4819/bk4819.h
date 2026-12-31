@@ -40,9 +40,16 @@ int bk4819_write_is_tx(uint8_t reg, uint16_t value);
 bk4819_status_t bk4819_write(const bk4819_t *bk, uint8_t reg, uint16_t value);
 /* 1 for the stock's keyed values only: 0x30 0xC0FA or 0xC1FE (0x0805f4ec), 0x36 0xFF80 with
  * 0x38-0x3F or 0x10-0x17 (0x0805f2e8: a 0-7 level with 0x38 or 0x10). */
+#define BK4819_PA_2M_FM 0xFF82u     /* vu-try: 0x36 for our narrow FM on 2 m (vu_bench.h), the one word let through that isn't the stock's */
 int bk4819_tx_value_is_stock(uint8_t reg, uint16_t value);
 /* bk4819_write, except that a transmit write goes out when keyed is set (the caller's: keyed
  * on a path the TX switch allows) and the value is one of the stock's; else refused. */
+/* vu-chip-sound: tone 1, for a packet on 2 m and 70 cm (docs/reports/vu-chip-sound.md): 0x70 on at level 0x22 with tone 2 off, and
+ * 0x71 as Hz x 10.32444. The level is worked out from public readings on another radio, not read here */
+#define BK4819_TONE_ON    0xA200u
+#define BK4819_TONE_MARK  12389    /* 1200 Hz */
+#define BK4819_TONE_SPACE 22714    /* 2200 Hz */
+int bk4819_tone_value_ok(uint8_t reg, uint16_t value);
 bk4819_status_t bk4819_write_keyed(const bk4819_t *bk, uint8_t reg, uint16_t value, int keyed);
 
 /* The stock's start-up, less its PA write (0x36, refused); ends with the receive-on. */

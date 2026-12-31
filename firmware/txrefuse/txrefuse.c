@@ -4,20 +4,23 @@
 #include "txrefuse.h"
 #include "vu_open.h"
 #ifndef TXR_SPUR_2M_SHUT
-#define TXR_SPUR_2M_SHUT   (!(PMR171_VU_OPEN & VU_2M_SB))
+#define TXR_SPUR_2M_SHUT   (!VU_OPEN_NOW(VU_2M_SB | VU_2M_FM))
 #endif
 /* vu-open: 70 says FM alone until sideband opens on a band: from then on it is a mode this band is shut in; 80 is then sideband's too */
-#if PMR171_VU_OPEN & VU_2M_SB
-#define SPUR_SAYS "TX off: stray signals, 10/6 m"
-#else
-#define SPUR_SAYS "TX off: stray signals, 10/6/2 m"
-#endif
 #if PMR171_VU_OPEN & (VU_2M_SB | VU_70_SB)
 #define VU_MODE_SAYS "TX off: mode not on this band"
-#define VU_MIC_SAYS "TX off: needs mic audio here"
 #else
 #define VU_MODE_SAYS "TX off: FM only on this band"
+#endif
+#if PMR171_VU_OPEN & (VU_2M_SB | VU_70_SB | VU_2M_FM)
+#define VU_MIC_SAYS "TX off: needs mic audio here"
+#else
 #define VU_MIC_SAYS "TX off: 70 cm needs mic audio"
+#endif
+#if PMR171_VU_OPEN & VU_2M_FM
+#define VU_NARROW_SAYS "TX off: narrow FM only here"
+#else
+#define VU_NARROW_SAYS "TX off: 70 cm: narrow FM only"
 #endif
 
 _Static_assert(TXR_NO_CALIB == (int)TXP_REFUSED_NO_CALIB && TXR_STORE == (int)TXP_REFUSED_STORE
@@ -91,19 +94,22 @@ static const struct { const char *text; uint8_t screen; } tab[TXR_COUNT] = {
     [TXR_RESCUE_START]    = { "TX off: crashed, turn off and on", 1 },
     [TXR_PTT_LATE]        = { "TX off: PTT on came too late", 1 },
     [TXR_FDV_SHUT]        = { "TX off: 700D shut, use 1600", 1 },   /* sent by no image since freedv-out */
-    [TXR_SPUR]            = { SPUR_SAYS, 1 },   /* spur-guard */
+    [TXR_SPUR]            = { "TX off: stray signals, 10/6/2 m", 1 },   /* spur-guard; 2 m: a mode shut there, with the V/UHF switch off */
     [TXR_NO_POWER]        = { "TX off: no power measured", 0 },   /* tx-guards: the protection shows its own two lines */
     [TXR_VU_LOW]          = { "TX off: too little power here", 0 },   /* vu-join: the protection shows its own two lines */
     [TXR_VU_MIC]          = { VU_MIC_SAYS, 1 },
-    [TXR_VU_NARROW]       = { "TX off: 70 cm: narrow FM only", 1 },
+    [TXR_VU_NARROW]       = { VU_NARROW_SAYS, 1 },
     [TXR_VU_WATT]         = { vu_watt, 1 },
     [TXR_VU_REST]         = { "TX off: meter not ready, wait", 1 },
+    [TXR_VU_OFF]          = { "TX off: Settings, V/UHF transmit", 1 },     /* vu-try: setting 638 */
     [TXR_IMAGE_CUT]       = { "TX off: firmware not complete", 1 },   /* join-6: write it again */
 };
 _Static_assert(TXR_WIRE_OTHER == 48u && TXR_AT(48) == TXR_FM_OPEN, "TXR_AT counts as txr_wire does");
 
 txr_reason_t txr_from_txp(txp_result_t r)
 {
+    if (r == TXP_REFUSED_VU_OFF)
+        return TXR_VU_OFF;    /* vu-modes: 87 */
     if (r == TXP_REFUSED_VU_MODE)
         return TXR_VU_MODE;   /* vu-join: 70 */
     if (r == TXP_REFUSED_SPUR)
@@ -132,6 +138,9 @@ void txr_vu_watt(uint8_t limit_w, float need_w)
 
 const char *txr_text(txr_reason_t r)
 {
+    /* vu-aprs: with setting 638 on, packets go out there too (txc_tones_here); off, the words stay as they were */
+    if (r == TXR_VU_MIC && PMR171_VU_CHIP_TONES && VU_OPEN_NOW(VU_2M_FM | VU_70_FM))
+        return "TX off: mic or packet only here";
     return ((unsigned)r < TXR_COUNT && tab[r].text) ? tab[r].text : "";
 }
 

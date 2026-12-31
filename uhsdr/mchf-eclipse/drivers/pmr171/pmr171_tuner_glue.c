@@ -79,7 +79,7 @@ uint8_t pmr171_tuner_auto = PMR171_TUNER_AUTO_DEFAULT;
 uint8_t pmr171_tuner_accept = TUN_ACCEPT_DEFAULT / 10u;
 uint8_t pmr171_tuner_time = TUN_TIME_DEFAULT_MS / 1000u;
 uint8_t pmr171_tuner_steps = TUN_STEPS_DEFAULT / 10u;
-uint8_t pmr171_tuner_search = TUN_SEARCH_STOCK;
+uint8_t pmr171_tuner_search = TUN_SEARCH_FIT;
 uint8_t pmr171_tune_hold;
 uint8_t pmr171_out_needs = 3;
 
@@ -402,7 +402,7 @@ static void cfg_now(tun_cfg_t *c)
     c->auto_x100 = pmr171_tuner_auto <= PMR171_TUNER_AUTO_OFF ? TUN_AUTO_OFF : (uint16_t)(pmr171_tuner_auto * 10u);
     c->time_limit_ms = (uint16_t)(pmr171_tuner_time * 1000u);
     c->step_limit = (uint16_t)(pmr171_tuner_steps * 10u);
-    c->search = pmr171_tuner_search ? TUN_SEARCH_LONG : TUN_SEARCH_STOCK;
+    c->search = pmr171_tuner_search <= TUN_SEARCH_FIT ? pmr171_tuner_search : TUN_SEARCH_FIT;
     if (tun_cfg_check(c) != TUN_RES_NONE)
         tun_cfg_default(c);
     const uint8_t th = ts.vswr_protection_threshold;   /* no match kept over the SWR trip; out of range: the lowest */
@@ -656,6 +656,8 @@ static uint16_t sg_most(uint32_t hz)
     return dw != 0u && by == TUN_OUT_FULL ? sg_need() : dw;
 }
 
+#define SG_OWN_TAB 25u          /* 0.1 W: above it an outside automatic tuner in the line may start to move (tunestage.c, match_w) */
+
 /* The first step comes back in sg_step. Never over Watt protection or a protection's held level, nor, for an outside tuner,
  * the power a normal key-up would have */
 static tsg_end_t sg_start(uint32_t hz, _Bool own)
@@ -671,14 +673,18 @@ static tsg_end_t sg_start(uint32_t hz, _Bool own)
     uint8_t top = TSG_TOP;
     uint16_t tab[TSG_STEPS + 1u] = { 0 };
     const uint16_t most = own ? 0u : sg_most(hz);
-    if (most != 0u) {           /* by the table: the highest step that gives no more than the carrier may have, 2.5 W at most: the
+    if (own) {                  /* its sets are read at 2.5 W at most: no step that gives more than SG_OWN_TAB by the table, or a meter
+                                 * that stands still would take it on up to TSG_TOP. A step the table doesn't know doesn't hold it */
+        while (top > 1u && Pmr171EepromCal_StepWatts(hz, PWRTAB_K_CW, top) > SG_OWN_TAB)
+            top--;
+    } else if (most != 0u) {           /* by the table: the highest step that gives no more than the carrier may have, 2.5 W at most: the
                                  * steps are for about 1 W only, and a meter that stands still would take them on up */
         const uint16_t by_step = most < 25u ? most : 25u;
         for (uint8_t s = 1; s <= TSG_STEPS; s++)
             tab[s] = Pmr171EepromCal_StepWatts(hz, PWRTAB_K_CW, s);
         while (top > 1u && (tab[top] == 0u || tab[top] > by_step))
             top--;
-    } else if (!own)
+    } else
         top = keyup_step(hz, TSG_TOP);
     if (lvl > 0 && lvl < (int)PMR171_POWER_STEPS && PMR171_POWER_STEPS - lvl < top)
         top = (uint8_t)(PMR171_POWER_STEPS - lvl);

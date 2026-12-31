@@ -297,6 +297,7 @@ int Pmr171TxCarrier_Faulted(void) { return 0; }                  /* tx-carrier-2
 int32_t Pmr171TxCarrier_CwOffset(uint32_t hz) { (void)hz; return 0; }   /* bandpath-fix part 3: no CW carrier offset */
 int32_t Pmr171TxCarrier_CwRxOffset(void) { return 0; }      /* fix-130-1: the receiver's CW offset; the sim draws the dial */
 int32_t Pmr171TxCarrier_CwShownOffset(void) { return 0; }   /* fix-130-1: the screen shows the dial */
+int Pmr171TxCarrier_VuTryOff(uint32_t hz) { (void)hz; return 0; }   /* vu-try */
 int Pmr171TxCarrier_IfRefused(uint32_t hz) { (void)hz; return 0; }   /* txif-import: the TX IF taken as loaded */
 uint8_t pmr171_spur_tx;   /* spur-guard: off, as the radio's default */
 int Pmr171TxCarrier_SpurRefused(uint32_t hz) { return (!pmr171_spur_tx && txr_spur(hz)) || txr_spur_shut(hz); }
@@ -318,6 +319,7 @@ int Pmr171EepromCal_CouplingHeld(uint32_t hz) { (void)hz; return 1; }   /* tx-vu
 int Pmr171TxCarrier_Move(uint32_t hz) { (void)hz; return 0; }
 void Pmr171TxCarrier_Reading(float fwd_w, float fit_w) { (void)fwd_w; (void)fit_w; }        /* txc-fm-digi-2: the FM power loop */
 float Pmr171TxCarrier_VuW(uint32_t hz, uint8_t step, int *raised) { (void)hz; (void)step; *raised = 0; return 0.0f; }   /* vu-join: 2 m and 70 cm aren't keyed: the step alone */
+int Pmr171TxCarrier_CwYoung(void) { return 0; }                   /* vu-modes */
 int Pmr171TxCarrier_CwSignal(void) { return 1; }                  /* cw-meter: the steady counts take every result */
 int Pmr171TxCarrier_MoveRefused(uint32_t hz) { (void)hz; return 0; }
 void Pmr171TxCarrier_Abort(void (*rx_tune)(void)) { rx_tune(); }
@@ -329,6 +331,13 @@ volatile unsigned short pmr171_txsw_unkey_fails;
 unsigned char pmr171_watt_w = 21;
 unsigned char pmr171_pa_temp_limit = 70;   /* pa-temp-limit */
 unsigned char pmr171_pa_throttle = 50;     /* full-power */
+unsigned char pmr171_vu_try;               /* vu-try: off, as the radio's default */
+unsigned char pmr171_vu_full;
+void Pmr171VuTry_Set(int v) { pmr171_vu_try = v != 0; pmr171_vu_full = v == 2; }
+void Pmr171VuTry_Poll(void) {}
+uint32_t sim_right_began;                  /* vu-try: the radio's own RIGHT, for V/UHF transmit's question; weak: the usbkbd run has the real ones */
+__attribute__((weak)) int Pmr171Keys_FromPanel(uint8_t code) { (void)code; return sim_right_began != 0u; }
+__attribute__((weak)) int Pmr171Keys_Began(uint8_t code, uint32_t *ms) { (void)code; *ms = sim_right_began; return sim_right_began != 0u; }
 signed char sim_held_c;                    /* full-power: the PA's degrees while heat holds the power, 0 not held (sim_main.c, PMR171_SIM_HELD) */
 void Pmr171TxProtect_WattEarly(int early) { (void)early; }   /* vu-join */
 void Pmr171TxProtect_SwrResult(float swr, float fwd_w, float fwd_x1_w, float shown_w) { (void)swr; (void)fwd_w; (void)fwd_x1_w; (void)shown_w; }
@@ -575,7 +584,7 @@ void Pmr171Menu_ModeText(unsigned ctl, char *buf, unsigned n) { (void)ctl; if (n
 #include "pmr171_amlin_glue.h"
 void Pmr171AmLin_Power(void) { }
 /* settings-g7-10: the GPS and APRS glue are not built here; their settings as plain values */
-uint8_t pmr171_gps_en = 1, pmr171_gps_grid = 1, pmr171_gps_out, pmr171_aprs_int, pmr171_aprs_ssid = 9, pmr171_aprs_path = 1, pmr171_aprs_sym, pmr171_kiss_tnc;
+uint8_t pmr171_gps_en = 1, pmr171_gps_grid = 1, pmr171_gps_out, pmr171_aprs_int, pmr171_aprs_ssid = 9, pmr171_aprs_path = 1, pmr171_aprs_sym, pmr171_aprs_from = 1, pmr171_kiss_tnc;
 uint8_t pmr171_usb_control = 1;   /* usb-control: OPCTL_USB_DEFAULT, Allow */
 /* settings-g7-10: the crypt and hop glue are not built here: their settings, and the hop's restart and the keys' reload counted */
 uint8_t pmr171_crypt_on, pmr171_crypt_slot = 1, pmr171_crypt_rx, pmr171_crypt_own = 1, pmr171_crypt_target;
@@ -590,9 +599,14 @@ void Pmr171Crypt_KeysChanged(void) { sim_n_keys++; }
 /* the FT8 station (pmr171_ft8_glue.c on the radio): the table's text row */
 #include <stdio.h>
 #include <string.h>
-static char sim_station[17];
-void Pmr171Ft8_StationText(char *out, size_t cap) { snprintf(out, cap, "%s", sim_station); }
-int Pmr171Ft8_SetStation(const uint8_t *t, uint16_t n) { if (n >= sizeof sim_station) return 3; memcpy(sim_station, t, n); sim_station[n] = 0; return 0; }
+static char sim_station[21];
+void Pmr171Ft8_StationFull(char *out, size_t cap) { snprintf(out, cap, "%s", sim_station); }
+void Pmr171Ft8_StationText(char *out, size_t cap)   /* the grid's first 4 */
+{
+    const char *sp = strchr(sim_station, ' ');
+    snprintf(out, cap, "%.*s", sp ? (int)(sp - sim_station) + 5 : 20, sim_station);
+}
+int Pmr171Ft8_SetStation(const uint8_t *t, uint16_t n, int whole) { (void)whole; if (n >= sizeof sim_station) return 3; memcpy(sim_station, t, n); sim_station[n] = 0; return 0; }
 
 /* the tuner glue's relay driver: no expanders in the sim (none started, so no relay moves) */
 #include "expander.h"
@@ -828,8 +842,13 @@ void Pmr171Aprs_Screen(aa_screen_t *v)
     memset(v, 0, sizeof *v);
     aa_init(&sim_ast);
     v->st = &sim_ast; v->now = 5000; v->rx_on = 1;
+    /* "aprsnone": a beacon on with a grid of 4; "aprsgrid": a grid of 6 and no fix */
+    const char *const g = sim_aprs == 2 ? "FN44aa" : "FN44";
+    v->fix = AA_FIX_GRID;
+    if (sim_aprs) { v->fix = sim_aprs == 2 ? AA_FIX_GRID : AA_FIX_GPS; v->lat = 45000000; v->lon = -75000000; v->beacon_sent = 1; v->beacon_ago = 200; }
+    v->beacon_min = 10;
+    v->wait = (uint8_t)aa_who_text("N0CALL-9", v->fix, v->lat, v->lon, g, 1, v->who, sizeof v->who);
     if (!sim_aprs) return;
-    v->fix = 1; v->lat = 45000000; v->lon = -75000000; v->beacon_min = 10; v->beacon_sent = 1; v->beacon_ago = 200;
     for (unsigned i = 0; i < AA_STATIONS; i++)
     {
         char c[12];
@@ -944,3 +963,11 @@ uint16_t pmr171_meter_scale = 100;   /* tx-meter */
 /* usb-kbd: no USB keyboard in a scene; the usbkbd run has the real one (kbd.c) */
 #include "pmr171_usbkbd_glue.h"
 const char *Pmr171UsbKbd_Poll(void) { return NULL; }
+
+/* vu-try: a V/UHF key-up to show on About's last page, one a protection ended, so every line has its longest words */
+const struct ua_vul *Pmr171Meters_VuLast(void)
+{
+    static const ua_vul_t v = { .hz = 446000000u, .ms = 12400u, .fwd = 1234u, .rev = 1023u, .w = 14.8f, .swr = 12.3f,
+                                .supply = 1382u, .supply_lo = 1294u, .temp_c = 41, .why = 1u, .full = 2u, .most = 16.4f };
+    return &v;
+}

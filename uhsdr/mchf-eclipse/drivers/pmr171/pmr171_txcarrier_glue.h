@@ -15,6 +15,8 @@ int      Pmr171TxCarrier_PathMoved(uint32_t hz);   /* fix-318-3: keyed, 1 when F
 int      Pmr171TxCarrier_IfRefused(uint32_t hz);
 /* spur-guard: 1 when hz, the frequency that would go out, is on 10 m or 6 m with the "10 m and 6 m TX" row off, or on 2 m (TXR_SPUR). */
 int      Pmr171TxCarrier_SpurRefused(uint32_t hz);
+int      Pmr171TxCarrier_VuChip(void);   /* vu-try: 1: keyed on 2 m or 70 cm by the BK4819's own FM */
+int      Pmr171TxCarrier_VuTryOff(uint32_t hz);   /* vu-try: 1: only setting 638, off, stops the key-up asked for now (87) */
 extern uint8_t pmr171_spur_tx;             /* EEPROM_PMR171_SPUR_TX, that row: 1 allows it, 0 (the default) not */
 int32_t  Pmr171TxCarrier_CwOffset(uint32_t hz);   /* bandpath-fix part 3: the CW carrier's offset from the dial */
 int32_t  Pmr171TxCarrier_CwRxOffset(void);      /* fix-130-1: the receiver's CW offset from the dial (txc_cw_rx_offset) */
@@ -28,6 +30,7 @@ int      Pmr171TxCarrier_FmByChip(uint32_t hz);
 int      Pmr171TxCarrier_NarrowFmByChip(uint32_t hz);
 /* vu-70-side: a key-up at hz now, or the one going out: 1 for narrow FM from the microphone, whatever makes it; and 1 on V/UHF by the IF path */
 int      Pmr171TxCarrier_VuNarrow(uint32_t hz);
+int      Pmr171TxCarrier_Tones(void);           /* vu-chip-sound: keyed now with a packet by the BK4819's own tones */
 int      Pmr171TxCarrier_VuIf(uint32_t hz);
 int      Pmr171TxCarrier_FmIqRefused(uint32_t hz);   /* fix-318-4: 1 for FM on the IF path with the board's I/Q row not known (txc_fm_iq_unknown) */
 uint8_t  Pmr171TxCarrier_OwnNo(uint32_t hz);         /* vu-open: the same for one of the radio's own digital sends, asked before it starts */
@@ -59,6 +62,9 @@ int      Pmr171TxCarrier_CwGap(void);            /* tx-guards */
  * a key-up at hz starts.  0: hz isn't on such a band; -1: its row waits on the bench, no drive; 1: *pf */
 int      Pmr171TxCarrier_VuFactor(uint32_t hz, float *pf);
 int      Pmr171TxCarrier_VuLow(void);            /* vu-join: 1 keyed on V/UHF with no drive level that gives the band's least watts */
+uint8_t  Pmr171TxCarrier_VuFullW(void);          /* vu-full: the stop of a key-up at "Full power", W, and of one just down from it; 0: On's */
+int      Pmr171TxCarrier_VuFull(void);           /* vu-full: 0 the key-up now began at On, 1 it is at full power, 2 it came down from it */
+float    Pmr171TxCarrier_VuOverW(void);          /* vu-17: the reading over the V/UHF cap that took this key-up's drive away, W; 0 none */
 /* vu-watts: 2 m and 70 cm in watts, 0.1 W, 0 or -1 where V/UHF isn't keyed.  narrow: 1 or 0 for a channel's FM width, -1 the sound now */
 int      Pmr171TxCarrier_VuBand(uint32_t hz);          /* TXC_VU_2M or TXC_VU_70, -1 none */
 uint16_t Pmr171TxCarrier_VuStop(uint32_t hz, int narrow, uint16_t dw, int dir);
@@ -73,6 +79,7 @@ typedef struct { uint16_t dw, low, aim; uint8_t raised; } pmr171_vu_gives_t;
 pmr171_vu_gives_t Pmr171TxCarrier_VuGives(uint32_t hz, int narrow, uint16_t dw);
 float    Pmr171TxCarrier_VuW(uint32_t hz, uint8_t step, int *raised);   /* vu-join: the watts a power step gives there, 0 where it isn't keyed */
 float    Pmr171TxCarrier_FmLowW(void);           /* tx-guards */
+int      Pmr171TxCarrier_CwYoung(void);          /* vu-modes: in CW, the carrier has been on for less than its band's settle time and one result: forward may read high */
 int      Pmr171TxCarrier_CwSignal(void);         /* cw-meter: CW's last audio block had the carrier on (break-in time: 0) */
 int      Pmr171TxCarrier_InvertSb(void);         /* keyed on a plain exciter: UHSDR's SSB sideband inverted */
 int      Pmr171TxCarrier_MoveRefused(uint32_t hz); /* keyed: step 8 can't be set at hz, or a move failed */

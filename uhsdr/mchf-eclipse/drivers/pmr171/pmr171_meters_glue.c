@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * PMR-171 board: the meters' ADC reads (pmr171_meters_glue.h).
  */
+#include <math.h>
 #include "uhsdr_board.h"
 #include "adc.h"
 #include "ui_driver.h"
@@ -17,6 +18,7 @@
 #include "pmr171_txcarrier_glue.h"
 #include "pmr171_eepromcal_glue.h"
 #include "meters.h"
+#include "uiapps.h"   /* vu-try: ua_vul_t */
 #include "rfpath.h"   /* vu-drive: rfp_variant_t */
 #include "eepromcal.h"
 #include "rxvolts.h"
@@ -24,6 +26,7 @@
 
 static meters_t meters;
 uint16_t pmr171_meter_scale = METERS_SCALE_DEFAULT;   /* tx-meter: setting 988 (meter-fit-2; 876 before, no longer read) */
+static float vul_most;      /* vu-full: forward's highest count in the key-up, once settled */
 __attribute__((used)) meters_txlast_t pmr171_txlast = { .magic = METERS_TXLAST_MAGIC };   /* run.py diag */
 static bool meters_ready;
 
@@ -211,12 +214,14 @@ float Pmr171Meters_SwrGateW(void)
  * with 0.3 s or more of silence. In the main loop, at each read. */
 #define CARRIER_WATCH_W     3.0f    /* under this by the table there is no guard: at low drive radios differ too much */
 #define CARRIER_SUPPLY_MIN  1100u   /* 10 mV, the running average: under it the watts are not the table's */
+static uint8_t cw_read_gap;      /* vu-modes: what this read's one question said: a gap in the keying since the last */
 static int carrier_steady(void)
 {
 #ifdef PMR171_RX_ONLY
     return 0;
 #else
     const int gap = Pmr171TxCarrier_CwGap();     /* asked every read, so one from before the key-up never counts */
+    cw_read_gap = gap != 0;
     if (ts.txrx_mode != TRX_MODE_TX || ts.dvmode || Pmr171TxCarrier_JustMoved())
         return 0;
     if (ts.tune)
@@ -271,6 +276,22 @@ int Pmr171Meters_UpdatePowerAndVSWR(void)
      * reading for the drive rule, which would drop to its lowest level and stay there, and the watt limit takes that off it */
     early |= ts.txrx_mode == TRX_MODE_TX && m->vu_row != NULL && HAL_GetTick() - Pmr171TxProtect_DriveMs() < m->vu_row->settle_ms;
     m->vu_early = early != 0;
+    /* vu-modes: CW on V/UHF is judged with the key down alone, however many dots a result takes; a failed read goes on to be counted */
+    static meters_cw_t cw_reads;
+    const bool cw = m->keyed && m->vu_row != NULL && ts.dmod_mode == DEMOD_CW && !ts.tune && !ts.dvmode;
+    m->vu_young = cw && Pmr171TxCarrier_CwYoung();
+    if (!cw)
+        cw_reads = (meters_cw_t){ 0 };
+    else if (fwd != METERS_READ_FAILED && rev != METERS_READ_FAILED) {
+        const int take = meters_cw_read(&cw_reads, m->vu_row, fwd, cw_read_gap != 0, Pmr171TxCarrier_CwSignal() != 0);
+        if (take == METERS_CW_NOTHING) {    /* early and under every limit: it adds nothing, clears nothing, and the watchdog sees it */
+            Pmr171TxProtect_Carrier(0, 0, 0);
+            Pmr171TxProtect_WattEarly(1);
+            Pmr171TxProtect_SwrResult(1.0f, 0.0f, 0.0f, 0.0f);
+        }
+        if (take != METERS_CW_TAKE)
+            return false;
+    }
     if (!meters_feed_pwr_trip(m, fwd, rev, swrm.sensor_null, coupling, trim, trim_other))
         return false;
     Pmr171TxProtect_WattEarly(early);
@@ -293,6 +314,10 @@ int Pmr171Meters_UpdatePowerAndVSWR(void)
             .carrier_off = ts.dmod_mode == DEMOD_CW && !Pmr171TxCarrier_CwSignal(),   /* cw-meter: break-in time */
         };
         meters_txlast_reading(&pmr171_txlast, &m->pwr, &d);
+        if (!d.carrier_off && m->pwr.fwd_count > vul_most && HAL_GetTick() - Pmr171TxProtect_DriveMs() >= TXPR_VU_HOT_MS)
+        {
+            vul_most = m->pwr.fwd_count;    /* vu-full: the most, once forward has settled */
+        }
     } else {
         meters_txlast_idle(&pmr171_txlast, &m->pwr);   /* txlast-raw: the detectors' rest counts */
         raw_rest_f = m->pwr.fwd_count;                  /* tune-wire */
@@ -321,9 +346,57 @@ int Pmr171Meters_UpdatePowerAndVSWR(void)
     return true;
 }
 
+/* vu-try: the last key-up on 2 m or 70 cm, kept while HF is used: what a tester photographs (About).  The watts and SWR are the settled
+ * counts' (the key-up's last 8 results), not the peaks: 2 m reads high at first */
+static const meters_vu_t *vul_row;     /* the key-up's meter row, NULL on HF */
+static ua_vul_t vul;
+static uint8_t vul_pkt;     /* vu-aprs: the key-up is a packet's, by the FM chip's tones */
+static uint8_t vul_full;    /* vu-full: Pmr171TxCarrier_VuFull's, the last word of the key-up */
+static void vul_take(void)
+{
+    const meters_txlast_t *r = &pmr171_txlast;
+    const int read = (r->info >> 8 & 0xFFu) != 0u;
+    meters_power_t p = { .fwd_w = NAN, .swr = NAN };
+    vul = (ua_vul_t){ .hz = r->tx_hz, .ms = r->keyed_ms, .fwd = (uint16_t)r->steady, .rev = (uint16_t)(r->steady >> 16), .supply = (uint16_t)(r->supply >> 16),
+                      .supply_lo = (uint16_t)r->supply_lo, .temp_c = (int16_t)(uint16_t)(r->temp_kp >> 16), .why = (uint8_t)(r->flags >> 8), .packet = vul_pkt,
+                      .full = vul_full, .most = NAN };
+    if (read)
+    {
+        meters_power_vu(vul_row, 10.0f, (float)vul.fwd, (float)vul.rev, &p);
+    }
+    vul.w = p.fwd_w;
+    vul.swr = p.swr;
+    if (read && vul_most > 0.0f)
+    {
+        meters_power_vu(vul_row, 10.0f, vul_most, 0.0f, &p);
+        vul.most = p.fwd_w;
+    }
+}
+const ua_vul_t *Pmr171Meters_VuLast(void) { return vul.hz != 0u ? &vul : NULL; }
+
 void Pmr171Meters_TxLastKey(int keyed, uint32_t ms, uint32_t hz, int temp_known, int16_t temp_c)
 {
+    const int was = (pmr171_txlast.flags & METERS_TXL_KEYED) != 0u;
+    if (keyed && !was)
+    {
+        vul_row = vu_row(hz);
+        vul_pkt = 0u;
+        vul_most = 0.0f;
+        vul_full = 0u;
+    }
+    if (keyed && Pmr171TxCarrier_VuFull() != 0)
+    {
+        vul_full = (uint8_t)Pmr171TxCarrier_VuFull();
+    }
+    if (keyed && Pmr171TxCarrier_Tones())
+    {
+        vul_pkt = 1u;
+    }
     meters_txlast_key(&pmr171_txlast, keyed != 0, ms, hz, temp_known ? temp_c : (int16_t)METERS_TXL_TEMP_NONE);
+    if (!keyed && was && vul_row != NULL)
+    {
+        vul_take();
+    }
 }
 
 void Pmr171Meters_TxLastTrip(uint8_t reason, int watt, int swr, int heat)

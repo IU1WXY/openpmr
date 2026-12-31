@@ -304,13 +304,14 @@ void meters_power_scaled(const meters_board_t *b, float fwd_avg, float rev_avg,
  * 70 cm from 2.2 to 6.9 W.  Reflected stayed at its rest, so its slope is not known: 0 */
 static const meters_vuc_t vu_2m_fwd[] = { VU2M_FWD };
 static const meters_vu_t vu_rows[] = {
-    { METERS_PMR171, 2u, 144000000u, 148000000u, VU2M_FWD_LINE, VU2M_REV_LINE, VU2M_SETTLE, vu_2m_fwd, sizeof vu_2m_fwd / sizeof vu_2m_fwd[0] },
+    { METERS_PMR171, 2u, 144000000u, 148000000u, VU2M_FWD_LINE, VU2M_CHIP_REV_LINE, VU2M_SETTLE, vu_2m_fwd, sizeof vu_2m_fwd / sizeof vu_2m_fwd[0] },     /* vu-try: the BK4819's own FM */
     { METERS_PMR171, 2u, 430000000u, 450000000u, VU70_FWD_LINE, VU70_CHIP_REV_LINE, 0u, NULL, 0u },
 };
 
 /* vu-70-side: 70 cm by the IF path (vu_bench.h) */
 static const meters_vuc_t vu_70_fwd[] = { VU70_FWD };
 static const meters_vu_t vu_if_rows[] = {
+    { METERS_PMR171, 2u, 144000000u, 148000000u, VU2M_FWD_LINE, VU2M_REV_LINE, VU2M_SETTLE, vu_2m_fwd, sizeof vu_2m_fwd / sizeof vu_2m_fwd[0] },
     { METERS_PMR171, 2u, VU70_HZ_A, VU70_HZ_END, VU70_FWD_LINE, VU70_REV_LINE, VU70_SETTLE, vu_70_fwd, sizeof vu_70_fwd / sizeof vu_70_fwd[0] },
 };
 
@@ -389,15 +390,19 @@ void meters_power_vu(const meters_vu_t *v, float swr_max, float fwd_avg, float r
 typedef struct {
     uint8_t  model, variant;
     uint16_t rest_lo, rest_hi; /* a rest count outside these is no rest count */
-    uint16_t seen;             /* counts over rest under which a detector shows nothing */
-    float    a, b;             /* watts = (a + b x counts over rest)^2 */
+    uint16_t seen, back_seen;  /* counts over rest under which forward and reflected show nothing */
+    float    a, b;             /* forward watts = (a + b x counts over rest)^2 */
+    float    bend;             /* D, for the SWR: a detector's volts go as sqrt(n x (n + D)), n its counts over rest */
 } raw_row_t;
 static const raw_row_t raw_rows[] = {
     /* PMR-171, variant 2, both radios measured (one on power range 0, one on 1). The curve: the row above, aramder's
      * fit; the reflected detector answers like the forward one (327 against 333 counts and 765 against 775 with nearly
      * all coming back, 25 Dec 2026). Rest: 40 to 68 in 286 readings before key-ups on the two radios; to 84, five times
-     * the 5 counts one result spreads over their mean of 60. Seen: five times that spread too (tune-safe-design.md) */
-    { METERS_PMR171, 2, 36, 84, 25, 0.343f, 0.002125f },
+     * the 5 counts one result spreads over their mean of 60. Seen, forward: five times that spread too (tune-safe-design.md);
+     * reflected: three times, since all that hangs on it is whether a few counts are an SWR or the most it can be.
+     * swr-law: the bend, 468, is from the public watt pairs of this model and variant (docs/reports/swr-law.md). The line's first
+     * counts stand for 0.343 V, which read a low SWR high at low power; both detectors by the bend read the same SWR at every power */
+    { METERS_PMR171, 2, 36, 84, 25, 15, 0.343f, 0.002125f, 468.0f },
 };
 
 static const raw_row_t *raw_row(uint8_t model, uint8_t variant)
@@ -422,17 +427,18 @@ void meters_raw_swr(uint8_t model, uint8_t variant, float fwd_count, float rev_c
     if (!w || !(fwd_count >= 0.0f && fwd_count <= 4095.0f) || !(rev_count >= 0.0f && rev_count <= 4095.0f)
         || !(fwd_rest >= w->rest_lo && fwd_rest <= w->rest_hi) || !(rev_rest >= w->rest_lo && rev_rest <= w->rest_hi))
         return;
-    const float nf = fwd_count - fwd_rest, nr = rev_count - rev_rest, seen = w->seen;
-    const float vf = w->a + w->b * nf, vr = w->a + w->b * (nr >= seen ? nr : seen);   /* the roots of the watts */
-    if (nr >= seen)
-        r->rev_w = vr * vr;
-    if (!(nf >= seen)) {
+    const float nf = fwd_count - fwd_rest, nr = rev_count - rev_rest, seen = w->back_seen, n = nr >= seen ? nr : seen;
+    const float af = w->a + w->b * nf, ar = w->a + w->b * n;    /* the roots of the watts, by the line */
+    if (!(nf >= w->seen)) {
         r->kind = METERS_RAW_NO_FWD;
+        r->rev_w = nr >= seen ? ar * ar : 0.0f;
         return;
     }
-    r->fwd_w = vf * vf;
+    const float g2 = n * (n + w->bend) / (nf * (nf + w->bend)), g = sqrtf(g2);      /* the reflection, by the bend: the volts' scale drops out */
+    r->fwd_w = af * af;
+    r->rev_w = nr >= seen ? r->fwd_w * g2 : 0.0f;
     r->kind = nr >= seen ? METERS_RAW_SWR : METERS_RAW_UNDER;
-    const float s = vr < 0.98f * vf ? ceilf(100.0f * (vf + vr) / (vf - vr)) : (float)METERS_RAW_SWR_MAX;
+    const float s = g < 0.98f ? ceilf(100.0f * (1.0f + g) / (1.0f - g)) : (float)METERS_RAW_SWR_MAX;
     r->swr_x100 = s < (float)METERS_RAW_SWR_MAX ? (uint16_t)s : METERS_RAW_SWR_MAX;
 }
 
@@ -678,6 +684,30 @@ static float vu_rev_use(meters_t *m, float fwd_avg, float rev_avg)
     return s / m->vu_rev_n;
 }
 
+int meters_cw_read(meters_cw_t *c, const meters_vu_t *v, float fwd_count, bool gap, bool on)
+{
+    const bool power = gap && !(meters_vu_stop_w(v, fwd_count) < METERS_VU_SWR_MIN_W), again = power && c->hot;
+    c->hot = power;
+    if (!gap)
+        c->part = 0;
+    else if (on && c->part < METERS_CW_PART)
+        c->part++;
+    if (!gap || again || (on && c->part >= METERS_CW_PART))
+        return METERS_CW_TAKE;
+    if (++c->off < METERS_PWR_SAMPLES)
+        return METERS_CW_SKIP;
+    c->off = 0;
+    return METERS_CW_NOTHING;
+}
+
+float meters_vu_young_swr(float swr, float swr_max)
+{
+    if (!(swr > 1.0f) || !(swr < swr_max))
+        return swr;
+    const float q = (swr - 1.0f) / (swr + 1.0f) * sqrtf(METERS_VU_YOUNG_HIGH), s = q < 1.0f ? (1.0f + q) / (1.0f - q) : swr_max;
+    return s < swr_max ? s : swr_max;
+}
+
 bool meters_pwr_failing(const meters_t *m)
 {
     return m->pwr_bad;
@@ -715,7 +745,7 @@ bool meters_feed_pwr_trip(meters_t *m, uint16_t fwd_count, uint16_t rev_count,
         meters_power_vu(m->vu_row, m->b->swr_max, fa, vu_rev_use(m, fa, ra), &m->pwr);
         m->pwr.fwd_count = fc;              /* the key-up's record keeps the result's own */
         m->pwr.rev_count = rc;
-        m->trip_swr = m->pwr.swr;           /* the trip takes every result */
+        m->trip_swr = m->vu_young ? meters_vu_young_swr(m->pwr.swr, m->b->swr_max) : m->pwr.swr;           /* the trip takes every result */
         m->pwr.swr_none = m->vu_early || (ra < METERS_VU_REV_SURE && m->vu_rev_n < METERS_VU_REV_FIRST);
         if (m->pwr.swr_none)
             m->pwr.swr = 1.0f;

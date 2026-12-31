@@ -1216,7 +1216,7 @@ bool RadioManagement_ChangeFrequency(bool force_update, uint32_t dial_freq,uint8
         // encoder, CAT): the key-up's check is asked again, and a refusal doesn't move and unkeys.
         const txp_result_t txp = Pmr171TxPolicy_Check(dial_freq, ts.dmod_mode);
         // vu-join: from HF onto V/UHF in a mode that band doesn't key in is a move off the band: it unkeys, the dial moves on
-        const bool vu_mode = txp == TXP_REFUSED_VU_MODE || txp == TXP_REFUSED_SPUR;
+        const bool vu_mode = txp == TXP_REFUSED_VU_MODE || txp == TXP_REFUSED_SPUR || txp == TXP_REFUSED_VU_OFF;
         // tx-fix: a move off the key-up's TX switch band (PB1 or PA9 and its drive values), or
         // where the path or a value is not known, unkeys fully first; the stock's own is not known.
         // tx-carrier-2: also where step 8's frequency set can't be redone (Pmr171TxCarrier_Move)
@@ -1901,7 +1901,7 @@ void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
             tx_ok = false;
             why = txpr != TXPR_OK ? txr_from_txpr((txpr_reason_t)txpr) : txr_from_txp(txp);
             why_policy = true;
-            if (why == TXR_VU_MODE || why == TXR_SPUR) // fix-333-2: VHF/UHF in a mode its band doesn't key in (txswitch.c vu_modes), 70, or 76 on 2 m: the request ends
+            if (why == TXR_VU_MODE || why == TXR_SPUR || why == TXR_VU_OFF) // fix-333-2: VHF/UHF in a mode its band doesn't key in (txswitch.c vu_modes), 70, or 76 on 2 m: the request ends
             {
                 ts.ptt_req = false;
 #ifdef PMR171_CAT
@@ -1935,7 +1935,7 @@ void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
 #ifdef PMR171_CAT
             CatDriver_DropPtt();
 #endif
-            why = TXR_SPUR; // 76
+            why = Pmr171TxCarrier_VuTryOff(tune_new) ? TXR_VU_OFF : TXR_SPUR; // 76; vu-try: 87 where setting 638 alone is in the way
         }
         else if (Pmr171TxCarrier_Faulted()) // tx-review-4 finding 2: an unkey's BK4819 write never went out: no key-up until a restart
         {
@@ -1962,7 +1962,7 @@ void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
 #ifdef PMR171_CAT
             CatDriver_DropPtt();
 #endif
-            why = TXR_VU_UNKNOWN; // 57 to the links, its text on the screen
+            why = Pmr171TxCarrier_VuTryOff(tune_new) ? TXR_VU_OFF : TXR_VU_UNKNOWN; // 57 to the links, its text on the screen; vu-try: or 87
         }
         else if ((vu_no = Pmr171TxCarrier_VuNo(tune_new)) != 0) // vu-2m-numbers: 70 cm but narrow FM from the microphone: what stops it, by name
         {

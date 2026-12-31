@@ -43,7 +43,12 @@ int bk4819_write_is_tx(uint8_t reg, uint16_t value)
     {
         return value != 0;
     }
-    return 0;
+    if (reg == 0x70)
+    {
+        return value != 0;          /* tones 1 and 2: off is anyone's to write */
+    }
+    /* vu-chip-sound: the tones' frequencies and the FSK modem, none of which the stock writes */
+    return reg == 0x71 || reg == 0x72 || (reg >= 0x58 && reg <= 0x5F);
 }
 
 int bk4819_tx_value_is_stock(uint8_t reg, uint16_t value)
@@ -54,15 +59,21 @@ int bk4819_tx_value_is_stock(uint8_t reg, uint16_t value)
     }
     if (reg == 0x36)
     {
-        return (value & 0xFFF8u) == 0xFFB8u || (value & 0xFFF8u) == 0xFF90u;
+        return (value & 0xFFF8u) == 0xFFB8u || (value & 0xFFF8u) == 0xFF90u || value == BK4819_PA_2M_FM;
     }
     return 0;
+}
+
+/* vu-chip-sound: the packet's tones, word by word; not the stock's, which never writes these registers */
+int bk4819_tone_value_ok(uint8_t reg, uint16_t value)
+{
+    return (reg == 0x70 && value == BK4819_TONE_ON) || (reg == 0x71 && (value == BK4819_TONE_MARK || value == BK4819_TONE_SPACE));
 }
 
 bk4819_status_t bk4819_write_keyed(const bk4819_t *bk, uint8_t reg, uint16_t value, int keyed)
 {
     uint8_t f[3];
-    if (bk4819_write_is_tx(reg, value) && !(keyed && bk4819_tx_value_is_stock(reg, value)))
+    if (bk4819_write_is_tx(reg, value) && !(keyed && (bk4819_tx_value_is_stock(reg, value) || bk4819_tone_value_ok(reg, value))))
     {
         return BK4819_REFUSED_TX;
     }

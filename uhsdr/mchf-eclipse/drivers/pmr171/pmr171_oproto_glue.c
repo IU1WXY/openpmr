@@ -2124,7 +2124,7 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
     }
     case OP_FT8_STATION: {                  /* the link lets these through only in control */
         P->ft8_on = true;
-        const int e = Pmr171Ft8_SetStation(m->u.ft8_station.text, m->u.ft8_station.len);
+        const int e = Pmr171Ft8_SetStation(m->u.ft8_station.text, m->u.ft8_station.len, 0);
         if (e) { send_error((uint8_t)e, m->type, seq); break; }
         char t[OPROTO_FT8_STATION_MAX + 1];
         Pmr171Ft8_StationText(t, sizeof t);

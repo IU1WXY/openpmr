@@ -25,13 +25,15 @@
 /* where a steady carrier starts; the last factor read, which no key-up passes anywhere on the band (the top at a
  * frequency is txc_vuf_top's, mostly under it) */
 #define VU2M_F_START  0.0195f
+#define VU2M_IF_BIAS  2u       /* channel 1 of step 10 shifted right by this: rows 24, 25, 44 and G were read so. Row 47, 144.010: the
+                                * whole of it gives 4.0 W at the start's factor, not 0.25 W, and the oscillator +8 to +10 dBm */
 #define VU2M_F_LAST   0.0378f
 /* the watts at one factor at 144.010 and at 147.990, over those at 146.520 */
 #define VU2M_LO_G     0.78f
 #define VU2M_HI_G     1.17f
-/* the least watts a key-up may settle at: worked out, waiting on reflected's counts a watt */
+/* the least watts a steady carrier may settle at: worked out from reflected's counts a watt on trust, 63 over them and a tenth (vu-modes; was 2.0) */
 #ifndef VU2M_LEAST_W
-#define VU2M_LEAST_W 2.0f
+#define VU2M_LEAST_W 1.36f
 #endif
 /* the meter: the forward detector's count, resting at 60, and the analyzer's watts (0.3 to 4.9 W: row 24, 27 Dec 2026; the rest:
  * row 2, 25 Dec 2026).  Straight lines between them */
@@ -39,7 +41,22 @@
 /* and the straight line, counts a watt, fitted from 10.4 to 11.5 W alone.  Under that it reads high, so the 6 W stop keeps it */
 #define VU2M_FWD_LINE 51.0f
 #ifndef VU2M_REV_LINE
-#define VU2M_REV_LINE 0.0f     /* reflected's counts a watt: not read, so 2 m stays refused (59) */
+#define VU2M_REV_LINE 51.0f     /* reflected's counts a watt: NOT READ (row 14), taken as forward's line (vu-modes, VU_TRUST) */
+#endif
+/* vu-try: 2 m's narrow FM from the microphone by the BK4819 itself, at one level and never another: row 48 (29 Dec 2026, 12.0 V, 146.520) gave
+ * 3.281 W there, next to nothing one level under it and 8.56 W, past the 6 W stop, one over.  So there is no power control: the word and the
+ * driver's bias are written as they were read.  Read on one radio at one frequency: the band's two ends and another radio's watts are not known */
+#define VU2M_CHIP_PA36  0xFF82u
+#define VU2M_CHIP_BIAS  2u      /* channel 1 of step 10 is the unit's own shifted right by this */
+#ifndef VU2M_CHIP_W
+#define VU2M_CHIP_W 3.281f
+#endif
+/* NOT READ (row 14): reflected's counts a watt, taken as forward's line (VU_TRUST); the least worked out from it as 70 cm's is, 63 over it and a tenth */
+#ifndef VU2M_CHIP_REV_LINE
+#define VU2M_CHIP_REV_LINE 51.0f
+#endif
+#ifndef VU2M_CHIP_LEAST_W
+#define VU2M_CHIP_LEAST_W 1.36f
 #endif
 #define VU2M_SETTLE   250u     /* ms that forward reads high after the drive goes on: the meter and the drive rule both wait it */
 #else
@@ -64,7 +81,7 @@
 #ifndef VU70_HZ_CHIP
 #define VU70_HZ_CHIP 435000000u
 #endif
-/* The BK4819's own narrow FM (chip) there.  Reflected's counts a watt: not read, so refused (59); the least watts, worked out from it.
+/* The BK4819's own narrow FM (chip) there.  Reflected's counts a watt: not read, taken on trust as forward's (vu-try, VU_TRUST); the least watts, worked out from it.
  * VU70_HOLD 1: txc_vu_next stays on a level under the least when the next would pass the band's 5 W top.  0, confirmed by row 46 (28 Dec 2026):
  * at 442.000, about where level 0 falls under 3 W, level 1 gives 4.695 W (r46/r46_pa01_ramp.csv, one key-up), and 1.23 times that is under 6 W */
 /* the analyzer's watts at level 0 at VU70_HZ_CHIP itself: the least the radio can send there.  1.23 times it, a supply of 13.8 V, must stay
@@ -76,13 +93,13 @@
 #ifndef VU70_EDGE_HZ
 #define VU70_EDGE_HZ 435000000u
 #endif
-/* These two are what bit 1 still waits on: row 13.  The least is 63 over the counts a watt, and a tenth more: 30 counts give 2.31 W.  Over 2.92 W
+/* These two are what bit 1 still waits on, row 13, and stand on trust until then.  The least is 63 over the counts a watt, and a tenth more: 30 counts give 2.31 W.  Over 2.92 W
  * (under 23.7 counts) level 0 and level 1 are both too little at 449.990: then VU70_FM_449_DBM is level 2's (-15.9 dBm, 5.02 W in vu_open.h) */
 #ifndef VU70_CHIP_REV_LINE
-#define VU70_CHIP_REV_LINE 0.0f
+#define VU70_CHIP_REV_LINE 30.0f
 #endif
 #ifndef VU70_CHIP_LEAST_W
-#define VU70_CHIP_LEAST_W 3.0f
+#define VU70_CHIP_LEAST_W 2.31f
 #endif
 #ifndef VU70_HOLD
 #define VU70_HOLD 0u
@@ -99,7 +116,7 @@
 #define VU70_SUPPLY_READ 0u
 #endif
 #ifndef VU2M_TONES_READ
-#define VU2M_TONES_READ 0u
+#define VU2M_TONES_READ 1u     /* row G, 29 Dec 2026, 144.200: 0.469 and 2.196 W at the peaks, third order 26.7 and 32.1 dB under a tone */
 #endif
 #ifndef VU70_TONES_READ
 #define VU70_TONES_READ 0u
@@ -147,6 +164,12 @@
 #ifndef VU70_FM_449_DBM
 #define VU70_FM_449_DBM (-19.6f)     /* 2nd harmonic, 449.990, level 1, where a least of 1.5 to 2.92 W settles: r45/r45_pa01_ramp.csv */
 #endif
+#ifndef VU2M_FM_STOCK_DBM
+#define VU2M_FM_STOCK_DBM (-5.0f)     /* 2nd harmonic, 146.520, the stock's narrow FM: vu-rows-28dec.md section 2 */
+#endif
+#ifndef VU2M_FM_146_DBM
+#define VU2M_FM_146_DBM (-17.0f)     /* 2nd harmonic, 146.520: r48/r48_s2_l2_ramp.csv */
+#endif
 #ifndef VU2M_SB_STOCK_DBM
 #define VU2M_SB_STOCK_DBM 4.8f     /* dial less twice the IF, 146.520 USB: the highest of 16 sweeps */
 #endif
@@ -163,16 +186,19 @@
 #define VU2M_SB_5W_DBM (-2.5f)
 #endif
 #ifndef VU2M_SB_LO_1W_DBM
-#define VU2M_SB_LO_1W_DBM VU_NOT_READ
+#define VU2M_SB_LO_1W_DBM 6.6f     /* 144.010, 1.33 W: 1.8 dB over the stock's at 146.520 (VU2M_SB_OVER_DB) */
 #endif
 #ifndef VU2M_SB_LO_3W_DBM
-#define VU2M_SB_LO_3W_DBM VU_NOT_READ
+#define VU2M_SB_LO_3W_DBM 3.4f     /* 144.010, 3.66 W */
 #endif
 #ifndef VU2M_SB_HI_1W_DBM
-#define VU2M_SB_HI_1W_DBM VU_NOT_READ
+#define VU2M_SB_HI_1W_DBM 3.3f     /* 147.990 */
 #endif
 #ifndef VU2M_SB_HI_3W_DBM
-#define VU2M_SB_HI_3W_DBM VU_NOT_READ
+#define VU2M_SB_HI_3W_DBM 1.1f     /* 147.990, the stronger of the two */
+#endif
+#ifndef VU2M_SB_TONES_DBM
+#define VU2M_SB_TONES_DBM 6.3f     /* two tones at 144.200, step 25, wide max hold: 193.8 MHz; +4.9 at step 1.  g/g_144200k_s25_wide_ramp.csv */
 #endif
 #ifndef VU70_SB_STOCK_DBM
 #define VU70_SB_STOCK_DBM VU_NOT_READ     /* 446.000 USB: +6.8 to +18.1 with its carrier full, in four sweeps: row C */

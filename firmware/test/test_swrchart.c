@@ -10,6 +10,7 @@
 #include "swrsweep.h"
 #include "uiapps.h"
 #include "uikeys.h"
+#include "bank2.h"   /* BANK2_CODE, nothing here: the chart's drawing carries it on the radio */
 
 static int fails, checks;
 #define CHECK(c, ...) do { checks++; if (!(c)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)

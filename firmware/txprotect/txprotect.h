@@ -103,6 +103,20 @@
                                   * neither adds to the tune's SWR
                                   * count nor resets it, and doesn't reset its watt count; over the watt limit it adds */
 #define TXPR_EARLY_HIGH 1.8f          /* vu-join: a settling forward detector read at most x1.76 (watt_early) */
+/* vu-try: a radio that gives far more than the one read, on the two paths by the BK4819's own FM (vu_chip).  The time over the limit alone lets
+ * 9.5 W out for 0.8 s and 19 W for 0.4.  There two results in a row over TXPR_VU_HOT_X times the V/UHF cap (9 W) end the key-up.  Just
+ * after the drive goes on forward read up to 1.98 times what it settled at (row 30, 2 m); whether 70 cm does the same by this path isn't
+ * known, so on both a result with reads from that time counts only when it is over with TXPR_VU_HOT_HIGH taken off: a good radio at
+ * 4.8 W then reads 9.5 and goes on.  Under 9 W the time over the limit ends it as before */
+#define TXPR_VU_HOT_X     1.5f
+#define TXPR_VU_HOT_HIGH  2.0f
+#define TXPR_VU_HOT_MS    320u   /* VU2M_SETTLE, one result's reads and the tick they are taken at */
+#define TXPR_VU_HOT_N     2u
+/* vu-full: "Full power" on 2 m and 70 cm (txpr_in_t's vu_full_w): two results over its stop itself, not TXPR_VU_HOT_X times it, end the key-up.
+ * It starts with the PA at TXPR_FULL_KEY_C or under and goes down to On at TXPR_FULL_DOWN_C, whatever PA throttle from says: no V/UHF heating
+ * rate has been read */
+#define TXPR_FULL_KEY_C   45
+#define TXPR_FULL_DOWN_C  50
 #define TXPR_WATT_TEXT_MAX 64u   /* txpr_watt_text's buffer: two lines of up to 32 and the '\n' */
 #define TXPR_WATT_READ_NONE 0xffffu   /* watt_read_dw: the reading was not known (NaN) */
 /* fix-134-2: how long an unknown V/UHF reading passes the watt protection, from the key-up; then it trips.
@@ -229,9 +243,12 @@ typedef struct {
     uint32_t bat_10mv;
     uint32_t freq_hz;        /* the TX frequency; 0: unknown */
     _Bool    lowest_step;    /* vu-uncal: the power is at the step table's step 1 now (txpr_lowest_step); 0 outside the steps */
+    _Bool    vu_chip;        /* vu-try: keyed on 2 m or 70 cm by the BK4819's own FM: two results over TXPR_VU_HOT_X times the cap end it */
+    uint8_t  vu_full_w;      /* vu-full: the stop of a key-up at "Full power" (txc_vu_full_t's stop_w), in place of the V/UHF cap; 0: none */
     _Bool    watt_early;     /* vu-join: this result holds reads of a forward detector still settling (meters_vu_t's settle_ms):
                               * its forward reads up to TXPR_EARLY_HIGH too high, and so its SWR too low.  Still over a limit with
                               * that taken off, it counts as over; else the watt limit and the SWR trip take nothing from it */
+    float    vu_over_w;      /* vu-17: with vu_low: the reading over the V/UHF cap that took the drive away, W; 0 none.  Then it is too much power, not too little */
     _Bool    vu_low;         /* vu-join: keyed, the V/UHF drive rule has no level that gives its band's least watts (txc_vu_loop_t's low) */
     _Bool    vu_uncal;       /* fix-134-1: the V/UHF meter factor is not known (meters_vu_uncal); 0: a NaN is a fault, over */
     _Bool    tune;           /* fix-134-2: plain TUNE is on: no pass, as the scan and the tuner */
@@ -303,6 +320,7 @@ typedef struct {
     uint32_t tune_win_open, tune_win_now;
     uint8_t  tune_win_i;
     uint8_t  watt_count;     /* results in a row over the watt limit */
+    uint8_t  hot_n;          /* vu-try: and far over it (TXPR_VU_HOT_X) */
     float    watt_dose_ms;   /* watt-weighted: the weighted time over the watt limit, ms (not cleared at unkey: it fades) */
     uint8_t  watt_dose_n;    /* watt-weighted-2: results that added to it since it was last 0 */
     uint32_t watt_wait_ms;   /* watt-weighted: keyed, since the last result */
@@ -363,6 +381,10 @@ void          txpr_one_line(const char *txt, char *buf, unsigned n);
 /* watt-protect: the watt protection's limit at freq_hz, W: the setting, at or under the row's V/UHF cap from
  * vu_from_hz and with the frequency unknown (0). A setting out of range or no row: TXPR_WATT_MIN (sooner, never later). */
 uint8_t       txpr_watt_limit(const txpr_board_t *b, uint8_t watt_w, uint32_t freq_hz);
+/* vu-full: the same with full_w in the V/UHF cap's place, 0: none.  Under vu_from_hz it changes nothing */
+uint8_t       txpr_watt_limit_full(const txpr_board_t *b, uint8_t watt_w, uint32_t freq_hz, uint8_t full_w);
+/* 1: w may go out at full: the user's Watt protection lets it, and the PA's heat is known and low enough to start, or keyed to go on */
+_Bool         txpr_full_may(const txpr_board_t *b, uint8_t watt_w, float w, _Bool temp_known, int16_t temp_c, _Bool keyed);
 /* fix-66-2 (Q10, the owner: "Yes, with a notification why"): power in watts (0.1 W, 0 steps) never over the watt
  * limit (whole W). Each returns NULL when the new value is taken, else the refusal naming both figures, written
  * into buf (n bytes, TXPR_Q10_NOTE is room). In steps (pwr_dw 0) there is no watts figure: never refused. */

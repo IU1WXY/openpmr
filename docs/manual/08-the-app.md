@@ -98,6 +98,10 @@ The lists and their sources are in [world-channels.md](../world-channels.md). Te
 
 Import on the Channels page reads a CSV saved by this app or by CHIRP into the table. Nothing goes to the radio until you write it.
 
+Back up saves every channel to a file, and Restore writes back only the channels that differ, after it has listed them. On the Settings page the two do the same for the settings; the clock stays as it is.
+
+If the cable comes out in the middle, the page says how many arrived. Once it is connected again, press Write changes, or restore the same file again.
+
 The PMR-171 doesn't keep everything such a file can hold. A DCS code and a tuning step aren't written with a channel. Power is kept in watts up to 20 W or as a step, but not as another model's power level. After the import the page says what will be left out and for how many channels, and the list you check before writing says it beside each channel. Tested on a computer.
 
 <!-- source: web/channels.js notKept, docs/protocol.md CHAN_INFO -->

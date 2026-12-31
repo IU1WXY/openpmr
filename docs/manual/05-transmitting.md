@@ -2,7 +2,7 @@
 
 Only your own settings restrict where the radio transmits: TX lock and the TX range. The protections in [chapter 6](06-protections.md) are always on. <!-- TX -->
 
-The radio transmits on HF, and on 6 m once you allow it. It doesn't transmit on 2 m or 70 cm yet. FM and CW have been keyed on every HF ham band from 160 m to 10 m on a radio. Much of the rest is tested on a computer only, so treat your first key-up on a new mode or band as the test. <!-- TX -->
+The radio transmits on HF, and on 6 m once you allow it. 2 m (FM, SSB and CW) and 70 cm (FM) are an [experiment](#2-m-and-70-cm-experimental), off until you turn it on. FM and CW have been keyed on every HF ham band from 160 m to 10 m on a radio. Much of the rest is tested on a computer only, so treat your first key-up on a new mode or band as the test. <!-- TX -->
 
 ## Your first key-up
 
@@ -51,11 +51,56 @@ What has been measured, on one radio into a dummy load: <!-- TX -->
 
 If you use these bands on the air, know that this is what may be going out. The figures are in [known issues](../known-issues.md) and [issue #411](https://github.com/picocryptfan/openpmr/issues/411). <!-- TX -->
 
-### 2 m and 70 cm
+### 2 m and 70 cm: experimental
 
-2 m and 70 cm are receive only for now. A PTT on 2 m says "TX off: stray signals, 10/6/2 m", and no setting opens that band. On 70 cm the text says what stands in the way: "FM only on this band", "70 cm needs mic audio", "70 cm: narrow FM only" or "V/UHF drive not known". <!-- TX -->
+FM, SSB and CW on 2 m, FM on 70 cm, and APRS on both are there to try, and they are off until you turn them on. No radio running OpenPMR has a record of a contact there yet. <!-- TX -->
 
-<!-- V/UHF TX: fill in -->
+What works once it's on, inside your TX range: <!-- TX -->
+
+- FM from the microphone with the 2.5 kHz deviation, 144 to 148 MHz and 435 to 450 MHz. If you have set a sub-tone (CTCSS), it goes out under your voice. The power is fixed, about 3 to 5 W: your power setting changes nothing there. <!-- TX -->
+- LSB and USB from the microphone, and CW, 144 to 148 MHz. The power is about 2 W at most, and less if you set less. <!-- TX -->
+- APRS beacons, and 1200 baud packets from a program by KISS or from the app, go out too, in FM with the 2.5 kHz deviation. No radio has tried them yet, and we don't know whether other stations can decode them. If you try one, tell us either way. The screen stands still while a packet goes out, under 4 seconds. <!-- TX -->
+
+What doesn't: SSB and CW on 70 cm, AM, digital modes, FM with the 5 kHz deviation, sound from a program or the app, the voice keyer, the 1750 Hz tone burst, and 430 to 435 MHz. Each is refused, and the screen says why. <!-- TX -->
+
+**Read this before you turn it on.** <!-- TX -->
+
+- SWR protection isn't proven on these bands. The radio does watch the SWR and stops when it reads high, but nobody has checked that reading against an outside meter yet. The stock firmware has no SWR protection there at all. <!-- TX -->
+- An SWR of 1.0 on the screen is no proof of a good antenna on these bands. If the part of the radio that reads the SWR has failed, it also shows about 1.0, and the SWR protection does not act. Check the antenna with an outside SWR meter made for the band. <!-- TX -->
+- Use an antenna with an SWR under 1.5 on the frequency you try, or a dummy load made for it. <!-- TX -->
+- Your radio may give more power than the few that were measured. If it does, it stops at about 9 W within half a second, and between 6 and 9 W within about a second. That is for FM, and CW stops the same way over 6 W. In SSB nothing stops short peaks: a radio with four times the power of the one measured would send peaks of about 8 W. All of this is worked out on a computer, not measured. <!-- TX -->
+- If your radio gives much less power than the one measured, SSB may be too weak for the radio to see a bad antenna. <!-- TX -->
+- In CW the radio judges the SWR from your dots and dashes, and takes the careful side. With the SWR trip at 3 it can stop from a true SWR of about 2.4. <!-- TX -->
+- The stray signals from SSB on 2 m are about as strong as the stock firmware's, and a little stronger at the bottom of the band. CW is taken to be the same. <!-- TX -->
+
+To turn it on, open Settings › Transmit › V/UHF transmit at the radio and pick "experimental". A page asks if you are sure. Wait a second, then press ▶ on the radio itself. Any other key means no, the knob does nothing, and after 30 seconds the page goes away. It stays on when you switch the radio off and on again. Turning it off takes one press, and the app and other programs can turn it off too, never on. A backup or a reset doesn't turn it on. <!-- TX -->
+
+**Full power** is the third choice in the same setting, for FM from the microphone alone. Your power setting changes nothing there either. SSB, CW and packets go out as before. <!-- TX -->
+
+| Where | About, at 12 V | Ends the transmission over |
+|---|---|---|
+| 144 to 148 MHz | 10 W | 20 W |
+| 435 to 442 MHz | 3 to 5 W, the same as "experimental" | 11 W |
+| 442 to 446 MHz | 4 to 5 W | 11 W |
+| 446 to 450 MHz | 6.5 to 7 W | 11 W <!-- TX --> |
+
+At 13.8 V expect up to a third more: about 14 W on 2 m and up to 9 W on 70 cm. That part is worked out, not measured. These are the highest levels we have measured, all on one radio. Between 435 and 446 MHz the stock firmware sends more. <!-- TX -->
+
+- It has a page of its own that asks, at the radio, and the yes works as before. Use a dummy load made for the power, or an antenna you know is good on that band. <!-- TX -->
+- The watts on the screen are worked out from one radio. Compare them with your own meter. <!-- TX -->
+- A bad antenna may not show. If the radio's reading is as low as we fear it could be, a true SWR of 5 reads about 2.8, under a trip set at 3. <!-- TX -->
+- It starts only with the PA at 45 °C or cooler, and with Watt protection set to at least the watts in the table. At 50 °C it goes down to "experimental" power and stays there until you key again. Near 435 MHz it ends instead. Two and a half minutes of sending within 5 end it on 2 m, and may on 70 cm. "Experimental" has the same limits. <!-- TX -->
+- Nobody has measured how fast the radio heats up at this power. Keep the first ones short. <!-- TX -->
+- After you switch the radio off and on it is back at "experimental". The app and other programs can turn it down, never up. <!-- TX -->
+
+To try it: <!-- TX -->
+
+1. Key for 3 seconds and let go. Say your call sign. <!-- TX -->
+2. Look at the main screen while you key. A "~" in front of the watts and the SWR, as in "~4.8 W SWR ~1.3", means they are a guide, not a measurement. <!-- TX -->
+3. Feel the back of the radio. If it gets hot, stop. If a message ends the transmission, read it before you key again. <!-- TX -->
+4. Then try a little longer each time, and let it cool in between. <!-- TX -->
+
+What to send us: open Apps › ABOUT, turn to the last row, "Last V/UHF transmission", and press the knob. Photograph that page. It shows the frequency (with "full" after full power, or "began full" if it went down on the way), the time on the air (with "a packet" after an APRS packet), the power and the most it read, the SWR, the supply, the heat and what ended it. Tell us the antenna or dummy load you used, and what an outside meter said if you have one. The page is gone when the radio is switched off, so take the photo first. Post it in an [issue](https://github.com/picocryptfan/openpmr/issues). <!-- TX -->
 
 ## Power
 
@@ -189,7 +234,7 @@ The stock manual's figures for mic gain and compression are on a different scale
 
 ## Working an FM repeater
 
-A repeater listens on one frequency and sends on another, and often wants a sub-tone. You receive on its output and transmit on its input. OpenPMR transmits FM on 10 m and 6 m once you allow it ([above](#10-m-and-6-m-off-until-you-allow-them)), and not yet on 2 m or 70 cm, so there you can set a repeater up and listen. No repeater has been worked with OpenPMR in any record we have. <!-- TX -->
+A repeater listens on one frequency and sends on another, and often wants a sub-tone. You receive on its output and transmit on its input. OpenPMR transmits FM on 10 m and 6 m once you allow it ([above](#10-m-and-6-m-off-until-you-allow-them)), and on 2 m and 70 cm as an [experiment](#2-m-and-70-cm-experimental) you turn on yourself. Your sub-tone (CTCSS) goes out there too, but not the 1750 Hz tone burst. No repeater has been worked with OpenPMR in any record we have. <!-- TX -->
 
 Take a repeater with output 29.660 MHz, input 29.560 MHz (100 kHz down) and an 88.5 Hz tone.
 
@@ -229,13 +274,15 @@ The radio's tuner is off by default. A short press of TUNE switches it on and of
 - A coil whose relay reads open is left out of that tune. "Tuner state" in Settings names it, and the next tune tries it again.
 - Keep the supply at 13.8 V or less when you hold TUNE. <!-- TX -->
 
-On board variant 2 the radio's own tuner searches at about 1 W (2.2 W at most). It then reads the best settings again at up to 5 W, and keeps one only if that SWR is good enough. An antenna that looks good by itself at 1 W gets one such reading too. At up to 5 W the meter can't show an SWR under about 1.5. With "Tuner accepts SWR" at 1.5, the long search therefore keeps a setting that shows no reflected power, if its SWR can be 1.6 at most. Set under about 1.7, either search may still find no match in its time. With "Tuner search" on Long, set "Tuner time limit" to 40 s. On another board variant it tunes at the lowest power step. <!-- TX -->
+With "Tuner search" on Quick, the default, the tuner reads your antenna without the tuner and then through two or three settings. From those it works out what the antenna is, and which setting matches it. It goes there, checks the SWR, and corrects itself if the reading says otherwise. By our sums that takes 4 to 5 settings and about 1.5 seconds. If the readings make no sense together, or there's no match after 14 settings, it goes on as Long does, within your "Tuner time limit". Quick has not matched an antenna on a radio yet. <!-- TX -->
+
+On board variant 2 the radio's own tuner searches at about 1 W (2.2 W at most), and ends as soon as a reading there is good enough: an SWR of 2.0 or your "Tuner accepts SWR", whichever is lower, and 1.5 for Long. At 1 W the meter can't show an SWR under about 1.5, so a better match reads "under 1.5". When 1 W leaves it open, or other settings were tried since the best one, it reads the best settings again at up to 2.5 W by the radio's meter. It stays that low on purpose: an automatic tuner in your antenna line may start to move from about 3 W, and then nothing the radio read before holds. Switch such a tuner to bypass, or leave the radio's own tuner off. With "Tuner search" on Long, set "Tuner time limit" to 40 s. On another board variant it tunes at the lowest power step. <!-- TX -->
 
 ### An outside automatic tuner
 
 Set Settings › Radio › Hold TUNE to "Outside tuner" and switch the radio's own tuner off. Holding TUNE then sends a steady carrier for 10 seconds at most, so your tuner can match. <!-- TX -->
 
-- The carrier starts far under 1 W and goes up to about 1 W. If nothing happens there it goes to 2.5, 5 and then 7 W, about 0.6 seconds at each, so it reaches the most about 2 to 3 seconds after you press. It's never more than the power you set or your watt limit.
+- The carrier starts far under 1 W and goes up to about 1 W. If nothing happens there it goes to 2.5, 5 and then 7 W, about 0.6 seconds at each, so it reaches the most about 2 to 3 seconds after you press. It's never more than the power you set or your watt limit. If the SWR is already 2.0 or less at about 1 W, the carrier ends there.
 - While the SWR moves, your tuner is working, and the power stays where it is. Keep holding TUNE.
 - At an SWR of 2.0 or less the carrier ends by itself. If more power brings nothing, it ends after 3 to 5 seconds at the most power.
 - To keep the power lower, set Settings › Radio › Outside tuner W to 1, 2.5 or 5 W. That is the most the carrier uses.

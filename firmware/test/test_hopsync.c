@@ -306,6 +306,31 @@ static void t_own(void)
     CHECK(tm == HS_SRC_OWN && sy == 0, "after its over, the transmitter holds on its own clock");
 }
 
+/* in order with no key: nobody sends a burst, so every dwell is the pattern's, at every rate and set size, for a minute
+ * (12 of the pauses a keyed set makes). With a key the pauses stay: the same run finds them. */
+static void t_no_key(void)
+{
+    static const unsigned rates[] = { 1, 4, 10, 50 }, sizes[] = { 2, 4, 5, 50 };
+    for (unsigned r = 0; r < 4u; r++) for (unsigned z = 0; z < 4u; z++) for (unsigned key = 0; key < 2u; key++) {
+        hop_t h; hop_set_t few = set; few.n = (uint16_t)sizes[z];
+        CHECK(hop_begin(&h, &few, HOP_PAT_STOCK, NULL) == HOP_OK, "in order needs no key");
+        radio_t D = { .base = 5000, .ppm = 0 };
+        hs_init(&D.c, HOP_TIME_AUTO, rates[r], 300); app_sync(&D, 0);
+        D.c.no_key = !key;
+        const uint64_t d = 1000000u / rates[r];
+        unsigned off = 0, n = 0;
+        for (uint64_t t = d / 2u; t < 60u * SEC; t += d, n++) {
+            uint64_t s = 0;
+            const uint16_t ch = hs_channel(&D.c, &h, 0, loc(&D, t), &s);
+            if (ch != s % sizes[z]) off++;
+        }
+        /* five channels at 1/s: the pause falls on the first channel's own dwell every time */
+        CHECK(n == 60u * rates[r] && (key && !(sizes[z] == 5u && rates[r] == 1u) ? off > 0u : off == 0u), "%u channels at %u/s, %s key: %u of %u dwells off the pattern",
+              sizes[z], rates[r], key ? "with a" : "no", off, n);
+        hop_end(&h);
+    }
+}
+
 int main(void)
 {
     for (unsigned i = 0; i < 32u; i++) master[i] = (uint8_t)(i * 7u + 1u);
@@ -318,7 +343,7 @@ int main(void)
         printf("test_hopsync: setup failed\n"); return 1;
     }
     kid = crypt_key_id(master);
-    t_budget(); t_gps(); t_app(); t_bursts(); t_two(); t_rdv(); t_outrank(); t_nofix(); t_replay(); t_coarse(); t_sched(); t_own();
+    t_budget(); t_gps(); t_app(); t_bursts(); t_two(); t_rdv(); t_outrank(); t_nofix(); t_replay(); t_coarse(); t_sched(); t_own(); t_no_key();
     hop_end(&ha); hop_end(&hb);
     printf("test_hopsync: %d checks, %d failed\n", checks, fails);
     return fails != 0;

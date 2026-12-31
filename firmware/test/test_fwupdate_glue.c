@@ -62,7 +62,7 @@ static int Pmr171Oproto_Holds(int port) { (void)port; return holds; }
 __attribute__((unused)) static int Pmr171Oproto_InControl(int port) { (void)port; return holds; }
 __attribute__((unused)) static int Pmr171Keys_FromPanel(uint8_t code) { return code == KEY_RIGHT && panel; }
 static int Pmr171Keys_Began(uint8_t code, uint32_t *ms) { *ms = began; return code == KEY_RIGHT; }
-static int Pmr171UiApps_ResetStoreUp(void) { return 0; }
+static int Pmr171UiApps_OwnKeysOnly(void) { return 0; }
 static void Pmr171UiApps_UpdateStockGo(void) { put('g'); }
 static int erase_bad;
 static int turn_bad;

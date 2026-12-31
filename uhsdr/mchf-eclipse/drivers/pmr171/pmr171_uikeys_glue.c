@@ -42,6 +42,7 @@
 #include "pmr171_chanui_glue.h"
 #include "cw_decoder.h"
 #include "keys.h"
+#include "bank2.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -722,7 +723,7 @@ static int step_red(const uk_row_t* r, int32_t v)
 
 /* One panel row; a value with nothing behind it in this image is marked with a star
  * (the Spectrum panel's rows drive UHSDR's own settings: no star). */
-static void panel_row(const mv_colours_t* c, const uk_panel_t* p, int i, int y)
+static BANK2_CODE void panel_row(const mv_colours_t* c, const uk_panel_t* p, int i, int y)
 {
     char t[36];
     const char* label = p->row[i].label;
@@ -1533,9 +1534,9 @@ void Pmr171UiKeys_Poll(void)
             pmr171_knobdiag.acted++;   /* enc-step: a screen has it from here */
         if (from_link && Pmr171Update_Up())
             continue;   /* a link's key queued before the update's question came up: dropped */
-        if (from_link && Pmr171UiApps_ResetStoreUp())
-            continue;   /* store-v2-fix-5 2: Reset store's question takes only the radio's own keys */
-        if ((kbd_now || slot != 0u) && ((Pmr171Update_Up() && !Pmr171Update_NoticeUp()) || Pmr171UiApps_ResetStoreUp()) && !(k == UK_LR && !l && a < 0))
+        if (from_link && Pmr171UiApps_OwnKeysOnly())
+            continue;   /* store-v2-fix-5 2: Reset store's question takes only the radio's own keys; vu-try: V/UHF transmit's too */
+        if ((kbd_now || slot != 0u) && ((Pmr171Update_Up() && !Pmr171Update_NoticeUp()) || Pmr171UiApps_OwnKeysOnly()) && !(k == UK_LR && !l && a < 0))
             continue;   /* nor a USB keyboard's, but for its LEFT, a no: the yes is the radio's own key's */
         if ((kbd_now || slot != 0u) && Pmr171UiApps_ModelAskUp())
             continue;   /* nor the board question's: ENTER is MENU, which answers it, and the answer is kept */

@@ -41,4 +41,19 @@ typedef struct { HAL_SPI_StateTypeDef State; } SPI_HandleTypeDef;
 HAL_StatusTypeDef HAL_SPI_Transmit(SPI_HandleTypeDef *h, uint8_t *d, uint16_t n, uint32_t timeout);
 void HAL_Delay(uint32_t ms);
 uint32_t __get_IPSR(void);
+/* vu-aprs: SPI2 by its registers, from the bit timer's interrupt */
+typedef struct { volatile uint32_t CR1, CR2, IFCR, TXDR, SR; } SPI_TypeDef;
+extern SPI_TypeDef stub_spi;
+#define SPI2 (&stub_spi)
+#define MODIFY_REG(r, m, v) ((r) = ((r) & ~(m)) | (v))
+#define SPI_CR2_TSIZE 0xFFFFu
+#define SPI_CR1_SPE 1u
+#define SPI_CR1_CSTART (1u << 9)
+#define SPI_SR_EOT (1u << 3)
+#define SPI_IFCR_EOTC (1u << 3)
+#define SPI_IFCR_TXTFC (1u << 4)
+#define SPI_IFCR_UDRC (1u << 5)
+#define SPI_IFCR_OVRC (1u << 6)
+#define SPI_IFCR_MODFC (1u << 9)
+#define SPI_IFCR_SUSPC (1u << 11)
 #endif

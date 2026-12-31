@@ -15,6 +15,7 @@ static uint8_t own_send;   /* one of the radio's own digital sends has asked for
 static uint8_t Pmr171Ft8_OwnKeyUp(void) { return own_send; }
 #include "txpolicy.h"
 #include "txprotect.h"
+#include "vu_open.h"
 #define PMR171_BOARD 1
 #define PMR171_CAT 1
 
@@ -36,6 +37,7 @@ float Pmr171EepromCal_LoopTargetW(float step_w, float max_w) { (void)max_w; retu
 uint8_t Pmr171EepromCal_LoopCapStep(uint8_t step_cap) { return step_cap; }
 int Pmr171EepromCal_LoopFit(void) { return 0; }
 int Pmr171EepromCal_TxIf(uint32_t *hz) { *hz = 58500000u; return 0; }   /* made up */
+float Pmr171EepromCal_VuOwn(int seventy) { (void)seventy; return 1.0f; }   /* the bench radio */
 static int var_ok = 1;
 int Pmr171RfPath_GetVariant(rfp_variant_t *v) { memset(v, 0, sizeof *v); v->a = 2; v->b = 6; return var_ok; }
 bool RadioManagement_IsTxAtZeroIF(uint8_t d, uint8_t g) { (void)d; (void)g; return false; }
@@ -43,6 +45,7 @@ void HAL_Delay(uint32_t ms) { (void)ms; }
 void Pmr171Pll_DelayUs(uint32_t us) { (void)us; }
 uint32_t HAL_GetTick(void) { return 0u; }   /* vu-2m-drive */
 int Pmr171Si5351_Write(uint8_t reg, const uint8_t *val, size_t len) { (void)reg; (void)val; (void)len; return 0; }
+void Pmr171BkTone_Stop(void) {}
 int Pmr171Bk_WriteKeyed(uint8_t reg, uint16_t v, int keyed) { (void)reg; (void)v; (void)keyed; return 0; }
 uint8_t Pmr171TxSwitch_Model(void) { return 6; }   /* fix-318: the PMR-171 */
 #ifndef VU_WAYS   /* test_vu_ways.c has the real ones */
@@ -52,6 +55,7 @@ int Pmr171TxSwitch_VuPath(uint32_t hz) { (void)hz; return 0; }
 uint16_t Pmr171EepromCal_VuDw(uint32_t hz) { (void)hz; return 0u; }     /* vu-watts: V/UHF only */
 uint8_t RadioManagement_PowerCap(void) { return 0u; }
 int Pmr171TxProtect_LevelHeld(void) { return 0; }
+int Pmr171TxProtect_FullMay(float w, int keyed) { (void)w; (void)keyed; return 0; }
 uint8_t Pmr171TxProtect_WattLimit(uint32_t hz) { (void)hz; return 0; }     /* vu-watts-3: no V/UHF key-up here */
 int Pmr171TxProtect_HeldFor(void) { return 0; }
 bool RadioManagement_Tuning(void) { return false; }
@@ -187,7 +191,8 @@ static void set(uint8_t mode, bool wide)
     split = on_b = false; xit = radioManagement_xit_on_air = 0;
     notes = drops = keyups = 0; noted = 0; keyed_hz = 0;
 }
-/* one key-up at hz: 1 keyed, 0 refused as TXR_SPUR, -1 anything else */
+/* one key-up at hz: 1 keyed, 0 refused as want_why, -1 anything else */
+static uint8_t want_why = TXR_SPUR;
 static int key_by(void (*ask)(void), uint32_t hz)
 {
     df.tune_new = hz;
@@ -195,7 +200,7 @@ static int key_by(void (*ask)(void), uint32_t hz)
     pass();
     const bool tx = ts.txrx_mode == TRX_MODE_TX;
     const int r = tx && keyups == 1 && notes == 0 ? 1
-                : !tx && keyups == 0 && notes == 1 && noted == TXR_SPUR && drops > 0 && !ts.ptt_req ? 0 : -1;
+                : !tx && keyups == 0 && notes == 1 && noted == want_why && drops > 0 && !ts.ptt_req ? 0 : -1;
     ts.txrx_mode = TRX_MODE_RX;
     notes = drops = keyups = 0;
     return r;
@@ -220,7 +225,11 @@ int main(void)
                 set(md[m].mode, md[m].wide);
                 pmr171_spur_tx = (uint8_t)on;
                 const int want = edge[i].in == 2 ? 0 : on || !edge[i].in;
+                /* vu-try, vu-modes: on 2 m narrow FM, LSB, USB and CW are stopped by setting 638 alone, off as it ships, and say so (87) */
+                const bool fm = md[m].mode == DEMOD_FM && !md[m].wide, sb = md[m].mode == DEMOD_USB || md[m].mode == DEMOD_LSB || md[m].mode == DEMOD_CW;
+                want_why = edge[i].in == 2 && ((fm && (PMR171_VU_OPEN & VU_2M_FM)) || (sb && (PMR171_VU_OPEN & VU_2M_SB))) ? TXR_VU_OFF : TXR_SPUR;
                 const int got = key_by(by_line, edge[i].hz);
+                want_why = TXR_SPUR;
                 CHECK(got == want, "%s at %lu Hz, row %s: %d, want %d", md[m].nm, (unsigned long)edge[i].hz, on ? "on" : "off", got, want);
             }
     pmr171_spur_tx = 0;

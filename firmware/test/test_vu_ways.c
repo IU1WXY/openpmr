@@ -8,7 +8,8 @@
 #include "txswitch.h"
 #include "vu_bench.h"
 
-#define ON(bit) ((PMR171_VU_OPEN & (bit)) != 0)
+#define HAS(bit) ((PMR171_VU_OPEN & (bit)) != 0)
+#define ON(bit) (HAS(bit) && vu_try_on == 1u)       /* vu-try: the user's switch */
 
 static const txsw_row_t *row(void) { return txsw_row(TXSW_PMR171, 2u); }
 static int rested = 1;      /* vu-70fm-rest: the meter's own rest read on the band */
@@ -26,7 +27,7 @@ static int Pmr171TxSwitch_VuModeRefused(uint32_t hz, uint8_t d)
 {
     const uint8_t m = d == DEMOD_USB ? TXP_MODE_USB : d == DEMOD_LSB ? TXP_MODE_LSB : d == DEMOD_CW ? TXP_MODE_CW : d == DEMOD_AM ? TXP_MODE_AM
                     : d == DEMOD_FM ? TXP_MODE_FM : d == DEMOD_DIGI ? TXP_MODE_DIGI : TXP_MODE_COUNT;
-    return !txsw_vu_mode_refused(row(), hz, m) ? 0 : Pmr171TxCarrier_SpurRefused(hz) ? (int)TXP_REFUSED_SPUR : (int)TXP_REFUSED_VU_MODE;
+    return !txsw_vu_mode_refused(row(), hz, m) ? 0 : txsw_vu_try_mode(row(), hz, m) && Pmr171TxCarrier_VuTryOff(hz) ? (int)TXP_REFUSED_VU_OFF : Pmr171TxCarrier_SpurRefused(hz) ? (int)TXP_REFUSED_SPUR : (int)TXP_REFUSED_VU_MODE;
 }
 static txp_result_t Pmr171TxPolicy_Check(uint32_t hz, uint8_t m) { return (txp_result_t)Pmr171TxSwitch_VuModeRefused(hz, m); }
 static txp_result_t Pmr171TxPolicy_KeyUp(uint32_t hz, uint8_t m) { return Pmr171TxPolicy_Check(hz, m); }
@@ -38,12 +39,12 @@ static int aprs, keyer;
 int Pmr171Aprs_Sound(void) { return aprs; }
 int Pmr171Keyer_Sound(void) { return keyer; }
 
-enum { FM, USB, LSB, FM5, FM_PC, FM_OWN, FM_APRS, FM_KEYER, USB_PC, USB_OWN, LSB_KEYER, CW, AM, DIGI, SAM, N };
+enum { FM, USB, LSB, FM5, FM_PC, FM_OWN, FM_APRS, FM_KEYER, USB_PC, USB_OWN, LSB_KEYER, CW, AM, DIGI, SAM, FM5_APRS, N };
 static const struct { uint8_t mode; bool wide; uint8_t src; const char *nm; } snd[N] = {      /* src: 1 the computer, 2 the radio's own tones, 3 a packet, 4 the voice keyer */
     { DEMOD_FM, 0, 0, "FM" }, { DEMOD_USB, 0, 0, "USB" }, { DEMOD_LSB, 0, 0, "LSB" }, { DEMOD_FM, 1, 0, "FM 5 kHz" }, { DEMOD_FM, 0, 1, "FM, computer" },
     { DEMOD_FM, 0, 2, "FM, own tones" }, { DEMOD_FM, 0, 3, "FM, packet" }, { DEMOD_FM, 0, 4, "FM, voice keyer" }, { DEMOD_USB, 0, 1, "USB, computer" },
     { DEMOD_USB, 0, 2, "USB, own tones" }, { DEMOD_LSB, 0, 4, "LSB, voice keyer" }, { DEMOD_CW, 0, 0, "CW" }, { DEMOD_AM, 0, 0, "AM" }, { DEMOD_DIGI, 0, 0, "data" },
-    { DEMOD_SAM, 0, 0, "SAM" } };
+    { DEMOD_SAM, 0, 0, "SAM" }, { DEMOD_FM, 1, 3, "FM 5 kHz, packet" } };
 static void sound(unsigned s)
 {
     set(snd[s].mode, snd[s].wide);
@@ -55,7 +56,8 @@ static void sound(unsigned s)
 /* what the open steps are, in words of its own */
 static int may(uint32_t hz, unsigned s)
 {
-    if (hz >= 144000000u && hz <= 148000000u) return ON(2) && (s == USB || s == LSB);
+    if (s == FM_APRS && PMR171_VU_CHIP_TONES) s = FM;     /* vu-aprs: a packet in narrow FM goes where the microphone does */
+    if (hz >= 144000000u && hz <= 148000000u) return (ON(2) && (s == USB || s == LSB || s == CW)) || (ON(8) && s == FM);
     if (hz >= 430000000u && hz <= 450000000u) return (ON(4) && (s == USB || s == LSB)) || (ON(1) && s == FM && hz >= VU70_HZ_CHIP);
     return 0;
 }
@@ -89,7 +91,7 @@ static int keys(void (*ask)(void), uint32_t dial, uint32_t tx)
     return r;
 }
 
-int main(void)
+static void walk(void)
 {
     unsigned keyed = 0, refused = 0, moves = 0;
     /* the dial, however it got there (the knob, a link, CAT, a scan's stop, a channel): every way of asking, every sound */
@@ -101,10 +103,10 @@ int main(void)
                 CHECK(is == may(at[i], s), "%s, %s at %u Hz: %d, reason %u", way[w].nm, snd[s].nm, (unsigned)at[i], is, why);
                 if (is == 1) keyed++; else refused++;
             }
-            /* TUNE: a steady tone in sideband, whatever the source is set to; never in FM or anything else */
+            /* TUNE: a steady tone in sideband, whatever the source is set to, and in CW where CW keys; never in FM or anything else */
             sound(s); df.tune_new = at[i];
             const int side = snd[s].mode == DEMOD_USB || snd[s].mode == DEMOD_LSB, on = RadioManagement_Tune(true);
-            CHECK(on == (side && may(at[i], USB)) && on == (keyups == 1), "TUNE, %s at %u Hz: %d, reason %u", snd[s].nm, (unsigned)at[i], on, noted);
+            CHECK(on == ((side && may(at[i], USB)) || (s == CW && may(at[i], CW))) && on == (keyups == 1), "TUNE, %s at %u Hz: %d, reason %u", snd[s].nm, (unsigned)at[i], on, noted);
             /* a send's own question, before it starts: 80 wherever its sideband would key from the microphone, whatever the source is set to */
             sound(s);
             if (side && may(at[i], USB)) CHECK(Pmr171TxCarrier_OwnNo(at[i]) == TXR_VU_MIC, "a send's pre-check, %s at %u Hz: %u", snd[s].nm, (unsigned)at[i], Pmr171TxCarrier_OwnNo(at[i]));
@@ -163,19 +165,24 @@ int main(void)
             }
             Pmr171TxCarrier_Unkey(0); Pmr171TxCarrier_Unkey(1);
         }
-    CHECK((keyed != 0u) == (PMR171_VU_OPEN != 0) && (moves != 0u) == (PMR171_VU_OPEN != 0), "%u key-ups, %u moves", keyed, moves);
+    CHECK((keyed != 0u) == ON(15) && (moves != 0u) == ON(15), "%u key-ups, %u moves", keyed, moves);
     /* what a refusal says */
     static const struct { uint32_t hz; uint8_t s; int bits; uint8_t says; } word[] = {   /* bits: the sum it is said at, -1 any */
         { 146520000u, FM, 0, TXR_SPUR }, { 146520000u, FM, 1, TXR_SPUR }, { 146520000u, FM, 2, TXR_VU_MODE }, { 146520000u, FM_APRS, 7, TXR_VU_MODE },
-        { 146520000u, CW, 2, TXR_VU_MODE }, { 146520000u, AM, 7, TXR_VU_MODE }, { 146520000u, DIGI, 7, TXR_VU_MODE }, { 146520000u, USB_PC, 2, TXR_VU_MIC }, { 146520000u, USB_OWN, 2, TXR_VU_MIC }, { 446000000u, USB_OWN, 4, TXR_VU_MIC }, { 446000000u, USB_OWN, 7, TXR_VU_MIC },
+        { 146520000u, CW, 8, TXR_VU_MODE }, { 146520000u, CW, 1, TXR_SPUR }, { 146520000u, AM, 7, TXR_VU_MODE }, { 146520000u, DIGI, 7, TXR_VU_MODE }, { 146520000u, USB_PC, 2, TXR_VU_MIC }, { 146520000u, USB_OWN, 2, TXR_VU_MIC }, { 446000000u, USB_OWN, 4, TXR_VU_MIC }, { 446000000u, USB_OWN, 7, TXR_VU_MIC },
         { 446000000u, CW, -1, TXR_VU_MODE }, { 446000000u, AM, -1, TXR_VU_MODE }, { 446000000u, DIGI, -1, TXR_VU_MODE }, { 446000000u, USB, 3, TXR_VU_MODE },
-        { 446000000u, FM5, 1, TXR_VU_NARROW }, { 446000000u, FM_PC, 1, TXR_VU_MIC }, { 446000000u, FM5, 5, TXR_VU_NARROW }, { 446000000u, FM_APRS, 7, TXR_VU_MIC },
+        { 446000000u, FM5, 1, TXR_VU_NARROW }, { 446000000u, FM_PC, 1, TXR_VU_MIC }, { 446000000u, FM5, 5, TXR_VU_NARROW }, { 446000000u, FM5_APRS, 7, TXR_VU_NARROW },
         { 446000000u, FM5, 4, TXR_VU_MODE }, { 446000000u, FM, 4, TXR_VU_UNKNOWN }, { 446000000u, USB_PC, 4, TXR_VU_MIC }, { 430010000u, FM, 1, TXR_VU_UNKNOWN },
-        { 430010000u, FM, 5, TXR_VU_MODE }, { 446000000u, FM, 2, TXR_VU_UNKNOWN } };
+        { 430010000u, FM, 5, TXR_VU_MODE }, { 446000000u, FM, 2, TXR_VU_UNKNOWN },
+        { 146520000u, FM5, 9, TXR_VU_NARROW }, { 146520000u, FM_PC, 9, TXR_VU_MIC }, { 146520000u, FM5_APRS, 9, TXR_VU_NARROW }, { 446000000u, FM5_APRS, 9, TXR_VU_NARROW }, { 146520000u, FM_KEYER, 9, TXR_VU_MIC }, { 146520000u, USB, 9, TXR_VU_MODE }, { 146520000u, CW, 9, TXR_VU_MODE },
+        { 446000000u, FM5, 9, TXR_VU_NARROW }, { 446000000u, FM_PC, 9, TXR_VU_MIC }, { 446000000u, USB, 9, TXR_VU_MODE }, { 430010000u, FM, 9, TXR_VU_UNKNOWN },
+        { 146520000u, FM5, 0, TXR_SPUR }, { 146520000u, FM_PC, 0, TXR_SPUR }, { 446000000u, FM, 0, TXR_VU_UNKNOWN }, { 446000000u, FM5, 0, TXR_VU_UNKNOWN }, { 430010000u, FM, 0, TXR_VU_UNKNOWN } };
     for (unsigned i = 0; i < sizeof word / sizeof word[0]; i++) {
-        if (word[i].bits >= 0 && word[i].bits != PMR171_VU_OPEN) continue;
+        if (word[i].bits >= 0 && word[i].bits != (vu_try_on == 1u ? PMR171_VU_OPEN : 0)) continue;
         sound(word[i].s);
-        CHECK(keys(by_line, word[i].hz, word[i].hz) == 0 && why == word[i].says, "%s at %u Hz says %u, not %u", snd[word[i].s].nm, (unsigned)word[i].hz, why, word[i].says);
+        /* vu-try: the switch off, and it alone in the way: the refusal names it */
+        const uint8_t says = vu_try_on != 1u && HAS(2) && word[i].hz < 300000000u && (word[i].s == USB || word[i].s == LSB || word[i].s == CW) ? (uint8_t)TXR_VU_OFF : word[i].s == FM && vu_try_on != 1u && (word[i].hz < 300000000u ? HAS(8) : HAS(1) && word[i].hz >= VU70_HZ_CHIP) ? (uint8_t)TXR_VU_OFF : word[i].says;
+        CHECK(keys(by_line, word[i].hz, word[i].hz) == 0 && why == says, "%s at %u Hz says %u, not %u", snd[word[i].s].nm, (unsigned)word[i].hz, why, says);
     }
     /* vu-70fm-rest: with the meter's rest not read nothing keys on either band, by any way, and the open steps' own say so (85) */
     for (unsigned r = 0; r < 2u; r++) {
@@ -189,13 +196,13 @@ int main(void)
                     CHECK(is == (r != 0u && may(at[i], s)) && (r != 0u || !may(at[i], s) || why == TXR_VU_REST), "rest read %u, %s, %s at %u Hz: %d, reason %u", r, way[w].nm, snd[s].nm, (unsigned)at[i], is, why);
                     said += why == TXR_VU_REST && !is;
                 }
-        CHECK((said != 0u) == (r == 0u && PMR171_VU_OPEN != 0), "rest read %u: said %u times", r, said);
+        CHECK((said != 0u) == (r == 0u && ON(15)), "rest read %u: said %u times", r, said);
         for (uint32_t h = 1800000u; h <= 54000000u; h += 100000u) { sound(USB); (void)keys(by_line, h, h); CHECK(why != TXR_VU_REST, "HF asks for V/UHF's rest"); }
     }
     /* with no ITU region picked the BK4819's own FM goes out at watts nobody has read: a region first (3); sideband by the IF path is as it was */
     for (unsigned i = 0; i < AT; i++)
         for (unsigned s = 0; s < N; s++) {
-            const int fm = s == FM && may(at[i], FM);
+            const int fm = (s == FM || s == FM_APRS) && may(at[i], s);
             for (plan_v = 0; plan_v <= EEPROMCAL_PLAN_ITU3; plan_v++) {
                 sound(s);
                 const int is = keys(by_line, at[i], at[i]);
@@ -209,6 +216,16 @@ int main(void)
         const uint8_t no = Pmr171TxCarrier_OwnNo(h);
         CHECK(no == TXR_VU_MIC, "a send in FM at %u Hz: %u", (unsigned)h, no);
     }
-    printf("vu ways, steps %d: %u keyed, %u refused, %u moves taken, %d failed\n", (int)PMR171_VU_OPEN, keyed, refused, moves, fails);
+    printf("vu ways, steps %d, the switch %d: %u keyed, %u refused, %u moves taken, %d failed\n", (int)PMR171_VU_OPEN, vu_try_on, keyed, refused, moves, fails);
+    keyed = refused = moves = 0;
+}
+
+int main(void)
+{
+    /* vu-try: the user's switch off, then on: off, no way in keys anywhere, at any sum */
+    vu_try_on = 0u;
+    walk();
+    vu_try_on = 1u;
+    walk();
     return fails != 0;
 }

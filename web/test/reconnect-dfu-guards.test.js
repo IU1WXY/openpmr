@@ -58,9 +58,9 @@ function picker() {
   const $ = id => els[id] || (els[id] = { open: false, addEventListener(what, fn) { this[what] = fn; },
     replaceChildren(...l) { page.checks = l; } });
   const h = new Function('$', 'window', 'I', 'li', 'updShow', 'update',
-    'let updBusy = false, fw = "old", fwWhy = "", upd = null;' +
+    'let reading = false; const startDraw = () => {}, updDraw = () => {}; let updBusy = false, fw = "old", fwWhy = "", upd = null;' +
     src.slice(at, src.indexOf('\n  });\n', at) + 7) +
-    'return { fw: () => fw, set: u => { updBusy = u; } };'
+    'return { reading: () => reading, fw: () => fw, set: u => { updBusy = u; } };'
   )($, { PmrImage: { checkFile: b => ({ ok: true, info: { size: b.length, lastSector: 1 }, errs: [], padded: b }) },
     PmrStock: { match: async () => { await page.match; return null; } } },
   { APP_END: 9, APP_BASE: 0 }, t => t, () => {}, () => { page.shown++; });
@@ -76,6 +76,20 @@ test('a file picked with nothing running becomes the image, and the box is clear
   const p = picker(), { target, done } = p.pick();
   await done;
   assert.equal(p.h.fw().label, 'new.bin'); assert.equal(p.page.shown, 1); assert.equal(target.value, '');
+});
+test('while a picked file is read and matched no step may start, and after it one may, a file that cannot be read too', async () => {
+  for (const wait of ['read', 'match']) {
+    const p = picker(); let go; const held = new Promise(r => { go = r; });
+    if (wait === 'match') p.page.match = held;
+    assert.equal(p.h.reading(), false);
+    const { done } = p.pick(wait === 'read' ? held : null);
+    await tick(); assert.equal(p.h.reading(), true, 'during the ' + wait);
+    go(); await done; assert.equal(p.h.reading(), false, 'after the ' + wait); assert.equal(p.h.fw().label, 'new.bin');
+  }
+  const p = picker();
+  await assert.rejects(p.pick(Promise.reject(new Error('gone'))).done); assert.equal(p.h.reading(), false);
+  const src = read('update-ui.js');   // both buttons ask it
+  assert.match(src, /function startWhy\(\) \{\n    if \(reading\) return/); assert.match(src, /const why = reading \? 'Reading the file/);
 });
 test('a file picked during a step changes nothing', async () => {
   const q = picker(); q.h.set(true);

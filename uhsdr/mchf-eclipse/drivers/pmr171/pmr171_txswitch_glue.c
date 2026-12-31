@@ -121,7 +121,11 @@ static int vu_mode_code(int spur)
 
 int Pmr171TxSwitch_VuModeRefused(uint32_t hz, uint8_t dmod)
 {
-    return txsw_vu_mode_refused(row(), hz, (uint8_t)Pmr171TxPolicy_Mode(dmod)) != 0u ? vu_mode_code(Pmr171TxCarrier_SpurRefused(hz)) : 0;
+    /* vu-modes: a mode this image opens there, and the user's switch off: 87 */
+    const uint8_t m = (uint8_t)Pmr171TxPolicy_Mode(dmod);
+    if (txsw_vu_mode_refused(row(), hz, m) != 0u && txsw_vu_try_mode(row(), hz, m) != 0u && Pmr171TxCarrier_VuTryOff(hz))
+        return (int)TXP_REFUSED_VU_OFF;
+    return txsw_vu_mode_refused(row(), hz, m) != 0u ? vu_mode_code(Pmr171TxCarrier_SpurRefused(hz)) : 0;
 }
 
 int Pmr171TxSwitch_VuModeSpanRefused(uint32_t lo, uint32_t hi, uint8_t dmod)
@@ -225,8 +229,14 @@ unsigned Pmr171TxSwitch_DriveOps(txsw_op_t *ops)
     /* HF from the radio's own calibration (tx-cal) and the bias table (bias-offset), VHF/UHF as before */
     rfp_variant_t v;
     const uint8_t a = Pmr171RfPath_GetVariant(&v) ? (uint8_t)v.a : TXSW_ANY_VARIANT;   /* not known: no row */
-    return latch.keyed ? txsw_drive_bias(row(), latch.key_hz, Pmr171EepromCal_TxBandIndex(latch.key_hz, NULL), &pmr171_txcal,
+    const unsigned n = latch.keyed ? txsw_drive_bias(row(), latch.key_hz, Pmr171EepromCal_TxBandIndex(latch.key_hz, NULL), &pmr171_txcal,
                                          a, bias_pick(), ops) : 0u;
+    const txc_vu_t *b = n != 0u && txsw_band(row(), latch.key_hz) == TXSW_VU ? vu_rule(latch.key_hz) : NULL;
+    if (b != NULL && b->bias != 0u)
+    {
+        txsw_drive_less(ops, n, b->bias);       /* vu-try: 2 m, as it was read */
+    }
+    return n;
 }
 
 uint8_t Pmr171TxSwitch_BiasPct(uint32_t hz)
@@ -251,6 +261,11 @@ int Pmr171TxSwitch_Keyed(void)
 }
 
 /* vu-drive: 1 when the switch keyed a V/UHF path at hz whose drive rule may run: never while PMR171_VU_CONFIRM is 0 */
+int Pmr171TxSwitch_VuOut(void)
+{
+    return latch.keyed && txsw_band(row(), latch.key_hz) == TXSW_VU;
+}
+
 int Pmr171TxSwitch_VuKeyed(uint32_t hz)
 {
     return latch.keyed && latch.key_hz == hz && txsw_refused(row(), hz) == TXSW_MAY_KEY

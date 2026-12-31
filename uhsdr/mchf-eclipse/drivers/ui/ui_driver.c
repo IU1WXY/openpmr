@@ -3067,6 +3067,7 @@ void UiDriver_ChangeTuningStep(uchar is_up)
 
 #ifdef PMR171_BOARD
 #include "pmr171_txprotect_glue.h"
+#include "pmr171_vutry_glue.h"
 #include "pmr171_txrefuse_glue.h"
 #include "pmr171_swrsweep_glue.h"
 #include "pmr171_fwupdate_glue.h"   /* page-roll: Pmr171Update_Moment */
@@ -7065,7 +7066,7 @@ static void Pmr171_StartupModel(void)
     su_row = rfp_su_row_or_pmr171(pmr171_board.model, pmr171_board.a);
     for (int i = 0; i < SU_CHECKS; i++) { if (su_row->how[i] != RFP_SU_RUN) { Pmr171_StartupSet(i, "", SU_DIM); } }
 }
-/* The operator's call sign beside the name, as the stock shows it (stock-small M18): the station of Settings, Modes, FT8 station,
+/* The operator's call sign beside the name, as the stock shows it (stock-small M18): the station of Settings, Modes, Station,
  * loaded by now. None set, or the store never written: nothing */
 static void Pmr171_StartupCall(void)
 {
@@ -8877,6 +8878,7 @@ void UiDriver_TaskHandler_MainTasks()
 	            }
 	        }
 	        UiDriver_HoldNote(Pmr171PttStop_Note());    // the PTT pressed stopped a send and keys nothing: said while it's held
+	        Pmr171VuTry_Poll(); // vu-try: the V/UHF transmit setting in force, changed in receive only
 	        const char *txt = Pmr171TxProtect_Tick(ms); // SWR, PA temperature, battery, TX timer, watchdogs
 	        if (txt != NULL)
 	        {

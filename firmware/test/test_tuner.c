@@ -264,7 +264,7 @@ static int auto_run(tun_t *t, uint32_t hz, float fwd_w, uint16_t swr_x100);   /*
 static void test_mem(void)
 {
     pctx_t pc; tun_cfg_t c; tun_out_t o; _Bool near;
-    tun_cfg_default(&c);
+    tun_cfg_default(&c); c.search = TUN_SEARCH_STOCK;
     setup(&T, &pc, &c);
     /* store and recall by part; the position is quantized to the band's unit (20 m: 500 Hz) */
     int a = tun_mem_store(&T, 14100240u, 0, 0x01, 0x02, 120u), b = tun_mem_store(&T, 14300000u, 1, 0x04, 0x08, 120u);
@@ -993,8 +993,10 @@ int main(void)
     c2 = cfg; c2.auto_x100 = 140; CHECK(tun_cfg_check(&c2) == TUN_RES_BAD_CFG, "auto 1.4");
     c2 = cfg; c2.step_limit = 5; CHECK(tun_cfg_check(&c2) == TUN_RES_BAD_CFG, "steps");
     c2 = cfg; c2.time_limit_ms = 60000; CHECK(tun_cfg_check(&c2) == TUN_RES_BAD_CFG, "time");
-    c2 = cfg; c2.search = 2; CHECK(tun_cfg_check(&c2) == TUN_RES_BAD_CFG, "search 2");
-    CHECK(cfg.search == TUN_SEARCH_STOCK && tun_accept_x100(&cfg) == 315, "the stock's search and its 5 %% margin by default");
+    c2 = cfg; c2.search = TUN_SEARCH_FIT + 1; CHECK(tun_cfg_check(&c2) == TUN_RES_BAD_CFG, "search 3");
+    CHECK(cfg.search == TUN_SEARCH_FIT && tun_accept_x100(&cfg) == 300, "tuner-fit: the quick search by default, without the stock's margin");
+    cfg.search = TUN_SEARCH_STOCK;
+    CHECK(tun_cfg_check(&cfg) == TUN_RES_NONE && tun_accept_x100(&cfg) == 315, "the stock's search and its 5 %% margin");
     c2 = cfg; c2.accept_x100 = 150; CHECK(tun_accept_x100(&c2) == 157, "1.5: up to 1.57");
     c2.search = TUN_SEARCH_LONG; CHECK(tun_accept_x100(&c2) == 150, "ours: no margin");
     const tun_cfg_t cstock = cfg;
@@ -1610,8 +1612,9 @@ int main(void)
     }
     c2 = cfg; c2.time_limit_ms = 2000; setup(&T, &pc, &c2); tun_start(&T, 7100000u);
     rt = run(&T, &none, 0, 0, TXPR_OK, &pc);
-    /* fix-133-watt (#133): the tune's time counts across its re-keys, never from the last key-up */
-    CHECK(rt.key_ups > 1 && T.run_ms >= 2000 && rt.ticks <= 201, "time limit across %d key-ups: %u ms, %d ticks",
+    /* fix-133-watt (#133): the tune's time counts across its re-keys, never from the last key-up;
+     * no new set in its last quarter, kept for reading a good one again (TUN_LAST_MS) */
+    CHECK(rt.key_ups > 1 && T.run_ms >= 1500 && T.run_ms <= 2000 && rt.ticks <= 201, "time limit across %d key-ups: %u ms, %d ticks",
           rt.key_ups, (unsigned)T.run_ms, rt.ticks);
     sim_t weak = { 14.2e6, 100.0 + I * 0, 0.1f };
     setup(&T, &pc, &cfg); tun_start(&T, 14200000u); run(&T, &weak, 0, 0, TXPR_OK, &pc);

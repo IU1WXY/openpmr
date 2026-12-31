@@ -1290,6 +1290,14 @@ static void test_vu_own_limit(void)
         CHECK(out.unkey && out.tripped == TXPR_WATT_HIGH, "case %u: %d", i, (int)out.tripped);
         in.vu_row = 0; in.swr_new = 0;
     }
+    /* vu-full: at full the cap is its stop, so 10 W shown and 15 by the old line stay under a limit of 12; at On that is over the cap */
+    for (unsigned full = 0; full < 2u; full++) {
+        fresh(); swr_auto = 0; in.watt_w = 12; in.freq_hz = 146520000u; in.vu_row = 1; in.vu_full_w = full ? 20u : 0u;
+        tick(); key(); in.swr_new = 1; in.swr = 1.0f; in.fwd_w = 15.0f; in.shown_w = 10.0f;
+        ticks(25);
+        CHECK(out.tripped == (full ? TXPR_OK : TXPR_WATT_HIGH), "full %u, a limit of 12: %d", full, (int)out.tripped);
+        in.vu_row = 0; in.swr_new = 0; in.vu_full_w = 0u;
+    }
 }
 /* meter-reads: failing battery and NTC reads end unknown: keyed, the PA temperature trip unkeys; then refused */
 static uint16_t rd_adc1_fail(uint8_t adc, uint8_t ch)
@@ -2086,6 +2094,19 @@ static void test_vu_low(void)
     CHECK(!strcmp(txpr_text(TXPR_VU_LOW), "TX OFF: TOO LITTLE POWER HERE\nA BAD SWR WOULD NOT SHOW"), "its words");
     in.vu_low = 0; in.keyed = in.key_req = 0; ticks(TXPR_RELEASE_MS / 10u + 2u);
     CHECK(tick() == TXPR_OK, "let go: a new key-up may try");
+    /* vu-17: a radio too hot, its drive taken away over the cap: the watt limit's words with what was read, never "too little power" */
+    static const struct { float w; const char *says; } o[] = { { 6.0f, "WATT PROTECTION: 6.0 W > 6 W\n" }, { 8.14f, "WATT PROTECTION: 8.1 W > 6 W\n" }, { 250.0f, "WATT PROTECTION: 99.9 W > 6 W\n" } };
+    for (unsigned i = 0; i < sizeof o / sizeof o[0]; i++) {
+        char t[80];
+        fresh(); in.freq_hz = 146520000u; ticks(20); key(); in.vu_over_w = o[i].w; tick();
+        CHECK(!out.unkey && out.tripped == TXPR_OK, "over, and the rule not done yet: goes on");
+        in.vu_low = 1; tick();
+        txpr_watt_text(&p, t, sizeof t);
+        CHECK(out.unkey && out.pa_off && out.tripped == TXPR_WATT_HIGH && !strncmp(t, o[i].says, strlen(o[i].says)) && !strcmp(strchr(t, '\n') + 1, TXPR_WATT_VU_TEXT),
+              "%.1f W: tripped %d, \"%s\"", (double)o[i].w, (int)out.tripped, t);
+        in.vu_low = 0; in.vu_over_w = 0.0f; in.keyed = in.key_req = 0; ticks(TXPR_RELEASE_MS / 10u + 2u);
+        CHECK(tick() == TXPR_OK, "let go: a new key-up may try");
+    }
 }
 
 /* tx-timer-long: 62 to 65 are 2, 3, 5 and 10 minutes; what is stored below them keeps its meaning */
@@ -2171,8 +2192,30 @@ static void test_send_limit(void)
     CHECK(txpr_send_ask(&s, 115000, 0xffffff00u, 0) && txpr_send_in(&s, 0x100u, 1, 0) == 115000, "across the ms counter's wrap");
 }
 
+/* vu-full: the limit with a key-up's own stop in the V/UHF cap's place, and when one may begin and go on */
+static void test_full(void)
+{
+    const txpr_board_t *b = txpr_board(TXPR_PMR171, TXPR_ANY_VARIANT);
+    static const uint32_t hz[] = { 0u, 14200000u, 50100000u, 144000000u, 446000000u };
+    for (unsigned i = 0; i < 5u; i++) for (unsigned u = 0; u < 256u; u++) {
+        const uint8_t w = (uint8_t)u, on = txpr_watt_limit(b, w, hz[i]);
+        CHECK(txpr_watt_limit_full(b, w, hz[i], 0u) == on, "no full power: as ever, %u W at %u", u, (unsigned)hz[i]);
+        for (unsigned f = 11u; f <= 20u; f += 9u) {
+            const uint8_t is = txpr_watt_limit_full(b, w, hz[i], (uint8_t)f);
+            CHECK(is == (hz[i] < 100000000u || w < TXPR_WATT_MIN || w > TXPR_WATT_MAX ? on : w < f ? w : f), "%u W at %u, full %u: %u", u, (unsigned)hz[i], f, is);
+        }
+    }
+    CHECK(txpr_watt_limit_full(NULL, 20u, 146520000u, 20u) == TXPR_WATT_MIN && !txpr_full_may(NULL, 20u, 1.0f, 1, 30, 0), "no row");
+    for (int t = -60; t < 130; t++) for (int k = 0; k < 2; k++) {
+        CHECK(txpr_full_may(b, 20u, 10.44f, 1, (int16_t)t, k != 0) == (t >= b->temp_min_c && (k ? t < 50 : t <= 45)), "%d C, keyed %d", t, k);
+        CHECK(!txpr_full_may(b, 20u, 10.44f, 0, (int16_t)t, k != 0) && !txpr_full_may(b, 10u, 10.44f, 1, (int16_t)t, k != 0) && !txpr_full_may(b, 0u, 0.5f, 1, 30, k != 0) && !txpr_full_may(b, 255u, 0.5f, 1, 30, k != 0), "%d C", t);
+    }
+    CHECK(txpr_full_may(b, 11u, 10.44f, 1, 30, 0) && txpr_full_may(b, 7u, 6.86f, 1, 30, 1), "a limit just over what goes out");
+}
+
 int main(void)
 {
+    test_full();
     test_no_power();
     test_vu_low();
     test_long_timer();

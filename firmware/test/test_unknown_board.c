@@ -105,7 +105,8 @@ static bool has(const char *file)
  * and 430-450 MHz: refused, 2 m in every mode as its stray signals (76, vu-2m-fix), 70 cm in FM as the drive not confirmed (57), in any other mode as V/UHF's modes (70), and nothing driven:
  * no pin, DAC, expander, relay, bias, codec or carrier write but the receive set again.
  * vu-70fm-open: with bit 1 of PMR171_VU_OPEN, FM from VU70_HZ_CHIP up keys, from every source (what sound a source sends is looked at by the
- * carrier's glue, a stand-in here: test_vu_ways), and goes back to receive with every line dead; all else is refused as it ships */
+ * carrier's glue, a stand-in here: test_vu_ways), and goes back to receive with every line dead; all else is refused as it ships.
+ * vu-modes: with bit 2, LSB, USB and CW on 2 m the same */
 static unsigned vu_keys;
 static unsigned vu_shipped(char *log)
 {
@@ -118,28 +119,29 @@ static unsigned vu_shipped(char *log)
             for (uint32_t f = band[b].lo; f <= band[b].hi; f += 500000u)
                 for (unsigned m = 0; m < sizeof mine; m++) {
                     const bool fm = mine[m] == DEMOD_FM;
+                    const bool sb = b == 0u && VU_OPEN_NOW(VU_2M_SB) && (mine[m] == DEMOD_USB || mine[m] == DEMOD_LSB || mine[m] == DEMOD_CW);
                     df.tune_new = f;
                     ts.dmod_mode = mine[m];
                     /* at a band's very edge the range can refuse the mode's width first; anywhere else 70 off FM, on 2 m 76 */
-                    const txp_result_t off_fm = b == 0u ? TXP_REFUSED_SPUR : TXP_REFUSED_VU_MODE;
+                    const txp_result_t off_fm = b == 0u && !VU_OPEN_NOW(VU_2M_FM) ? TXP_REFUSED_SPUR : TXP_REFUSED_VU_MODE;
                     const txp_result_t pre = Pmr171TxPolicy_Check(f, glue_mode(mine[m]));
                     if (f != band[b].lo && f != band[b].hi)
-                        CHECK(pre == (fm ? TXP_OK : off_fm), "%u Hz, mode %u: the pre-check says %d", f, mine[m], pre);
+                        CHECK(pre == (fm || sb ? TXP_OK : off_fm), "%u Hz, mode %u: the pre-check says %d", f, mine[m], pre);
                     for (unsigned i = 0; i < SRCS; i++) {
                         const uint8_t mode_was = ts.dmod_mode;
                         const __typeof__(hw) before = hw;
                         press(i, log);
-                        if ((PMR171_VU_OPEN & VU_70_FM) && fm && f >= VU70_HZ_CHIP && pre == TXP_OK) {
-                            CHECK(ts.txrx_mode == TRX_MODE_TX && notes == 0 && hw.pa9 == 1 && hw.pb1 == 0, "%u Hz, FM, %s: open, keys: %s", f, src[i].file, log);
+                        if (pre == TXP_OK && (sb || (fm && (b == 0u ? f >= 144000000u && f <= 148000000u && VU_OPEN_NOW(VU_2M_FM) : f >= VU70_HZ_CHIP && f <= 450000000u && VU_OPEN_NOW(VU_70_FM))))) {
+                            CHECK(ts.txrx_mode == TRX_MODE_TX && notes == 0 && hw.pa9 == 1 && hw.pb1 == 0, "%u Hz, mode %u, %s: open, keys: %s", f, mine[m], src[i].file, log);
                             release();
-                            CHECK(ts.txrx_mode == TRX_MODE_RX && dead(), "%u Hz, FM, %s: unkeyed", f, src[i].file);
+                            CHECK(ts.txrx_mode == TRX_MODE_RX && dead(), "%u Hz, mode %u, %s: unkeyed", f, mine[m], src[i].file);
                             ts.dmod_mode = mode_was;
                             vu_keys++;
                             continue;
                         }
                         const bool none = src[i].ask == NULL && mine[m] == DEMOD_SAM;   /* RadioManagement_Tune asks nothing in SAM */
                         const uint8_t want = pre != TXP_OK && pre != off_fm ? noted
-                                             : b == 0u ? TXR_SPUR : fm ? TXR_VU_UNKNOWN : TXR_VU_MODE;
+                                             : b == 0u && !VU_OPEN_NOW(VU_2M_FM) ? TXR_SPUR : fm ? TXR_VU_UNKNOWN : TXR_VU_MODE;
                         CHECK(ts.txrx_mode == TRX_MODE_RX && (none ? notes == 0 : notes == 1 && noted == want && noted != TXR_NONE), "%u Hz, mode %u, %s: %s", f, mine[m], src[i].file, log);
                         CHECK(!memcmp(&before, &hw, sizeof hw) && dead() && !strcmp(rec, none ? "" : receive), "%u Hz, mode %u, %s: something was driven: %s", f, mine[m], src[i].file, log);
                         ts.dmod_mode = mode_was;
@@ -150,8 +152,10 @@ static unsigned vu_shipped(char *log)
     return n;
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
+    (void)argv;
+    if (argc > 1) vu_try_on = 1u;       /* vu-try: as with setting 638 on */
     /* the sources the test row names, each found in the tree */
     static const char *const named[] = {
         "pmr171_pttpin_glue.c" /* PTT and the CW key */, "pmr171_cat_glue.c" /* CAT PTT */, "pmr171_ft817.c",
@@ -210,7 +214,7 @@ int main(void)
 
     const unsigned vu = vu_shipped(log);
 
-    CHECK((vu_keys != 0u) == ((PMR171_VU_OPEN & VU_70_FM) != 0), "%u presses key on 70 cm", vu_keys);
+    CHECK((vu_keys != 0u) == VU_OPEN_NOW(VU_70_FM), "%u presses key on 2 m and 70 cm", vu_keys);
     unsigned presses = 0;
     for (int range = 0; range < 3; range++)
         for (unsigned f = 0; f < sizeof hz / sizeof hz[0]; f++)

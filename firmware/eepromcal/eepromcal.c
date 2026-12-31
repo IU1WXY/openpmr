@@ -860,19 +860,52 @@ eepromcal_status_t eepromcal_fm_pa_levels(const uint8_t *img, size_t len, uint8_
     return EEPROMCAL_OK;
 }
 
-/* vu-pra: by model, variant (EEPROMCAL_ANY_VARIANT: the unit's variant A was not read with these), band index and the
- * mode read in (fix-333: NFM, the only mode read).  2 m (index 12): ts+0x44 0.0005-0.0100 over the settings, which value
- * at which setting not reported, and the output 11.31-11.34 W at every setting: the lowest at every step.  70 cm
- * (index 13): 0.020 (high, 1) to 0.400 (high, 20); 0.040 at low, 1. */
-static const struct { uint8_t model, variant, band_index, mode; float lo, hi; } vup_rows[] = {
-    { EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT, 12u, EEPROMCAL_VUP_FM, 0.0005f, 0.0005f },
-    { EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT, 13u, EEPROMCAL_VUP_FM, 0.020f, 0.400f },
+void eepromcal_vu_drive(const uint8_t *img, size_t len, eepromcal_vud_t *d)
+{
+    static const uint16_t ids[2] = { EEPROMCAL_VUD_ID_2M, EEPROMCAL_VUD_ID_REST };
+    if (d == NULL)
+        return;
+    *d = (eepromcal_vud_t){ { EEPROMCAL_VUD_STD, EEPROMCAL_VUD_STD }, 3u };
+    if (img == NULL || len < EEPROMCAL_IMAGE_LEN)
+        return;
+    for (unsigned k = 0; k < 2u; k++) {
+        const uint16_t v = txcal_id(img, ids[k]);
+        if (v < 1u || v > EEPROMCAL_VUD_MAX)
+            continue;
+        d->pct[k] = (uint8_t)v;
+        d->std &= (uint8_t)~(1u << k);
+    }
+}
+
+/* By model, variant (EEPROMCAL_ANY_VARIANT: the unit's variant A was not read with these; the stock's rule was read for 2), band index and
+ * the mode read in (fix-333: NFM, the only mode read).  full: ts+0x44 at the stock's top setting on the bench radio, where every V/UHF
+ * number of ours was read (docs/reports/vuhf-stock-readings.md): 2 m 0.0100, 70 cm 0.400.
+ * vu-17: lo and hi: what our images gave at steps 1 and 25 before the stored values were read, when the BK4819's own FM was measured (2 m row 48:
+ * 0.0005 at every step).  Nothing in the code cuts the I/Q off from the BK4819's sound input in that key-up, so no radio gets more than that */
+static const struct { uint8_t model, variant, band_index, mode; float full, lo, hi; } vup_rows[] = {
+    { EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT, EEPROMCAL_VUP_2M, EEPROMCAL_VUP_FM, 0.0100f, 0.0005f, 0.0005f },
+    { EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT, EEPROMCAL_VUP_70, EEPROMCAL_VUP_FM, 0.400f, 0.020f, 0.400f },
 };
 
-int eepromcal_vup_factor(uint8_t model, uint8_t variant, uint8_t band_index, uint8_t range, uint8_t mode, uint8_t step,
-                         float *f)
+/* this radio's own factor at the stock's top setting, never over EEPROMCAL_VUD_RAISE times the bench radio's */
+static float vup_full(const eepromcal_vud_t *d, size_t row)
 {
-    if (f == NULL)
+    const float own = (float)d->pct[vup_rows[row].band_index == EEPROMCAL_VUP_2M ? 0u : 1u] / 100.0f, most = vup_rows[row].full * EEPROMCAL_VUD_RAISE;
+    return own < most ? own : most;
+}
+
+float eepromcal_vup_own(uint8_t model, uint8_t band_index, const eepromcal_vud_t *d)
+{
+    for (size_t i = 0; d != NULL && i < sizeof vup_rows / sizeof vup_rows[0]; i++)
+        if (vup_rows[i].model == model && vup_rows[i].band_index == band_index)
+            return vup_full(d, i) / vup_rows[i].full;
+    return 0.0f;
+}
+
+int eepromcal_vup_factor(uint8_t model, uint8_t variant, uint8_t band_index, uint8_t range, uint8_t mode, uint8_t step,
+                         const eepromcal_vud_t *d, float *f)
+{
+    if (f == NULL || d == NULL)
         return 0;
     const uint8_t s = eepromcal_hfp_step(step, range), sdiv = eepromcal_hfp_sdiv(range);
     if (s == 0u || sdiv == 0u)
@@ -881,20 +914,10 @@ int eepromcal_vup_factor(uint8_t model, uint8_t variant, uint8_t band_index, uin
         if (vup_rows[i].model != model || vup_rows[i].band_index != band_index || vup_rows[i].mode != mode
                 || (vup_rows[i].variant != EEPROMCAL_ANY_VARIANT && vup_rows[i].variant != variant))
             continue;
-        const float lo = vup_rows[i].lo, hi = vup_rows[i].hi;
-        float v = lo + (hi - lo) * (float)(s - 1u) / (float)(EEPROMCAL_POWER_STEPS - 1u);
-        /* fix-333: never above the stock's rule as inferred from those reads, hi x S / sdiv with S = s x sdiv / 25 rounded
-         * down, 1 at least; that ceiling never below lo */
+        /* the stock's S at our step: s x sdiv / 25 rounded down, 1 at least */
         const unsigned st = (unsigned)s * sdiv / EEPROMCAL_POWER_STEPS;
-        float rule = hi * (float)(st < 1u ? 1u : st) / (float)sdiv;
-        if (rule < lo)
-            rule = lo;
-        if (v > rule)
-            v = rule;
-        if (v > hi)
-            v = hi;
-        if (v < lo)
-            v = lo;
+        const float most = vup_rows[i].lo + (vup_rows[i].hi - vup_rows[i].lo) * (float)(s - 1u) / (float)(EEPROMCAL_POWER_STEPS - 1u);
+        const float rule = vup_full(d, i) * (float)(st < 1u ? 1u : st) / (float)sdiv, v = rule < most ? rule : most;
         *f = v > EEPROMCAL_HFP_CAP ? EEPROMCAL_HFP_CAP : v;
         return 1;
     }

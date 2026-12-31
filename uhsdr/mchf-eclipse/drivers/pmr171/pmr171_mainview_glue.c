@@ -23,6 +23,7 @@
 #include "pmr171_fault.h"        /* the TX hold after a rescue */
 #include "txrefuse.h"
 #include "pmr171_oproto_glue.h"  /* who holds control (usb-control) */
+#include "bank2.h"
 #pragma weak Pmr171UiKeys_Message   /* panelsim builds the main view without the key map */
 #pragma weak Pmr171UiKeys_Notice
 #pragma weak Pmr171UiKeys_Bar
@@ -293,7 +294,7 @@ static uint8_t ctl_now(void)
                      | (Pmr171Fault_TxHeldShown() ? 4u : 0u));
 }
 
-void Pmr171MainView_Refresh(void)
+BANK2_CODE void Pmr171MainView_Refresh(void)   /* drawing, called in the main loop only (test.17: room in bank 1) */
 {
     if (hidden) return;   /* an apps screen covers the main view */
     const mv_layout_t* m = Pmr171MainView_Layout();
@@ -533,7 +534,7 @@ void Pmr171MainView_TxInfo(float watts, float swr)
     if (m == NULL || ts.Layout != &layout) { return; }
     const uint32_t ms = HAL_GetTick();
     char t[16];
-    mv_tx_text(watts, swr, t);
+    (void)(RadioManagement_GetTXDialFrequency() >= 100000000u ? mv_tx_text_guide : mv_tx_text)(watts, swr, t);     /* vu-try: "~": a guide there */
     if (strcmp(t, tx_last) == 0 || (tx_last[0] != 0 && ms - tx_last_ms < TX_TEXT_MS)) { return; }
     /* always MV_TX_CHARS wide: drawn over in place, no clear; 8 px in, clear of split's "TX B" frequency */
     Pmr171Font_Print(m->step_x + 8, text_top(m->vfo.y, m->vfo.h, 15, MV_F_VFOB), t, C(fg), Black, MV_F_VFOB);

@@ -322,6 +322,7 @@ uint16_t hs_channel(const hs_clock_t *c, hop_t *h, uint16_t rdv_idx, uint64_t ti
     if (st == HS_SYNCED || st == HS_HOLD) {
         uint64_t s = hop_slot(hs_utc_ms(c, tick_us), c->rate), span = hs_burst_span(c->rate);
         if (slot) *slot = s;
+        if (c->no_key) return hop_index(h, s);      /* no bursts without a key: every dwell is the pattern's */
         if (s % period(c) < span) return rdv_idx;   /* a scheduled burst: the over pauses */
         if (c->pause_ok && s >= c->pause_slot && s - c->pause_slot < span) return rdv_idx;   /* the key-up burst */
         return hop_index(h, s);

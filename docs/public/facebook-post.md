@@ -1,4 +1,33 @@
-Test build 16, ready to post once the release is published (the download link works only then). The earlier posts are kept below.
+Test build 17, ready to post once the release is published (the download link works only then). The earlier posts are kept below.
+
+---
+
+OpenPMR test build 17 is out for the Guohetec PMR-171.
+
+Read this before you update: back up in the app first. From test 14 or older, read the install notes first. Update the radio and the app together. On 80 m a power step can now give more watts than before, and low voltage cutoff now works.
+
+2 m and 70 cm transmit is in as an experiment. It is off until you turn it on in Settings › Transmit, and it warns you first. FM voice at about 3 to 5 W, a "full power" choice of about 10 W on 2 m and up to 7 W on 70 cm, sideband and CW on 2 m, and APRS on both bands. SWR protection isn't proven there, so use a matched antenna or a dummy load. The numbers were measured on one radio, by @aramder, and we need more testers.
+
+Your call sign and grid are now one setting for every mode, called "Station call, grid", and APRS can use your grid when there is no GPS.
+
+Backups, channel programming and updates in the app now work over USB. I ran them on my own radio several times: a backup takes about 15 seconds, an update about 30, and every setting and channel was the same afterwards.
+
+Also new: the radio's own tuner has a quicker search, which matched 40 and 20 m on my radio with about 1.5 s of sending each. The SWR sweep takes one press. The radio says why it is holding your power. Squelch works in every mode, the keys click as they did on the stock firmware, JS8 hears all four speeds at once, and the app has a new look. APRS has now decoded a real station on a user's radio.
+
+Much of this is tested on a computer only. I'd like to hear how your watts compare with a meter, which bands the tuner matched, whether the SWR sweep's dip is where your meter has it, and how the key click and squelch sound.
+
+Thank you to Aram (@aramder) for the bench measurements and code reviews, and to @IU1WXY for app fixes and notes on the stock firmware.
+
+Test build. Keep your stock FW-NEW.bin.
+
+Download: https://github.com/picocryptfan/openpmr/releases/tag/v1.0-beta1-test.17
+SimpleX group: https://smp9.simplex.im/c#Ixki4hzee9br677QHpBZWGd1RBneFeV3H1YMBsyfN50
+GitHub: https://github.com/picocryptfan/openpmr
+Facebook group: https://www.facebook.com/share/g/1AQC6XLp1Q/
+
+---
+
+Earlier post, test build 16:
 
 ---
 

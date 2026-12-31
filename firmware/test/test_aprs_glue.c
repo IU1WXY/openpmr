@@ -11,6 +11,23 @@
 #include <unistd.h>
 #include GLUE_SRC
 
+#if PMR171_VU_CHIP_TONES && !defined(PMR171_RX_ONLY)
+/* vu-chip-sound: the tones' glue stood in for: a packet takes its bits' time from the start */
+static int chip_on, bt_run, bt_starts, bt_stops, bt_bad, bt_early;
+static size_t bt_n;
+static uint32_t bt_t0;
+int Pmr171TxCarrier_Tones(void) { return chip_on && ts.txrx_mode == TRX_MODE_TX; }
+int Pmr171BkTone_Start(const uint8_t *l, size_t n)
+{
+    bt_early += ts.txrx_mode != TRX_MODE_TX || l != lv;
+    bt_run = 1; bt_n = n; bt_t0 = HAL_GetTick(); bt_starts++;
+    return 0;
+}
+int Pmr171BkTone_Done(void) { return bt_run && (HAL_GetTick() - bt_t0) * 12u >= bt_n * 10u; }
+int Pmr171BkTone_Failed(void) { return bt_bad; }
+void Pmr171BkTone_Stop(void) { bt_stops += bt_run; bt_run = 0; }
+#endif
+
 #ifndef PMR171_RX_ONLY
 static int ky_on;                             /* the key-up test at the end: the radio's own Request_TxOff */
 static void test_key_ups(void);
@@ -59,6 +76,10 @@ _Bool Pmr171PttStop_Taken(void) { return mic != 0 || (ky_on && ky_taken()); }
 bool env_busy(void) { return busy != 0; }
 bool env_fix(int32_t *lat, int32_t *lon) { *lat = 455000000; *lon = -732500000; return fix != 0; }
 void env_call(char *call, size_t cap) { snprintf(call, cap, "N0CALL"); }
+static int gps_waits;
+bool env_gps_waits(void) { return gps_waits != 0; }
+static const char *my_grid = "";
+void env_grid(char *g) { snprintf(g, 9, "%s", my_grid); }
 static int ctl_port = -1;                       /* a KISS port (0, 1) whose link is in control */
 int  env_in_control(int port) { return (port == 2 && in_ctl) || port == ctl_port; }
 static uint32_t tot_ms = KISS_HOLD_NO_TOT_MS;
@@ -169,6 +190,65 @@ static void kiss_run(const uint8_t *f, uint16_t n, int ms)
 static void kiss_idle(void)
 {
     for (int t = 0; t < 5000 && (Pmr171Aprs_Holding() || kq_n); t += 10) pass(10);
+}
+#endif
+#if PMR171_VU_CHIP_TONES && !defined(PMR171_RX_ONLY)
+static void fresh(void);
+static void test_chip(void)
+{
+    static uint8_t f[OPROTO_PACKET_MAX];
+    const uint16_t n = (uint16_t)bcn_frame("N0CALL", 9, 1, 0, 455000000, -732500000, 0, f, sizeof f);
+    static const uint8_t why_of[] = { APRS_S_DONE, APRS_S_LINK, APRS_S_STOP, APRS_S_ENDED, APRS_S_TIME, APRS_S_FREQ, APRS_S_MODE, APRS_S_OTHER };
+    kiss_idle();
+    pass(KISS_REST_MS + 1000);
+    pmr171_aprs_int = 0;
+    ts.dmod_mode = DEMOD_FM, ts.tx_disable = 0;
+    chip_on = 1;
+    for (unsigned c = 0; c < sizeof why_of; c++) {      /* each way a packet ends: at once, the tones stopped, the radio's own silence after */
+        const uint32_t was = freq;
+        const int s0 = bt_starts, e0 = bt_stops, o0 = offs, p0 = pushes, m0 = mic_left;
+        size_t h0;
+        heard_n = 0;
+        h0 = heard_n;
+        CHECK(Pmr171Aprs_SendFrame(2, 5, f, n) == 0 && until_keyed(200), "chip %u: keyed", c);
+        pass(100);
+        CHECK(bt_run && bt_starts == s0 + 1 && bt_early == 0 && Pmr171Aprs_Sound() == 1, "chip %u: the tones run once the carrier is up", c);
+        if (c == 1) in_ctl = 0;
+        if (c == 2) ts.tx_stop_req = true;
+        if (c == 3) ts.txrx_mode = TRX_MODE_RX;
+        if (c == 4) bt_bad = 1;
+        if (c == 5) freq += 5000u;
+        if (c == 6) ts.dmod_mode = DEMOD_USB;
+        if (c == 7) other = 1;
+        if (c) pass(20); else pass(3000);
+        CHECK(!Pmr171Aprs_Holding() && last_stop == why_of[c], "chip %u: ended by %u, want %u", c, last_stop, why_of[c]);
+        CHECK(!bt_run && bt_stops == e0 + 1, "chip %u: the tones stopped", c);
+        CHECK(offs == o0 + (c != 3 && c != 7), "chip %u: TX off asked for %d times", c, offs - o0);
+        CHECK(pushes == p0 + (c == 0) && mic_left == m0 && heard_n == h0, "chip %u: sent %d, the codec silent", c, pushes - p0);
+        in_ctl = 1, bt_bad = 0, freq = was, other = 0;
+        ts.tx_stop_req = false, ts.dmod_mode = DEMOD_FM, ts.txrx_mode = TRX_MODE_RX, ts.ptt_req = false;
+        pass(100);
+    }
+    /* vu-aprs: the other two ways in: a KISS frame and a beacon */
+    for (unsigned c = 0; c < 2u; c++) {
+        const int s0 = bt_starts, p0 = pushes, h0 = (int)heard_n;
+        pmr171_kiss_tnc = 1, kiss_rest = false, kiss_held = 0;
+        if (c == 0u) CHECK(Pmr171Aprs_SendKiss(0, f, n) == 0, "chip, KISS: taken");
+        else pmr171_aprs_int = 1;
+        CHECK(until_keyed(70000), "chip, way %u: keyed", c);
+        pass(100);
+        CHECK(bt_run && bt_starts == s0 + 1, "chip, way %u: by the chip's tones", c);
+        pass(3000);
+        CHECK(last_stop == APRS_S_DONE && !bt_run && pushes == p0 + 1 && (int)heard_n == h0, "chip, way %u: whole, the codec silent, stop %u", c, last_stop);
+        pmr171_aprs_int = 0;
+        pass(100);
+    }
+    chip_on = 0;
+    fresh();
+    CHECK(Pmr171Aprs_SendFrame(2, 5, f, n) == 0, "after them, by the codec");
+    const int s1 = bt_starts;
+    pass(3000);
+    CHECK(last_stop == APRS_S_DONE && bt_starts == s1 && heard_n == n && memcmp(heard, f, n) == 0, "elsewhere a packet goes by the codec as before");
 }
 #endif
 static void fresh(void)
@@ -309,6 +389,50 @@ static void test_boots(void)
 }
 #endif
 
+#ifndef PMR171_RX_ONLY
+/* station-grid: where a beacon is sent from: the fix, else the grid's middle, else nothing */
+static int sent_as(const char *want)                 /* 1: a beacon within 70 s, its position want; 0: none; -1: another */
+{
+    const int r0 = requests, p0 = pushes;
+    pass(70000);
+    if (requests == r0 && pushes == p0) return 0;
+    const size_t k = strlen(want);
+    return pushes > p0 && pushed_n > k && memcmp(pushed + pushed_n - k, want, k) == 0 ? 1 : -1;
+}
+static void test_places(void)
+{
+    static const char fixed[] = "!4530.00N/07315.00W>", g6[] = "!440 .  N/0715 .  W>", g8[] = "!4400.  N/07159.  W>";
+    ts.dmod_mode = DEMOD_FM;
+    fresh();
+    CHECK(pmr171_aprs_from == 1u, "GPS, else grid: the default");
+    fix = 0;
+    pmr171_aprs_int = 1;
+    my_grid = "";       CHECK(sent_as(g6) == 0, "no fix, no grid: nothing sent");
+    /* an update finds a beacon on, waiting for its fix, and the 4 characters an older firmware stored: it waits on */
+    my_grid = "FN44";   CHECK(sent_as(g6) == 0, "a grid of 4: nothing sent");
+    fresh();
+    pmr171_aprs_int = 1;
+    CHECK(sent_as(g6) == 0, "nor after a restart");
+    fix = 1;            CHECK(sent_as(fixed) == 1, "a fix: sent from it");
+    fix = 0;            CHECK(sent_as(g6) == 0, "the fix lost, a grid of 4: nothing");
+    my_grid = "FN44aa"; CHECK(sent_as(g6) == 1, "a grid of 6: about there");   /* FN44aa: 44 00-02.5 N, 71 55-72 00 W */
+    my_grid = "FN44aa00"; CHECK(sent_as(g8) == 1, "a grid of 8: to the minute");
+    fix = 1;            CHECK(sent_as(fixed) == 1, "a fix always wins");
+    fix = 0;            CHECK(sent_as(g8) == 1, "the fix lost: the grid again");
+    gps_waits = 1;      CHECK(sent_as(g8) == 0, "a lost fix is waited for: the grid is not sent in its place");
+    fix = 1;            CHECK(sent_as(fixed) == 1, "and sent from when it is back");
+    fix = 0; gps_waits = 0;
+    pmr171_aprs_from = 0; CHECK(sent_as(g8) == 0, "GPS only: nothing without a fix");
+    fix = 1;            CHECK(sent_as(fixed) == 1, "GPS only, a fix");
+    fix = 0;
+    pmr171_aprs_from = 1;
+    my_grid = "FN44yy"; CHECK(sent_as(g6) == 0, "a grid that is none");
+    my_grid = "FN44aa";
+    pmr171_aprs_int = 0; CHECK(sent_as(g6) == 0, "the beacon off: a grid starts none");
+    my_grid = ""; fix = 1;
+}
+#endif
+
 int main(void)
 {
     CHECK(tot_at(40) == 40000u && tot_at(TXPR_TOT_MAX) == 60000u, "KISS: 40 and 60 s as set");
@@ -319,13 +443,13 @@ int main(void)
     if (K == MAP_FAILED) return 2;
     K->save_ok = 1;
 #ifndef PMR171_RX_ONLY
-    pushed_n = (uint16_t)bcn_frame("N0CALL", 9, 1, 0, 455000000, -732500000, pushed, sizeof pushed);
+    pushed_n = (uint16_t)bcn_frame("N0CALL", 9, 1, 0, 455000000, -732500000, 0, pushed, sizeof pushed);
     test_boots();
     pushed_n = 0;
 #endif
     ts.dmod_mode = DEMOD_FM;
     uint8_t want[OPROTO_PACKET_MAX];
-    const size_t wn = bcn_frame("N0CALL", 9, 1, 0, 455000000, -732500000, want, sizeof want);
+    const size_t wn = bcn_frame("N0CALL", 9, 1, 0, 455000000, -732500000, 0, want, sizeof want);
     fresh();
     pmr171_aprs_int = 1;
     pass(4000);
@@ -847,6 +971,10 @@ int main(void)
 #endif
 #ifndef PMR171_RX_ONLY
     test_key_ups();
+#if PMR171_VU_CHIP_TONES
+    CHECK(bt_starts == 0 && bt_stops == 0, "not keyed by the chip (setting 638 off, or HF): beacon, KISS and link all by the codec, %d", bt_starts);
+    test_chip();
+#endif
     /* fix-366-3: a beacon or a KISS frame due as a flash erase holds the main loop waits for its end and goes out;
      * a link's frame taken before it too, one asked in it is refused to the app at once, never sent later */
     kiss_idle();
@@ -884,6 +1012,9 @@ int main(void)
 #ifndef PMR171_RX_ONLY
     CHECK(ups_sound > 1 && ups_none == 0 && left_on == 0, "every key-up of a packet known to the path rule: %d, not known %d, left on after TX %d", ups_sound, ups_none, left_on);
 #endif
+#ifndef PMR171_RX_ONLY
+    test_places();
+#endif
     printf("test_aprs_glue: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }
@@ -902,7 +1033,7 @@ static void aprs_pass(void)
 static bool st_kiss(void)
 {
     static uint8_t f[OPROTO_PACKET_MAX];
-    const size_t n = bcn_frame("N0CALL", 9, 1, 0, 455000000, -732500000, f, sizeof f);
+    const size_t n = bcn_frame("N0CALL", 9, 1, 0, 455000000, -732500000, 0, f, sizeof f);
     pmr171_aprs_int = 0;
     pmr171_kiss_tnc = 1;
     kiss_rest = false;                       /* the cap the last test ran into */

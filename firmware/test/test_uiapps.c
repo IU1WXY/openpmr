@@ -6,6 +6,8 @@
 #include "musicapp.h"
 #include "keyerapp.h"
 #include "uiapps.h"
+#include "txprotect.h"
+#include <math.h>
 #include "uikeys.h"
 
 static int failed, checks;
@@ -482,10 +484,11 @@ static void test_text_entry(void)
     trefuse = 0;
     o = ua_press(&s, UK_ENC, 0, 0, &tio);
     CHECK(o.act == UA_A_VALUE && !s.edit && tsets == 1 && !strcmp(tstore, "VE1ABC"), "pressed: set, the space after cut: %s", tstore);
-    snprintf(tstore, sizeof tstore, "AAAAAAAAAAAAAAAA");
+    snprintf(tstore, sizeof tstore, "AAAAAAAAAAAAAAAAAAaa");
     ua_press(&s, UK_ENC, 0, 0, &tio);
     o = ua_press(&s, UK_TURN, 0, 1, &tio);
-    CHECK(o.act == UA_A_MSG && strlen(s.text) == 16, "no character past the row's 16");
+    CHECK(o.act == UA_A_MSG && strlen(s.text) == 20, "no character past the row's 20");
+    CHECK(!strcmp(s.text, "AAAAAAAAAAAAAAAAAAAA"), "station-grid: a grid's small letters as the entry's capitals: %s", s.text);
     ua_press(&s, UK_ENC, 1, 0, &tio);
 }
 
@@ -601,7 +604,7 @@ static void test_about_pace(void)
 
 static void test_about(void)
 {
-    ua_about_t in = { "1.0-beta1-test.6", "22f9adf8", "", "Dec  7 2026 15:40:00", NULL, { 0x00390021u, 0x3438510Au, 0x30363630u }, UA_CAL_KEPT, 0 };
+    ua_about_t in = { "1.0-beta1-test.6", "22f9adf8", "", "Dec  7 2026 15:40:00", NULL, { 0x00390021u, 0x3438510Au, 0x30363630u }, UA_CAL_KEPT, 0, 0 };
     ua_about_row_t r[UA_ABOUT_ROWS];
     memset(r, 0x55, sizeof r);
     CHECK(ua_about_rows(&in, r) == UA_ABOUT_ROWS, "about: row count");
@@ -613,6 +616,24 @@ static void test_about(void)
     CHECK(!strcmp(r[6].value, "stock, serial EEPROM") && !strcmp(r[7].value, "kept from an earlier start"), "about: cal %s / %s", r[6].value, r[7].value);
     CHECK(!strcmp(r[9].value, "github.com/picocryptfan/openpmr") && !strcmp(r[10].value, "GPL-3.0-or-later; based on UHSDR"), "about: source and licence");
     CHECK(!strcmp(r[8].label, "First transmission") && !strcmp(r[8].value, "none recorded"), "about: no transmission yet: %s", r[8].value);
+    {   /* vu-try: the last V/UHF transmission, a line a figure, each within its place */
+        ua_about_row_t v[UA_VUL_ROWS];
+        const ua_vul_t a = { 146520000u, 3240u, 231u, 64u, 3.28f, 1.24f, 1213u, 1186u, 31, 0, 0, 1, 3.36f };
+        static const char *const want[UA_VUL_ROWS] = { "146.520 MHz, full", "3.2 s", "3.3 W, most 3.4 W", "about 1.2", "231 out, 64 back", "12.1 V, lowest 11.8 V", "31 C at most", "the key, let go", "test.17" };
+        CHECK(ua_vul_rows(&a, "test.17", v) == UA_VUL_ROWS, "last V/UHF: rows");
+        for (unsigned i = 0; i < UA_VUL_ROWS; i++) CHECK(v[i].label[0] && !strcmp(v[i].value, want[i]), "last V/UHF, %s: '%s'", v[i].label, v[i].value);
+        const ua_vul_t none = { 446000000u, 90u, 0, 0, NAN, NAN, 0, 0, UA_VUL_NO_TEMP, TXPR_WATT_HIGH, 1, 0, NAN };
+        (void)ua_vul_rows(&none, "", v);
+        CHECK(!strcmp(v[1].value, "0.0 s, a packet") && !strcmp(v[7].value, "too much power"), "%s, %s", v[1].value, v[7].value);
+        for (unsigned i = 2; i < 7u; i++) CHECK(!strcmp(v[i].value, "not read"), "not read, %s: '%s'", v[i].label, v[i].value);
+        for (unsigned w = 0; w <= TXPR_REASON_COUNT; w++) {
+            const ua_vul_t x = { 449999999u, 0xFFFFFFFFu, 4095u, 4095u, 1e9f, 10.0f, 65535u, 65535u, -40, (uint8_t)w, 1, (uint8_t)(w % 5u), 1e9f };
+            (void)ua_vul_rows(&x, "0123456789012345678901234567890123456789", v);
+            for (unsigned i = 0; i < UA_VUL_ROWS; i++) CHECK(v[i].value[0] && strlen(v[i].value) < UA_ABOUT_VALUE, "reason %u, row %u", w, i);
+            CHECK(!strcmp(v[3].value, "10 or more"), "SWR 10: '%s'", v[3].value);
+            CHECK(!strcmp(v[0].value, w % 5u == 1u ? "449.999 MHz, full" : w % 5u == 2u ? "449.999 MHz, began full" : "449.999 MHz"), "the choice: '%s'", v[0].value);
+        }
+    }
     in.first_tx = ua_first_tx_stamp(2026, 12, 30); ua_about_rows(&in, r);
     CHECK(!strcmp(r[8].value, "2026-12-30"), "about: the first transmission: %s", r[8].value);
     in.first_tx = ua_first_tx_stamp(2000, 1, 1); ua_about_rows(&in, r);
@@ -630,6 +651,16 @@ static void test_about(void)
     in.built = "";
     ua_about_rows(&in, r);
     CHECK(!strcmp(r[4].value, "PMR-171, board variant A 2") && !strcmp(r[0].value, "not known") && !strcmp(r[3].value, "not known"), "about: board and the not-known values");
+    /* vu-factor: a band with no usable drive value of its own is named, beside the unit's calibration alone */
+    in.cal = UA_CAL_KEPT | UA_CAL_NO_2M; ua_about_rows(&in, r);
+    CHECK(!strcmp(r[6].value, "stock, serial EEPROM") && !strcmp(r[7].value, "all but the 2 m drive value"), "about: 2 m's drive: %s / %s", r[6].value, r[7].value);
+    in.cal = UA_CAL_IMPORTED | UA_CAL_NO_70; ua_about_rows(&in, r);
+    CHECK(!strcmp(r[6].value, "stock, serial EEPROM") && !strcmp(r[7].value, "all but the 70 cm drive value"), "about: 70 cm's drive: %s", r[7].value);
+    in.cal = UA_CAL_KEPT | UA_CAL_NO_2M | UA_CAL_NO_70; ua_about_rows(&in, r);
+    CHECK(!strcmp(r[7].value, "all but the V/UHF drive values") && strlen(r[7].value) <= 32, "about: both: %s", r[7].value);
+    in.cal = 0xFFu; ua_about_rows(&in, r);
+    CHECK(!strcmp(r[6].value, "defaults, not this unit's") && !strcmp(r[7].value, "not known"), "about: not known: %s / %s", r[6].value, r[7].value);
+    in.cal = UA_CAL_KEPT;
     /* every state: the unit's own only once imported or kept, a word for each, and one past the end */
     for (unsigned c = 0; c <= UA_CAL_CHECK_FAILED + 1u; c++) {
         const char *src, *st;

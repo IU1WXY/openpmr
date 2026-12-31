@@ -90,6 +90,7 @@ typedef struct {
     uint8_t  mode;        /* txc_mode_t */
     uint8_t  fm_5k;       /* ts+0x1e6 bit 1, UHSDR's FLAGS2_FM_MODE_DEVIATION_5KHZ */
     uint8_t  dsp_sound;   /* packet-bench-2: the sound is made or taken in by the DSP (USB, line in, a packet, a voice clip), not the mic */
+    uint8_t  chip_tones;  /* vu-chip-sound: a packet, its tones made by the BK4819 (txc_tones_here); dsp_sound is 0 then */
     uint16_t tone_dhz;    /* the sub-tone in 0.1 Hz, 0 off (ts+0x22c, the stock's table index) */
     uint8_t  cw_offset_mode; /* ts+0x1f4, UHSDR's ts.cw_offset_mode: 6-8 the SHIFT modes */
     uint8_t  cw_lsb;      /* ts+0x1f5, UHSDR's ts.cw_lsb */
@@ -112,6 +113,9 @@ typedef struct {
  * the codec gets our FM as I/Q 12 kHz off (the stock's too), so nothing the DSP makes reaches the air: about 30 Hz of a
  * packet's 2.5 kHz on the bench (docs/reports/packet-bench-2.md). Such sound takes the IF path, our own modulator's. */
 int txc_fm_hi(const txc_in_t *in);
+/* vu-chip-sound: 1 where a packet in narrow FM may go out by the BK4819's own tones: the build's switch, the user's (vu_try_on), and the
+ * microphone's narrow FM open and ready there */
+int txc_tones_here(uint32_t hz);
 /* txc-fm-digi: the stock's 0x36 in FM from 28 MHz (0x0805f2e8; V3.7.7 0x0805f456): 0xFF80 | clamp((level x pct
  * / 100) & 0xFF, 0, 7) | 0x38 when model B (ts+0x5a2) is 0-3 and the region (ts+0x5bd) ITU 1-3, else | 0x10.
  * level: the band's store +0x2a8 + k (eepromcal_fm_pa_levels), pct: +0x2e0. -1 for a level outside 0-7. */
@@ -149,6 +153,10 @@ typedef struct {
     float    lo_g, hi_g;       /* the watts at the band's weak and strong end, over the curve's */
     const txc_vuc_t *curve;    /* rising, n rows */
     uint8_t  n;
+    /* vu-try, TXC_VU_CHIP alone: the one 0x36 word it keys at, never another (0: by the level, txc_fm_pa36), and how far step 10's channel 1 is
+     * shifted down for it (bias: 2 m's IF path too).  Such a row is there only while its step is open and the user's switch is on: the band's other row answers else */
+    uint16_t pa36;
+    uint8_t  bias;
 } txc_vu_t;
 typedef struct {
     uint8_t level, top, own, n, capped;
@@ -156,11 +164,31 @@ typedef struct {
     uint8_t stuck, low;        /* TXC_VU_STUCK's count; 1: no level gives least_w */
     float   target_w, least_w;
 } txc_vu_loop_t;
+/* vu-full: what narrow FM from the microphone goes out at with "Full power" on (VU_FULL_NOW), from lo_hz to the next row's: the highest level
+ * whose watts the bench has read, never over the stock's own.  Going up the band a level gives less, so one read at or under hz stands for it.
+ * stop_w: just over the most the stock gives; two results over it end the key-up (txpr_in_t's vu_full_w) */
+typedef struct {
+    uint8_t  model, variant, band;
+    uint32_t lo_hz;
+    uint16_t pa36;             /* 2 m: the 0x36 word; 0: by the level */
+    uint8_t  level;
+    float    w;                /* read there at 12.0 V */
+    uint8_t  stop_w;
+} txc_vu_full_t;
+const txc_vu_full_t *txc_vu_full(const txc_vu_t *b, uint32_t hz);     /* NULL: full power isn't on, or b isn't the BK4819's own FM */
+int32_t txc_vu_full_pa36(const txc_vu_full_t *f, int own, uint8_t model_b, int region_itu);    /* never over own, the unit's level; -1 as txc_fm_pa36 */
+int     txc_vu_full_same(const txc_vu_full_t *a, const txc_vu_full_t *b);      /* 1: the same word and stop */
+void    txc_vu_full_next(txc_vu_loop_t *l, float fwd_w);       /* one meter result at full: only the count of results under the least */
 /* The row a sound keys by at hz; NULL: none.  A row that isn't ready gives way to the band's first: with TXC_VU_70_IF_READY 0 every
  * sound on 70 cm finds the BK4819's own row, which refuses all but narrow FM (70, 80, 81); under VU70_HZ_CHIP it has none, and the
  * IF path's, not ready, refuses every sound (57) */
 const txc_vu_t *txc_vu_row(uint8_t model, uint8_t variant, uint32_t hz, int narrow);
 const txc_vu_t *txc_vu_band(uint8_t model, uint8_t variant, uint32_t hz);   /* narrow FM's */
+/* vu-try: narrow FM from the microphone would key at hz with the user's switch (vu_try_on) on, and it is off: the refusal names the switch.
+ * vu-modes: narrow 0: so would the IF path; whether the mode is one of its own there is the caller's to ask (txsw_vu_try_mode) */
+int     txc_vu_try_off(uint8_t model, uint8_t variant, uint32_t hz, int narrow);
+/* the 0x36 word of a level on row b: a one-level row's own, whatever the level; -1 as txc_fm_pa36 */
+int32_t txc_vu_pa36(const txc_vu_t *b, int level, uint16_t pct, uint8_t model_b, int region_itu);
 int     txc_vu_narrow(const txc_in_t *in);              /* 1: narrow FM with the microphone's sound */
 int     txc_vu_ready(const txc_vu_t *b);                /* 1: its drive rule may key; 0 without a row, or with numbers out of bounds */
 float   txc_vu_target_w(uint8_t step);                  /* 0 outside 1-TXC_FMPL_TOP */
@@ -219,6 +247,8 @@ float   txc_vuf_top(const txc_vu_t *b, uint32_t hz);    /* the most factor at hz
 float   txc_vuf_held_top(const txc_vu_t *b, uint32_t hz);
 float   txc_vuf_blind(const txc_vu_t *b);
 float   txc_vuf_out(float f, float amp);             /* the factor for a sound whose peak is amp */
+/* vu-factor: the rule counts in the bench radio's factor; out as it leaves for this one: times own (Pmr171EepromCal_VuOwn), TXC_VUF_MOST at most */
+float   txc_vuf_own(float out, float own);
 typedef struct {
     const txc_vu_t *b;
     float   f, aim_w, top;
@@ -226,6 +256,7 @@ typedef struct {
     float   lo, hi;            /* the highest factor that read at or under the aim and the lowest that read over it; 0 none */
     uint8_t n, stuck, wait;    /* wait: the next result can hold reads from before the last step, 1 up, 2 down */
     uint8_t held, cut, force, capped, low;   /* cut: held, and a result over the aim lowered it; force: over the aim, as the factor just under it reads under least_w */
+    float   over_w;            /* vu-17: the reading at or over TXC_VU_CAP_W that took the drive away, W; 0 none: low is then too little power */
 } txc_vuf_t;
 /* What the last steady key-up settled at, in memory alone.  Used within TXC_VUF_NEAR_HZ and TXC_VUF_KEEP_MS, in place of the
  * curve, less a margin: TXC_VUF_BACK for a steady carrier, which climbs that back, TXC_VU_DOWN for a held one.  So the drive's

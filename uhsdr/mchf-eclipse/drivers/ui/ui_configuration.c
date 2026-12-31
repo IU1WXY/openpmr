@@ -34,6 +34,7 @@ extern uint8_t pmr171_mv_disp;   /* pmr171_mainview_glue.c: the main view's layo
 #include "config_storage.h"
 #ifdef PMR171_BOARD
 #include "uhsdr_flash.h"                // store-v2-fix 5: Pmr171Flash_SaveBegin, SaveEnd
+#include "pmr171_vutry_glue.h"          // vu-try: pmr171_vu_try
 #endif
 
 #include "ui_driver.h"
@@ -628,6 +629,10 @@ const ConfigEntryDescriptor ConfigEntryInfo[] =
     { ConfigEntry_UInt8, EEPROM_PMR171_APRS_INT, &pmr171_aprs_int, APRS_INT_DEFAULT, 0, APRS_INT_MAX},
     { ConfigEntry_UInt8, EEPROM_PMR171_APRS_SSID, &pmr171_aprs_ssid, APRS_SSID_DEFAULT, 0, APRS_SSID_MAX},
     { ConfigEntry_UInt8, EEPROM_PMR171_APRS_PATH, &pmr171_aprs_path, APRS_PATH_DEFAULT, 0, APRS_PATH_MAX},
+    { ConfigEntry_UInt16, EEPROM_PMR171_STATION_EXT + 0, &pmr171_station_ext[0], 0, 0, 0xFFFF},   /* station-grid */
+    { ConfigEntry_UInt16, EEPROM_PMR171_STATION_EXT + 1, &pmr171_station_ext[1], 0, 0, 0xFFFF},
+    { ConfigEntry_UInt16, EEPROM_PMR171_STATION_CHECK, &pmr171_station_ext[2], 0, 0, 0xFFFF},
+    { ConfigEntry_UInt8, EEPROM_PMR171_APRS_FROM, &pmr171_aprs_from, APRS_FROM_DEFAULT, 0, APRS_FROM_MAX},
     { ConfigEntry_UInt8, EEPROM_PMR171_APRS_SYM, &pmr171_aprs_sym, APRS_SYM_DEFAULT, 0, APRS_SYM_MAX},
     { ConfigEntry_UInt8, EEPROM_PMR171_KISS_TNC, &pmr171_kiss_tnc, KISS_TNC_DEFAULT, 0, 1},
     { ConfigEntry_UInt8, EEPROM_PMR171_USB_CONTROL, &pmr171_usb_control, OPCTL_USB_DEFAULT, 0, 1},   /* usb-control: Allow, the owner (10 Dec 2026) */
@@ -668,6 +673,7 @@ const ConfigEntryDescriptor ConfigEntryInfo[] =
     { ConfigEntry_UInt16, EEPROM_PMR171_METER_SCALE, &pmr171_meter_scale, 100, 50, 5000},   /* tx-meter: METERS_SCALE_DEFAULT, _MIN, _MAX (meters.h) */
     { ConfigEntry_UInt8, EEPROM_PMR171_PA_TEMP_LIMIT, &pmr171_pa_temp_limit, TXPR_TEMP_DEFAULT, TXPR_TEMP_MIN, TXPR_TEMP_MAX},   /* pa-temp-limit */
     { ConfigEntry_UInt8, EEPROM_PMR171_PA_THROTTLE, &pmr171_pa_throttle, TXPR_THROTTLE_DEFAULT, TXPR_THROTTLE_MIN, TXPR_THROTTLE_OFF},   /* full-power */
+    { ConfigEntry_UInt8, EEPROM_PMR171_VU_TRY, &pmr171_vu_try, 0, 0, 1},   /* vu-try: off; anything but 0 or 1 in the store is off too */
     { ConfigEntry_UInt8, EEPROM_PMR171_CW_BEACON_MODE, &pmr171_cw_beacon_mode, 0, 0, 2},
     { ConfigEntry_UInt8, EEPROM_PMR171_CW_BEACON_DOT, &pmr171_cw_beacon_dot, PMR171_CW_BEACON_DOT_DEFAULT, 1, 120},
     { ConfigEntry_UInt8, EEPROM_PMR171_KOCH_LESSON, &pmr171_koch_lesson, 1, 1, 39},
@@ -680,7 +686,7 @@ const ConfigEntryDescriptor ConfigEntryInfo[] =
     { ConfigEntry_UInt8, EEPROM_PMR171_TUNER_ACCEPT, &pmr171_tuner_accept, 30, 15, 80},
     { ConfigEntry_UInt8, EEPROM_PMR171_TUNER_TIME, &pmr171_tuner_time, 20, 2, 40},
     { ConfigEntry_UInt8, EEPROM_PMR171_TUNER_STEPS, &pmr171_tuner_steps, 16, 2, 100},
-    { ConfigEntry_UInt8, EEPROM_PMR171_TUNER_SEARCH, &pmr171_tuner_search, 0, 0, 1},
+    { ConfigEntry_UInt8, EEPROM_PMR171_TUNER_SEARCH, &pmr171_tuner_search, 2, 0, 2},
     { ConfigEntry_UInt8, EEPROM_PMR171_USB_SDR, &pmr171_usb_sdr, PMR171_USB_SDR_AUDIO, PMR171_USB_SDR_AUDIO, PMR171_USB_SDR_IQ},
     { ConfigEntry_UInt8, EEPROM_PMR171_RS232, &pmr171_rs232, PMR171_RS232_STOCK, PMR171_RS232_OFF, PMR171_RS232_MAX},
     { ConfigEntry_UInt8, EEPROM_PMR171_SWR_STEP, &pmr171_swr_step, 0, 0, 1},

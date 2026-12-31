@@ -32,7 +32,8 @@ if run is None:
 
 DEFAULT_ROWS_DIR = os.path.join(run.REPO_ROOT, "build", "tx-rows")
 SEARCH_SYM = "pmr171_tuner_search"
-SEARCHES = (("stock", 0), ("long", 1))                  # TUN_SEARCH_STOCK, TUN_SEARCH_LONG
+SEARCHES = (("stock", 0), ("long", 1))                  # TUN_SEARCH_STOCK, TUN_SEARCH_LONG: the two compared
+NAMES = ("stock", "long", "quick")                      # what the byte may hold: TUN_SEARCH_FIT, the default, too
 FIELDS = {"search": SEARCH_SYM, "state": "tn.state", "reads": "tn.reads", "result": "tn.result",
           "relays": "tn.relays", "swr": "last_swr", "txrx": "ts.txrx_mode", "dial": "df.tune_new",
           "best": "tn.best_swr", "byp": "tn.byp_swr", "cfg_search": "tn.cfg.search",
@@ -48,7 +49,7 @@ RESULTS = ("running or never", "matched", "recalled", "no match, bypassed", "ste
 # The tuner's range ends at 74 MHz (firmware/tuner/tuner.c, the PMR-171's layout row) and tun_start() refuses above it.
 TX_BANDS = ((7000000, 7200000, "40 m"), (14000000, 14350000, "20 m"))
 POLL_S = float(os.environ.get("PMR171_TXROW_POLL_S", "0.5"))
-WRITE_RE = re.compile(r"mwb 0x[0-9a-f]{8} 0x0[01]")
+WRITE_RE = re.compile(r"mwb 0x[0-9a-f]{8} 0x0[0-2]")
 
 
 class Refused(Exception):
@@ -291,7 +292,7 @@ def do_row(row):
         raise Refused("the radio is not in receive (ts.txrx_mode = %d)" % cur["txrx"])
     if cur["state"] == TUN_TUNING:
         raise Refused("a tune is running")
-    if cur["search"] not in (0, 1):
+    if cur["search"] not in range(len(NAMES)):
         raise Refused("%s reads %d: is the running image the ELF's?" % (SEARCH_SYM, cur["search"]))
     band = [n for lo, hi, n in TX_BANDS if lo <= cur["dial"] <= hi]
     if not band:
@@ -299,7 +300,7 @@ def do_row(row):
     row.band = "%d Hz (%s)" % (cur["dial"], band[0])
     row.add("start: dial %s, power step %s, search byte %d (%s), the owner watching; the byte is in the settings "
             "table, so the autosave may store it while the row waits: put back at the end and the store checked" % (
-                row.band, step_text(a.elf, cur["step"]), cur["search"], SEARCHES[cur["search"]][0]), show=True)
+                row.band, step_text(a.elf, cur["step"]), cur["search"], NAMES[cur["search"]]), show=True)
     try:
         for name, v in SEARCHES:
             set_search(row, f, v)

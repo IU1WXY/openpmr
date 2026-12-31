@@ -22,11 +22,23 @@ OpenPMR will be buggy at first too. It relies on you: tell me what doesn't work 
 
 ## Status
 
-These are early test builds. The latest firmware test build is 1.0-beta1-test.16 (see [CHANGELOG.md](CHANGELOG.md)), a testing pre-release. The firmware, the Linux app (`.deb` and AppImage), the tester zip and the source are on the [Releases](https://github.com/picocryptfan/openpmr/releases) page. It has run on two radios: mine for almost every test, and a second tester's, Aram's, mostly on a bench. The radio's power meter now shows forward watts from a curve measured on one PMR-171, so yours may differ, and its SWR reads high into a good load (see the known bugs). TX lock is on when your radio has no setting saved (Settings › Transmit › TX lock). <!-- TX -->
+These are early test builds. The latest firmware test build is 1.0-beta1-test.17 (see [CHANGELOG.md](CHANGELOG.md)), a testing pre-release. The firmware, the Linux app (`.deb` and AppImage), the tester zip and the source are on the [Releases](https://github.com/picocryptfan/openpmr/releases) page. It has run on two radios: mine for almost every test, and a second tester's, Aram's, mostly on a bench. The radio's power meter now shows forward watts from a curve measured on one PMR-171, so yours may differ, and its SWR reads high into a good load (see the known bugs). TX lock is on when your radio has no setting saved (Settings › Transmit › TX lock). <!-- TX -->
 
-What test.16 changes, what to read before you update and what was tried on a radio are in its [release notes](docs/public/release-notes-test16.md). The older notes for [test.15](docs/public/release-notes-test15.md), [test.14](docs/public/release-notes-test14.md), [test.13](docs/public/release-notes-test13.md), [test.11](docs/public/release-notes-test11.md) and [test.10](docs/public/release-notes-test10.md) are kept. The manual, covering what the firmware and the apps do, don't do, and will do, is in [docs/manual/](docs/manual/README.md), with [known issues](docs/known-issues.md) and [the tester guide](docs/tester-guide.md) beside it.
+What test.17 changes, what to read before you update and what was tried on a radio are in its [release notes](docs/public/release-notes-test17.md). The older notes for [test.16](docs/public/release-notes-test16.md), [test.15](docs/public/release-notes-test15.md), [test.14](docs/public/release-notes-test14.md), [test.13](docs/public/release-notes-test13.md), [test.11](docs/public/release-notes-test11.md) and [test.10](docs/public/release-notes-test10.md) are kept. The manual, covering what the firmware and the apps do, don't do, and will do, is in [docs/manual/](docs/manual/README.md), with [known issues](docs/known-issues.md) and [the tester guide](docs/tester-guide.md) beside it.
 
 **Testers wanted, 2 m and 70 cm most of all.** [Tests we need](docs/reports/tests-needed.md) lists each one, most important first: why, with what gear, and step by step.
+
+## New in test.17
+
+Since test.16. Much of it is tested on a computer only; the [release notes](docs/public/release-notes-test17.md) say what was tried on a radio and what to read before you update.
+
+- 2 m and 70 cm transmit, as an experiment. It is off until you turn it on at the radio in Settings › Transmit: FM voice and APRS on both bands, sideband and CW on 2 m. SWR protection isn't proven there, so use a dummy load or a good antenna. <!-- TX -->
+- The app's settings and channel backup, channel programming, full backup and update, tried from its own pages on a radio.
+- The radio's own tuner has a quick search. It has matched 40 and 20 m on one radio, with about 1.5 seconds of sending on each. <!-- TX -->
+- An SWR sweep in one press, from the radio or the app. <!-- TX -->
+- One setting for your call sign and grid, and APRS from the grid when there is no GPS. <!-- TX -->
+- Squelch in every mode, a click on each key, the bug keyer, a low voltage cutoff that works, and more of what the stock firmware does. <!-- TX -->
+- A new look for the app, with a sharper waterfall over USB.
 
 ## New in test.16
 
@@ -95,7 +107,7 @@ Only what I have seen work on the radio:
 - Transmitting while hopping is refused, and so are VHF and UHF TX. SSB with voice hasn't been measured at full power. <!-- TX -->
 - The USB audio panel (hold RF): built, not tested with a PC.
 - Power steps 1 to 6 give little or no power on 40, 20 and 17 m, and narrow FM on 10 m from 28 MHz can put out 14.7 to 21 W at step 1 in two readings (up to test.15; in test.15 with your voice from the microphone only. test.16 follows the power you set) (see [known issues](docs/known-issues.md), 2 and 4). <!-- TX -->
-- The radio's own tuner hasn't matched an antenna on a radio yet. Its relays have moved on one, into a load.
+- The radio's own tuner has matched two bands, 40 and 20 m, on one radio. Other bands haven't been matched with it.
 - PSK31, APRS and NAVTEX chosen from a client showed no decode.
 
 ## Built, not yet checked on the radio
@@ -120,8 +132,8 @@ Written and tested on a computer, never tried on the radio. [docs/coverage.md](d
 - The model question at start-up: on a radio that isn't a PMR-171 the radio asks, and TX stays off unless you answer that you take the risk. My radio is a PMR-171, so I haven't seen it on any other model.
 - Station aids: scanning, ATU control and the SWR sweep, GPS time and grid squares, satellite pass tracking with Doppler, logging and ADIF.
 - Built-in channel lists by region (from test.16: CB, walkie-talkies, marine, weather, aviation and ham channels), channel backup and restore.
-- Most of what transmits, including most of the protections' trips. The [release notes](docs/public/release-notes-test13.md#tried-on-a-radio) list the key-ups and trips that have been seen on a radio; 2 m and 70 cm are refused with a reason. <!-- TX -->
-- The radio's own tuner: short TUNE switches it on and off, with the T icon (off grey, on white, matched green, a failed tune grey), and the start-up now runs the stock's tuner relay sequence. Holding TUNE starts a tune. The relays have moved on one radio, into a load; it hasn't matched an antenna yet. <!-- TX -->
+- Most of what transmits, including most of the protections' trips. The [release notes](docs/public/release-notes-test13.md#tried-on-a-radio) list the key-ups and trips that have been seen on a radio; 2 m and 70 cm are refused with a reason until you turn on "V/UHF transmit", and this code hasn't transmitted there yet. <!-- TX -->
+- The radio's own tuner: short TUNE switches it on and off, with the T icon (off grey, on white, matched green, a failed tune grey), and the start-up now runs the stock's tuner relay sequence. Holding TUNE starts a tune. It has matched 40 and 20 m on one radio (30 Dec 2026). <!-- TX -->
 - The FT8 screen's CQ (MENU calls, at most 5 calls, any key stops it). <!-- TX -->
 - The S-meter on your radio's own calibration, which should fix the 15 to 20 dB it read high in test.6. I haven't checked it against a known signal. The red 0 to 25 W power bar while you transmit is also untested.
 - The new ABOUT app (version, build, board, serial number, calibration source, licence) and GPS app (grid square, position, speed, heading, height, satellites, sunrise and sunset, compass). I don't know yet whether my radio has a GPS module fitted: without one the GPS app says "No GPS data".
@@ -172,7 +184,7 @@ Download the files from the [Releases](https://github.com/picocryptfan/openpmr/r
 
 The update never touches the bootloader, so the stick stays a way back to the stock firmware.
 
-test.16 is bigger than the versions before it. From test.14 or older, put test.15 on first, or use a USB stick ([install notes](docs/install.md)).
+From test.16 on, the firmware is bigger than the versions before. From test.14 or older, put test.15 on first, or use a USB stick ([install notes](docs/install.md)).
 
 ### Recovery and development: SWD
 
@@ -198,11 +210,11 @@ The full list is [docs/known-issues.md](docs/known-issues.md), grouped by what y
 - Right after an update the app can show one "did not answer HELLO" line before it connects: the restarted radio takes about 2.5 s to answer.
 - Noise reduction had no audible effect on the radio in test.6. since test.7 it turns on from the DSP panel and the NR key, and the noise blanker's default is stronger, but I haven't listened to it yet.
 - On the Apps grid, the help line is cut off and the selected tile's small label is too faint to read in test.6. test.7 and test.8 number every tile and have fixes for the rest, not yet seen on the radio.
-- The radio's own tuner: short TUNE switches it on and off, and holding TUNE recalls the band's stored match or starts a tune. Its relays have moved on one radio, into a load, but it hasn't matched an antenna yet. On HF, use an external tuner or a band your antenna already matches. A-CALL's slots start empty: you type the texts. <!-- TX -->
+- The radio's own tuner: short TUNE switches it on and off, and holding TUNE recalls the band's stored match or starts a tune. It has matched 40 and 20 m on one radio (30 Dec 2026). On other HF bands, use an external tuner or a band your antenna already matches. A-CALL's slots start empty: you type the texts. <!-- TX -->
 - The radio holds 15,600 of JS8Call's words and every grid square; any other word shows as "?" on the radio. The app shows every word.
 - I looked for the extra memory chip (NOR flash) on the radio and found no chip answering. test.8 has a fix so the radio's BK4819 chip gets every setting even while the screen is drawing; on my radio a test build sent all of them on 20 m, 2 m and 70 cm (receive only).
 - Some frequencies show birdies, and the waterfall shows marks while you tune.
-- Whether test.10's PA9 change fixed the current a tester's radio drew on HF with no power out is not known yet. 2 m and 70 cm are refused. <!-- TX -->
+- Whether test.10's PA9 change fixed the current a tester's radio drew on HF with no power out is not known yet. <!-- TX -->
 - A key-up in SSB may go out on the other sideband: it hasn't been checked on a receiver. <!-- TX -->
 - A knob turn from the app failed in one case in radio-check-11, and its first turn failed on timing in radio-check-12. Control can end during a key press sent from the app.
 - While muted, the app shows the volume as 0.

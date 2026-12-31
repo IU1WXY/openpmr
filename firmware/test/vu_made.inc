@@ -34,6 +34,20 @@
 #define VU70_FM_449_DBM (-14.0f)
 #endif
 #endif
+#if PMR171_VU_OPEN & 8
+#ifndef VU2M_CHIP_REV_LINE
+#define VU2M_CHIP_REV_LINE 47.0f
+#endif
+#ifndef VU2M_CHIP_LEAST_W
+#define VU2M_CHIP_LEAST_W 1.5f
+#endif
+#ifndef VU2M_CHIP_W
+#define VU2M_CHIP_W 3.2f
+#endif
+#ifndef VU2M_FM_146_DBM
+#define VU2M_FM_146_DBM (-16.0f)
+#endif
+#endif
 #if PMR171_VU_OPEN & 2
 #ifndef VU2M_REV_LINE
 #define VU2M_REV_LINE 47.0f
@@ -43,9 +57,6 @@
 #endif
 #ifndef VU2M_TONES_READ
 #define VU2M_TONES_READ 1u
-#endif
-#ifndef VU2M_SB_WEAK_DBM
-#define VU2M_SB_WEAK_DBM 3.0f
 #endif
 #ifndef VU2M_SB_LO_1W_DBM
 #define VU2M_SB_LO_1W_DBM 4.0f

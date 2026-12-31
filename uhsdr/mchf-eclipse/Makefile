@@ -291,6 +291,7 @@ ifneq (,$(findstring -DPMR171_CAT,$(CONFIGFLAGS)))
     SRC += $(PMR171_FW)/t9/t9.c $(PMR171_FW)/t9/t9_words.c $(PMR171_FW)/t9/t9_noen.c $(PMR171_FW)/cwtext/ita2.c   # acall-2: A-CALL's slot texts typed on the keypad; radio words only (t9_noen.c says why)
     INC_DIRS += -I$(PMR171_FW)/t9
     SRC += $(PMR171_FW)/cwprac/cwprac.c   # CW practice's keyer (dead-settings); both images
+    SRC += drivers/pmr171/pmr171_keyclick_glue.c $(PMR171_FW)/keys/keyclick.c   # the key click; both images
     SRC += drivers/pmr171/pmr171_koch_glue.c   # the Koch sender, sidetone only (cw-glue-2); both images
     SRC += drivers/pmr171/pmr171_kbdrx_glue.c   # the CW, RTTY and PSK decoders' text to the link (TEXT, stream 4; kbd-rx); both images
     CONFIGFLAGS += -DUSE_LEAKY_LMS
@@ -360,6 +361,7 @@ ifneq (,$(findstring -DPMR171_BOARD,$(CONFIGFLAGS)))
 	drivers/pmr171/pmr171_pttpin_glue.c \
 	drivers/pmr171/pmr171_pttstop_glue.c \
 	drivers/pmr171/pmr171_txswitch_glue.c \
+	drivers/pmr171/pmr171_vutry_glue.c \
 	drivers/pmr171/pmr171_txcarrier_glue.c \
 	drivers/pmr171/pmr171_fault.c \
 	drivers/pmr171/pmr171_imgsum_glue.c \
@@ -385,6 +387,7 @@ ifneq (,$(findstring -DPMR171_BOARD,$(CONFIGFLAGS)))
 	$(PMR171_FW)/rfpath/rfp_board.c \
 	$(PMR171_FW)/rfpath/rfp_relays.c \
 	$(PMR171_FW)/bk4819/bk4819.c \
+	$(PMR171_FW)/bktone/bktone.c drivers/pmr171/pmr171_bktone_glue.c \
 	$(PMR171_FW)/usbid/usb_ident.c \
 	$(PMR171_FW)/meters/meters.c \
 	$(PMR171_FW)/txprotect/txprotect.c \
@@ -400,6 +403,7 @@ ifneq (,$(findstring -DPMR171_BOARD,$(CONFIGFLAGS)))
 	$(PMR171_FW)/swrsweep/swrsweep.c \
 	drivers/pmr171/pmr171_swrsweep_glue.c \
 	$(PMR171_FW)/tuner/tuner.c \
+	$(PMR171_FW)/tuner/tunefit.c \
 	$(PMR171_FW)/tuner/tunestage.c \
 	drivers/pmr171/pmr171_tuner_glue.c \
 	$(PMR171_FW)/codec/wm8731.c \
@@ -407,7 +411,7 @@ ifneq (,$(findstring -DPMR171_BOARD,$(CONFIGFLAGS)))
 	$(PMR171_FW)/codec/spkvol.c
   INC_DIRS += -I$(ROOTLOC)/drivers/pmr171 -I$(PMR171_FW)/txpolicy \
 	-I$(PMR171_FW)/softi2c -I$(PMR171_FW)/expander -I$(PMR171_FW)/rfpath \
-	-I$(PMR171_FW)/si5351 -I$(PMR171_FW)/keys -I$(PMR171_FW)/spipll -I$(PMR171_FW)/eepromcal -I$(PMR171_FW)/norflash -I$(PMR171_FW)/bk4819 -I$(PMR171_FW)/txcarrier \
+	-I$(PMR171_FW)/si5351 -I$(PMR171_FW)/keys -I$(PMR171_FW)/spipll -I$(PMR171_FW)/eepromcal -I$(PMR171_FW)/norflash -I$(PMR171_FW)/bk4819 -I$(PMR171_FW)/bktone -I$(PMR171_FW)/txcarrier \
 	-I$(PMR171_FW)/usbid -I$(PMR171_FW)/imgsum -I$(PMR171_FW)/meters -I$(PMR171_FW)/codec -I$(PMR171_FW)/txprotect -I$(PMR171_FW)/pwrtab -I$(PMR171_FW)/wattstab -I$(PMR171_FW)/wattset -I$(PMR171_FW)/amlin -I$(PMR171_FW)/txrefuse -I$(PMR171_FW)/swrsweep -I$(PMR171_FW)/uitime -I$(PMR171_FW)/cpuload -I$(PMR171_FW)/filtsel -I$(PMR171_FW)/tuner -I$(PMR171_FW)/sat -I$(PMR171_FW)/pttpin -I$(PMR171_FW)/txswitch
 $(FIRMWARE).elf : LDFLAGS = ${LDFLAGS_H7} -T$(LINKERLOC)/arm-gcc-link_h7_pmr171.ld
 # the sum over the whole image goes into the ELF right after the link, so the .bin and .dfu made from it have it too
@@ -528,12 +532,13 @@ build-fw/%.o: $(PMR171_FW)/%.c
 # flash-room-4: code to sectors 8-9 too, beside the text and tables it reads: every .text.* section of the object
 # renamed into .bank2_text (firmware/include/bank2.h's rule, layout check 5). Only for files none of whose functions
 # is reached from an interrupt handler, reaches the store's erase or program, or has its address taken: so not
-# uiapps.c and keyscreen.c (they reach the store) nor fmapp.c and musicapp.c (reached from the PTT interrupt).
+# keyscreen.c (it reaches the store) nor fmapp.c and musicapp.c (reached from the PTT interrupt).
 # In these files two groups stay in bank 1 (B2_KEEP): chanui_tx_off with what it calls, the channel's TX off, with
 # the TX check that asks it; and what saves a channel, for the channel manager's writers reach the store's erase
 # through the backend's pointers (review-352). The layout check's check 5 fails a build where either lands in 8-9.
 B2_KEEP := chanui_tx_off|row_off|chanui_in_use|chanui_edit|chanui_key|chanui_turn|chanui_store_vfo|chanui_copy|chanui_link_ext|chanui_set_step|chansets_clear|memmap_set|memmap_chan_set
 # settings.c's code goes there too, by its own rule below (the same B2_TEXT), so it isn't in this list.
+# uiapps.c (the app pages: keys, lists and words; 30 Dec 2026): called from pmr171_uiapps_glue.c's key, poll and drawing, all in the main loop.
 # js8_compose.c (the JS8 keypad) and memmap.c (channels as the app reads and writes them): called only by the screens,
 # the key poll and the link's messages, and no pointer to one is held (flash-room, from the image). The two that save
 # a channel for the app, memmap_set and memmap_chan_set, stay in bank 1 (B2_KEEP).
@@ -541,7 +546,7 @@ B2_KEEP := chanui_tx_off|row_off|chanui_in_use|chanui_edit|chanui_key|chanui_tur
 # steps them in receive (Pmr171Ft8_Tick through fx_engine.c, decrx_feed), nothing sends through them and no pointer to
 # one is held. JS8's glue (Pmr171Js8_Run) stays in bank 1: it arms JS8's answers, a key-up.
 ROOM_B2_RX := ft8/fx_dec ft8/fx_code dsc/dsc navtex/navtex wefax/wefax_rx
-ROOM_B2_CODE := chanui/chanui worldchan/worldchan chansets/chansets keyerapp/keyerapp aprsapp/aprsapp js8/js8_msg js8/js8_compose memmap/memmap $(ROOM_B2_RX)
+ROOM_B2_CODE := uiapps/uiapps chanui/chanui worldchan/worldchan chansets/chansets keyerapp/keyerapp aprsapp/aprsapp js8/js8_msg js8/js8_compose memmap/memmap $(ROOM_B2_RX)
 B2_TEXT = $$($(PREFIX)arm-none-eabi-objdump -h $@ | awk '$$2 ~ /^\.text\./ && $$2 !~ /^\.text\.($(B2_KEEP))(\.|$$)/ { printf " --rename-section %s=.bank2_text%s", $$2, $$2 }')
 # flash-room: tables that repeat themselves are held once and built in ITCM at start (drivers/pmr171/pmr171_romtab.h).
 # Their own sources are built under other names, which nothing reads; pmr171_romtab.c without LTO, so its RAM
@@ -599,6 +604,9 @@ PMR171_OS_FW += dsc/dsc wefax/wefax_rx scan/scan
 PMR171_OS_FW += navtex/navtex   # as the DSC decoder: the main loop feeds it (decrx_feed), in receive only
 PMR171_OS_FW += ft8/fx_dec ft8/fx_code   # their loops take 1.4 % more instructions so (counted on a PC), in the main loop only
 PMR171_OS_FW += wspr/wspr_rx   # WSPR's receiver: Pmr171Ft8_Tick feeds and runs it in receive only (its wtx), a slice a pass
+# flash-room-7: the own tuner's search. It runs on the main loop's passes of a tune only, before Pmr171TxProtect_Tick; a pass
+# there compares a reading and picks the next set (its sums over many readings, tunefit.c, stay at -O2 with the stages)
+PMR171_OS_FW += tuner/tuner
 PMR171_OS_FW += scope/scope    # the scope's sums and columns: called by pmr171_scope_glue.c alone, at -Os already
 PMR171_OS_DRV += scope_glue fwupdate_glue
 PMR171_OS_OBJ := drivers/ui/lcd/ui_spectrum.o $(patsubst %.c,%.o,$(filter %/usbh_ctlreq.c,$(SRC) $(HAL_SRC)))

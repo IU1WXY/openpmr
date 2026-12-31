@@ -30,7 +30,9 @@ This is the main screen's key table. Other screens use the same keys differently
 | `.` | The DMR screen. DMR is groundwork only. | Nothing. TUNE gives a carrier. |
 | Power | Cycles the meter shown, on a channel too. | Powers the radio off. |
 
-Volume 0 mutes the radio, and holding AF brings the last volume back. Keys 1 to 4 held send A-CALL slots 1 to 4; the other four slots are on the A-CALL screen and a USB keyboard. Some holds have not been seen on a radio yet. <!-- TX -->
+The speaker clicks once for each press: when you let go of a key, or after 1 second when you hold it. A key pressed in the app makes no click, and nothing clicks while the radio is sending. Set how loud with Key beep ([chapter 4](04-settings.md#2-sound)); off is silent.
+
+Volume 0 mutes the radio, the clicks too, and holding AF brings the last volume back. Keys 1 to 4 held send A-CALL slots 1 to 4; the other four slots are on the A-CALL screen and a USB keyboard. Some holds have not been seen on a radio yet. <!-- TX -->
 
 Key 7 held tunes the dial onto the strongest signal inside the filter, to the hertz, in about a second. It works in AM, in PSK31 and in CW, where it listens only while a dot or dash is heard. If it hears nothing for 5 seconds it leaves the dial alone. Tune close first: it can't see past the filter's edges. Not seen on a radio yet.
 
@@ -250,7 +252,7 @@ Press MENU or hold the knob on the main screen. A grid of tiles, four across, op
 |---|---|
 | Settings | Every setting ([chapter 4](04-settings.md)) |
 | A-CALL | Sends a stored text in CW, RTTY, PSK31 or Hellschreiber from 8 slots. On this screen, keys 1 to 8 each send their slot. The slots start empty. <!-- TX --> |
-| APRS | Stations heard, newest first, with distance and direction once the GPS has a fix. Receive only. |
+| APRS | Stations heard, newest first, with distance and direction from your GPS position, or roughly from your grid. Receive only. |
 | FT8 | The FT8 screen. BAND tunes to the band's FT8 frequency; MENU calls CQ. <!-- TX --> |
 | TEXT | The CW, RTTY and PSK31 text screen |
 | VSWR | The SWR sweep across the band <!-- TX --> |
@@ -262,7 +264,7 @@ Press MENU or hold the knob on the main screen. A grid of tiles, four across, op
 | KEYS | Crypt keys: four slots, net name and id |
 | LINKS | USB, Bluetooth and LAN, and who is in control |
 | DMR | Digital voice on DMR, not built yet |
-| ABOUT | Version, build, board, serial number, calibration source, the day of the first transmission and licence. The day is taken once, at the first key-up on this firmware, from the radio's clock; if the clock wasn't set it says so instead of a day. The board line shows the model and board variant, such as "PMR-171, board variant A 2", or "not known: receive only". |
+| ABOUT | Version, build, board, serial number, calibration source, the day of the first transmission, licence and, in the last row, your last transmission on 2 m or 70 cm: press the knob there to see it. The day is taken once, at the first key-up on this firmware, from the radio's clock; if the clock wasn't set it says so instead of a day. The board line shows the model and board variant, such as "PMR-171, board variant A 2", or "not known: receive only". The calibration line may say "all but the 2 m drive value", or the 70 cm one: your radio has no usable value stored for that band, so a standard one is used. |
 
 Not all of these have been seen on a radio.
 

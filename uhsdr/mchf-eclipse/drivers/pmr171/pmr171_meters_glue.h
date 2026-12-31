@@ -52,6 +52,8 @@ float Pmr171Meters_SwrGateW(void);
 extern uint16_t pmr171_meter_scale;
 /* tx-meter: the last key-up's record (pmr171_txlast, meters_txlast_t), read by run.py diag */
 void Pmr171Meters_TxLastKey(int keyed, uint32_t ms, uint32_t hz, int temp_known, int16_t temp_c);
+struct ua_vul;   /* uiapps.h */
+const struct ua_vul *Pmr171Meters_VuLast(void);   /* vu-try: the last key-up on 2 m or 70 cm since the start, NULL none */
 void Pmr171Meters_TxLastTrip(uint8_t reason, int watt, int swr, int heat);
 /* The PA temperature in degC; false: unknown (no reading yet, or out of range).
  * The fan rule takes this. */

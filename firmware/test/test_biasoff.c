@@ -12,6 +12,7 @@
 #include <string.h>
 #include "txswitch.h"
 #include "eepromcal.h"
+#include "vu_open.h"
 
 static int checks, fails;
 #define CHECK(c, ...) do { checks++; if (!(c)) { fails++; if (fails < 20) { printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } } while (0)
@@ -161,8 +162,11 @@ static void bad_cal(void)
             txsw_row_t v = *p;
             v.vu_confirm = 1u;
             v.known |= 1u << TXSW_K_DAC_VU;
+            CHECK(txsw_drive_cal(&v, 145500000u, bi, &c, was) == 0u, "VHF, the user's switch off: no drive at all");
+            vu_try_on = 1u;   /* vu-try: the drive is there only with setting 638 on */
             const unsigned n = txsw_drive_cal(&v, 145500000u, bi, &c, was);
             CHECK(n != 0u && same(was, n, o, txsw_drive_bias(&v, 145500000u, bi, &c, 2u, picks[k], o), 99u), "VHF: the same words");
+            vu_try_on = 0u;
         }
 }
 

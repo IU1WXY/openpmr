@@ -171,7 +171,7 @@ uint32_t txpr_post_drive_ms(uint32_t now_ms, uint32_t drive_ms)
  * cap by the stop's watts, or with either not known, it is the stop's, whatever the limit: at the cap itself the two say the same */
 static float own_w(const txpr_board_t *b, const txpr_in_t *in)
 {
-    const float cap = (float)b->vu_watt_cap_w * (in->watt_early ? TXPR_EARLY_HIGH : 1.0f);
+    const float cap = (float)(in->vu_full_w ? in->vu_full_w : b->vu_watt_cap_w) * (in->watt_early ? TXPR_EARLY_HIGH : 1.0f);
     return in->vu_row && in->freq_hz >= b->vu_from_hz && in->fwd_w <= cap && in->shown_w > 0.0f ? in->shown_w : in->fwd_w;
 }
 
@@ -475,8 +475,8 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
         /* the watt protection (watt-protect): always on, as the SWR trip; the SWR trip's count of results
          * in a row over it, during the scan and tune too; its limit from txpr_watt_limit. fix-133-watt: during
          * a tune the count runs across the tune's re-keys (tune_watt_count), as the SWR trip's does */
-        const uint8_t lim = txpr_watt_limit(b, in->watt_w, in->freq_hz);
-        const _Bool vu = watt_ok && lim < in->watt_w;   /* the V/UHF cap set it */
+        const uint8_t full = in->vu_full_w, lim = txpr_watt_limit_full(b, in->watt_w, in->freq_hz, full);
+        const _Bool vu = watt_ok && (lim < in->watt_w || (full && lim == full));   /* the V/UHF cap set it, or vu-full's stop */
         p->pass_ms = sat_add(p->pass_ms, in->dt_ms);
         /* watt-weighted: keyed time since the last result (or since the drive went on), the result's share;
          * its own, as swr_wait_ms stays 0 during the scan and tune, where the watt limit still counts */
@@ -484,6 +484,18 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
         p->watt_wait_ms = in->swr_new ? 0u : wgap;
         /* vu-join: a settling detector's result with the most it reads too high taken off: over is over, under says nothing */
         const float fo = own_w(b, in), fw = in->watt_early ? fo / TXPR_EARLY_HIGH : fo;
+        if (p->latch == TXPR_OK && in->swr_new && in->vu_chip) {   /* vu-try: TXPR_VU_HOT_X.  NaN counts below, as ever */
+            const float hot = in->watt_early || p->out_ms < TXPR_VU_HOT_MS ? in->fwd_w / TXPR_VU_HOT_HIGH : in->fwd_w;
+            p->hot_n = hot > (full ? (float)full : TXPR_VU_HOT_X * (float)b->vu_watt_cap_w) ? (uint8_t)(p->hot_n + 1u) : 0u;
+            if (p->hot_n >= TXPR_VU_HOT_N) {
+                p->hot_n = 0;
+                p->latch = TXPR_WATT_HIGH;
+                p->watt_limit = lim;
+                p->watt_vu = vu;
+                p->watt_timed = 0;
+                p->watt_read_dw = !(hot < 99.9f) ? 999u : (uint16_t)(hot * 10.0f + 0.5f);
+            }
+        }
         if (p->latch == TXPR_OK && in->swr_new && !(in->watt_early && fw <= (float)lim)) {
             /* vu-uncal (the owner, 17 Dec 2026): until the V/UHF meter factor is measured, an unknown reading on
              * V/UHF passes at the lowest step only, with the SWR trip on and live (its forward over the meter's
@@ -563,8 +575,16 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
                     p->latch = TXPR_NO_POWER;
             }
         }
-        if (p->latch == TXPR_OK && in->vu_low)      /* vu-join: the rule has counted its own results */
+        if (p->latch == TXPR_OK && in->vu_low) {    /* vu-join: the rule has counted its own results */
             p->latch = TXPR_VU_LOW;
+            if (in->vu_over_w > 0.0f) {             /* vu-17: it took the drive away for a reading over the cap: the watt limit's words */
+                p->latch = TXPR_WATT_HIGH;
+                p->watt_limit = b->vu_watt_cap_w;
+                p->watt_vu = 1;
+                p->watt_timed = 0;
+                p->watt_read_dw = !(in->vu_over_w < 99.9f) ? 999u : (uint16_t)(in->vu_over_w * 10.0f + 0.5f);
+            }
+        }
         if (p->latch != TXPR_OK)
             out->tripped = p->latch;
         if (temp_ok && in->temp_c >= drop)
@@ -585,6 +605,7 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
     if (!keyed) {
         p->watt_pass = 0;
         p->pass_ms = 0;
+        p->hot_n = 0;
     }
     out->watt_pass = keyed && p->watt_pass;
 
@@ -674,6 +695,19 @@ uint8_t txpr_watt_limit(const txpr_board_t *b, uint8_t watt_w, uint32_t freq_hz)
     if ((freq_hz == 0 || freq_hz >= b->vu_from_hz) && b->vu_watt_cap_w < watt_w)
         return b->vu_watt_cap_w;
     return watt_w;
+}
+
+uint8_t txpr_watt_limit_full(const txpr_board_t *b, uint8_t watt_w, uint32_t freq_hz, uint8_t full_w)
+{
+    if (full_w == 0u || b == NULL || watt_w < TXPR_WATT_MIN || watt_w > TXPR_WATT_MAX || freq_hz < b->vu_from_hz)
+        return txpr_watt_limit(b, watt_w, freq_hz);
+    return full_w < watt_w ? full_w : watt_w;
+}
+
+_Bool txpr_full_may(const txpr_board_t *b, uint8_t watt_w, float w, _Bool temp_known, int16_t temp_c, _Bool keyed)
+{
+    return b != NULL && watt_w >= TXPR_WATT_MIN && watt_w <= TXPR_WATT_MAX && (float)watt_w >= w && temp_known && temp_c >= b->temp_min_c
+        && (keyed ? temp_c < TXPR_FULL_DOWN_C : temp_c <= TXPR_FULL_KEY_C);
 }
 
 void txpr_step_lower(txpr_step_t *s, uint8_t level)

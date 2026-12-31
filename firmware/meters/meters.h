@@ -221,7 +221,8 @@ float meters_real_w(const meters_board_t *b, uint8_t sensor_null, float count);
 bool meters_rev_seen(const meters_board_t *b, uint8_t sensor_null, float rev_count);
 
 /* tune-stages: forward, reflected and SWR from the two detectors' average counts alone, for a tune at about 1 W: both
- * counts less their own rest count, read just before the key-up, through the one curve; no trim, null, coupling or
+ * counts less their own rest count, read just before the key-up, the SWR through the detectors' bend (swr-law), forward watts
+ * through the bench line, reflected watts forward's times the reflection squared; no trim, null, coupling or
  * scale. The SWR trip and everything shown keep meters_power's reading: this is not theirs.
  * Its curve row is exact, model id and board variant both, with no any-variant row and no falling back to the
  * PMR-171's as meters_board does: a radio nobody has measured answers METERS_RAW_NOT_READ. */
@@ -237,8 +238,8 @@ typedef struct {
     uint16_t swr_x100;         /* rounded up; 0 with no SWR */
     float    fwd_w, rev_w;
 } meters_raw_t;
-/* METERS_RAW_UNDER's bound falls as forward rises: 2.8 at 0.7 W, 2.4 at 1 W, 2.0 at 1.5 W, 1.5 at 5 W. So "under 2"
- * (tune-safe-design.md part 3) is true from about 1.5 W only: show and judge the bound, never a fixed 2, never 1.0. */
+/* METERS_RAW_UNDER's bound falls as forward rises: 2.0 at 0.35 W, 1.54 at 0.7 W, 1.43 at 1 W, 1.25 at 2.5 W, 1.17 at 5 W: show and
+ * judge the bound, never a fixed 2, never 1.0. */
 bool meters_raw_known(uint8_t model, uint8_t variant);
 void meters_raw_swr(uint8_t model, uint8_t variant, float fwd_count, float rev_count, float fwd_rest, float rev_rest,
                     meters_raw_t *r);
@@ -373,6 +374,7 @@ typedef struct {
         uint8_t tail, run;
         bool ok;
     } vu_rest;
+    bool vu_young;                 /* vu-modes: in CW, this result was read while forward may still read high (METERS_VU_YOUNG_HIGH), set by the glue */
     bool vu_early;                 /* vu-join: this result holds a read from the row's settle_ms, set by the glue */
     uint8_t pwr_fail;              /* meter-reads: failed reads in the average's window */
     uint8_t adc1_hist;             /* meter-reads: the last 8 battery and NTC pairs, bit set: failed */
@@ -387,6 +389,21 @@ typedef struct {
 
 void meters_set_range(meters_t *m, uint8_t range);     /* full-power: the shown watts by the power range in use */
 void meters_init(meters_t *m, uint8_t model, uint8_t variant);
+/* vu-modes: which reads of a CW key-up on V/UHF count (docs/reports/vu-modes.md).  A result is METERS_PWR_SAMPLES reads, 10 ms apart, and a dot at
+ * 20 words a minute lasts 60: a result with the gap in it reads too few watts, and reflected power that falls under METERS_VU_REV_REST reads as
+ * none.  So a read is taken only with the key down since the read before it, and a result adds up over as many dots as it needs.
+ * gap: a block without the carrier since the last read; on: the last block had it.
+ * TAKE: feed the read.  SKIP: leave it out.  NOTHING: a result's worth left out since the last one: the protection is told a result that says
+ * nothing, so its watchdog sees the meter run.  A read in a gap is taken all the same when it is the second in a row with power on forward (the
+ * carrier is out whatever the keyer says), and with the key down now after METERS_CW_PART dots too short to hold a whole read */
+#define METERS_CW_PART 20u
+enum { METERS_CW_TAKE = 0, METERS_CW_SKIP, METERS_CW_NOTHING };
+typedef struct { uint8_t off, part; bool hot; } meters_cw_t;
+int meters_cw_read(meters_cw_t *c, const meters_vu_t *v, float fwd_count, bool gap, bool on);
+/* forward reads high for the row's settle_ms after the carrier comes on, and a dot is over before that.  The SWR the trip takes from such a result
+ * has this much taken off forward: 1.5, the most seen after a step (TXC_VUF_HIGH; one first result read 1.76) */
+#define METERS_VU_YOUNG_HIGH 1.5f
+float meters_vu_young_swr(float swr, float swr_max);
 /* vu-70fm-rest: the radio's own rest is read on v's band: until then a key-up there is refused */
 bool meters_vu_rested(const meters_t *m, const meters_vu_t *v);
 float meters_swr_gate_w(const meters_power_t *p);

@@ -8,7 +8,7 @@ It's for @aramder's bench first, and for anyone else with a PMR-171 and the gear
 
 | # | Test | Why we need it | What waits for it | Gear | Time |
 |---|---|---|---|---|---|
-| 1 | [First key-ups with the V/UHF switch](#1-first-key-ups-with-the-vuhf-switch) | The next test release has a switch for FM on 2 m and 70 cm, and for sideband and CW on 2 m, off by default. A second pair of eyes before people use it | trust in the switch: **test.17** is better with it, but doesn't wait | 50 ohm load or attenuator, power meter | 6 key-ups, 20 minutes |
+| 1 | [First key-ups with the V/UHF switch](#1-first-key-ups-with-the-vuhf-switch) | The next test release has a switch for FM on 2 m and 70 cm, and for sideband and CW on 2 m, off by default. A second pair of eyes before people use it | trust in the switch: **test.17** is better with it, but doesn't wait | 50 ohm load or attenuator, power meter | 14 key-ups, 45 minutes |
 | 2 | [SWR on HF into known loads](#2-swr-on-hf-into-known-loads) | The SWR on the screen reads wrong at low power. We have a better curve, but nobody has checked it on a known mismatch | the SWR shown, when the SWR trip acts, the new tuner search for everyone: **1.0** | 50 ohm, 2:1 and 3:1 loads, NanoVNA, power meter | 11 key-ups a band, 3 bands |
 | 3 | [The stock's stray signals in sideband](#3-the-stocks-stray-signals-in-sideband) | We let sideband go out on 2 m and 70 cm only if it's as clean as the stock. We don't have the stock's figure on 70 cm | sideband on 70 cm, and taking the mark off 2 m sideband: **1.0** | spectrum analyzer, 40 dB attenuator, stock firmware | 4 key-ups |
 | 4 | [SWR protection on 70 cm and 2 m](#4-swr-protection-on-70-cm-and-2-m) | We've never seen the radio protect itself from a bad antenna on these bands | more than 6 W on 2 m and 70 cm, and taking off the "experimental" mark. **1.0 doesn't wait for it**: the stock has no such protection there by its own manual, so ours is an extra | bad load, NanoVNA, probe | 8 key-ups, about an hour |
@@ -24,6 +24,8 @@ It's for @aramder's bench first, and for anyone else with a PMR-171 and the gear
 | 14 | [Install and app on Windows](#14-install-and-app-on-windows) | We build on Linux and rarely see Windows | Windows files with **1.0** (Linux doesn't wait) | a Windows computer | 30 minutes, no transmitting |
 | 15 | [GPS with the older part](#15-gps-with-the-older-part) | Some radios have a cellular module with a GPS in it (Quectel MC25) in place of the plain receiver. From test.17 ours reads it; no radio with it has tried yet | known on both kinds of radio: **1.0** | a radio with that part, its GPS antenna, open sky | 15 minutes, no transmitting |
 | 16 | A last look at the transmit code | A second maintainer reads what changed in transmit before the tag | **1.0** itself | none | at the release candidate |
+| 17 | [APRS on 2 m or 70 cm](#17-aprs-on-2-m-or-70-cm) | From test.17 the V/UHF switch opens APRS and 1200 baud packets too. No radio has sent one, and we don't know whether another station can decode it | the words "no radio has tried it yet" on the warning page | a digipeater or IGate in reach, or a second radio with an APRS decoder | 10 beacons, 30 minutes |
+| 18 | [The packets' tones](#18-the-packets-tones) | Our packets are made by the FM chip's own tone maker. Their deviation has been worked out, not measured | the same | spectrum analyzer, 40 dB attenuator | 3 packets |
 
 Being done on @picocryptfan's radio, so not on this list: power, tuner and SWR on 80, 40, 20 and 17 m, every receive test, and the ways to key over USB.
 
@@ -53,10 +55,13 @@ This one starts when we post the build. No probe needed.
 4. The same on 435.100 and 449.900 MHz.
 5. 146.520 MHz: the same, then 144.100 and 147.900 MHz.
 6. If the build has sideband and CW on 2 m: 146.520 MHz, USB, a few spoken words, then CW, a few slow letters. Note the watts, and on an analyzer the strongest other line at 144.050 MHz.
-7. Turn the switch off again. A key-up on either band should be refused, with the reason on the screen.
-8. Listen on a handheld: is the voice clear?
+7. Now "full power" in the same setting. It should ask once more. Then steps 3, 4 and 5 again, FM, 3 seconds each, 30 seconds between, the outside meter beside the radio's own. We expect about 10 W on 2 m, 4.8 W on 435.100, 6.9 W on 446.000 and 6.5 W on 449.900 at 12 V. At 13.8 V it may be a third more. Your load and attenuator have to take 15 W.
+8. Switch the radio off and on. The setting should say "experimental".
+9. Only if step 7 went well, and only into a load: 146.520 MHz at full power, one key-up of up to 2 minutes, with the TX timer set to 2 minutes. Write down the PA heat every 5 seconds. At 50 °C the power should go down by itself to about 3 W.
+10. Turn the switch off again. A key-up on either band should be refused, with the reason on the screen.
+11. Listen on a handheld: is the voice clear?
 
-Send us: the watts at each frequency, a photo of the report page, and how it sounded.
+Send us: the watts at each frequency, by both meters, a photo of the last-transmission page after each key-up, and how it sounded.
 
 ### 2. SWR on HF into known loads
 
@@ -169,6 +174,24 @@ For anyone whose GPS page says "No GPS data" on test.16 or older, and whose GPS 
 5. Turn the radio off and on. How long until the fix is back?
 
 If your GPS page already shows numbers, your radio has the plain receiver. Steps 2 to 5 help there too, on any version.
+
+### 17. APRS on 2 m or 70 cm
+
+Does anyone decode it?
+
+1. Set your call sign (Settings, Modes, Station call, grid) and let the GPS get a fix. Pick FM, 2.5 kHz, and your area's APRS frequency.
+2. Turn on Settings, Transmit, V/UHF transmit. Listen until the frequency is quiet.
+3. Set APRS BEACON to its shortest interval, let one go out, and turn it off.
+4. Look for your call on an APRS map site, or on the second radio. Write down yes or no, and the decoder's audio level if it gives one.
+5. Do it ten times, a minute or more apart. Write down how many were seen.
+6. Photograph Apps, ABOUT, last row, and send it with the numbers.
+7. If none decode, send a recording of the second radio's sound.
+
+### 18. The packets' tones
+
+1. V/UHF port into the 40 dB attenuator and the analyzer. The V/UHF switch on, 146.520 MHz, FM 2.5 kHz.
+2. Send a beacon, and note the deviation on the analyzer. Row B of `vu-chip-sound.md`, section 6, says what to set and what to expect.
+3. With a probe on, read `pmr171_pktlast` after each packet: `run.py symbol pmr171_pktlast`.
 
 ## Sending results
 

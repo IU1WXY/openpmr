@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "txrefuse.h"
+#include "vu_open.h"
 
 static int fails;
 #define CHECK(x) do { if (!(x)) { printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #x); fails++; } } while (0)
@@ -154,7 +155,7 @@ int main(void)
           && txr_screen(TXR_FDV_SHUT));   /* flash-700d */
     CHECK(txr_wire(TXR_TUNER_WAIT) == 62 && !strcmp(txr_text(TXR_TUNER_WAIT), "TX off: tuner relays busy") && txr_screen(TXR_TUNER_WAIT));
     /* fix-333-2: V/UHF in a mode other than FM: 70 (TXR_AT: master's relay-gate holds 63), its own text */
-    CHECK(txr_wire(TXR_VU_MODE) == 70 && !strcmp(txr_text(TXR_VU_MODE), "TX off: FM only on this band") && txr_screen(TXR_VU_MODE));
+    CHECK(txr_wire(TXR_VU_MODE) == 70 && !strcmp(txr_text(TXR_VU_MODE), "TX off: mode not on this band") && txr_screen(TXR_VU_MODE));
     /* sweep-split: the SWR sweep with split on, 71, on the screen; 63 and 70 keep their codes */
     CHECK(txr_wire(TXR_SWEEP_SPLIT) == 71 && !strcmp(txr_text(TXR_SWEEP_SPLIT), "TX off: turn split off to sweep")
           && txr_screen(TXR_SWEEP_SPLIT) && txr_wire(TXR_TUNER_RELAYS) == 63 && txr_wire(TXR_VU_MODE) == 70);
@@ -176,8 +177,12 @@ int main(void)
             CHECK(txr_spur(b[i].hz) == b[i].in && txr_spur_shut(b[i].hz) == (b[i].in && b[i].hz > 100000000u));
     }
     /* vu-2m-numbers: 70 cm's two causes, each its own code and words */
-    CHECK(txr_wire(TXR_VU_MIC) == 80 && !strcmp(txr_text(TXR_VU_MIC), "TX off: 70 cm needs mic audio") && txr_screen(TXR_VU_MIC));
-    CHECK(txr_wire(TXR_VU_NARROW) == 81 && !strcmp(txr_text(TXR_VU_NARROW), "TX off: 70 cm: narrow FM only") && txr_screen(TXR_VU_NARROW));
+    vu_try_on = 1u;     /* vu-aprs: with setting 638 on packets go there; off, the words of before */
+    CHECK(!strcmp(txr_text(TXR_VU_MIC), "TX off: mic or packet only here"));
+    vu_try_on = 0u;
+    CHECK(txr_wire(TXR_VU_MIC) == 80 && !strcmp(txr_text(TXR_VU_MIC), "TX off: needs mic audio here") && txr_screen(TXR_VU_MIC));
+    CHECK(txr_wire(TXR_VU_NARROW) == 81 && !strcmp(txr_text(TXR_VU_NARROW), "TX off: narrow FM only here") && txr_screen(TXR_VU_NARROW));
+    CHECK(txr_wire(TXR_VU_OFF) == 87 && txr_screen(TXR_VU_OFF) && !strcmp(txr_text(TXR_VU_OFF), "TX off: Settings, V/UHF transmit"));      /* vu-try */
     /* vu-watts-3: the Watt protection under what V/UHF needs: both figures, never a need rounded down to the limit */
     CHECK(txr_wire(TXR_VU_REST) == 85 && txr_screen(TXR_VU_REST) && !strcmp(txr_text(TXR_VU_REST), "TX off: meter not ready, wait") && txr_wire((txr_reason_t)TXR_AT(84)) == 0);
     CHECK(txr_wire(TXR_VU_WATT) == 83 && txr_screen(TXR_VU_WATT) && !strcmp(txr_text(TXR_VU_WATT), "TX off: watt limit too low here"));

@@ -32,6 +32,7 @@
 #include "pmr171_acall_glue.h"   /* the A-CALL app (acall) */
 #include "pmr171_keyer_glue.h"   /* the KEYER app (keyer-ui) */
 #include "keyerapp.h"
+#include "bank2.h"   /* BANK2_CODE: the pages' drawing (flash-room-7) */
 #include "pmr171_hop_glue.h"   /* the HFSS app: Pmr171Hop_Screen, _Ui */
 #include "pmr171_chanui_glue.h"
 #include "pmr171_chan_glue.h"   /* store-v2-fix-4: Reset store */
@@ -40,6 +41,7 @@
 #include "pmr171_cat_glue.h"   /* pmr171_hvol */
 #include "pmr171_afx.h"
 #include "pmr171_txprotect_glue.h"
+#include "pmr171_vutry_glue.h"
 #include "txprotect.h"
 #include "pmr171_meters_glue.h"   /* pmr171_tot_timer */
 #include "pmr171_vox_glue.h"
@@ -85,6 +87,7 @@ int  Pmr171Js8_SetInfo(const char *t);
 #include "uiapps.h"
 #include "uimodes.h"   /* um_wrap: the help's word wrap */
 #include "keyscreen.h"
+#include "keys.h"   /* vu-try: KEY_RIGHT */
 #include "rxpanel.h"   /* fix-78: RXP_SVOL, RXP_RFG for the Volume and RF gain rows */
 #include "fwupdate.h"
 #include "pmr171_crypt_glue.h"
@@ -155,7 +158,7 @@ static uint16_t act_armed = 0xFFFFu;   /* settings-g11: the replacing action row
 static const char m_again[] ST_BANK2 = "Replaces channels: press again", m_working[] ST_BANK2 = "Working",
     m_tclear[] ST_BANK2 = "Clears every tuner match: press again", m_tbusy[] ST_BANK2 = "Not during TX or a tune",
     m_done[] ST_BANK2 = "Done", m_ptsaved[] ST_BANK2 = "Point saved", m_ptsame[] ST_BANK2 = "Nothing changed to save", m_ptnone[] ST_BANK2 = "No power table on this band", m_ptwatts[] ST_BANK2 = "Set the point's watts first", m_failed[] ST_BANK2 = "Failed", m_track[] ST_BANK2 = "Tracking", m_nosat[] ST_BANK2 = "No satellites from the app";   /* sectors 8-9, as the messages below (settings-move-9) */
-static const char bad_station[] ST_BANK2 = "A callsign, a space, a 4-character grid",
+static const char bad_station[] ST_BANK2 = "A callsign, a space, a grid of 4, 6 or 8",
     bad_acl_text[] ST_BANK2 = "Letters, digits and signs only",
     bad_range[] ST_BANK2 = "The TX policy refused that range", bad_region[] ST_BANK2 = "The TX policy refused that region";   /* the link's ERROR 7 rule */
 static char clock_shown[32];   /* the strip's volts and clock as drawn, "" when none */
@@ -407,7 +410,7 @@ const char *st_model_name(unsigned id)
 }
 
 static volatile int32_t *iq_row(unsigned row);   /* menu-out-fix: below, by row_set */
-static int32_t row_get(void *ctx, unsigned row)
+static BANK2_CODE int32_t row_get(void *ctx, unsigned row)
 {
     (void)ctx;
     switch (row)
@@ -472,6 +475,7 @@ static int32_t row_get(void *ctx, unsigned row)
     case ST_R_WATT:      return pmr171_watt_w;
     case ST_R_PA_TEMP:   return pmr171_pa_temp_limit;
     case ST_R_PA_THROTTLE: return pmr171_pa_throttle;
+    case ST_R_VU_TRY:    return pmr171_vu_try + pmr171_vu_full;     /* vu-full: 2 */
     case ST_R_METER_SCALE: return pmr171_meter_scale;   /* tx-meter */
     case ST_R_PT_SLOT:   return pt_slot;                /* pwr-table: which point the next two rows show */
     case ST_R_PT_POINT:  return pt_point;
@@ -512,6 +516,7 @@ static int32_t row_get(void *ctx, unsigned row)
     case ST_R_GPS_GRID:  return pmr171_gps_grid;
     case ST_R_GPS_OUT:   return pmr171_gps_out;
     case ST_R_APRS_INT:  return pmr171_aprs_int;
+    case ST_R_APRS_FROM: return pmr171_aprs_from;
     case ST_R_APRS_SSID: return pmr171_aprs_ssid;
     case ST_R_APRS_PATH: return pmr171_aprs_path;
     case ST_R_APRS_SYM:  return pmr171_aprs_sym;
@@ -685,6 +690,7 @@ static volatile int32_t *iq_row(unsigned row)
     return (i & 1u) ? &b->phase : &b->gain;
 }
 
+static uint8_t vt_yes;   /* vu-try: the value said yes to, only inside vt_answer, the second press on the radio's own screen */
 static int row_set(void *ctx, unsigned row, int32_t v)
 {
     (void)ctx;
@@ -708,11 +714,17 @@ static int row_set(void *ctx, unsigned row, int32_t v)
         refused = PMR171_KBD_NO_TX;
         return 1;
     }
+    if (row == ST_R_VU_TRY && v > row_get(NULL, row) && v != vt_yes)
+    {   /* vu-try: a link, a backup, a file or a program never turns it on, or up to full power (vu-full) */
+        refused = ua_vt_here;
+        return 1;
+    }
     if (ts.txrx_mode == TRX_MODE_TX || ts.ptt_req)   /* on or asked for */
     {   /* VOX and its level: only arming it is refused, never off or down */
         const int arms = row == ST_R_VOX ? v && !pmr171_vox_en
                        : row == ST_R_BEACON_ON ? v && !Pmr171CwBeacon_Running()   /* menu-out-fix: stopping the beacon never refused */
                        : row == ST_R_VOX_LEVEL ? pmr171_vox_en && !pmr171_vox_threshold && v
+                       : row == ST_R_VU_TRY ? v != 0   /* vu-try: off is never refused: it ends a key-up on either band */
                        : (st_table[row].flags & ST_F_TX) != 0 || row == ST_R_NB_ON || row == ST_R_DSP_MODE || row == ST_R_NOTCH_F;   /* app-noise: as Pmr171Menu_ModeSet */
         if (arms) { refused = busy; return 1; }
     }
@@ -756,7 +768,7 @@ static int row_set(void *ctx, unsigned row, int32_t v)
     case ST_R_BEEP:      /* the beep flag follows the volume, as UHSDR's menu sets it */
         ts.beep_loudness = (uint8_t)v;
         if (v) ts.flags2 |= FLAGS2_KEY_BEEP_ENABLE; else ts.flags2 &= ~FLAGS2_KEY_BEEP_ENABLE;
-        break;
+        AudioManagement_KeyBeepPrepare(); AudioManagement_KeyBeep(); break;   /* heard at once at the new strength, as the stock; nothing at 0 */
     case ST_R_STEP:      Pmr171UiKeys_SetStep((unsigned)v); break;
     /* group 4, as UHSDR's menu set them (settings-move-3) */
     case ST_R_AGC:       agc_wdsp_conf.mode = (uint8_t)v; agc_wdsp_conf.switch_mode = 1; AudioDriver_AgcWdsp_Set(); break;
@@ -990,6 +1002,7 @@ static int row_set(void *ctx, unsigned row, int32_t v)
         break;
     case ST_R_PA_TEMP:   pmr171_pa_temp_limit = (uint8_t)v; break;   /* pa-temp-limit: 40-70 degC */
     case ST_R_PA_THROTTLE: pmr171_pa_throttle = (uint8_t)v; break;   /* full-power: 40-65 degC, 66 off */
+    case ST_R_VU_TRY:    Pmr171VuTry_Set(v); break;    /* vu-try */
     case ST_R_METER_SCALE: pmr171_meter_scale = (uint16_t)v; break;   /* tx-meter: the meters read it at their next result */
     case ST_R_PT_SLOT:   pt_slot = (uint8_t)v; pt_edit_on = 0u; break;   /* pwr-table; another point drops a half edit */
     case ST_R_PT_POINT:  pt_point = (uint8_t)v; pt_edit_on = 0u; break;
@@ -1078,6 +1091,7 @@ static int row_set(void *ctx, unsigned row, int32_t v)
     case ST_R_GPS_GRID:  pmr171_gps_grid = (uint8_t)v; break;
     case ST_R_GPS_OUT:   pmr171_gps_out = (uint8_t)v; break;
     case ST_R_APRS_INT:  pmr171_aprs_int = (uint8_t)v; break;
+    case ST_R_APRS_FROM: pmr171_aprs_from = (uint8_t)v; break;
     case ST_R_APRS_SSID: pmr171_aprs_ssid = (uint8_t)v; break;
     case ST_R_APRS_PATH: pmr171_aprs_path = (uint8_t)v; break;
     case ST_R_APRS_SYM:  pmr171_aprs_sym = (uint8_t)v; break;
@@ -1158,7 +1172,7 @@ void st_text_value(unsigned row, char *buf, size_t n)
     if (n)
         buf[0] = 0;
     if (row == ST_R_FT8_STATION)
-        Pmr171Ft8_StationText(buf, n);
+        Pmr171Ft8_StationFull(buf, n);
     else if (row == ST_R_JS8_INFO)   /* js8-keypad */
         Pmr171Js8_InfoText(buf, n);
     else if (Pmr171Acall_RowText(row, buf, n))   /* apps-join: a slot's text */
@@ -1244,7 +1258,7 @@ static int text_set(void *ctx, unsigned row, const char *t)
         refused = busy;
         return 1;
     }
-    if (Pmr171Ft8_SetStation((const uint8_t *)t, (uint16_t)strlen(t)) != 0)   /* a new station stops what FT8 runs */
+    if (Pmr171Ft8_SetStation((const uint8_t *)t, (uint16_t)strlen(t), 1) != 0)   /* a new station stops what FT8 runs */
     {
         refused = bad_station;
         return 1;
@@ -1256,7 +1270,19 @@ int32_t st_point_step_top(void) { return Pmr171EepromCal_StepTop(0); }   /* pwr-
 int32_t st_clock_src(void) { return pmr171_clock_src; }   /* settings-time: settings.c's weak one replaced; the Time rows shown by hand alone */
 int32_t st_hop_step_khz(void) { return pmr171_hop_step ? pmr171_hop_step : 25; }   /* settings-g7-10: settings.c's weak one replaced */
 
-static const ua_io_t io = { row_get, row_set, NULL, text_set };
+/* The Settings page's own set: V/UHF transmit going on asks first (vt_ask, once the key's work is done) */
+static uint8_t vt_want;     /* vu-full: the value picked, 0 none */
+static int page_set(void *ctx, unsigned row, int32_t v)
+{
+    if (row == ST_R_VU_TRY && v > row_get(NULL, row))
+    {
+        refused = NULL;
+        vt_want = (uint8_t)v;
+        return 1;
+    }
+    return row_set(ctx, row, v);
+}
+static const ua_io_t io = { row_get, page_set, NULL, text_set };
 
 /* SET's rows for the menu items (ui_menu.c): the same value and the same set as the SET page. */
 int32_t Pmr171UiApps_RowGet(unsigned row) { return row_get(NULL, row); }
@@ -1267,7 +1293,7 @@ int Pmr171UiApps_RowSetLink(unsigned row, int32_t v)
     const char *keep = refused;
     const int r = row_set(NULL, row, v), tx = r && row < ST_ROWS && refused == busy;
     link_note = r ? refused : NULL;   /* fix-66-4 (Q10): the refusal's words and reason, for the panel and the link */
-    link_why = r && refused == q10_note ? (row == ST_R_PWR_W ? 1u : 2u) : 0u;
+    link_why = r && refused == q10_note ? (row == ST_R_PWR_W ? 1u : 2u) : r && refused == ua_vt_here ? 3u : 0u;   /* vu-try: 3 */
     refused = keep;
     return r == 0 ? 0 : tx ? 7 : 3;
 }
@@ -1605,6 +1631,8 @@ static void ab_fill(void)
     Pmr171About_Uid(in.uid);
     in.cal = Pmr171About_Cal();
     in.first_tx = pmr171_first_tx;
+    const ua_vul_t *const vul = Pmr171Meters_VuLast();
+    in.vu_last = vul == NULL ? 0u : vul->packet ? 2u : 1u;
     ab_n = ua_about_rows(&in, ab_r);
     ab_hidden = 0;
     if (s.about_sel < ab_n)
@@ -1691,7 +1719,7 @@ static void gps_dot(int deg10, int r, int sz, uint16_t c)
     const float a = (float)deg10 * 0.0017453293f;
     rect(GP_CX + (int)lrintf((float)r * sinf(a)) - sz / 2, GP_CY - (int)lrintf((float)r * cosf(a)) - sz / 2, sz, sz, c);
 }
-static void gps_body(void)
+static BANK2_CODE void gps_body(void)
 {
     const mv_colours_t *c = C();
     const uint16_t bg = col(c->bg), fg = col(c->fg), dim = col(c->dim), faint = col(c->faint), amb = col(c->amb);
@@ -1776,10 +1804,12 @@ static void hop_body(void)
     }
 }
 /* ---- APRS: the station list, a station's detail, the messages (receive only) ---- */
-#define AP_TOP  17    /* the beacon and messages line: 17-38 */
+#define AP_TOP  17    /* the detail's first row */
+#define AP_H1   13    /* the beacon and messages line, then who and where (station-grid): text 16-31 and 32-47 */
+#define AP_H2   29
 #define AP_LH   22
-#define AP_Y0   40    /* UA_APRS_SHOWN rows of two lines: 40-224 */
-#define AP_RH   37
+#define AP_Y0   49    /* UA_APRS_SHOWN rows of two lines: 49-223 */
+#define AP_RH   35
 #define AP_DH   25    /* the detail's rows: 17-216 */
 static aa_screen_t ap;
 static uint8_t ap_ord[AA_STATIONS], ap_mord[AA_MSGS];
@@ -1802,7 +1832,7 @@ static void ap_line(int y, const char *l, uint16_t lc, const char *r, uint16_t r
     if (rw) text(W - 6, base, r, rc, bg, F11, 2);
     text(8, base, fit(l, F11, W - 14 - (rw ? rw + 10 : 0), v, sizeof v), lc, bg, F11, 0);
 }
-static void aprs_body(void)
+static BANK2_CODE void aprs_body(void)
 {
     const mv_colours_t *c = C();
     const uint16_t bg = col(c->bg), fg = col(c->fg), dim = col(c->dim), faint = col(c->faint), amb = col(c->amb), pan = col(c->panel);
@@ -1827,17 +1857,19 @@ static void aprs_body(void)
     if (s.aprs_view == UA_APRS_MSGS)
     {
         snprintf(u, sizeof u, un ? "%u new" : "%u held", un ? un : (unsigned)s.aprs_m);
-        ap_line(AP_TOP, "Messages to you and bulletins", dim, u, un ? amb : dim, bg);
+        ap_line(AP_H1, "Messages to you and bulletins", dim, u, un ? amb : dim, bg);
     }
     else
     {
         aa_beacon_text(ap.beacon_min, ap.beacon_sent, ap.beacon_ago, t, sizeof t);
+        if (ap.beacon_min && ap.wait) snprintf(t, sizeof t, "%s", aa_wait_text(ap.wait));
         if (ap.beacon_stop && !ap.beacon_min) snprintf(t, sizeof t, "Beacon off: %s", ap.beacon_stop);
         if (un) snprintf(u, sizeof u, "%u new msg%s", un, un == 1u ? "" : "s");
         else snprintf(u, sizeof u, "%u heard", (unsigned)s.aprs_n);
-        ap_line(AP_TOP, t, dim, u, un ? amb : dim, bg);
+        ap_line(AP_H1, t, dim, u, un ? amb : dim, bg);
     }
-    rect(6, AP_TOP + AP_LH, W - 12, 1, faint);
+    ap_line(AP_H2, ap.who, ap.wait ? amb : fg, NULL, fg, bg);
+    rect(6, AP_Y0 - 1, W - 12, 1, faint);
     const bool msgs = s.aprs_view == UA_APRS_MSGS;
     const unsigned n = msgs ? s.aprs_m : s.aprs_n, first = msgs ? s.aprs_top : ua_aprs_first(s.aprs_sel, n);
     if (!n)
@@ -2205,7 +2237,7 @@ static void swr_hz(char *t, size_t n, uint32_t hz)   /* "432.175.000": mv_fmt_fr
     snprintf(t, n, "%lu.%03lu.%03lu", (unsigned long)(hz / 1000000u), (unsigned long)(hz / 1000u % 1000u), (unsigned long)(hz % 1000u));
 }
 
-static void swr_graph(void)
+static BANK2_CODE void swr_graph(void)
 {
     const mv_colours_t *c = C();
     const uint16_t bg = col(c->bg);
@@ -2301,7 +2333,7 @@ static const char *swr_end_text(void)
     return t;
 }
 
-static void draw_swr(void)
+static BANK2_CODE void draw_swr(void)
 {
     const mv_colours_t *c = C();
     const uint16_t bg = col(c->bg);
@@ -2569,7 +2601,7 @@ static void bottom_keys(void)
     }
 }
 
-static void draw_page(void)
+static BANK2_CODE void draw_page(void)
 {
     const mv_colours_t *c = C();
     rect(0, 0, W, 240, col(c->bg));
@@ -2651,10 +2683,12 @@ static void cover_linked(void)
 }
 
 static bool rs_up;   /* Reset store's question (below), cleared when its page goes */
+static bool vt_up;   /* vu-try: V/UHF transmit's question, the same */
+static bool vl_up;   /* vu-try: the last V/UHF transmission's page, over About */
 static void home(void)
 {
     up = false;
-    rs_up = false;
+    rs_up = vt_up = vl_up = false;
     ks_leave(&kscr);   /* a passphrase or a run never outlives the screen */
     s.keys_page = 0;
     s.view = UA_V_NONE;
@@ -2854,7 +2888,7 @@ static void ma_page_draw(void);
 /* The question gone: the screen under it again, as home() leaves the home screen. */
 void Pmr171UiApps_Restore(void)
 {
-    rs_up = false;   /* store-v2-fix-5 4: no question outlives a redraw of its page; a RIGHT then edits */
+    rs_up = vt_up = vl_up = false;   /* store-v2-fix-5 4: no question outlives a redraw of its page; a RIGHT then edits */
     fu_up = false;
     fu_stock = false; fu_serial = false;
     fu_note = false;
@@ -3003,8 +3037,8 @@ static void ft8_back(bool apps)
         UiDriver_FrequencyUpdateLOandDisplay(true);
     }
 }
-bool Pmr171UiApps_Question(void) { return fu_up || ma_q || rs_up; }   /* usb-kbd: the update's (or its notice), the model's, Reset store's */
-bool Pmr171UiApps_Up(void) { return up || fu_up || ma_q || rs_up; }   /* store-v3: the model question and Reset store's */
+bool Pmr171UiApps_Question(void) { return fu_up || ma_q || rs_up || vt_up; }   /* usb-kbd: the update's (or its notice), the model's, Reset store's, V/UHF transmit's */
+bool Pmr171UiApps_Up(void) { return up || fu_up || ma_q || rs_up || vt_up; }   /* store-v3: the model question and Reset store's */
 /* screens-fix: after a note over it; the update's question and the model's too (review-next-image L1) */
 void Pmr171UiApps_Redraw(void)
 {
@@ -3026,12 +3060,16 @@ bool Pmr171UiApps_Note(const char *msg)
     bottom_keys();
     return true;
 }
+static void vt_left_draw(void);
+static void vl_page_draw(void);
 void Pmr171UiApps_AlertDraw(void)
 {
     if (C() == NULL || alert_line())
         return;
     if (fu_up) banded(FU_LEFT_Y, 240 - FU_LEFT_Y, fu_left_draw);
     else if (ma_q) banded(FU_LEFT_Y, 240 - FU_LEFT_Y, ma_page_draw);
+    else if (vt_up) banded(FU_LEFT_Y, 240 - FU_LEFT_Y, vt_left_draw);
+    else if (vl_up) banded(FU_LEFT_Y, 240 - FU_LEFT_Y, vl_page_draw);
     else if (!up || s.view == UA_V_NONE || lv_stage.row >= 0) return;   /* the linked view's page still landing: its last band */
     else if (!bottom_on && !pmr171_key_labels) bar_clear();
     else
@@ -3105,6 +3143,110 @@ static void rs_answer(bool yes)
     draw();
 }
 bool Pmr171UiApps_ResetStoreUp(void) { return rs_up; }
+/* vu-try: V/UHF transmit's question, over the Settings page when its row is stepped to "experimental".  The yes is a short RIGHT on
+ * the radio's own key, begun VT_GUARD_MS or later after the page was drawn: the press that opened it, or one more of the same row's
+ * steps, is not an answer.  The knob's turn and a RIGHT that doesn't count leave it up; any other key, or 30 s, says no. */
+#define VT_GUARD_MS 1000u
+static uint32_t vt_ms;
+static unsigned vt_secs;
+static uint8_t vt_page, vt_to;      /* vu-full: the value this page asks for, 1 or 2, and the one picked: from off to full power both are asked */
+static unsigned vt_left_now(void)
+{
+    const uint32_t gone = HAL_GetTick() - vt_ms;
+    return gone >= FU_TIMEOUT_MS ? 0u : (unsigned)((FU_TIMEOUT_MS - gone + 999u) / 1000u);
+}
+static void vt_left_draw(void)
+{
+    const mv_colours_t *c = C();
+    char t[48];
+    rect(0, FU_LEFT_Y, W, 240 - FU_LEFT_Y, col(c->bg));
+    snprintf(t, sizeof t, FU_LEFT_FMT, vt_secs);
+    fu_centre(228, t, col(c->dim), col(c->bg), F11);
+}
+static void vt_page_draw(void)
+{
+    const mv_colours_t *c = C();
+    const uint16_t bg = col(c->bg), fg = col(c->fg);
+    rect(0, 0, W, FU_LEFT_Y, bg);
+    const bool full = vt_page == 2u;
+    fu_centre(28, full ? ua_vf_title : ua_vt_title, col(c->red), bg, F17B);
+    for (unsigned i = 0; i < UA_VT_LINES; i++) { fu_centre(48 + 17 * (int)i, (full ? ua_vf_lines : ua_vt_lines)[i], fg, bg, F11); }
+    fu_key_box(128, full ? ua_vf_yes : ua_vt_yes, true, fg, col(c->strip));
+    fu_key_box(168, fu_no, false, fg, col(c->strip));
+    vt_left_draw();
+}
+static void vt_ask(uint8_t to)
+{
+    vt_to = to;
+    vt_page = row_get(NULL, ST_R_VU_TRY) == 0 ? 1u : 2u;
+    vt_up = true;
+    vt_ms = HAL_GetTick();
+    vt_secs = vt_left_now();
+    UiDriver_LcdBlankingStartTimer();
+    if (C() != NULL)
+        banded(0, 240, vt_page_draw);
+}
+static void vt_answer(bool yes)
+{
+    vt_up = false;
+    refused = NULL;
+    if (yes && vt_page > row_get(NULL, ST_R_VU_TRY) + 1)
+    {
+        vt_ask(vt_to);          /* turned off meanwhile, by the app: the first question again */
+        return;
+    }
+    if (yes)
+    {
+        vt_yes = vt_page;
+        const bool no = row_set(NULL, ST_R_VU_TRY, vt_page) != 0;
+        vt_yes = 0u;
+        if (no)
+            s.msg = ua_vt_refused;
+        else if (vt_to > vt_page)
+        {
+            vt_ask(vt_to);      /* the second question, with a second of its own before a press counts */
+            return;
+        }
+    }
+    draw();
+}
+static bool vt_counts(void)
+{
+    uint32_t began;
+    return Pmr171Keys_FromPanel(KEY_RIGHT) && Pmr171Keys_Began(KEY_RIGHT, &began) && (int32_t)(began - vt_ms) >= (int32_t)VT_GUARD_MS;
+}
+static void vt_key(unsigned key, bool is_long, int arg)
+{
+    if (key == UK_TURN)
+        return;
+    if (key == UK_LR && arg > 0)
+    {
+        if (!is_long && vt_counts())
+            vt_answer(true);
+        return;
+    }
+    vt_answer(false);
+}
+/* a question that takes only the radio's own keys is up: the key loop drops a link's and a USB keyboard's (but for its no) */
+bool Pmr171UiApps_OwnKeysOnly(void) { return rs_up || vt_up; }
+/* vu-try: the last V/UHF transmission, whole on one page, so that one photograph has it.  Any key goes back to About */
+static void vl_page_draw(void)
+{
+    static ua_about_row_t r[UA_VUL_ROWS];
+    const mv_colours_t *c = C();
+    const uint16_t bg = col(c->bg);
+    const ua_vul_t *v = Pmr171Meters_VuLast();
+    const unsigned n = v != NULL ? ua_vul_rows(v, Pmr171_FirmwareName(), r) : 0u;
+    rect(0, 0, W, 240, bg);
+    fu_centre(26, ua_vul_title, col(c->fg), bg, F17B);
+    for (unsigned i = 0; i < n; i++)
+    {
+        const int y = 52 + 18 * (int)i, lx = text(FU_M, y, r[i].label, col(c->dim), bg, F11, 0);
+        fu_fits(r[i].value, F11, W - FU_M - 8 - lx);
+        text(W - FU_M, y, r[i].value, col(c->fg), bg, F11, 2);
+    }
+    fu_centre(228, ua_vul_foot, col(c->dim), bg, F11);
+}
 bool Pmr171UiApps_ModelAskUp(void) { return ma_q != 0; }
 
 
@@ -3135,6 +3277,17 @@ bool Pmr171UiApps_Key(unsigned key, bool is_long, int arg)
     if (rs_up)   /* Reset store's question: a short RIGHT yes, any other key no */
     {
         rs_answer(key == UK_LR && !is_long && arg > 0);
+        return false;
+    }
+    if (vl_up)
+    {
+        vl_up = false;
+        draw();
+        return false;
+    }
+    if (vt_up)   /* vu-try */
+    {
+        vt_key(key, is_long, arg);
         return false;
     }
     s.store_closed = (uint8_t)Pmr171Chan_ResetOffer();
@@ -3251,6 +3404,11 @@ bool Pmr171UiApps_Key(unsigned key, bool is_long, int arg)
         if (a == FU_OK) { return false; }   /* the page is up: no key line over it */
         break;
     }
+    case UA_A_VULAST:   /* vu-try */
+        if (Pmr171Meters_VuLast() == NULL) break;
+        vl_up = true;
+        banded(0, 240, vl_page_draw);
+        return false;
     case UA_A_RESETSTORE: rs_ask(); return false;   /* store-v2-fix-4: the question over the page */
     case UA_A_CW_PANEL:    /* SET's CW keyer row: the CW keyer panel over the home screen */
         home();
@@ -3294,6 +3452,13 @@ bool Pmr171UiApps_Key(unsigned key, bool is_long, int arg)
             break;
         }
 #endif
+        if (vt_want)   /* vu-try: the page asks before it goes on; no key line over the question */
+        {
+            const uint8_t to = vt_want;
+            vt_want = 0u;
+            vt_ask(to);
+            return false;
+        }
         if (refused)
             s.msg = refused;
         break;
@@ -3374,6 +3539,15 @@ void Pmr171UiApps_Poll(bool home_free)
         const unsigned left = rs_left_now();
         if (left == 0) { rs_answer(false); return; }
         if (left != rs_secs) { rs_secs = left; banded(FU_LEFT_Y, 240 - FU_LEFT_Y, rs_left_draw); }
+        return;
+    }
+    if (vl_up)
+        return;
+    if (vt_up)   /* vu-try: the same */
+    {
+        const unsigned left = vt_left_now();
+        if (left == 0) { vt_answer(false); return; }
+        if (left != vt_secs) { vt_secs = left; banded(FU_LEFT_Y, 240 - FU_LEFT_Y, vt_left_draw); }
         return;
     }
     if (bottom_on)

@@ -18,6 +18,8 @@
 #if defined(PMR171_CAT)
 #include "pmr171_uikeys_glue.h"
 #include "uikeys.h"
+#include "keyclick.h"
+#include "audio_management.h"
 #endif
 #include "ui_rotary.h"
 #include "radio_management.h"
@@ -381,6 +383,8 @@ uint32_t Pmr171Keys_Scan(uint32_t *raw)
         case UK_R_OURS: break;   /* counted at the queue (Pmr171UiKeys_Poll) */
         default: pmr171_knobdiag.other++; break;
         }
+    if (kclk_press(ev.kind, ev_panel, was_stop || uk_route(who, ev.code, held) != UK_R_NONE))
+        AudioManagement_KeyBeep();         /* the key click: before the key acts, so a key that starts a send clicks first */
     if (ev.kind != KEYS_EV_NONE && !was_stop)
         switch (uk_route(who, ev.code, held)) {
         case UK_R_CHAN: Pmr171ChanUi_KeyEvent((uint8_t)ev.kind, ev.code); break;

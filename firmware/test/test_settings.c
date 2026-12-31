@@ -170,7 +170,7 @@ static char tval[24];
 void st_text_value(unsigned row, char *buf, size_t n) { snprintf(buf, n, "%s", row == ST_R_FT8_STATION ? tval : ""); }
 static void test_text_kind(void)
 {
-    CHECK(st_table[ST_R_FT8_STATION].kind == ST_TEXT && st_table[ST_R_FT8_STATION].hi == 16, "FT8 station: a text row of 16");
+    CHECK(st_table[ST_R_FT8_STATION].kind == ST_TEXT && st_table[ST_R_FT8_STATION].hi == 20, "Station: a text row of 20");
     CHECK(st_text_step('a', 1) == 'B' && st_text_step('-', 1) == ' ' && st_text_step(' ', -1) == '-' && st_text_step(0, 1) == 'A', "the text entry's steps");
     char t[24];
     st_text(ST_R_FT8_STATION, 0, t, sizeof t);
@@ -188,7 +188,7 @@ static void test_tx(void)
                        || r == ST_R_WATT   /* power-limit, watt-protect */
                        || r == ST_R_METER_SCALE   /* tx-meter */
                        || (r >= ST_R_PT_SLOT && r <= ST_R_PT_SAVE) || r == ST_R_PWR_W   /* pwr-table: the power table's rows; pwr-watts */
-                       || r == ST_R_PA_TEMP || r == ST_R_PA_THROTTLE   /* pa-temp-limit, full-power */
+                       || r == ST_R_PA_TEMP || r == ST_R_PA_THROTTLE || r == ST_R_VU_TRY   /* pa-temp-limit, full-power */
                        || r == ST_R_MIC_SRC || r == ST_R_MIC_GAIN || r == ST_R_LINE_GAIN
                        || r == ST_R_RX_MODEL || r == ST_R_CW_PITCH || r == ST_R_CW_DELAY
                        || r == ST_R_FM_DEV || r == ST_R_FM_TONE_TX || r == ST_R_FM_BURST || r == ST_R_FM_BURST_T
@@ -300,6 +300,7 @@ static void test_fork(void)
     if (h == NULL || c == NULL)
         return;
     CHECK(strstr(c, "EEPROM_PMR171_WATT, &pmr171_watt_w, TXPR_WATT_HF_DEFAULT,") != NULL, "store 673 defaults to TXPR_WATT_HF_DEFAULT (20 W)");
+    CHECK(strstr(c, "{ ConfigEntry_UInt8, EEPROM_PMR171_VU_TRY, &pmr171_vu_try, 0, 0, 1}") != NULL, "V/UHF transmit: off in a new store, a cleared one and one with anything else in it");
     /* review finding 3: every row with a store id, its range, mul, reverse and zero text pinned, and its range
        inside the store descriptor's where that is a number */
     static const struct { unsigned row; const char *id; int lo, hi, mul, rev; const char *zero; } all[] = {
@@ -326,7 +327,7 @@ static void test_fork(void)
         { ST_R_TOT, "EEPROM_PMR171_TOT_TIMER", 40, 65, 1, 0, "" },
         { ST_R_SPUR_TX, "EEPROM_PMR171_SPUR_TX", 0, 1, 1, 0, "" },
         { ST_R_WATT, "EEPROM_PMR171_WATT", 1, 50, 1, 0, "" },
-        { ST_R_PA_TEMP, "EEPROM_PMR171_PA_TEMP_LIMIT", 40, 70, 1, 0, "" }, { ST_R_PA_THROTTLE, "EEPROM_PMR171_PA_THROTTLE", 40, 66, 1, 0, "" }, { ST_R_METER_SCALE, "EEPROM_PMR171_METER_SCALE", 50, 5000, 1, 0, "" }, { ST_R_PWR_W, "EEPROM_PMR171_PWR_W", 0, 500, 1, 0, "steps" },   /* pwr-watts */   /* power-limit */ { ST_R_TUNE_PWR, "EEPROM_TUNE_POWER_LEVEL", 0, 30, 1, 0, "" },
+        { ST_R_PA_TEMP, "EEPROM_PMR171_PA_TEMP_LIMIT", 40, 70, 1, 0, "" }, { ST_R_PA_THROTTLE, "EEPROM_PMR171_PA_THROTTLE", 40, 66, 1, 0, "" }, { ST_R_VU_TRY, "EEPROM_PMR171_VU_TRY", 0, 2, 1, 0, "" }, { ST_R_METER_SCALE, "EEPROM_PMR171_METER_SCALE", 50, 5000, 1, 0, "" }, { ST_R_PWR_W, "EEPROM_PMR171_PWR_W", 0, 500, 1, 0, "steps" },   /* pwr-watts */   /* power-limit */ { ST_R_TUNE_PWR, "EEPROM_TUNE_POWER_LEVEL", 0, 30, 1, 0, "" },
         { ST_R_MIC_SRC, "EEPROM_TX_AUDIO_SRC", 0, 4, 1, 0, "" }, { ST_R_MIC_GAIN, "EEPROM_MIC_GAIN", 2, 99, 1, 0, "" },
         { ST_R_LINE_GAIN, "EEPROM_LINE_GAIN", 3, 31, 1, 0, "" }, { ST_R_TX_COMP, "EEPROM_PMR171_TX_COMP", 0, 10, 1, 0, "off" },
         { ST_R_TX_BASS, "EEPROM_TX_BASS_GAIN", -20, 5, 1, 0, "" }, { ST_R_TX_TREBLE, "EEPROM_TX_TREBLE_GAIN", -20, 5, 1, 0, "" },
@@ -354,7 +355,7 @@ static void test_fork(void)
         { ST_R_DECODER, "EEPROM_PMR171_DECODER", 0, 7, 1, 0, "" }, { ST_R_WEFAX_LPM, "EEPROM_PMR171_WEFAX_LPM", 0, 3, 1, 0, "" },
         { ST_R_WEFAX_IOC, "EEPROM_PMR171_WEFAX_IOC", 0, 1, 1, 0, "" },
         { ST_R_CW_PRACTICE, "EEPROM_PMR171_CW_PRACTICE", 0, 1, 1, 0, "" },   /* settings-move-8 */
-        { ST_R_FT8_STATION, "EEPROM_PMR171_FT8_STATION", 0, 16, 1, 0, "none" },
+        { ST_R_FT8_STATION, "EEPROM_PMR171_FT8_STATION", 0, 20, 1, 0, "none" },
         { ST_R_JS8_INFO, "EEPROM_PMR171_JS8_INFO", 0, 30, 1, 0, "factory" },   /* js8-keypad */
         { ST_R_OUT_NEEDS, "EEPROM_PMR171_OUT_NEEDS", 0, 3, 1, 0, "" },   /* tune-wire; 7 W: tune-out-two */
         { ST_R_JS8_ALL, "EEPROM_PMR171_JS8_ALL", 0, 1, 1, 0, "" },   /* js8-all-speeds */
@@ -370,7 +371,7 @@ static void test_fork(void)
         { ST_R_TX_FILTER, "EEPROM_TX_FILTER", 0, 3, 1, 0, "" },
         { ST_R_FAN_TEMP, "EEPROM_PMR171_FAN_TEMP", 30, 70, 1, 0, "" }, { ST_R_FAN_AUTO, "EEPROM_PMR171_FAN_AUTO", 0, 1, 1, 0, "" },
         { ST_R_TUNER_ON, "EEPROM_PMR171_TUNER_ON", 0, 1, 1, 0, "" }, { ST_R_TUNER_AUTO, "EEPROM_PMR171_TUNER_AUTO", 14, 80, 1, 0, "" },
-        { ST_R_TUNER_ACCEPT, "EEPROM_PMR171_TUNER_ACCEPT", 15, 80, 1, 0, "" }, { ST_R_TUNER_SEARCH, "EEPROM_PMR171_TUNER_SEARCH", 0, 1, 1, 0, "" },
+        { ST_R_TUNER_ACCEPT, "EEPROM_PMR171_TUNER_ACCEPT", 15, 80, 1, 0, "" }, { ST_R_TUNER_SEARCH, "EEPROM_PMR171_TUNER_SEARCH", 0, 2, 1, 0, "" },
         { ST_R_TUNE_HOLD, "EEPROM_PMR171_TUNE_HOLD", 0, 1, 1, 0, "" }, { ST_R_PWR_PCT, "EEPROM_PMR171_PWR_PCT", 0, 1, 1, 0, "" }, { ST_R_PWR_BY, "EEPROM_PMR171_PWR_BY", 0, 1, 1, 0, "" }, { ST_R_TUNER_TIME, "EEPROM_PMR171_TUNER_TIME", 2, 40, 1, 0, "" },
         { ST_R_TUNER_STEPS, "EEPROM_PMR171_TUNER_STEPS", 2, 100, 10, 0, "" }, { ST_R_TUNER_STATE, "EEPROM_PMR171_TUNER_MATCH", 0, 0, 1, 0, "none" },
         { ST_R_LOWV_AT, "EEPROM_LOW_POWER_CONFIG", 30, 156, 100, 0, "" },   /* 0.1 V: the stored threshold + 30 */
@@ -378,7 +379,7 @@ static void test_fork(void)
         { ST_R_GPS, "EEPROM_PMR171_GPS", 0, 1, 1, 0, "" }, { ST_R_GPS_CLOCK, "EEPROM_PMR171_GPS_CLOCK", 0, 1, 1, 0, "" },   /* settings-g7-10 */
         { ST_R_GPS_GRID, "EEPROM_PMR171_GPS_GRID", 0, 1, 1, 0, "" }, { ST_R_GPS_OUT, "EEPROM_PMR171_GPS_OUT", 0, 1, 1, 0, "" }, { ST_R_APRS_INT, "EEPROM_PMR171_APRS_INT", 0, 60, 1, 0, "off" },
         { ST_R_APRS_SSID, "EEPROM_PMR171_APRS_SSID", 0, 15, 1, 0, "" }, { ST_R_APRS_PATH, "EEPROM_PMR171_APRS_PATH", 0, 2, 1, 0, "" },
-        { ST_R_APRS_SYM, "EEPROM_PMR171_APRS_SYM", 0, 5, 1, 0, "" }, { ST_R_KISS, "EEPROM_PMR171_KISS_TNC", 0, 1, 1, 0, "" }, { ST_R_USB_CONTROL, "EEPROM_PMR171_USB_CONTROL", 0, 1, 1, 0, "" },
+        { ST_R_APRS_FROM, "EEPROM_PMR171_APRS_FROM", 0, 1, 1, 0, "" }, { ST_R_APRS_SYM, "EEPROM_PMR171_APRS_SYM", 0, 5, 1, 0, "" }, { ST_R_KISS, "EEPROM_PMR171_KISS_TNC", 0, 1, 1, 0, "" }, { ST_R_USB_CONTROL, "EEPROM_PMR171_USB_CONTROL", 0, 1, 1, 0, "" },
         { ST_R_CRYPT, "EEPROM_PMR171_CRYPT", 0, 1, 1, 0, "" }, { ST_R_CRYPT_SLOT, "EEPROM_PMR171_CRYPT_KEY", 1, 4, 1, 0, "" },
         { ST_R_CRYPT_RX, "EEPROM_PMR171_CRYPT_RX", 0, 1, 1, 0, "" }, { ST_R_OWN_ID, "EEPROM_PMR171_OWN_ID", 1, 255, 1, 0, "" },
         { ST_R_TARGET_ID, "EEPROM_PMR171_TARGET_ID", 0, 255, 1, 0, "all" }, { ST_R_HOP_ON, "EEPROM_PMR171_HOP", 0, 1, 1, 0, "" },
@@ -495,6 +496,7 @@ static void test_fork(void)
         if (lo_s == NULL || x == lo_s + 1 || y == hi_s + 1 || (*x && *x != ' ') || (*y && *y != ' '))
             continue;                          /* a symbolic bound: the TX rows' lines are pinned below */
         ranged++;
+        if (all[i].row == ST_R_VU_TRY) { CHECK(lo == 0 && hi == 1 && e->hi == 2, "V/UHF transmit: full power is never in the store"); continue; }    /* vu-full */
         CHECK(e->lo >= lo && e->hi <= hi, "row %u's range %d-%d inside the store's %ld-%ld", all[i].row, e->lo, e->hi, lo, hi);
     }
     CHECK(ranged >= 10, "store ranges compared: %u", ranged);
@@ -645,7 +647,7 @@ static void test_transmit(void)   /* settings-move-2: group 3 */
     CHECK(st_step(ST_R_NR, 0, -1) == 1 && st_step(ST_R_NR, 1, 1) == 2 && st_step(ST_R_NR, 10, 1) == 15 && st_step(ST_R_NR, 15, -1) == 10
           && st_step(ST_R_NR, 185, 1) == 190 && st_step(ST_R_NR, 190, -1) == 185 && st_step(ST_R_NR, 195, 1) == 196
           && st_step(ST_R_NR, 200, 1) == 200 && st_step(ST_R_NR, 12, 1) == 17, "NR strength: UHSDR's range and steps");
-    CHECK(tx == 22, "TX rows: power set by (watts-screen), the percent as watts (watts-power), 10 m and 6 m TX (spur-guard), lock, range, region, SWR, timer, the watt protection (watt-protect: one row), the PA temp limit and throttle, the meter scale, power in watts, the power table's five rows (#66: Save point), tune power, audio source, mic and line gain: %u", tx);
+    CHECK(tx == 23, "TX rows: V/UHF transmit (vu-try), power set by (watts-screen), the percent as watts (watts-power), 10 m and 6 m TX (spur-guard), lock, range, region, SWR, timer, the watt protection (watt-protect: one row), the PA temp limit and throttle, the meter scale, power in watts, the power table's five rows (#66: Save point), tune power, audio source, mic and line gain: %u", tx);
     CHECK(st_table[ST_R_PA_THROTTLE].key == 637 && st_lo(ST_R_PA_THROTTLE) == TXPR_THROTTLE_MIN && st_hi(ST_R_PA_THROTTLE) == TXPR_THROTTLE_OFF
           && st_choices(ST_R_PA_THROTTLE) == TXPR_THROTTLE_OFF - TXPR_THROTTLE_MIN + 1u, "PA throttle from: id 637, a name for each value");
     for (unsigned v = TXPR_THROTTLE_MIN; v <= TXPR_THROTTLE_OFF; v++) {

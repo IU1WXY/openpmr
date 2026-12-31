@@ -57,7 +57,7 @@ static uint32_t fnv(uint32_t h, const txsw_op_t *o, unsigned n)
     return (h ^ n) * 16777619u;
 }
 
-#define V70 ((PMR171_VU_OPEN & (VU_70_FM | VU_70_SB)) != 0)
+#define V70 VU_OPEN_NOW(VU_70_FM | VU_70_SB)
 static const uint32_t hzs[] = { 1900000u, 3600000u, 5350000u, 7100000u, 10120000u, 14200000u, 18100000u,
                                 21200000u, 24900000u, 28500000u, 50100000u, 145000000u, 435000000u };
 #define NHZ (sizeof hzs / sizeof hzs[0])

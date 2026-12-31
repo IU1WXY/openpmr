@@ -45,6 +45,7 @@ void        Pmr171TxProtect_SwrResult(float swr, float fwd_w, float fwd_x1_w, fl
  * (0: off) and its band (0 HF, 1 VHF/UHF, by the protection's split; 0xff: no row for the model). */
 float       Pmr171TxProtect_SwrLast(void);
 uint8_t     Pmr171TxProtect_WattLimit(uint32_t hz);
+int         Pmr171TxProtect_FullMay(float w, int keyed);   /* vu-full: txpr_full_may, as the radio is now */
 uint8_t     Pmr171TxProtect_Band(uint32_t hz);
 /* The tick, every 10 ms of HAL_GetTick() (ms): feeds the module and does the trip
  * actions.  Returns a status text to show in the TX status area, or NULL. */

@@ -178,6 +178,13 @@ int main(void)
             mv_tx_text(c[i].w, c[i].s, t);
             if (strcmp(t, c[i].want) != 0 || strlen(t) != MV_TX_CHARS) { fails++; printf("FAIL mv_tx_text %zu: \"%s\", want \"%s\"\n", i, t, c[i].want); }
         }
+        static const struct { float w, s; const char *want; } g[] = {   /* vu-try: 2 m and 70 cm */
+            { 4.8f, 1.3f, "~4.8 W SWR ~1.3" }, { 3.28f, 1.0f, "~3.3 W SWR ~1.0" }, { 0.0f, NAN, "~0.0 W SWR --  " }, { 9.94f, 9.94f, "~9.9 W SWR ~9.9" }, { 9.96f, 9.96f, " ~10 W SWR ~10 " },
+            { 15.3f, 3.0f, " ~15 W SWR ~3.0" }, { 5000.0f, 1e9f, "~999 W SWR ~99 " }, { NAN, 1.3f, "  -- W SWR --  " }, { INFINITY, 0.5f, "~999 W SWR --  " } };
+        for (size_t i = 0; i < sizeof g / sizeof g[0]; i++) {
+            mv_tx_text_guide(g[i].w, g[i].s, t);
+            if (strcmp(t, g[i].want) != 0 || strlen(t) != MV_TX_CHARS) { fails++; printf("FAIL mv_tx_text_guide %zu: \"%s\", want \"%s\"\n", i, t, g[i].want); }
+        }
         for (unsigned i = 0; i <= 999; i++) {   /* every tenth from 0 to 99.9 */
             char want[16];
             snprintf(want, sizeof want, "%2u.%u W SWR 1.5 ", i / 10u, i % 10u);

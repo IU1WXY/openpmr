@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * PMR-171: APRS sending on FM, 1200 baud AFSK (Bell 202). Position beacons on APRS BEACON's
  * interval (firmware/packet/beacon.c: the first a few seconds after it's turned on, none without a
- * GPS fix, held up to 10 s while the channel is busy, then that turn skipped), and frames a link in
+ * position: GPS's when there is a fix, else the middle of the Station row's grid when it has 6 or 8 characters and
+ * "Position from" allows it, sent with APRS's position ambiguity; held up to 10 s while the channel is busy, then that turn skipped), and frames a link in
  * control sends with PACKET flags bit 0. Each send asks for TX as CAT TX and FT8 do:
  * RadioManagement_Request_TxOn, so the TX check (TX lock, the TX range, the filter and PA bound)
  * runs in RadioManagement_SwitchTxRx and every protection holds; under PMR171_RX_ONLY that entry
@@ -41,6 +42,9 @@
 #include "ax25.h"
 #include "beacon.h"
 #include "pmr171_aprs_glue.h"
+#include "pmr171_station.h"
+#include "pmr171_bktone_glue.h"   /* vu-chip-sound; brings its switch */
+#include "pmr171_txcarrier_glue.h"
 #include "pmr171_pttstop_glue.h"
 #include "pmr171_bt_glue.h"          /* the owner's allow for a Bluetooth connection */
 #include "kissport.h"
@@ -87,6 +91,7 @@ uint8_t pmr171_aprs_int = APRS_INT_DEFAULT;
 uint8_t pmr171_aprs_ssid = APRS_SSID_DEFAULT;
 uint8_t pmr171_aprs_path = APRS_PATH_DEFAULT;
 uint8_t pmr171_aprs_sym = APRS_SYM_DEFAULT;
+uint8_t pmr171_aprs_from = APRS_FROM_DEFAULT;
 uint8_t pmr171_kiss_tnc = KISS_TNC_DEFAULT;
 
 #ifndef PMR171_RX_ONLY
@@ -101,7 +106,9 @@ static uint32_t aprs_send_ms(size_t bits)
 bool env_other(void);
 bool env_busy(void);
 bool env_fix(int32_t *lat_e7, int32_t *lon_e7);
+bool env_gps_waits(void);
 void env_call(char *call, size_t cap);
+void env_grid(char *g);
 int  env_in_control(int port);
 void env_push(const uint8_t *f, uint16_t n);
 bool env_fm_path(void);
@@ -136,7 +143,9 @@ static bool env_fix(int32_t *lat_e7, int32_t *lon_e7)
     *lon_e7 = f.lon_e7;
     return true;
 }
-/* FT8 STATION's callsign: one call for the radio */
+static bool env_gps_waits(void) { return Pmr171Gps_Waits(); }
+static void env_grid(char *g) { Pmr171Ft8_StationGrid(g); }
+/* the Station row's callsign: one call for the radio */
 static void env_call(char *call, size_t cap)
 {
     char st[17];
@@ -178,6 +187,19 @@ static uint32_t env_tot_ms(void)
 }
 #endif
 
+/* station-grid: where a beacon is sent from. A fix always wins, and one that was had and lost is waited for, on the page too. The grid's 6 characters are the user's own: a grid of 4,
+ * all a station set before them has, sends nothing, so a beacon that was waiting for a fix waits on after the update */
+static bool my_place(int32_t *lat_e7, int32_t *lon_e7, uint8_t *amb)
+{
+    char g[STN_GRID_MAX + 1u];
+    *amb = 0;
+    if (env_fix(lat_e7, lon_e7)) return true;
+    if (pmr171_aprs_from == 0u || env_gps_waits()) return false;
+    env_grid(g);
+    *amb = (uint8_t)stn_beacon_amb(stn_grid_len(g));
+    return *amb != 0u && stn_grid_mid(g, lat_e7, lon_e7) != 0u;
+}
+
 enum { A_IDLE = 0, A_KEY, A_SEND };
 enum { W_BEACON = 1, W_LINK, W_KISS };
 
@@ -200,6 +222,10 @@ static uint8_t clr[OPROTO_PACKET_MAX];         /* the frame as given, for PACKET
 static uint16_t clen;
 static uint8_t lv[(HDLC_TX_BITS(OPROTO_PACKET_MAX, APRS_PRE_MAX, APRS_TAIL_MAX) + 7u) / 8u];
 static struct afsk_mod M;
+#if PMR171_VU_CHIP_TONES
+static size_t lv_n;     /* lv's bits */
+static bool chip;       /* vu-chip-sound: this send's tones are the BK4819's */
+#endif
 static volatile uint8_t aud;                    /* 0 off, 1 keyed for a send: silence, 2 the samples */
 static volatile uint8_t aud_done;               /* the samples are all out */
 static unsigned acc_pre = APRS_PRE, acc_tail = APRS_TAIL;   /* flags; KISS's TX delay and tail once set */
@@ -282,6 +308,9 @@ static void end(uint8_t why_stop)
         }
     }
     st = A_IDLE;
+#if PMR171_VU_CHIP_TONES
+    Pmr171BkTone_Stop();                        /* the tone silent now, the unkey follows */
+#endif
     if (why == W_BEACON) bcn_stop(why_stop);
     if (why == W_LINK && why_stop == APRS_S_REFUSED) env_refused(link_port, link_seq);   /* not left silent */
     link_port = -1;
@@ -328,6 +357,10 @@ static int start(uint8_t w, int port, uint32_t now)
     if (nb == 0u || !afsk_mod_init(&M, &c, APRS_TX_LEVEL)) return OPE_BAD_VALUE;
     afsk_mod_start(&M, lv, nb);
     send_ms = aprs_send_ms(nb);
+#if PMR171_VU_CHIP_TONES
+    lv_n = nb;
+    chip = false;
+#endif
     aud_done = 0;
     aud = 1;
     st = A_KEY;
@@ -363,6 +396,13 @@ static void run(uint32_t now, bool wait)
             t_on = now;
             if (why == W_KISS && now - kiss_off >= KISS_HOLD_GAP_MS) kiss_held = 0;   /* a gap: a fresh hold */
             f_on = env_freq();                  /* taken once TX is on: the key-up may set the dial back */
+#if PMR171_VU_CHIP_TONES
+            chip = Pmr171TxCarrier_Tones() != 0;
+            if (chip) {                         /* the chip makes the tones: the codec stays silent (aud 1) */
+                if (Pmr171BkTone_Start(lv, lv_n) != 0) end(APRS_S_TIME);
+                return;
+            }
+#endif
             __DSB();
             aud = 2;
         } else if (wait)
@@ -377,6 +417,10 @@ static void run(uint32_t now, bool wait)
     if (why == W_BEACON) bcn_txr_at = pmr171_txr_count;     /* TX still on: a refusal so far is another key-up's */
     if (env_freq() != f_on) { end(APRS_S_FREQ); return; }
     if (why == W_KISS && kiss_held + (now - t_on) >= env_tot_ms()) { end(APRS_S_HOLD); return; }
+#if PMR171_VU_CHIP_TONES
+    if (chip && Pmr171BkTone_Failed()) { end(APRS_S_TIME); return; }     /* a bit lost: the rest is no packet */
+    if (chip && Pmr171BkTone_Done()) aud_done = 1;
+#endif
     if (aud_done) {
         env_push(clr, clen);
         end(APRS_S_DONE);
@@ -428,11 +472,12 @@ void Pmr171Aprs_Tick(void)
     if (kq_n && kiss_turn(now)) return;
     if (B.interval_ms == 0u || (int32_t)(now - B.next_ms) < 0) return;
     int32_t lat = 0, lon = 0;
+    uint8_t amb = 0;
     char call[17];
     env_call(call, sizeof call);
     flen = 0;
-    if (ts.dmod_mode == DEMOD_FM && env_fm_path() && env_fix(&lat, &lon))
-        flen = (uint16_t)bcn_frame(call, pmr171_aprs_ssid, pmr171_aprs_path, pmr171_aprs_sym, lat, lon, frame, sizeof frame);
+    if (ts.dmod_mode == DEMOD_FM && env_fm_path() && my_place(&lat, &lon, &amb))
+        flen = (uint16_t)bcn_frame(call, pmr171_aprs_ssid, pmr171_aprs_path, pmr171_aprs_sym, lat, lon, amb, frame, sizeof frame);
     const bool busy = aud || Pmr171PttStop_Taken() || env_busy() || env_other() || ts.txrx_mode != TRX_MODE_RX || ts.ptt_req || ts.tx_stop_req;
     if (bcn_tick(&B, now, flen != 0u, busy) == BCN_SEND) {
         bcn_last = now;
@@ -547,7 +592,7 @@ static aa_store_t app;                          /* zeroed at start: an empty sto
 #ifdef PMR171_DEV_PEEK
 DPK_NO(app);                                    /* messages after opening */
 #endif
-static void my_call(char *out, size_t n)        /* the beacon's source: FT8 STATION's call and the APRS SSID */
+static void my_call(char *out, size_t n)        /* the beacon's source: the Station row's call and the APRS SSID */
 {
     char st[17];
     Pmr171Ft8_StationText(st, sizeof st);
@@ -571,7 +616,16 @@ void Pmr171Aprs_Screen(aa_screen_t *v)
     struct gps_fix f;
     char g[9];
     (void)Pmr171Gps_Now(&f, g);                 /* fix 0 when stale or off */
-    if (f.fix) { v->fix = 1; v->lat = f.lat_e7 / 10; v->lon = f.lon_e7 / 10; }
+    char me[16], sg[STN_GRID_MAX + 1u];
+    my_call(me, sizeof me);
+    Pmr171Ft8_StationGrid(sg);
+    int32_t la = f.lat_e7, lo = f.lon_e7;
+    const uint8_t from = Pmr171Gps_Waits() ? 0u : pmr171_aprs_from;     /* as the beacon: my_place */
+    v->fix = (uint8_t)aa_fix_of(f.fix != 0u, stn_grid_len(sg) != 0u, from);
+    if (v->fix == AA_FIX_GRID) (void)stn_grid_mid(sg, &la, &lo);
+    v->lat = la / 10;
+    v->lon = lo / 10;
+    v->wait = (uint8_t)aa_who_text(me, v->fix, v->lat, v->lon, sg, from, v->who, sizeof v->who);
     v->rx_on = pmr171_decoder == DECRX_APRS;
 #ifndef PMR171_RX_ONLY
     v->beacon_min = pmr171_aprs_int;

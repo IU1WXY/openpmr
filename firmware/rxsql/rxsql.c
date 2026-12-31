@@ -7,11 +7,14 @@
 #define FIRST_BLOCKS 5u       /* the first answer after a change: half a second */
 #define RISE_BLOCKS  15u      /* a louder noise is believed after 1.5 s of it */
 #define STEADY_X     4.0f     /* 6 dB between a window's loudest and quietest block: speech and keying have more */
-#define SHAPE_LO     0.85f    /* E[x^4] / E[x^2]^2 over noise's own: below, a carrier */
-#define SHAPE_HI     1.3f     /* above, speech or crashes */
+#define SHAPE_LO     0.85f    /* E[x^4] / E[x^2]^2 over noise's own: below, a carrier, in a window or in one block of it */
+#define SHAPE_HI     1.3f     /* above, speech, crashes or a noise full of spikes (a supply, a fence): the band's own at 5 MHz had 4 in USB and 15 in AM */
+#define SPIKY_BLOCKS 10u      /* so it is noise only when it is even for longer: a second, and the whole window once a noise is known */
 #define EVEN_50     0.15f    /* the spread of the power over 50 ms, (sigma / mean)^2: noise 300 Hz wide has 0.07 */
 #define EVEN_X      0.5f     /* or, narrower still, no more than this of the spread over 10 ms: noise's evens out, a voice's stays */
 #define LINE_X      0.3f     /* I/Q: this much of the power still there 5 ms later: a carrier. Noise alone has 0.05 */
+#define PART_LO     0.75f    /* the part of the power that is a carrier, from the shape or the line: from here, 5 dB over the rest, noise never looks like it */
+#define PART_HI     0.94f    /* and to here, 12 dB: nearer to 1 the rest is a small difference of two large numbers */
 #define DROP_X       0.63f    /* 2 dB under the noise learnt: it is lower now */
 #define LEAK_X       1.0058f  /* 0.25 dB a second, up to the window's quietest block */
 
@@ -46,9 +49,13 @@ static void block(rxsql_t *s, float x2, float x4, bool iq)
     if (s->count < RXSQL_BLOCKS)
         s->count++;
     float lo = x2, hi = x2, m2 = 0.0f, m4 = 0.0f, v10 = 0.0f, v50 = 0.0f, line = 0.0f;
+    unsigned lk = (s->bi + RXSQL_BLOCKS - 1u) % RXSQL_BLOCKS;
     for (unsigned k = 0; k < s->count; k++) {
         const float v = s->blk2[k];
-        lo = v < lo ? v : lo;
+        if (v < lo) {
+            lo = v;
+            lk = k;
+        }
         hi = v > hi ? v : hi;
         m2 += v;
         m4 += s->blk4[k];
@@ -65,22 +72,26 @@ static void block(rxsql_t *s, float x2, float x4, bool iq)
     const float shape = m2 > 0.0f ? m4 / (m2 * m2) : 1.0f;
     const bool even = v50 <= EVEN_50 * m2 * m2 || v50 <= EVEN_X * v10;
     const bool carrier = iq ? line > LINE_X * m2 : steady && shape < SHAPE_LO;
-    const bool noise = steady && even && !carrier && shape <= SHAPE_HI;
+    const bool noise = steady && even && !carrier, spiky = shape > SHAPE_HI;
+    const bool gap = lo > 0.0f ? (iq ? s->blkc[lk] <= LINE_X * lo : s->blk4[lk] >= SHAPE_LO * lo * lo) : true;   /* a gap holds the band's noise; a station that fades is still a carrier at its weakest */
+    const float said = !carrier ? 0.0f : iq ? line / m2 : sqrtf(2.0f - 2.0f * (shape > 0.5f ? shape : 0.5f)), part = said < PART_HI ? said : PART_HI;
     if (!s->known) {
-        if (s->count >= FIRST_BLOCKS && noise) {
+        if (s->count >= (spiky ? SPIKY_BLOCKS : FIRST_BLOCKS) && noise) {
             s->floor = m2;
             s->known = true;
-        } else if (!steady && !carrier && s->count >= 2u) {   /* a gap in what is there: the noise is no louder than that */
+        } else if (!steady && !carrier && gap && s->count >= 2u) {   /* a gap in what is there: the noise is no louder than that */
             s->floor = lo;
             s->known = true;
         }
         return;
     }
-    if (noise && s->count >= RISE_BLOCKS)
+    if (noise && s->count >= (spiky ? RXSQL_BLOCKS : RISE_BLOCKS))
         s->floor = m2;
     else if (x2 < s->floor * DROP_X)
         s->floor = x2;
-    else if (!carrier && s->count >= RISE_BLOCKS && s->floor < lo)
+    else if (part > PART_LO && s->floor > m2 * (1.0f - part))   /* a carrier says itself how much of the power it is: the noise is no more than the rest */
+        s->floor = m2 * (1.0f - part);
+    else if (!carrier && gap && s->count >= RISE_BLOCKS && s->floor < lo)
         s->floor = s->floor * LEAK_X < lo ? s->floor * LEAK_X : lo;
 }
 

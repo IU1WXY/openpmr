@@ -131,7 +131,7 @@ enum ua_act {
     , UA_A_MUSIC     /* MUSIC: arg mu_pack(mu_key(...)); the glue applies it (musicapp.h) */
     , UA_A_KEYER     /* KEYER: arg ka_pack(ka_key(...)), every key: the glue applies it with ka_step (keyerapp.h) */
     , UA_A_ACT       /* settings-g11: SET's other action rows, arg the table row: the glue does it (a replacing one asks once more) */
-    , UA_A_RESETSTORE  /* store-v2-fix-4: SET's Reset store row (only while the store is closed): the glue asks for the confirm */
+    , UA_A_VULAST, UA_A_RESETSTORE  /* store-v2-fix-4: SET's Reset store row (only while the store is closed): the glue asks for the confirm */
 };
 /* A-CALL: the fields the knob changes: the mode, COUNT, DELAY, then each slot's enable */
 enum { UA_ACL_R_MODE = 0, UA_ACL_R_COUNT, UA_ACL_R_DELAY, UA_ACL_R_ON1, UA_ACL_ROWS = UA_ACL_R_ON1 + 8 };
@@ -159,6 +159,11 @@ int ua_stage_step(ua_stage_t *t, int band, int height, int *y, int *h);   /* 1: 
 unsigned ua_set_rows(const ua_state_t *s, uint16_t *out);
 /* store-v2-fix-4: Reset store's question, drawn by the glue like the firmware update's */
 #define UA_RS_LINES 3u
+#define UA_VT_LINES 5u
+extern const char ua_vt_title[], ua_vt_yes[], ua_vt_refused[], ua_vt_here[];   /* vu-try: the V/UHF transmit row's question */
+extern const char *const ua_vt_lines[UA_VT_LINES];
+extern const char ua_vf_title[], ua_vf_yes[];      /* vu-full: the same row's second question */
+extern const char *const ua_vf_lines[UA_VT_LINES];
 extern const char ua_rs_title[], ua_rs_yes[], ua_rs_refused[], ua_rs_going[];
 extern const char *const ua_rs_lines[UA_RS_LINES];
 extern const char *const ua_rs_other[UA_RS_LINES];   /* store-asks 3: store_closed 2, another build's store */
@@ -189,14 +194,18 @@ size_t ua_bar(const ua_state_t *s, const ua_pair_t **out);
 /* About: what the glue reads (the build, the board found, the MCU's id, the calibration), and the rows it shows.
  * The calibration's state, as the glue's Pmr171About_Cal reads it from the import (firmware/eepromcal). */
 enum ua_cal { UA_CAL_NOT_RUN = 0, UA_CAL_IMPORTED, UA_CAL_KEPT, UA_CAL_NO_STORE, UA_CAL_STORE_FAILED, UA_CAL_CHECK_FAILED };
+/* vu-factor: added to UA_CAL_IMPORTED and UA_CAL_KEPT: the stock's memory has no usable drive value for the band, so a standard one is used */
+#define UA_CAL_NO_2M 0x10u
+#define UA_CAL_NO_70 0x20u
 typedef struct {
     const char *release, *main_commit, *fork_commit, *built;   /* "" or NULL: not known */
     const char *board;      /* rfp_board_label: NULL when no board was found ("not known") */
     uint32_t uid[3];        /* the MCU's 96-bit unique id, word 0 first */
     uint8_t cal;            /* ua_cal */
     uint16_t first_tx;      /* ua_first_tx_stamp's, 0: none recorded */
+    uint8_t vu_last;        /* vu-try: 1, or 2 for a packet (vu-aprs): a key-up on 2 m or 70 cm since the start, its page behind the last row */
 } ua_about_t;
-#define UA_ABOUT_ROWS   11u
+#define UA_ABOUT_ROWS   12u
 #define UA_ABOUT_SHOWN  8u   /* the rows the body holds below its title */
 #define UA_ABOUT_VALUE  40u
 /* A picked value too long for its place scrolls sideways: a pause at its start, then one character each
@@ -211,6 +220,22 @@ typedef struct { const char *label; char value[UA_ABOUT_VALUE]; } ua_about_row_t
 #define UA_ABOUT_LICENCE "GPL-3.0-or-later; based on UHSDR"
 /* The rows, in order (UA_ABOUT_ROWS of them): their count. Runs of spaces become one. */
 unsigned ua_about_rows(const ua_about_t *in, ua_about_row_t *out);
+/* vu-try: the last key-up on 2 m or 70 cm, one line a figure, in words for whoever tries it: the page behind About's last row */
+typedef struct ua_vul {
+    uint32_t hz, ms;
+    uint16_t fwd, rev;      /* the meter's counts once settled, 0 and 0: none read */
+    float w, swr;           /* what those say; NaN: not known */
+    uint16_t supply, supply_lo;     /* 0.01 V, the mean and the lowest; 0 not read */
+    int16_t temp_c;         /* the hottest; UA_VUL_NO_TEMP not known */
+    uint8_t why;            /* txprotect's reason, 0: no protection ended it */
+    uint8_t packet;         /* vu-aprs: 1: APRS or a packet, by the FM chip's own tones */
+    uint8_t full;           /* vu-full: 1: at full power to its end, 2: down from it on the way */
+    float most;             /* the most watts read once forward had settled; NaN: not known */
+} ua_vul_t;
+#define UA_VUL_NO_TEMP (-32768)
+#define UA_VUL_ROWS 9u
+extern const char ua_vul_title[], ua_vul_foot[];
+unsigned ua_vul_rows(const ua_vul_t *v, const char *release, ua_about_row_t *out);
 /* stock-small M21: the day of the first transmission, kept in 16 bits. The stock stamps the day TX-EN is first turned on
  * and takes the clock as it stands; ours transmits from the start, so it is the first key-up, and a clock never set (before
  * 2026, or no date at all) is kept as "not known", never as a made-up day. Never 0. */

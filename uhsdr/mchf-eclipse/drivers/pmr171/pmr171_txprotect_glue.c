@@ -219,7 +219,14 @@ uint8_t Pmr171TxProtect_Band(uint32_t hz)
 uint8_t Pmr171TxProtect_WattLimit(uint32_t hz)
 {
     const txpr_t *p = Pmr171TxProtect_State();
-    return p->b ? txpr_watt_limit(p->b, pmr171_watt_w, hz) : 0u;   // watt-protect: always on, the V/UHF cap under it
+    return p->b ? txpr_watt_limit_full(p->b, pmr171_watt_w, hz, Pmr171TxCarrier_VuFullW()) : 0u;   // watt-protect: always on, the V/UHF cap under it
+}
+
+int Pmr171TxProtect_FullMay(float w, int keyed)
+{
+    int16_t c = 0;
+    const int known = Pmr171Meters_PaTempC(&c) != 0;
+    return txpr_full_may(Pmr171TxProtect_State()->b, pmr171_watt_w, w, known, c, keyed != 0) ? 1 : 0;
 }
 
 static void Pmr171TxProtect_PaOff(void)
@@ -305,7 +312,10 @@ const char *Pmr171TxProtect_Tick(uint32_t ms)
                    || Board_PttDahLinePressed() || CwGen_SenderBusy(),
         .swr_new = swr_new,
         .watt_early = watt_early,
+        .vu_chip = Pmr171TxCarrier_VuChip() != 0,   // vu-try
+        .vu_full_w = Pmr171TxCarrier_VuFullW(),     // vu-full
         .vu_low = Pmr171TxCarrier_VuLow() != 0,
+        .vu_over_w = Pmr171TxCarrier_VuOverW(),   // vu-17
         .swr = swr_last,
         // only while the sweep is keyed, a live one only at the lowest power step (sweep-fix-2); meter-reads: not while reads fail
         .swr_scan = Pmr171SwrSweep_Scan() != 0 && !Pmr171SwrSweep_Raised() && !Pmr171Meters_PwrFailing(),

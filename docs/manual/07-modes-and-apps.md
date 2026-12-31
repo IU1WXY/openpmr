@@ -38,7 +38,7 @@ In SSB voice, a change of band puts you on the new band's side, whatever you lef
 | NavTex | yes | no | MODE › NavTex | yes |
 | DSC | yes | no | MODE › DSC | yes on HF; not yet on VHF |
 | SSTV | yes | a picture from the app | MODE; picture armed in the app | yes, Scottie 1; Martin 1, Robot 36 and PD120 not yet <!-- TX --> |
-| APRS and packet | yes | beacons, KISS TNC | the APRS tile, or MODE › APRS | not yet shown <!-- decoder-proof --> <!-- TX --> |
+| APRS and packet | yes | beacons, KISS TNC | the APRS tile, or MODE › APRS | yes, one station's status text; positions not yet <!-- TX --> |
 
 Voice has no decoder: SSB, AM, FM, NFM and plain DIGI (for a computer's own programs) are picked from the same list. The broadcast FM receiver is the RADIO app, not a mode. DMR isn't built yet.
 
@@ -67,6 +67,8 @@ Wireless FT8 from a phone over Bluetooth, which the stock radio offers, isn't bu
 - JS8: the radio hears Normal, Fast, Turbo and Slow at once, and each row starts with its speed's letter: N, F, T or S. To hear one speed alone, turn off Settings › Modes, All JS8 speeds. It sends only on the speed you picked. A word outside the radio's list shows as "?" there, and the app shows it. Accented letters are sent and passed to the app correctly; the radio shows them as "?".
 - RTTY and PSK: RTTY is 45.45 baud with a 170 Hz shift, and PSK is PSK31. Neither has a setting for another speed yet. RTTY prints only while it hears a station, so a lone letter on a weak signal may not show.
 - Hellschreiber: capitals, 2.5 characters a second, 255 characters at most. That is 1 minute 45 seconds, longer than the TX timer's default, so raise the timer first. The tone is at 1000 Hz of audio on USB and 2000 Hz on LSB. <!-- TX -->
+- APRS beacons: your call sign comes from Settings › Modes, Station call, grid. The beacon and the number after your call (the SSID) are in Settings › Position and time. With a GPS fix the beacon sends your position. Without one it sends the middle of your grid square, if you entered 6 or 8 characters. That place is sent as a rough one: to 10 minutes of latitude and longitude for 6 characters, to 1 minute for 8. The radio does not send your grid square in place of a GPS fix it had and lost: once it has had a fix, the beacon waits until the fix is back, or until you turn the radio off and on. After power-on, a radio that hears its GPS waits up to 10 minutes for the first fix before it uses the grid. If the radio travels and has no GPS, or you never want the grid sent, set Position from to "GPS only". <!-- TX -->
+- The APRS tile shows your call and position at the top, like "N0CALL-9, FN44aa (grid)", or what is missing. Without a fix, distances and directions to stations are worked out from your grid (4 characters will do) and marked "about". With no grid either, the tile says "set your grid". With Position from on "GPS only", it says "no GPS fix".
 - APRS: the APRS tile receives only. Mic-E, object, item and weather positions show as "no position". KISS TNC stays on over a restart, so a program left running on the computer can key the radio with its next packet. <!-- TX -->
 - FreeDV: not on the radio. To use it, run FreeDV on a computer with the radio's USB audio. Test releases up to test.16 had its older 1600 and 700D modes; a radio left in one of them starts in plain USB or LSB after the update. <!-- TX -->
 
@@ -103,7 +105,7 @@ Automatic calls (A-CALL) send stored texts in CW, RTTY, PSK31 or Feld Hell:
 
 ## Writing a JS8 message on the radio
 
-No phone or laptop needed. Set your call sign first: Settings › Modes, FT8 station. <!-- TX -->
+No phone or laptop needed. Set your call sign first: Settings › Modes, Station call, grid. <!-- TX -->
 
 1. Turn the knob to a message on the JS8 screen and press it. The list of who it goes to opens on that station. The knob moves to CQ, HB, @ALLCALL, free text, any station heard, or a group such as @JS8NET. The lit row is who it goes to.
 2. Press again to write. Free text goes to no one in particular, so the radio puts "DE" and your call sign in front unless it is in the text already. Number keys type words by T9, 0 is a space, and a held number is the digit. The knob picks another word on the same keys and ▶ takes it. ◀ deletes, held ◀ clears. The dot key puts in the last call sign heard.
@@ -129,7 +131,7 @@ A beacon sends your call sign, grid and power in one transmission of 1 minute 51
 
 The up and down arrows pick the row; left, right or the knob change it. The line under the rows says what is missing: <!-- TX -->
 
-- Your call sign and grid (Settings › Modes, FT8 station). A call sign with a stroke, like K1ABC/P, needs two messages and is refused.
+- Your call sign and grid (Settings › Modes, Station call, grid). A call sign with a stroke, like K1ABC/P, needs two messages and is refused.
 - A clock set by GPS or the app in the last 12 hours. With GPS on, the app's time must be within 1 second of it.
 - A WSPR frequency on the dial, such as 14.0956 MHz USB. There is none for 60 m or 70 cm in the radio's list.
 - A power reading in bounds. If the meter reads 25 % over the Power row, the next beacon waits until you change the row. Over 1.5 times it for a second, the beacon ends and the schedule stops.
