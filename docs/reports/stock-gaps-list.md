@@ -50,9 +50,9 @@ Not a page or a key: the unit's own I/Q trim at each transmit frequency and the 
 | N8 | AGC I to V and OFF, IF gain | Heard over USB, 30 Dec 2026: IF gain 1.00 dB a step; the AGC holds the sound within 6.2 dB for 56 dB at the input; OFF holds the gain; IV recovers in 178 ms for 250 set. I, II and III recover faster than set (2.5 s for 4, 0.94 for 2, 0.25 for 0.5), and I and II take 0.7 and 0.4 s to settle after a rise. V: not told |
 | N9 | Receive BAS and TRB | Heard over USB, 30 Dec 2026: at -20, -10, +10 and +20 dB both follow their curves within 2.5 dB |
 | N10 | T-CTSS, R-CTSS, L-Voice | never tried on the air |
-| N11 | Split and XIT while sending | never tried |
-| N12 | Paddles (AUTO-L, AUTO-R), KEY SPEED | keyed; dots and speed not checked with a paddle. CW text sent by CAT was on the air 3.92 s where its speed gives 3.74 s (30 Dec 2026) |
-| N13 | STF and STG sidetone, TX-RX delay | never tried |
+| N11 | Split and XIT while sending | on 40 m, 31 Dec 2026, over USB: split sends on the other VFO 10 kHz up, XIT moves it 600 Hz either way, and with both off it sends on the dial; the dial comes back after each |
+| N12 | Paddles (AUTO-L, AUTO-R), KEY SPEED | keyed; dots not checked with a paddle. The speed is right on the air: CW text sent by CAT at 12, 20 and 30 words a minute lasted its letters and the last one's space within 10 ms (31 Dec 2026) |
+| N13 | STF and STG sidetone, TX-RX delay | the delay acts: 22 steps more held the key-up 0.89 s longer (31 Dec 2026). No sidetone while sending: the sound chip's two channels carry the transmit signal then, so it plays in CW practice alone |
 | N14 | TRAINING (practice, no transmit) | the setting reaches the keyer and goes off again, 30 Dec 2026; its dots with a paddle not tried |
 | N15 | A-CALL: texts, COUNT, DELAY, keys 1 to 4 held | never tried |
 | N16 | RTTY decoder | ran 101 times, no word matched the computer's |
@@ -66,7 +66,7 @@ Not a page or a key: the unit's own I/Q trim at each transmit frequency and the 
 | N24 | DBM_EN, and the S-meter against a known signal | the dBm setting reaches the meter line, 31 Dec 2026; against a known signal not tried |
 | N25 | Refusals for heat, low and high supply | never seen to act |
 | N26 | VOX_EN, VOX_THRESHOLD | never tried |
-| N27 | Speaker silent while sending, but in CW and digital | built; no record found |
+| N27 | Speaker silent while sending, but in CW and digital | silent in every mode: its amplifier was off through each of 6 key-ups and on again after (31 Dec 2026). In CW the stock lets the sidetone out; ours can't yet (N13) |
 | N28 | AF, RF, DSP, spectrum, PA and CW pages worked by hand | by the app's keys on a radio, 31 Dec 2026: AF, RF, RF held, BW held, PA, the CW keyer and the BAND list open, every row is reached, one step and back works on treble, RF gain, spectrum range and CW speed, and the knob held closes them; PA's rows not changed; the DSP page and all of them by hand not tried |
 | N29 | Storing and naming a channel on the radio | never tried by hand |
 | N30 | Bluetooth: CAT for a phone program, the MUSIC page, the microphone's PTT | never tried |
