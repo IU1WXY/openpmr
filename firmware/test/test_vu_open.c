@@ -227,7 +227,7 @@ static run_t key_up(uint32_t hz, unsigned s, uint8_t step, float unit, float swr
     for (r.ms = 10; r.ms <= ms; r.ms += 10u) {
         if (fp != NULL && down_ms != 0u && r.ms == down_ms) { fp = NULL; fell = r.ms; txc_vu_restart(&lv); }
         const int old = fell != 0u && r.ms - fell < txc_vuf_settle_ms(hz) + 60u;
-        in.vu_full_w = fp != NULL ? fp->stop_w : old && keep ? (hz < 300000000u ? 20u : 11u) : txc_vu_on_stop_w(b, hz);     /* as Pmr171TxCarrier_VuStopW */
+        in.vu_full_w = fp != NULL ? fp->stop_w : old && keep ? (hz < 300000000u ? 25u : 14u) : txc_vu_on_stop_w(b, hz);     /* as Pmr171TxCarrier_VuStopW */
         const float w = unit * volts * (fp != NULL ? full_w : chip ? chip_w(hz, lv.level) : txc_vuc_w(b, f.f) * txc_vuf_gain(b, hz));
         if (w > r.most) r.most = w;
         r.end = w;
@@ -239,7 +239,7 @@ static run_t key_up(uint32_t hz, unsigned s, uint8_t step, float unit, float swr
             const float cf = count_of(m, first ? w * peak : old ? unit * volts * full_w : w), cr = 60.0f + w * rho * rho * (rev_true > 0.0f ? rev_true * (hz < 300000000u ? VU2M_FWD_LINE : VU70_FWD_LINE) : m->rev_counts_w);
             meters_power_t pw = { 0 };
             meters_power_vu(m, 10.0f, cf, cr, &pw);
-            const float stop = r.ms == spike_ms ? 14.0f : meters_vu_stop_w(m, cf);
+            const float stop = r.ms == spike_ms ? 40.0f : meters_vu_stop_w(m, cf);
             in.swr = r.swr = pw.swr, in.fwd_w = stop, in.shown_w = meters_vu_fwd_w(m, cf), in.swr_fwd_w = in.shown_w;
             since += 50u;
             if (fp != NULL) txc_vu_full_next(&lv, in.shown_w);
@@ -259,7 +259,7 @@ static run_t key_up(uint32_t hz, unsigned s, uint8_t step, float unit, float swr
     return r;
 }
 
-/* the most a key-up at On goes on with at hz: the 6 W cap, or the row's own stop (430 to 435 MHz) */
+/* the most a key-up at On goes on with at hz: the 6 W cap, or the row's own stop (the BK4819's own FM) */
 static float stop_on(uint32_t hz, int narrow)
 {
     const uint8_t w = txc_vu_on_stop_w(txc_vu_row(6u, 2u, hz, narrow), hz);
@@ -332,22 +332,22 @@ static void t_full(void)
         const txc_vu_full_t *f = txc_vu_full(txc_vu_row(6u, 2u, h, 1), h);
         const txc_vu_t *other = txc_vu_row(6u, 2u, h, 0);
         CHECK((other == NULL || other->path == TXC_VU_CHIP || txc_vu_full(other, h) == NULL) && (f != NULL) == may(h, S_FM), "%u Hz: full power", (unsigned)h);
-        if (f != NULL) CHECK(f->stop_w == (h < 300000000u ? 20u : 11u) && f->level <= (h < 442000000u ? 0u : h < 446000000u ? 1u : 3u) && f->w * (h < 300000000u ? 1.33f : 1.43f) < (float)f->stop_w && (f->pa36 == 0xFF90u) == (h < 300000000u), "%u Hz: %u", (unsigned)h, f->level);
+        if (f != NULL) CHECK(f->stop_w == (h < 300000000u ? 25u : 14u) && f->level <= (h < 442000000u ? 0u : h < 446000000u ? 1u : 3u) && f->w * (h < 300000000u ? 1.96f : 1.73f) < (float)f->stop_w && (f->pa36 == 0xFF90u) == (h < 300000000u), "%u Hz: %u", (unsigned)h, f->level);
     }
     at_full = 1;
     for (unsigned i = 0; i < sizeof hz / sizeof hz[0]; i++) for (unsigned pk = 0; pk < 3u && may(hz[i], S_FM); pk++) {
         const float w0 = hz[i] < 300000000u ? 10.44f : chip_w(hz[i], txc_vu_full(txc_vu_row(6u, 2u, hz[i], 1), hz[i])->level);
         peak = x[pk];
-        for (unsigned v = 0; v < 3u; v++) {
-            volts = v == 0u ? 1.0f : v == 1u ? 1.33f : 1.42f;       /* 12.0, 13.8 (read, 2 m) and 14.8 V */
-            const run_t g = key_up(hz[i], S_FM, 1u, 1.0f, 1.1f, 3u, 20u, 60u, 8000u);
+        for (unsigned v = 0; v < 4u; v++) {
+            volts = v == 0u ? 1.0f : v == 1u ? 1.33f : v == 2u ? 1.42f : hz[i] < 300000000u ? 1.96f : 1.73f;       /* 12.0, 13.8 (read, 2 m), 14.8 and, worked out, 16.8 V */
+            const run_t g = key_up(hz[i], S_FM, 1u, 1.0f, 1.1f, 3u, 30u, 60u, 8000u);
             CHECK(g.why == 0u && fabsf(g.end - w0 * volts) < 0.01f, "%u Hz at full, %.2f W, a peak of x%.2f: ended by %u after %u ms", (unsigned)hz[i], (double)g.end, (double)peak, g.why, g.ms);
             at_full = 0;
-            const run_t on = key_up(hz[i], S_FM, 1u, 1.0f, 1.1f, 3u, 20u, 60u, 8000u);     /* On by itself at that supply: over 6 W it ends, down from full or not */
+            const run_t on = key_up(hz[i], S_FM, 1u, 1.0f, 1.1f, 3u, 30u, 60u, 8000u);     /* On by itself at that supply */
             at_full = 1;
             for (unsigned d = 300u; d <= 3100u; d += 700u) {
                 down_ms = d;
-                const run_t t = key_up(hz[i], S_FM, 1u, 1.0f, 1.1f, 3u, 20u, 60u, 8000u);
+                const run_t t = key_up(hz[i], S_FM, 1u, 1.0f, 1.1f, 3u, 30u, 60u, 8000u);
                 CHECK(on.why == 0u ? t.why == 0u && t.end <= stop_on(hz[i], 1) : t.why == on.why && t.ms >= d + on.ms, "%u Hz, %.2f W down to On at %u ms: %.2f W, ended by %u after %u ms", (unsigned)hz[i], (double)(w0 * volts), d, (double)t.end, t.why, t.ms);
                 down_ms = 0u;
             }
@@ -355,7 +355,7 @@ static void t_full(void)
         volts = 1.0f;
         static const float over[3] = { 1.05f, 1.5f, 3.0f };
         for (unsigned k = 0; k < 3u; k++) {
-            const float stop = hz[i] < 300000000u ? 20.0f : 11.0f;
+            const float stop = hz[i] < 300000000u ? 25.0f : 14.0f;
             const run_t h = key_up(hz[i], S_FM, 1u, stop * over[k] / w0, 1.1f, 3u, 20u, 60u, 8000u);
             CHECK(h.why == (unsigned)TXPR_WATT_HIGH && h.ms <= 450u, "%u Hz, %.1f W at full, a peak of x%.2f: %u after %u ms", (unsigned)hz[i], (double)(stop * over[k]), (double)peak, h.why, h.ms);
         }
@@ -387,30 +387,41 @@ static void t_full(void)
     at_full = 0, vu_full_on = 0u;
 }
 
-/* gps-find: On from the edge up, at 12.0, 13.8 and 14.8 V: 5.45 W at 12 V goes on at each, with forward's early peak and without, and over the row's
- * own stop it ends soon.  At 435 the cap is 6 W again */
+/* gps-find: On at 12.0, 13.8, 14.8 and 16.8 V: it goes on at each, with forward's early peak and without, and over the row's own stop it ends
+ * soon.  A user's radio read 9.9 W at 146.650 from a full pack and the 6 W cap stopped it (31 Dec 2026).  Anything but the BK4819's own FM keeps the cap */
 static void t_edge(void)
 {
-    static const uint32_t hz[] = { 430000000u, 430010000u, 431000000u, 432500000u, 433500000u, 434800000u, 434999999u };
+    static const uint32_t hz[] = { 430000000u, 430010000u, 431000000u, 432500000u, 433500000u, 434800000u, 434999999u, 435000000u, 435500000u, 440000000u, 446000000u, 446500000u, 449990000u, 144010000u, 146520000u, 146650000u, 147990000u };
     static const float x[3] = { 1.0f, 1.4f, 1.98f };
-    CHECK(stop_on(435000000u, 1) == TXC_VU_CAP_W && stop_on(446000000u, 1) == TXC_VU_CAP_W && stop_on(146520000u, 1) == TXC_VU_CAP_W && txc_vu_on_stop_w(NULL, 432000000u) == 0u, "the cap elsewhere");
+    for (uint32_t h = 144000000u; h <= 450000000u; h += 250000u) {      /* the IF path's sounds keep the cap */
+        const txc_vu_t *b = txc_vu_row(6u, 2u, h, 0);
+        CHECK(b == NULL || b->path == TXC_VU_CHIP || txc_vu_on_stop_w(b, h) == 0u, "%u Hz: the cap by the IF path", (unsigned)h);
+    }
+    CHECK(txc_vu_on_stop_w(NULL, 432000000u) == 0u, "no row: the cap");
+    if (may(146650000u, S_FM)) for (unsigned pk = 0; pk < 3u; pk++) {
+        peak = x[pk];
+        const run_t u = key_up(146650000u, S_FM, 1u, 9.9f / chip_w(146650000u, 0u), 1.1f, 3u, 20u, 60u, 30000u);
+        CHECK(u.why == 0u && fabsf(u.end - 9.9f) < 0.01f, "9.9 W at On on 146.650, a peak of x%.2f: %.2f W, ended by %u after %u ms", (double)peak, (double)u.end, u.why, u.ms);
+        peak = 1.0f;
+    }
     for (unsigned i = 0; i < sizeof hz / sizeof hz[0]; i++) {
         if (!may(hz[i], S_FM)) continue;
-        CHECK(stop_on(hz[i], 1) == 11.0f, "%u Hz: stops over %.0f W", (unsigned)hz[i], (double)stop_on(hz[i], 1));
+        const float stop = hz[i] < 300000000u ? 25.0f : 14.0f;
+        CHECK(stop_on(hz[i], 1) == stop, "%u Hz: stops over %.0f W", (unsigned)hz[i], (double)stop_on(hz[i], 1));
         for (unsigned pk = 0; pk < 3u; pk++) {
             peak = x[pk];
-            for (unsigned v = 0; v < 3u; v++) {
-                volts = v == 0u ? 1.0f : v == 1u ? 1.23f : 1.43f;
+            for (unsigned v = 0; v < 4u; v++) {
+                volts = v == 0u ? 1.0f : v == 1u ? 1.23f : v == 2u ? 1.43f : hz[i] < 300000000u ? 1.96f : 1.73f;
                 const run_t g = key_up(hz[i], S_FM, 1u, 1.0f, 1.1f, 3u, 20u, 60u, 8000u);
-                CHECK(g.why == 0u && fabsf(g.end - chip_w(hz[i], 0u) * volts) < 0.01f, "%u Hz at On, x%.2f, a peak of x%.2f: %.2f W, ended by %u after %u ms", (unsigned)hz[i], (double)volts, (double)peak, (double)g.end, g.why, g.ms);
+                CHECK(g.why == 0u && g.end > chip_w(hz[i], 0u) * volts - 0.01f && g.end < stop, "%u Hz at On, x%.2f, a peak of x%.2f: %.2f W, ended by %u after %u ms", (unsigned)hz[i], (double)volts, (double)peak, (double)g.end, g.why, g.ms);
             }
             volts = 1.0f;
-            const run_t h = key_up(hz[i], S_FM, 1u, 11.6f / chip_w(hz[i], 0u), 1.1f, 3u, 20u, 60u, 8000u);
-            CHECK(h.why == (unsigned)TXPR_WATT_HIGH && h.ms <= 450u, "%u Hz, 11.6 W at On: %u after %u ms", (unsigned)hz[i], h.why, h.ms);
+            const run_t h = key_up(hz[i], S_FM, 1u, 1.05f * stop / chip_w(hz[i], 0u), 1.1f, 3u, 30u, 60u, 8000u);
+            CHECK(h.why == (unsigned)TXPR_WATT_HIGH && h.ms <= 450u, "%u Hz, %.1f W at On: %u after %u ms", (unsigned)hz[i], (double)(1.05f * stop), h.why, h.ms);
         }
         peak = 1.0f;
-        const run_t l = key_up(hz[i], S_FM, 1u, 1.0f, 1.1f, 3u, 4u, 60u, 8000u);
-        CHECK(l.why == (unsigned)TXPR_WATT_HIGH, "%u Hz, the user's own limit of 4 W: %u, %.2f W", (unsigned)hz[i], l.why, (double)l.end);
+        const run_t l = key_up(hz[i], S_FM, 1u, 1.0f, 1.1f, 3u, 2u, 60u, 8000u);
+        CHECK(l.why == (unsigned)TXPR_WATT_HIGH || txc_vu_need_w(txc_vu_row(6u, 2u, hz[i], 1), hz[i]) > 2.0f, "%u Hz, the user's own limit of 2 W: %u, %.2f W", (unsigned)hz[i], l.why, (double)l.end);
     }
 }
 
@@ -425,7 +436,7 @@ static void t_radios(void)
             const run_t r = key_up(hz[i], S_FM, 1u, unit[u], 1.1f, 3u, 20u, 60u, 8000u);
             const float w = unit[u] * chip_w(hz[i], 0u), stop = stop_on(hz[i], 1);
             CHECK(r.end <= stop || r.why == (unsigned)TXPR_WATT_HIGH, "%u Hz, x%.2f: %.2f W goes on, %u", (unsigned)hz[i], (double)unit[u], (double)r.end, r.why);
-            if (w >= (stop > TXC_VU_CAP_W ? 1.0f : 1.8f) * stop) CHECK(r.why == (unsigned)TXPR_WATT_HIGH && r.ms <= 400u, "%u Hz, x%.2f: %.2f W ends after %u ms", (unsigned)hz[i], (double)unit[u], (double)w, r.ms);
+            if (w >= stop) CHECK(r.why == (unsigned)TXPR_WATT_HIGH && r.ms <= 400u, "%u Hz, x%.2f: %.2f W ends after %u ms", (unsigned)hz[i], (double)unit[u], (double)w, r.ms);
             if (b->pa36 != 0u && w < b->least_w) CHECK(r.why == (unsigned)TXPR_VU_LOW && r.ms <= 1000u, "%u Hz, x%.2f: too weak to see a bad antenna: %u after %u ms", (unsigned)hz[i], (double)unit[u], r.why, r.ms);
             for (unsigned k = 0; k < 2u && w >= b->least_w; k++) {
                 const run_t a = key_up(hz[i], S_FM, 1u, unit[u], k ? 10.0f : 3.2f, 3u, 20u, 60u, 8000u);
@@ -434,7 +445,7 @@ static void t_radios(void)
         }
 }
 
-/* vu-try: a good radio at 3.3 and 4.8 W goes through with the early peak and without; one over 9 W ends soon either way */
+/* vu-try: a good radio at 3.3 and 4.8 W goes through with the early peak and without; one over the stop ends soon either way */
 static void t_peak(void)
 {
     static const uint32_t hz[] = { 144010000u, 146520000u, 147990000u, 430010000u, 434800000u, 435000000u, 440000000u, 446000000u, 449990000u };
@@ -442,19 +453,19 @@ static void t_peak(void)
         if (!may(hz[i], S_FM)) continue;
         spike_ms = 1000u;
         const run_t o = key_up(hz[i], S_FM, 1u, 3.3f / chip_w(hz[i], 0u), 1.1f, 3u, 20u, 60u, 8000u);
-        CHECK(o.why == 0u, "%u Hz: one reading of 14 W: ended by %u after %u ms", (unsigned)hz[i], o.why, o.ms);
+        CHECK(o.why == 0u, "%u Hz: one reading of 40 W: ended by %u after %u ms", (unsigned)hz[i], o.why, o.ms);
         spike_ms = 0u;
     }
     for (unsigned i = 0; i < sizeof hz / sizeof hz[0]; i++)
         for (unsigned pk = 0; pk < 3u && may(hz[i], S_FM); pk++) {
-            static const float x[3] = { 1.0f, 1.4f, 1.98f }, ok[] = { 3.3f, 4.0f, 4.8f }, cap[] = { 9.5f, 13.0f, 19.0f }, own[] = { 11.6f, 13.0f, 19.0f };
-            const float *hot = stop_on(hz[i], 1) > TXC_VU_CAP_W ? own : cap;
+            static const float x[3] = { 1.0f, 1.4f, 1.98f }, ok[] = { 3.3f, 4.0f, 4.8f }, m2[] = { 26.0f, 30.0f, 40.0f }, cm70[] = { 14.6f, 19.0f, 30.0f };
+            const float *hot = hz[i] < 300000000u ? m2 : cm70;
             for (unsigned k = 0; k < 3u; k++) {
                 peak = x[pk];
                 const run_t g = key_up(hz[i], S_FM, 1u, ok[k] / chip_w(hz[i], 0u), 1.1f, 3u, 20u, 60u, 8000u);
                 CHECK(g.why == 0u, "%u Hz, %.1f W, a peak of x%.2f: ended by %u after %u ms", (unsigned)hz[i], (double)ok[k], (double)peak, g.why, g.ms);
                 const run_t h = key_up(hz[i], S_FM, 1u, hot[k] / chip_w(hz[i], 0u), 1.1f, 3u, 20u, 60u, 8000u);
-                CHECK(h.why == (unsigned)TXPR_WATT_HIGH && h.ms <= (hot[k] > 18.0f && hot == cap ? 100u : 450u), "%u Hz, %.1f W, a peak of x%.2f: %u after %u ms", (unsigned)hz[i], (double)hot[k], (double)peak, h.why, h.ms);
+                CHECK(h.why == (unsigned)TXPR_WATT_HIGH && h.ms <= 450u, "%u Hz, %.1f W, a peak of x%.2f: %u after %u ms", (unsigned)hz[i], (double)hot[k], (double)peak, h.why, h.ms);
                 peak = 1.0f;
             }
         }

@@ -77,14 +77,13 @@ out 2 "VU2M_LEAST_W: no room" -DVU2M_LEAST_W=21.0f
 out 1 "VU70_CHIP_LEAST_W: no room" -DVU70_CHIP_LEAST_W=4.0f
 out 4 "VU70_LEAST_W: no room" -DVU70_LEAST_W=26.0f
 for hz in 429990000u 446000000u 43300000u 4330000000u; do out 1 "VU70_HZ_CHIP is out of reason" -DVU70_HZ_CHIP=$hz; done
-out 1 "VU70_ON_W is too high" -DVU70_ON_W=4.88f     # where On goes back to its own stop
 out 1 "VU70_EDGE_W was read at another frequency" -DVU70_HZ_CHIP=430100000u     # the edge moved alone
 out 1 "VU70_EDGE_W was read at another frequency" -DVU70_EDGE_HZ=433010001u     # over 10 kHz off
 out 1 "VU70_EDGE_W was read at another frequency" -DVU70_EDGE_HZ=432999999u     # under the edge
 builds 1 -DVU70_EDGE_HZ=433010000u
 builds 1 -DVU70_HZ_CHIP=435000000u -DVU70_EDGE_HZ=435000000u
-out 1 "VU70_EDGE_W is too high" -DVU70_EDGE_W=7.70f
-builds 1 -DVU70_EDGE_W=7.69f
+out 1 "VU70_EDGE_W is too high" -DVU70_EDGE_W=8.10f
+builds 1 -DVU70_EDGE_W=8.09f
 out 1 "VU70_FM_430_DBM was read under the least watts of narrow FM" -DVU70_EDGE_W=2.8f
 for ms in 0u 25u 25000u; do out 4 "VU70_SETTLE is out of reason" -DVU70_SETTLE=$ms; done
 # the stock's two figures already read, held here a second time: with one typed wrong, ours beside it would pass

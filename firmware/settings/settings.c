@@ -182,7 +182,7 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     /* watt-protect: one watt protection on every band, always on (the owner, 16 Dec 2026, Q5); 673, the old HF
      * limit's id, so its value is kept; 672 (on/off) and 674 (VHF/UHF) are gone (development/hidden-settings.md) */
     { 673, 2, ST_NUM, ST_F_TX, A, 1, 1, 50, 1, "Watt protection", " W", "", NULL, NULL,
-      "Always on: over this, TX stops. It acts at the shown watts or sooner. VHF/UHF: 6 W at most." },
+      "Always on: over this, TX stops. It acts at the shown watts or sooner. SSB and CW on 2 m: 6 W at most." },
     /* pa-temp-limit: beside the SWR trip and the watt limit (the owner, 16 Dec 2026) */
     { 878, 2, ST_NUM, ST_F_TX, A, 1, 40, 70, 1, "PA temp limit", " C", "", NULL, NULL,
       "At this PA heat transmit stops, until the PA is 6 C cooler. PA throttle from cuts power before." },

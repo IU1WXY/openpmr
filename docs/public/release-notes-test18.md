@@ -5,10 +5,11 @@ Open firmware for the Guohetec PMR-171, with a companion app (Linux, and Windows
 ## What is new
 
 - **70 cm FM from 430 to 450 MHz.** Test.17 opened only 435 to 450 MHz, and below that said "TX off: V/UHF drive not known". FM voice, APRS and packets now go out there too, once "V/UHF transmit" is on. <!-- TX -->
-- **A warm PA no longer stops a V/UHF transmission early.** After some seconds of FM, test.17 could stop and say the PA was too hot. That was our mistake: from 50 °C the radio asked for less power than it can send there, and gave up 20 °C under its limit. Now it drops to its lowest power and carries on. The limit itself (70 °C) still stops it. <!-- TX -->
+- **FM on 2 m and 70 cm no longer stops at 6 W.** A user's radio on a full battery pack showed 9.9 W on 2 m, and test.17 ended it: "WATT PROTECTION: 9.9 W > 6 W". The stop is now 25 W on 2 m and 14 W on 70 cm, or your own Watt protection if that is lower. <!-- TX -->
+- **Heat and long sending no longer stop a V/UHF transmission early.** With the PA at 50 °C, or after two and a half minutes of sending within five, test.17 could stop and say the PA was too hot. That was our mistake: the radio asked for less power than it can send there, and gave up. Now it drops to its lowest power and carries on. The limit itself (70 °C) still stops it. <!-- TX -->
 - **GPS: a new way of looking for it.** The radio now asks for the newer GPS part, a cellular module, before it speaks to the older kind. In test.17 it did that the other way round, which may have kept the newer one silent. If your GPS worked on the stock firmware and not on ours, please try this build. Nobody has tried it on a radio with that part yet.
 - **"Parts in this radio".** Apps › ABOUT has a new row for it. Press the knob, and one page shows your board, the GPS part and what the radio heard from it, the compass, Bluetooth, the PA's heat and the supply. It holds no serial number, call sign or position, so you can photograph it for us.
-- **The PA's heat before and after.** ABOUT's "Last V/UHF transmission" page now shows where the PA's heat started, the most it reached, and what it was 6 seconds later. <!-- TX -->
+- **The "Last V/UHF transmission" page** in ABOUT now shows the power and the SWR, which were missing on the radio in test.17. It also shows where the PA's heat started, the most it reached, and what it was 6 seconds later. <!-- TX -->
 
 ## Power on 2 m and 70 cm
 
@@ -22,21 +23,21 @@ Watts depend on your supply. These were measured by @aramder on one bench radio,
 | 440 MHz | 3.5 W | the same | not measured |
 | 446 MHz | 3.9 W | 6.5 to 6.9 W | 6.7 W |
 
-The stock firmware gave about a third more on 2 m at 13.8 V (15 W), and a quarter more on 70 cm (8.2 to 8.4 W). We expect ours to rise with the supply too, but have measured only one point, 5.4 W on 435 MHz. <!-- TX -->
+On 2 m radios differ: a user's showed 9.9 W at "experimental" from a full pack, by the radio's own meter. The stock firmware gave about a third more on 2 m at 13.8 V (15 W), and a quarter more on 70 cm (8.2 to 8.4 W). We expect ours to rise with the supply too, but have measured only one point, 5.4 W on 435 MHz. <!-- TX -->
 
 **SWR protection isn't proven on these bands,** so the radio may not stop at a bad SWR. Use a matched antenna, checked with your own meter, or a dummy load. The stray signals from 430 to 435 MHz haven't been measured yet. <!-- TX -->
 
 ## Read this before you update
 
 - Back up your settings and channels in the app first.
-- From test.15, 16 or 17, install it by cable or USB stick. Update the app too: it is the same app with a new number.
+- From test.15, 16 or 17, install it by cable or USB stick. The app is test.17's but for one line of help, and the Windows installers are test.17's own files: update it if yours is older.
 - From test.14 or older, read [the install notes](../install.md) first, and "Read this before you update" in [the test.17 notes](release-notes-test17.md).
 
 Set a low power for your first key-up, on a band your antenna matches. <!-- TX -->
 
 ## Tried on a radio
 
-RADIO_LINE
+The [release page](https://github.com/picocryptfan/openpmr/releases/tag/v1.0-beta1-test.18) says what this exact file did on my radio, receive only. This build itself has not transmitted yet, and nobody has tried the GPS search on a radio with the newer part. <!-- TX -->
 
 The rest is tested on a computer. A user's radio has sent on 70 cm with test.17. <!-- TX -->
 
@@ -72,7 +73,7 @@ By USB stick, from the stock firmware (V3.6.0 or later) or an OpenPMR build (fro
 
 From the stock firmware, turn the radio off and on once more before you use it. [The install notes](../install.md) have what to do if it fails.
 
-By cable, from OpenPMR test.15 on: press "Update the radio" in the app, or run `pmr171 fw update FW-NEW.bin`. Update the app along with the radio.
+By cable, from OpenPMR test.15 on: press "Update the radio" in the app, or run `pmr171 fw update FW-NEW.bin`. If your app is older than test.17's, update it too.
 
 ## Going back
 

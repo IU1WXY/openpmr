@@ -180,11 +180,10 @@ VU_WAITS(VU_READ)
 VU_PAIRS(VU_PAIR)
 #undef VU_PAIR
 _Static_assert(VU70_HZ_CHIP >= VU70_HZ_A && VU70_HZ_CHIP < VU70_HZ_B, "VU70_HZ_CHIP is out of reason: 430 to 446 MHz");
-_Static_assert(!(PMR171_VU_OPEN & VU_70_FM) || VU70_EDGE_W * 1.43f < (float)VU70_ON_STOP_W, "VU70_EDGE_W is too high: VU70_HZ_CHIP has to go up");
-_Static_assert(!(PMR171_VU_OPEN & VU_70_FM) || VU70_ON_W * 1.23f < TXC_VU_CAP_W, "VU70_ON_W is too high: VU70_HZ_ON has to go up");
+_Static_assert(!(PMR171_VU_OPEN & VU_70_FM) || VU70_EDGE_W * VU70_PACK_X < (float)VU70_ON_STOP_W, "VU70_EDGE_W is too high: no room under the stop");
 _Static_assert(!(PMR171_VU_OPEN & VU_70_FM) || (VU70_EDGE_HZ >= VU70_HZ_CHIP && VU70_EDGE_HZ - VU70_HZ_CHIP <= 10000u), "VU70_EDGE_W was read at another frequency than VU70_HZ_CHIP: read it again");
-/* the stock's own FM on 2 m rises 1.33 times from 12.0 to 13.8 V (vu-rows-28dec.md); the band's strong end as by the IF path */
-_Static_assert(!(PMR171_VU_OPEN & VU_2M_FM) || VU2M_CHIP_W * 1.33f * VU2M_HI_G < TXC_VU_CAP_W, "VU2M_CHIP_W is too high: no room under the 6 W stop");
+/* the band's strong end as by the IF path; and a radio that gives twice as much: a user's gave about 1.5 times the bench's */
+_Static_assert(!(PMR171_VU_OPEN & VU_2M_FM) || 2.0f * VU2M_CHIP_W * VU2M_PACK_X * VU2M_HI_G < (float)VU2M_ON_STOP_W, "VU2M_CHIP_W is too high: no room under the stop");
 _Static_assert(VU2M_CHIP_PA36 == BK4819_PA_2M_FM, "the BK4819 driver lets another word through than 2 m's one level");
 _Static_assert(VU2M_SETTLE >= 100u && VU2M_SETTLE <= 1000u, "VU2M_SETTLE is out of reason: 100 to 1000 ms");
 _Static_assert(VU70_SETTLE >= 100u && VU70_SETTLE <= 1000u, "VU70_SETTLE is out of reason: 100 to 1000 ms");
@@ -257,12 +256,12 @@ int32_t txc_vu_pa36(const txc_vu_t *b, int level, uint16_t pct, uint8_t model_b,
 /* vu-full: docs/reports/vu-try.md has the stock's watts beside these.  446.000's strongest stray signal at level 3 is -13.9 dBm (row 3), 449.990's
  * -13.0 (row 45), 2 m's at 0xFF90 -6.3 (rows 2 and 4): each under the stock's */
 static const txc_vu_full_t vu_fulls[] = {
-    { 6u, 2u, TXC_VU_2M, 144000000u, 0xFF90u, 0u, 10.44f, 20u },   /* the stock's own word; 144.010, 146.520 and 147.990 alike, rows 2 and 4 */
+    { 6u, 2u, TXC_VU_2M, 144000000u, 0xFF90u, 0u, 10.44f, VU2M_ON_STOP_W },   /* the stock's own word; 144.010, 146.520 and 147.990 alike, rows 2 and 4 */
     { 6u, 2u, TXC_VU_70, VU70_HZ_CHIP, 0u, 0u, VU70_EDGE_W, VU70_ON_STOP_W },      /* 430.010, row 12 */
-    { 6u, 2u, TXC_VU_70, 435000000u, 0u, 0u, 4.763f, 11u },        /* row 42 */
-    { 6u, 2u, TXC_VU_70, 440000000u, 0u, 0u, 3.50f, 11u },         /* row 42 */
-    { 6u, 2u, TXC_VU_70, 442000000u, 0u, 1u, 4.695f, 11u },        /* row 46 */
-    { 6u, 2u, TXC_VU_70, 446000000u, 0u, 3u, 6.86f, 11u },         /* row 3; 449.990 6.528, row 45 */
+    { 6u, 2u, TXC_VU_70, 435000000u, 0u, 0u, 4.763f, VU70_ON_STOP_W },        /* row 42 */
+    { 6u, 2u, TXC_VU_70, 440000000u, 0u, 0u, 3.50f, VU70_ON_STOP_W },         /* row 42 */
+    { 6u, 2u, TXC_VU_70, 442000000u, 0u, 1u, 4.695f, VU70_ON_STOP_W },        /* row 46 */
+    { 6u, 2u, TXC_VU_70, 446000000u, 0u, 3u, 6.86f, VU70_ON_STOP_W },         /* row 3; 449.990 6.528, row 45 */
 };
 
 const txc_vu_full_t *txc_vu_full(const txc_vu_t *b, uint32_t hz)
@@ -276,9 +275,10 @@ const txc_vu_full_t *txc_vu_full(const txc_vu_t *b, uint32_t hz)
     return f;
 }
 
-/* gps-find: where the least the BK4819 can send is near On's own stop */
+/* gps-find: the BK4819's own FM can't be turned down under its lowest level, so there On has Full power's stop too, not the 6 W cap */
 static const struct { uint8_t model, variant, band; uint32_t lo_hz, hi_hz; uint8_t stop_w; } vu_on_stops[] = {
-    { 6u, 2u, TXC_VU_70, VU70_HZ_CHIP, VU70_HZ_ON - 1u, VU70_ON_STOP_W },
+    { 6u, 2u, TXC_VU_2M, 144000000u, 148000000u, VU2M_ON_STOP_W },
+    { 6u, 2u, TXC_VU_70, VU70_HZ_CHIP, VU70_HZ_END, VU70_ON_STOP_W },
 };
 
 uint8_t txc_vu_on_stop_w(const txc_vu_t *b, uint32_t hz)

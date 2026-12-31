@@ -976,6 +976,9 @@ unsigned ua_about_rows(const ua_about_t *in, ua_about_row_t *o)
     return UA_ABOUT_ROWS;
 }
 
+/* The radio's small print library has no %f: it leaves the number out, which test.17's page showed on a radio.  So a tenth is two whole numbers */
+static unsigned tenths(float v) { return v < 99.0f ? (unsigned)(v * 10.0f + 0.5f) : 990u; }
+
 const char ua_vul_title[] = "Last V/UHF transmission";
 const char ua_vul_foot[] = "Photograph this. Any key: back";
 unsigned ua_vul_rows(const ua_vul_t *v, const char *release, ua_about_row_t *o)
@@ -989,10 +992,11 @@ unsigned ua_vul_rows(const ua_vul_t *v, const char *release, ua_about_row_t *o)
     about_put(&o[0], "Frequency", t);
     snprintf(t, sizeof t, "%lu.%lu s%s", (unsigned long)(v->ms / 1000u), (unsigned long)(v->ms / 100u % 10u), v->packet ? ", a packet" : "");
     about_put(&o[1], "Time on the air", t);
-    if (v->w >= 0.0f) snprintf(t, sizeof t, "about %.1f W", v->w < 99.0f ? (double)v->w : 99.0);
-    if (v->w >= 0.0f && v->most >= 0.0f) snprintf(t, sizeof t, "%.1f W, most %.1f W", v->w < 99.0f ? (double)v->w : 99.0, v->most < 99.0f ? (double)v->most : 99.0);
+    const unsigned w = v->w >= 0.0f ? tenths(v->w) : 0u, most = v->most >= 0.0f ? tenths(v->most) : 0u, swr = v->swr >= 1.0f ? tenths(v->swr) : 0u;
+    if (v->w >= 0.0f) snprintf(t, sizeof t, "about %u.%u W", w / 10u, w % 10u);
+    if (v->w >= 0.0f && v->most >= 0.0f) snprintf(t, sizeof t, "%u.%u W, most %u.%u W", w / 10u, w % 10u, most / 10u, most % 10u);
     about_put(&o[2], "Power (a guide)", v->w >= 0.0f ? t : "not read");
-    if (v->swr >= 1.0f && v->swr < 9.95f) snprintf(t, sizeof t, "about %.1f", (double)v->swr);
+    if (v->swr >= 1.0f && v->swr < 9.95f) snprintf(t, sizeof t, "about %u.%u", swr / 10u, swr % 10u);
     else snprintf(t, sizeof t, "%s", v->swr >= 1.0f ? "10 or more" : "not read");
     about_put(&o[3], "SWR (a guide)", t);
     if (v->fwd | v->rev) snprintf(t, sizeof t, "%u out, %u back", v->fwd, v->rev);
