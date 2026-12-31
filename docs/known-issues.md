@@ -69,6 +69,8 @@ With an outside tuner and plain TUNE on a supply around 12 V, set step 11 or mor
 
 **25. The About screen shows the board variant, not the marking on your board.** Whether your radio has a GPS or compass module isn't known; without one the GPS app says "No GPS data".
 
+**42. In test.17 and test.18, GPS comes and goes on radios with the newer GPS part,** the cellular module that ABOUT › "Parts in this radio" names. The page may say "No fix, 14 sats", and for a second at a time the position can be far off. The radio loses characters from that part; your antenna isn't the cause. Until the next test release, don't let the APRS beacon use GPS: turn "GPS" off in Settings › Position and time, and type your call and 6-character grid in "Station call, grid". Radios with the older GPS receiver don't have this fault.
+
 **16. A power step can come back stale** in a channel that an older version saved.
 
 **15. A scan doesn't use a channel's own filter.** Until the scan ends, you hear each channel with the filter its mode last used. When the scan ends on a channel, that channel's filter comes on.

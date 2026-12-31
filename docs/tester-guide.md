@@ -140,7 +140,7 @@ Your logger, WSJT-X, JS8Call or fldigi can use the radio through the app. In its
 ## Settings
 
 - Open it on the radio: press MENU or hold the knob for the Apps grid, then press 8 (or turn to the Settings tile and press). Hold the knob or MENU to go back a level, out to the main screen.
-- The first screen lists the groups: Display, Sound, Transmit, Receive, Modes, Scan, Position and time, Links, Radio, Crypt and hopping, System, A-CALL, Broadcast FM. Turn the knob to move, press ▶ or the knob to open one, or press its number (1 to 9 for the first nine).
+- The first screen lists the groups: Display, Sound, Transmit, Receive, Modes, Scan, Position and time, Links, Radio, Crypt and hopping, System, A-CALL, Broadcast FM, APRS and packet. Turn the knob to move, press ▶ or the knob to open one, or press its number (1 to 9 for the first nine).
 - Inside a group, turn the knob to pick a setting. Its help text shows under the list. Press the knob (or ▶) to change it, turn to change the value, and press to keep it. Hold to put back the value from before. ◀ goes back to the groups.
 - A change takes effect as you turn. It is saved about 10 s after the last change, while the radio is receiving.
 - Amber settings (TX lock, TX range, region, TX timer, SWR trip and the other ones that change what goes out) are refused while the radio is transmitting. VOX can still be turned off or down then. The help line says "Not while transmitting". Change them between transmissions. <!-- TX -->

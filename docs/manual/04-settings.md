@@ -3,7 +3,7 @@
 ## Open and use
 
 1. Press MENU or hold the knob for the Apps grid, then press 8, or turn to the Settings tile and press.
-2. The first screen lists the groups: Display, Sound, Transmit, Receive, Modes, Scan, Position and time, Links, Radio, Crypt and hopping, System, A-CALL, Broadcast FM (13 groups). Turn the knob to move, press ▶ or the knob to open one, or press its number (1 to 9 for the first nine).
+2. The first screen lists the groups: Display, Sound, Transmit, Receive, Modes, Scan, Position and time, Links, Radio, Crypt and hopping, System, A-CALL, Broadcast FM, APRS and packet (14 groups). Turn the knob to move, press ▶ or the knob to open one, or press its number (1 to 9 for the first nine).
 3. Inside a group, turn the knob to pick a setting. Its help text shows under the list.
 4. Press the knob (or ▶) to change it, turn to change the value, and press to keep it. Hold to put back the value from before. ◀ goes back to the groups.
 5. Hold MENU to go back a level, out to the main screen.
@@ -160,12 +160,12 @@ Range (the band, two channels, the channel list), from and to (1-1000), what to 
 | Time zone (the clock shown only) | -12:00 to +14:00 in 15 min | UTC |
 | Time (shown when set by hand) | hour, minute, second | |
 | GPS; grid from GPS | off, on | on; on |
-| Position from (for the APRS beacon) | GPS only; GPS, else grid | GPS, else grid |
-| APRS beacon, SSID, path, symbol; KISS TNC | off or 1-60 min; 0-15; none, WIDE1-1, WIDE1-1,WIDE2-1; car, house, walker, bicycle, truck, boat; off, on | off; 9; WIDE1-1; car; off |
 | GPS sets the clock | off, on | on |
 | GPS to computer | off, on | off |
 
 GPS, FT8, FT4, WSPR, JS8 and logs always keep UTC.
+
+With Grid from GPS on, a GPS fix writes your 6-character grid into Station call, grid ([group 5](#5-modes)). It stays there when the fix is lost and after the radio has been off. Set your call sign first: with none, no grid is written. To keep a grid you typed yourself, turn this off.
 
 The radio finds out by itself which GPS part it has, and there is nothing to set. It listens for the plain GPS receiver first, and sends nothing while it does. If nothing comes, it looks for the other part the stock knows, a cellular module with a GPS receiver in it, and then speaks to the plain one. It goes through this four times, with a longer wait each time, about two minutes in all, and then goes on listening. From that module OpenPMR takes position and time only. It needs no SIM card, and the radio never tells it to call, send a message or open a data connection, so the stock's APRS over the cell network is not in OpenPMR. The module has not been tried on a radio yet.
 
@@ -216,7 +216,20 @@ Broadcast FM (off at power-up; PTT or any TX turns it off first), FM station (87
 
 A program can work this receiver by the stock's CAT commands: 0x02 with 0 (or 0x03) opens it, 0x02 with 1 (or 0x04) seeks up, 0x02 with 2 seeks down, and 0x07 with 1 closes it. A seek is answered when it ends, with command 0x02 and the frequency in 10 kHz units (two bytes, high byte first). A seek that finds nothing goes back to the station it started from. Over Bluetooth, the radio asks you first, as for any command that changes something.
 
-<!-- source: docs/settings-app.md §1, docs/tester-guide.md, docs/public/release-notes-test11.md, README.md -->
+### 14 APRS and packet
+
+Press 2 on the APRS page to come straight here. Hold MENU to go back to that page.
+
+| Setting | Values | Default |
+|---|---|---|
+| APRS beacon | off or 1-60 min | off <!-- TX --> |
+| Position from (for the beacon) | GPS only; GPS, else grid | GPS, else grid |
+| APRS SSID, path, symbol | 0-15; none, WIDE1-1, WIDE1-1,WIDE2-1; car, house, walker, bicycle, truck, boat | 9; WIDE1-1; car |
+| KISS TNC | off, on | off <!-- TX --> |
+
+The beacon has no switch of its own: set the minutes and it is on, set them to off and it is off. It goes out in FM on the frequency you are on.
+
+<!-- source: docs/settings-app.md §1, docs/tester-guide.md, docs/public/release-notes-test11.md, README.md, firmware/settings/settings.c -->
 
 ## Coming from the stock SET menu
 
