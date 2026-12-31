@@ -285,7 +285,7 @@ const char ua_rs_going[] = "Store reset, restarting";
 /* vu-try: asked before setting 638 goes on (the owner, 30 Dec 2026: "a switch that says experimental or something when you try to turn it on") */
 const char ua_vt_title[] = "EXPERIMENTAL";
 const char *const ua_vt_lines[UA_VT_LINES] = {
-    "2 m: FM, LSB, USB, CW. 70 cm: FM.",
+    "2 m and 70 cm: FM, LSB, USB, CW.",
     "SWR protection isn't proven here,",
     "and the stock has none. Antenna",
     "under SWR 1.5, or a dummy load.",

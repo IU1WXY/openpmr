@@ -232,17 +232,15 @@ uint8_t txc_vu_path(uint8_t model, uint8_t variant, uint32_t hz);     /* narrow 
 #define TXC_VUF_BACK      1.25f   /* a steady carrier starts this much under the last one's factor, 1.9 dB */
 #define TXC_VUF_GAP       1.03f
 #define TXC_VUF_MOST      0.55f   /* a row's f_top at most: the stock's own cap (EEPROMCAL_HFP_CAP) */
-#define TXC_VUF_TOP_W     4.2f    /* what the curve gives at the top at most, at any frequency: 1.6 dB under TXC_VU_CAP_W, as the one top had
-                                     it at 148 MHz.  4.5 kept a radio 2 dB stronger with a low detector over 6 W for longer than that did */
-#define TXC_VUF_AIM_W     3.5f    /* and what any key-up aims at, at most: read TXC_VUF_HIGH times high after a step it is 5.25 W, under the 5.34
-                                     where the 6 W stop comes; read by a detector 1.5 dB low, TXC_VU_DOWN over it is a true 5.4 W */
+#define TXC_VUF_TOP_W     4.2f    /* 70 cm: what the curve gives at the top at most, at any frequency: the most the stray signals were read at */
+#define TXC_VUF_AIM_W     4.0f    /* and what any key-up aims at there, at most */
 #define TXC_VUF_WEAK      1.26f   /* a radio may need this much more factor than the curve says, 2 dB (txc_vuf_blind) */
 #define TXC_VUF_HIGH      1.5f    /* the forward detector reads this much high for txc_vuf_settle_ms after the drive goes on, and as long after each
                                      step until the bench has looked */
 uint32_t txc_vuf_settle_ms(uint32_t hz);    /* the band's own, the meters row's settle_ms: one number in vu_bench.h for both */
-/* vu-19: 2 m's own three, in place of TXC_VUF_TOP_W, TXC_VUF_AIM_W and TXC_VU_CAP_W, which are 70 cm's: the most the drive curve was read at,
- * 5 W, with its stray signals there under the stock's (VU2M_SB_5W_DBM), and the stop narrow FM has on the band (VU2M_ON_STOP_W).  The 6 W cap
- * held speech to 2 W, 3 dB under itself for a radio stronger than the bench's, where the stock's own FM sends 11 W by the same amplifier */
+/* vu-19: a band's top, aim and stop.  2 m: the most the drive curve was read at, 5 W, with its stray signals there under the stock's (VU2M_SB_5W_DBM).
+ * The stop is the one narrow FM has on the band (VU2M_ON_STOP_W, VU70_ON_STOP_W).  The 6 W cap they had held speech to 2 W, 3 dB under itself for a
+ * radio stronger than the bench's, where the stock's own FM sends 11 W on 2 m and 7 on 70 cm by the same amplifier */
 #define TXC_VUF_2M_W      5.0f
 float   txc_vuf_top_w(const txc_vu_t *b);
 float   txc_vuf_most_w(const txc_vu_t *b);

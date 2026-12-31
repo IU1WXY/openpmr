@@ -283,7 +283,7 @@ static const struct { uint8_t model, variant, band; uint32_t lo_hz, hi_hz; uint8
 
 uint8_t txc_vu_on_stop_w(const txc_vu_t *b, uint32_t hz)
 {
-    for (size_t i = 0; b != NULL && (b->path == TXC_VU_CHIP || b->band == TXC_VU_2M) && row_open(b) && i < sizeof vu_on_stops / sizeof vu_on_stops[0]; i++)
+    for (size_t i = 0; b != NULL && row_open(b) && i < sizeof vu_on_stops / sizeof vu_on_stops[0]; i++)
         if (vu_on_stops[i].model == b->model && vu_on_stops[i].variant == b->variant && vu_on_stops[i].band == b->band
                 && hz >= vu_on_stops[i].lo_hz && hz <= vu_on_stops[i].hi_hz)
             return vu_on_stops[i].stop_w;
@@ -363,7 +363,7 @@ float txc_vuf_gain(const txc_vu_t *b, uint32_t hz)
 
 float txc_vuf_top_w(const txc_vu_t *b) { return b->band == TXC_VU_2M ? TXC_VUF_2M_W : TXC_VUF_TOP_W; }
 float txc_vuf_most_w(const txc_vu_t *b) { return b->band == TXC_VU_2M ? TXC_VUF_2M_W : TXC_VUF_AIM_W; }
-float txc_vuf_cap_w(const txc_vu_t *b) { return b->band == TXC_VU_2M ? (float)VU2M_ON_STOP_W : TXC_VU_CAP_W; }
+float txc_vuf_cap_w(const txc_vu_t *b) { return b->band == TXC_VU_2M ? (float)VU2M_ON_STOP_W : (float)VU70_ON_STOP_W; }
 
 float txc_vuf_top(const txc_vu_t *b, uint32_t hz)
 {

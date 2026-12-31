@@ -136,11 +136,11 @@ unsigned txsw_vu_unknown(const txsw_row_t *r, uint32_t hz)
  * "FM only" change with it (txrefuse.c, txpolicy.c, web/oproto.js). */
 #define M(m) (1u << (m))
 /* vu-2m-drive, vu-70-side: the IF path carries every mode on both bands (txcarrier.c vu_bands), by TXC_VU_2M_READY and TXC_VU_70_IF_READY.
- * vu-open: LSB and USB go in by the band's own step (vu_open.h).  CW, AM and data in none: nobody has read the stock's stray signals in
- * them, and the owner's bar goes by band and mode.  FM is in the table, and shut by txcarrier.c wherever it would go by the IF path */
-#define VU_MODES(bit) ((PMR171_VU_OPEN & (bit)) ? M(TXP_MODE_LSB) | M(TXP_MODE_USB) : 0u)
+ * vu-open: LSB, USB and CW go in by the band's own step (vu_open.h): CW is one tone, as the stray signals were read.  AM and data in none: nobody has
+ * read the stock's stray signals in them, and the owner's bar goes by band and mode.  FM is in the table, and shut by txcarrier.c wherever it would go by the IF path */
+#define VU_MODES(bit) ((PMR171_VU_OPEN & (bit)) ? M(TXP_MODE_LSB) | M(TXP_MODE_USB) | M(TXP_MODE_CW) : 0u)
 #ifndef TXSW_VU_2M_OPEN
-#define TXSW_VU_2M_OPEN (VU_MODES(VU_2M_SB) | ((PMR171_VU_OPEN & VU_2M_SB) ? M(TXP_MODE_CW) : 0u))   /* vu-modes: CW is one tone, as the stray signals were read */
+#define TXSW_VU_2M_OPEN VU_MODES(VU_2M_SB)
 #endif
 #ifndef TXSW_VU_70_OPEN
 #define TXSW_VU_70_OPEN VU_MODES(VU_70_SB)

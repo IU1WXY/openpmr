@@ -117,19 +117,19 @@
 /* 1 once the bench has read them: the rows worked out below, the drive between 430.010 and 446.000, the watts at 13.8 V, and two tones
  * on each band.  They change no number here by themselves (vu_open.h) */
 #ifndef VU70_LOW_READ
-#define VU70_LOW_READ 0u
+#define VU70_LOW_READ 0u     /* the low end of each curve is worked out, not read: on trust, as the drive rule goes by the watts it reads */
 #endif
 #ifndef VU70_MID_READ
-#define VU70_MID_READ 0u
+#define VU70_MID_READ 0u     /* between the three frequencies nothing was read: on trust, the same */
 #endif
 #ifndef VU70_SUPPLY_READ
-#define VU70_SUPPLY_READ 0u
+#define VU70_SUPPLY_READ 0u     /* the drive at other supplies than 12.0 V: on trust, the same */
 #endif
 #ifndef VU2M_TONES_READ
 #define VU2M_TONES_READ 1u     /* row G, 29 Dec 2026, 144.200: 0.469 and 2.196 W at the peaks, third order 26.7 and 32.1 dB under a tone */
 #endif
 #ifndef VU70_TONES_READ
-#define VU70_TONES_READ 0u
+#define VU70_TONES_READ 1u     /* row G: third order 26.6 and 28.3 dB down, strays to +8.4 dBm */
 #endif
 #define VU70_DRIVE_A  /* worked out: */ { 0.0481f, 0.060f }, { 0.0602f, 0.234f }, { 0.0752f, 0.651f }, /* read: */ { 0.0921f, 1.351f }, { 0.1151f, 2.571f }, { 0.1438f, 4.107f }
 #define VU70_DRIVE_B  /* worked out: */ { 0.0817f, 0.060f }, { 0.1021f, 0.234f }, /* read: */ { 0.1280f, 0.658f }, { 0.1600f, 1.46f }, { 0.2000f, 2.72f }, { 0.2500f, 4.16f }
@@ -142,14 +142,14 @@
 #define VU70_START_C  0.1151f
 #define VU70_LAST_C   0.2246f
 #ifndef VU70_LEAST_W
-#define VU70_LEAST_W 3.0f     /* as the BK4819's own FM there */
+#define VU70_LEAST_W 2.31f     /* as the BK4819's own FM there: worked out from reflected's line */
 #endif
 /* the meter: read while the BK4819 made the FM (row 12, 26 Dec 2026: 449.990, 446.000, 430.010), so whether the IF path's stray
  * lines add to the count is not known; forward's line as that path's, and the wait 2 m's, not looked at on 70 cm */
 #define VU70_FWD      { 101.0f, 1.45f }, { 122.0f, 2.13f }, { 226.0f, 5.45f }
 #define VU70_FWD_LINE 30.0f     /* and the BK4819's own FM's */
 #ifndef VU70_REV_LINE
-#define VU70_REV_LINE 0.0f     /* reflected's: not read, so refused (59) */
+#define VU70_REV_LINE 30.0f     /* reflected's: not read, taken on trust as forward's (VU_TRUST), as the BK4819's own FM's */
 #endif
 #ifndef VU70_SETTLE
 #define VU70_SETTLE 250u
@@ -214,13 +214,14 @@
 #define VU2M_SB_TONES_DBM 6.3f     /* two tones at 144.200, step 25, wide max hold: 193.8 MHz; +4.9 at step 1.  g/g_144200k_s25_wide_ramp.csv */
 #endif
 #ifndef VU70_SB_STOCK_DBM
-#define VU70_SB_STOCK_DBM VU_NOT_READ     /* 446.000 USB: +6.8 to +18.1 with its carrier full, in four sweeps: row C */
+#define VU70_SB_STOCK_DBM 13.4f     /* V3.7.2, 446.000 USB, one tone, 346.1 MHz, 1 MHz RBW, 3 s key-ups, 30 Dec 2026: the median of the strongest; its peak was +14.1.  The
+                                     * stock's carrier doesn't hold there, and the line reaches this in some key-ups only.  Row C's four sweeps gave +6.8 to +18.1 */
 #endif
 #ifndef VU70_SB_430_DBM
 #define VU70_SB_430_DBM 9.0f     /* dial less twice the IF */
 #endif
 #ifndef VU70_SB_430_4W_DBM
-#define VU70_SB_430_4W_DBM 12.7f     /* dial less twice the IF, as the next at 4 W: a key-up aims at 3.5 W, and between 2.6 and 4.1 W nothing was read */
+#define VU70_SB_430_4W_DBM 12.7f     /* dial less twice the IF, as the next at 4 W: between 2.6 and 4.1 W nothing was read */
 #endif
 #ifndef VU70_SB_446_4W_DBM
 #define VU70_SB_446_4W_DBM 12.7f
