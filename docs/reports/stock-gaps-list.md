@@ -53,7 +53,7 @@ Not a page or a key: the unit's own I/Q trim at each transmit frequency and the 
 | N11 | Split and XIT while sending | never tried |
 | N12 | Paddles (AUTO-L, AUTO-R), KEY SPEED | keyed; dots and speed not checked with a paddle. CW text sent by CAT was on the air 3.92 s where its speed gives 3.74 s (30 Dec 2026) |
 | N13 | STF and STG sidetone, TX-RX delay | never tried |
-| N14 | TRAINING (practice, no transmit) | never tried |
+| N14 | TRAINING (practice, no transmit) | the setting reaches the keyer and goes off again, 30 Dec 2026; its dots with a paddle not tried |
 | N15 | A-CALL: texts, COUNT, DELAY, keys 1 to 4 held | never tried |
 | N16 | RTTY decoder | ran 101 times, no word matched the computer's |
 | N17 | RTTY sent from a USB keyboard, its F keys and ALT+F keys | never tried |
@@ -63,23 +63,23 @@ Not a page or a key: the unit's own I/Q trim at each transmit frequency and the 
 | N21 | KEY-VOLUME (key click) | heard by the numbers on a radio, 30 Dec 2026: no key plays it; being mended |
 | N22 | KEY-LED, LED_BRIGHTNESS, BACKLIGHT, AUTO-SLEEP | right on a radio, 30 Dec 2026, by the lamps' own pins: levels 0, 2 and 5, dark after its time, one key lights it |
 | N23 | FAN-EN-TEMP, FAN-AUTO | not settled: the power stage has to be warm |
-| N24 | DBM_EN, and the S-meter against a known signal | never tried |
+| N24 | DBM_EN, and the S-meter against a known signal | the dBm setting reaches the meter line, 31 Dec 2026; against a known signal not tried |
 | N25 | Refusals for heat, low and high supply | never seen to act |
 | N26 | VOX_EN, VOX_THRESHOLD | never tried |
 | N27 | Speaker silent while sending, but in CW and digital | built; no record found |
-| N28 | AF, RF, DSP, spectrum, PA and CW pages worked by hand | never tried by hand |
+| N28 | AF, RF, DSP, spectrum, PA and CW pages worked by hand | by the app's keys on a radio, 31 Dec 2026: AF, RF, RF held, BW held, PA, the CW keyer and the BAND list open, every row is reached, one step and back works on treble, RF gain, spectrum range and CW speed, and the knob held closes them; PA's rows not changed; the DSP page and all of them by hand not tried |
 | N29 | Storing and naming a channel on the radio | never tried by hand |
 | N30 | Bluetooth: CAT for a phone program, the MUSIC page, the microphone's PTT | never tried |
 | N31 | RS232 as a CAT port | never tried |
 | N32 | PTT output on the ACC socket | never tried |
-| N33 | I/Q sound to an SDR program; PTT by RTS | never tried |
+| N33 | I/Q sound to an SDR program; PTT by RTS | the I/Q over USB is right on a radio, 30 Dec 2026: the carrier on its own side, 47998 samples a second, no gap in 60 s; an SDR program and RTS not tried |
 | N34 | WSJT-X and the like, sending | never tried with the program |
 | N35 | FT-817 commands, for programs that know them | 15 commands answered and did what they say on a radio, 30 Dec 2026; no program used |
 | N36 | DIR: GPS page and compass | the page opens and closes by keys on a radio, 30 Dec 2026; a heading not seen |
 | N37 | Hopping on and off, rate, GPS sync | starts, stops and hops in order over a range and over stored channels, by the receiver's own frequency (30 Dec 2026); never between two radios |
 | N38 | RADIO: broadcast FM | tunes by its level; not listened to. The computer does not hear it over USB, by design (30 Dec 2026) |
-| N39 | OUT-BAND-EN (ours: Band pull, the other way round) | no record found |
-| N40 | Mic/Line Select (V3.7.7) | our microphone source row; no record found |
+| N39 | OUT-BAND-EN (ours: Band pull, the other way round) | works on a radio, 31 Dec 2026: on, a stored channel on 6.790 MHz comes up on 7.003; off, on its own frequency |
+| N40 | Mic/Line Select (V3.7.7) | our "TX audio from": each choice reaches the radio, 31 Dec 2026; the sound of each on the air not tried |
 
 ## Differs on purpose
 
