@@ -59,11 +59,14 @@ Nothing keyed, no radio. Narrow FM from the microphone alone, by the BK4819's ow
 
 | Dial | Level (0x36) | Watts read at 12.0 V | Stop | Under the stock |
 |---|---|---|---|---|
-| 144 to 148 MHz | 0xFF90, the driver's bias as at On | 10.44 (rows 2, 4) | 20 W | 0.3 dB |
-| 430 to 435 | 0, as On, with the same stop there | 5.45 at 430.010 (row 12) | 11 W | 0.8 to 0.9 dB |
-| 435 to 442 | 0, as On | 4.76 at 435, 3.50 at 440 (row 42) | 11 W | 1.5 to 2.8 dB |
-| 442 to 446 | 1 | 4.70 at 442 (row 46) | 11 W | about 1.5 dB |
-| 446 to 450 | 3, never over the unit's own | 6.86 at 446, 6.53 at 449.990 (rows 3, 45) | 11 W | level |
+| 144 to 148 MHz | 0xFF90, the driver's bias as at On | 10.44 (rows 2, 4) | 25 W | 0.3 dB |
+| 430 to 435 | 0, as On, with the same stop there | 5.45 at 430.010 (row 12) | 14 W | 0.8 to 0.9 dB |
+| 435 to 442 | 0, as On | 4.76 at 435, 3.50 at 440 (row 42) | 14 W | 1.5 to 2.8 dB |
+| 442 to 446 | 1 | 4.70 at 442 (row 46) | 14 W | about 1.5 dB |
+| 446 to 450 | 3, never over the unit's own | 6.86 at 446, 6.53 at 449.990 (rows 3, 45) | 14 W | level |
+
+- **The stops, 31 Dec 2026:** 20 and 11 W until then, and 6 W at On. A user's radio (variant 2) read 9.9 W at On on 146.650 from a full pack, 16.8 V, and the 6 W stop ended it; the bench's reads 3.3 at 12.0 V. On and Full power share one stop a band now, just over the most the stock sends from a full pack. Read: 17.4 W on 2 m and 9.5 W on 70 cm at 14.8 V. Worked out for 16.8 V from the rise between 12.0 and 14.8: about 21.8 and 11.5 W. The table in section 3 is from before.
+- **The same radio, two more key-ups at On, by its own page:** 435.500, 28.0 s, 173 counts out, 61 back, 16.3 V, PA 20 °C at most; 446.500, 32.2 s, 163 and 62, 16.4 V, 24 °C. By our table about 3.8 and 3.4 W. Reflected at its rest. Both ended by the key.
 
 - **Starts at full only** with the setting at 2, an ITU region, no heat or long-sending hold, Watt protection at or over the table's watts, and the PA's heat known and at 45 °C or under. Else it goes out at On.
 - **Goes down to On,** for the rest of the key-up: any hold, 50 °C, the setting turned down, Watt protection set under the watts, or a keyed move over 500 kHz or to another level. The word goes out before the carrier moves; if that write fails the key-up stays at full with its stop, and a move is refused. The stop stays 310 ms after the step down, while old watts still come in.

@@ -57,7 +57,7 @@ FM, SSB and CW on 2 m, FM on 70 cm, and APRS on both are there to try, and they 
 
 What works once it's on, inside your TX range: <!-- TX -->
 
-- FM from the microphone with the 2.5 kHz deviation, 144 to 148 MHz and 430 to 450 MHz. If you have set a sub-tone (CTCSS), it goes out under your voice. The power is fixed, about 3 to 5.5 W at 12 V: your power setting changes nothing there. <!-- TX -->
+- FM from the microphone with the 2.5 kHz deviation, 144 to 148 MHz and 430 to 450 MHz. If you have set a sub-tone (CTCSS), it goes out under your voice. The power is fixed, about 3 to 5.5 W at 12 V: your power setting changes nothing there. More volts give more, and on 2 m radios differ: one user's showed 9.9 W from a full battery pack. <!-- TX -->
 - LSB and USB from the microphone, and CW, 144 to 148 MHz. The power is about 2 W at most, and less if you set less. <!-- TX -->
 - APRS beacons, and 1200 baud packets from a program by KISS or from the app, go out too, in FM with the 2.5 kHz deviation. No radio has tried them yet, and we don't know whether other stations can decode them. If you try one, tell us either way. The screen stands still while a packet goes out, under 4 seconds. <!-- TX -->
 
@@ -68,7 +68,7 @@ What doesn't: SSB and CW on 70 cm, AM, digital modes, FM with the 5 kHz deviatio
 - SWR protection isn't proven on these bands. The radio does watch the SWR and stops when it reads high, but nobody has checked that reading against an outside meter yet. The stock firmware has no SWR protection there at all. <!-- TX -->
 - An SWR of 1.0 on the screen is no proof of a good antenna on these bands. If the part of the radio that reads the SWR has failed, it also shows about 1.0, and the SWR protection does not act. Check the antenna with an outside SWR meter made for the band. <!-- TX -->
 - Use an antenna with an SWR under 1.5 on the frequency you try, or a dummy load made for it. <!-- TX -->
-- Your radio may give more power than the few that were measured. If it does, it stops at about 9 W within half a second, and between 6 and 9 W within about a second. From 430 to 435 MHz it stops over 11 W. That is for FM, and CW stops the same way over 6 W. In SSB nothing stops short peaks: a radio with four times the power of the one measured would send peaks of about 8 W. All of this is worked out on a computer, not measured. <!-- TX -->
+- Your radio may give more power than the few that were measured. In FM it stops over 25 W on 2 m and over 14 W on 70 cm, about half a second after you key at the latest. Your own Watt protection stops it too, if that is lower. CW stops over 6 W, in about a second. In SSB nothing stops short peaks: a radio with four times the power of the one measured would send peaks of about 8 W. All of this is worked out on a computer, not measured. <!-- TX -->
 - If your radio gives much less power than the one measured, SSB may be too weak for the radio to see a bad antenna. <!-- TX -->
 - In CW the radio judges the SWR from your dots and dashes, and takes the careful side. With the SWR trip at 3 it can stop from a true SWR of about 2.4. <!-- TX -->
 - The stray signals from SSB on 2 m are about as strong as the stock firmware's, and a little stronger at the bottom of the band. CW is taken to be the same. <!-- TX -->
@@ -79,13 +79,13 @@ To turn it on, open Settings › Transmit › V/UHF transmit at the radio and pi
 
 | Where | About, at 12 V | Ends the transmission over |
 |---|---|---|
-| 144 to 148 MHz | 10 W | 20 W |
-| 430 to 435 MHz | 5 to 5.5 W, the same as "experimental" | 11 W |
-| 435 to 442 MHz | 3 to 5 W, the same as "experimental" | 11 W |
-| 442 to 446 MHz | 4 to 5 W | 11 W |
-| 446 to 450 MHz | 6.5 to 7 W | 11 W <!-- TX --> |
+| 144 to 148 MHz | 10 W | 25 W |
+| 430 to 435 MHz | 5 to 5.5 W, the same as "experimental" | 14 W |
+| 435 to 442 MHz | 3 to 5 W, the same as "experimental" | 14 W |
+| 442 to 446 MHz | 4 to 5 W | 14 W |
+| 446 to 450 MHz | 6.5 to 7 W | 14 W <!-- TX --> |
 
-At 13.8 V expect up to a third more: about 14 W on 2 m and up to 9 W on 70 cm. That part is worked out, not measured. These are the highest levels we have measured, all on one radio. Between 430 and 446 MHz the stock firmware sends more. <!-- TX -->
+At 13.8 V expect up to a third more: about 14 W on 2 m and up to 9 W on 70 cm. From a full battery pack, 16.8 V, it may be about 20 W on 2 m and 12 W on 70 cm. Watt protection starts at 20 W, so raise it if it ends your transmission there. That part is worked out, not measured. These are the highest levels we have measured, all on one radio. Between 430 and 446 MHz the stock firmware sends more. <!-- TX -->
 
 - It has a page of its own that asks, at the radio, and the yes works as before. Use a dummy load made for the power, or an antenna you know is good on that band. <!-- TX -->
 - The watts on the screen are worked out from one radio. Compare them with your own meter. <!-- TX -->

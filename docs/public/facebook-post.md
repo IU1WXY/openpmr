@@ -6,13 +6,13 @@ OpenPMR test build 18 is out for the Guohetec PMR-171. It is a small one, for wh
 
 70 cm FM is now open from 430 to 450 MHz. Test 17 started at 435, and below that it said "TX off: V/UHF drive not known".
 
-If your radio stopped after some seconds on 2 m or 70 cm and said the PA was too hot: that was our mistake, and it is mended. The radio was 20 degrees under its limit. It now goes down to its lowest power and keeps sending.
+If your radio stopped on 2 m or 70 cm and said the PA was too hot, or "WATT PROTECTION: 9.9 W > 6 W": both were our mistakes, and both are mended. Heat and long sending now only take the power down, well before the limit. The watt stop is 25 W on 2 m and 14 W on 70 cm.
 
 GPS: if yours worked on the stock firmware and not on ours, please try this one. The radio looks for the newer GPS part in another way. Nobody has tried it on a radio with that part yet.
 
 There is a new page, Apps > ABOUT > "Parts in this radio". It shows your board, your GPS part, Bluetooth, the compass, the PA's heat and the supply, with no serial number or call sign on it. A photo of that page and of "Last V/UHF transmission" tells us most of what we need.
 
-2 m and 70 cm transmit is still an experiment, off until you turn it on. On a 12 V supply we measured about 5.5 W on 430, 4.8 W on 435 and 3.9 W on 446 MHz, and about 10 W on 2 m with "Full power", where the stock firmware gives about 6.6 W on 70 cm and 11 W on 2 m. More volts give more watts. SWR protection isn't proven there, so use a matched antenna or a dummy load.
+2 m and 70 cm transmit is still an experiment, off until you turn it on. On a 12 V supply we measured about 5.5 W on 430, 4.8 W on 435 and 3.9 W on 446 MHz, and about 10 W on 2 m with "Full power", where the stock firmware gives about 6.6 W on 70 cm and 11 W on 2 m. More volts give more watts: a user's radio showed 9.9 W on 2 m from a full battery pack. SWR protection isn't proven there, so use a matched antenna or a dummy load.
 
 Thank you to everyone who sent reports and photos, to Aram (@aramder) for the bench measurements and code reviews, to @IU1WXY for app fixes and notes on the stock firmware, and to Erwin / PE2SIX (@pe2six) for the PMR-171 Test Studio, a virtual radio we run our firmware in.
 
