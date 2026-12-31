@@ -108,12 +108,14 @@ static void sentence(const char *kind, const char *before)
     const uint32_t t = (true_utc() - 60u) / 1000u;
     char hms[12];
     snprintf(hms, sizeof hms, "%02u%02u%02u.000", (unsigned)(t / 3600u % 24u), (unsigned)(t / 60u % 60u), (unsigned)(t % 60u));
-    if (!strcmp(kind, "RMC")) snprintf(b, sizeof b, nofix ? "GNRMC,,V,,,,,,,,,,N" : "GNRMC,%s,A,4438.0000,N,06335.0000,W,0.10,31.79,301226,,,A", hms);
-    else if (!strcmp(kind, "GGA")) snprintf(b, sizeof b, nofix ? "GNGGA,,,,,,0,,,,,,,," : "GNGGA,%s,4438.0000,N,06335.0000,W,1,08,0.9,50.0,M,-20.0,M,,", hms);
+    if (!strcmp(kind, "RMC")) snprintf(b, sizeof b, nofix ? "GNRMC,,V,,,,,,,,,,N" : "GNRMC,%s,A,4807.0380,N,01131.0000,E,0.10,31.79,301226,,,A", hms);
+    else if (!strcmp(kind, "GGA")) snprintf(b, sizeof b, nofix ? "GNGGA,,,,,,0,,,,,,,," : "GNGGA,%s,4807.0380,N,01131.0000,E,1,08,0.9,50.0,M,-20.0,M,,", hms);
     else snprintf(b, sizeof b, nofix ? "GNVTG,,T,,M,,N,,K,N" : "GNVTG,31.79,T,,M,0.10,N,0.19,K,A");
     snprintf(w, sizeof w, "%s$%s*%02X\r\n", before, b, gps_sum(b, strlen(b)));
     say(w);
 }
+/* the port's 16-byte buffer: on, and not gone round (OVRDIS: RM0433, USART_CR3 bit 12) */
+static bool buffered(void) { return (u2.CR1 & USART_CR1_FIFOEN) && !(u2.CR3 & USART_CR3_OVRDIS); }
 static void part_command(const char *c)
 {
     static const char *const known[] = { "AT\r\n", "ATI\r\n", "AT+QGNSSC?\r\n", "AT+QGNSSC=1\r\n", "AT+QGNSSRD=\"NMEA/RMC\"\r\n",
@@ -125,7 +127,7 @@ static void part_command(const char *c)
     unsigned k = 0;
     while (k < sizeof known / sizeof known[0] && strcmp(c, known[k])) k++;
     CHECK(k < sizeof known / sizeof known[0], "a command that is not the receiver's: %s", c);   /* no SIM, no network, no data */
-    CHECK(at_speed(115200) ? (u2.CR1 & USART_CR1_FIFOEN) != 0u : at_speed(9600), "%s at %u", c, speed());
+    CHECK(at_speed(115200) ? buffered() : at_speed(9600), "%s at %u", c, speed());
     if (k == 0) n_at++;
     if (part != MODULE || !up || !at_speed(own_speed)) return;
     say(c);                      /* the module's echo is on */
@@ -143,11 +145,16 @@ static void deliver(void)
     /* 0.96 bytes a millisecond at 9600, 11.5 at 115200; an answer starts 15 ms after its command */
     if (!wire_n || ms < wire_at + 15u) return;
     const uint32_t due = (uint32_t)((uint64_t)(ms - wire_at - 15u) * speed() / 10000u);
-    while (wire_done < wire_n && wire_done < due) {
+    /* the audio's interrupts hold this one off for the whole millisecond: the port keeps its buffer's 16 bytes, or without
+     * one the last byte, and the others are lost */
+    const uint32_t end = due < wire_n ? due : wire_n;
+    for (uint32_t kept = 0; wire_done < end; wire_done++) {
+        if (buffered() ? kept >= 16u : wire_done + 1u < end) continue;
         const uint32_t h = (rx_head + 1u) % GPS_RX_SIZE;
         CHECK(h != rx_tail, "the ring overran");
-        rx_buf[rx_head] = (uint8_t)wire[wire_done++];
+        rx_buf[rx_head] = (uint8_t)wire[wire_done];
         rx_head = h;
+        kept++;
     }
     if (wire_done == wire_n) wire_n = wire_done = 0;
 }
@@ -192,7 +199,7 @@ static bool here(void)
 {
     struct gps_fix f;
     gps_now(&G, ms, &f);
-    return f.fix == 1 && f.sats == 8 && (f.flags & GPS_F_POS) && f.lat_e7 == 446333333 && f.lon_e7 == -635833333 && (f.flags & GPS_F_DATE)
+    return f.fix == 1 && f.sats == 8 && (f.flags & GPS_F_POS) && f.lat_e7 == 481173000 && f.lon_e7 == 115166667 && (f.flags & GPS_F_DATE)
            && f.day == 30 && f.month == 12 && f.year == 2026;
 }
 

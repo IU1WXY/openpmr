@@ -124,7 +124,11 @@ static void port_start(uint32_t baud)
     pins_init();
     USART2->CR1 = 0;
     USART2->CR2 = 0;
-    USART2->CR3 = USART_CR3_OVRDIS;
+    /* At 115200 with the port's 16-byte buffer: the audio interrupts, which come first, can hold this one off for longer
+     * than the 87 us a byte takes there. The buffer works only with the overrun check on: with OVRDIS set the bytes go
+     * round it (RM0433, USART_CR3 bit 12) and are lost one by one. */
+    const uint32_t fifo = baud == GPS_BAUD_PLAIN ? 0u : USART_CR1_FIFOEN;
+    USART2->CR3 = fifo ? 0u : USART_CR3_OVRDIS;
     USART2->BRR = brr;
     UART4->CR1 = 0;
     UART4->CR2 = 0;
@@ -132,9 +136,7 @@ static void port_start(uint32_t baud)
     UART4->BRR = brr;
     rx_head = rx_tail = tx_head = tx_tail = 0;
     USART2->ICR = GPS_ERR_ICR;
-    /* receive only. At 115200 with the port's 16-byte buffer: the audio interrupts, which come first, can hold this one off
-     * for longer than the 87 us a byte takes there */
-    const uint32_t fifo = baud == GPS_BAUD_PLAIN ? 0u : USART_CR1_FIFOEN;
+    /* receive only */
     USART2->CR1 = fifo;                                             /* taken only while the port is off */
     USART2->CR1 = fifo | USART_CR1_RE | USART_CR1_RXNEIE | USART_CR1_UE;
     UART4->CR1 = USART_CR1_TE | USART_CR1_UE;                       /* send only */

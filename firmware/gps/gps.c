@@ -47,11 +47,15 @@ static bool num(const char *s, int dec, int64_t *out)
     return true;
 }
 
+/* The digits before a field's point. Two bytes of the same value lost on the way in leave the checksum right, so a time or a
+ * place with a digit too few or too many is no reading: 01234.500 with its 2 lost would be eleven degrees off. */
+static size_t whole(const char *s) { return strcspn(s, "."); }
+
 /* hhmmss[.sss] to ms of the day */
 static bool tod(const char *s, uint32_t *ms)
 {
     int64_t v;
-    if (strlen(s) < 6 || !num(s, 3, &v) || v < 0) return false;
+    if (whole(s) != 6 || !num(s, 3, &v) || v < 0) return false;
     const int64_t h = v / 10000000, m = v / 100000 % 100, sec = v % 100000;
     if (h > 23 || m > 59 || sec >= 61000) return false;
     *ms = (uint32_t)(h * 3600000 + m * 60000 + sec);
@@ -63,7 +67,7 @@ static bool tod(const char *s, uint32_t *ms)
 static bool coord(const char *s, const char *h, char pos, char neg, int32_t lim, int32_t *out)
 {
     int64_t v;
-    if (!num(s, 7, &v) || v < 0 || h[1] != 0 || (h[0] != pos && h[0] != neg)) return false;
+    if (whole(s) != (lim > 90 ? 5u : 4u) || !num(s, 7, &v) || v < 0 || h[1] != 0 || (h[0] != pos && h[0] != neg)) return false;
     const int64_t deg = v / 1000000000, min_e7 = v % 1000000000;
     if (min_e7 >= 600000000) return false;
     const int64_t d = deg * 10000000 + (min_e7 + 30) / 60;   /* to the nearest 1e-7 degree */
@@ -102,17 +106,36 @@ static void set_time(struct gps *g, uint32_t ms, uint32_t now)
     if (g->fresh) g->time_ms = now;
 }
 
+static bool near_to(int32_t la, int32_t lo, int32_t la2, int32_t lo2)
+{
+    const int64_t a = (int64_t)la - la2, o = (int64_t)lo - lo2;
+    return a < GPS_JUMP_E7 && a > -GPS_JUMP_E7 && o < GPS_JUMP_E7 && o > -GPS_JUMP_E7;
+}
+
+/* a place far from the one told under 3 s ago, by a sentence alone: a digit lost behind the point */
+static bool jumps(struct gps *g, int32_t la, int32_t lo, uint32_t now)
+{
+    const bool ok = !(g->f.flags & GPS_F_POS) || !gps_fixed(g, now) || near_to(la, lo, g->f.lat_e7, g->f.lon_e7)
+                    || (g->far && near_to(la, lo, g->far_la, g->far_lo));
+    g->far = !ok;
+    g->far_la = la; g->far_lo = lo;
+    return !ok;
+}
+
 static int gga(struct gps *g, char **f, int nf, uint32_t now)
 {
     if (nf < 10) return GPS_BAD;
     int64_t q, s, a;
     if (!num(f[6], 0, &q) || q < 0 || q > 9) return GPS_BAD;   /* the quality is never empty in a good GGA */
+    int32_t la, lo;
+    const bool pos = coord(f[2], f[3], 'N', 'S', 90, &la) && coord(f[4], f[5], 'E', 'W', 180, &lo);
+    if (q > 0 && !pos && (f[2][0] || f[4][0])) return GPS_BAD;   /* a place that can't be read: the last one stands */
+    if (q > 0 && pos && jumps(g, la, lo, now)) return GPS_BAD;
     uint32_t ms;
     if (tod(f[1], &ms)) set_time(g, ms, now);
     g->f.fix = (uint8_t)q;
     g->f.sats = num(f[7], 0, &s) && s >= 0 && s < 100 ? (uint8_t)s : 0;
-    int32_t la, lo;
-    if (q > 0 && coord(f[2], f[3], 'N', 'S', 90, &la) && coord(f[4], f[5], 'E', 'W', 180, &lo)) {
+    if (q > 0 && pos) {
         g->f.lat_e7 = la; g->f.lon_e7 = lo; g->f.flags |= GPS_F_POS;
     } else {
         g->f.flags &= (uint8_t)~GPS_F_POS;
