@@ -579,7 +579,7 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
             p->latch = TXPR_VU_LOW;
             if (in->vu_over_w > 0.0f) {             /* vu-17: it took the drive away for a reading over the cap: the watt limit's words */
                 p->latch = TXPR_WATT_HIGH;
-                p->watt_limit = b->vu_watt_cap_w;
+                p->watt_limit = in->vu_full_w ? in->vu_full_w : b->vu_watt_cap_w;
                 p->watt_vu = 1;
                 p->watt_timed = 0;
                 p->watt_read_dw = !(in->vu_over_w < 99.9f) ? 999u : (uint16_t)(in->vu_over_w * 10.0f + 0.5f);
@@ -702,6 +702,12 @@ uint8_t txpr_watt_limit_full(const txpr_board_t *b, uint8_t watt_w, uint32_t fre
     if (full_w == 0u || b == NULL || watt_w < TXPR_WATT_MIN || watt_w > TXPR_WATT_MAX || freq_hz < b->vu_from_hz)
         return txpr_watt_limit(b, watt_w, freq_hz);
     return full_w < watt_w ? full_w : watt_w;
+}
+
+_Bool txpr_full_over(float fwd_w, uint8_t stop_w, uint8_t watt_w, _Bool early)
+{
+    const float w = early ? fwd_w / TXPR_VU_HOT_HIGH : fwd_w;
+    return w > (float)stop_w || w > (float)watt_w;
 }
 
 _Bool txpr_full_may(const txpr_board_t *b, uint8_t watt_w, float w, _Bool temp_known, int16_t temp_c, _Bool keyed)

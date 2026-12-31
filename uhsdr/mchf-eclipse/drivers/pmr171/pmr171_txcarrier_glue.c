@@ -34,6 +34,7 @@ static float vu_hold_w(void);
 static int vuf_held(const txc_in_t *in);
 static int plan_itu(void);
 int Pmr171TxProtect_FullMay(float w, int keyed);
+int Pmr171TxProtect_FullOver(float fwd_w, uint8_t stop_w, int early);
 
 __attribute__((used)) volatile uint16_t pmr171_txc_fails;
 __attribute__((used)) volatile uint16_t pmr171_txc_unkey_fails; /* unkey writes that never went out */
@@ -60,7 +61,7 @@ static txc_vu_loop_t txc_vu;
 /* vu-full: the key-up's row of "Full power", NULL at On; the last txc_fill's; its stop, W, kept a moment after a step down to On (0 none); when the
  * key-up began, or that step; and 1 for a key-up that began at full */
 static const txc_vu_full_t *txc_full, *txc_fill_full;
-static uint8_t txc_full_stop, txc_full_was;
+static uint8_t txc_full_stop, txc_full_was, txc_full_over;     /* over: it came down for its watts */
 static uint32_t txc_full_ms;
 /* vu-join: what the last V/UHF key-up settled at, for the power panel; the same from the key-up now, taken over at its unkey */
 static struct { uint32_t hz; float aim_w, w, f; } txc_vu_was, txc_vu_now;   /* f: the I/Q factor that gave w, 0 by the BK4819 */
@@ -778,6 +779,7 @@ int Pmr171TxCarrier_Key(uint32_t hz)
     txc_full = vu ? txc_fill_full : NULL;      /* vu-full: the stop goes with it, before anything is written */
     txc_full_stop = txc_full != NULL ? txc_full->stop_w : 0u;
     txc_full_was = txc_full != NULL;
+    txc_full_over = 0u;
     txc_full_ms = HAL_GetTick();
     txc_dsp = in.dsp_sound;
     txc_tones = in.chip_tones;
@@ -870,6 +872,12 @@ uint8_t Pmr171TxCarrier_VuStopW(uint32_t hz)
     return full != 0u ? full : txc_vu_on_stop_w(vu_row(hz), hz);
 }
 
+/* vu-19: just down from full for its watts: the results still hold the ones from before, and count as an unsettled detector's do */
+int Pmr171TxCarrier_VuCame(void)
+{
+    return txc_keyed && txc_full_over && txc_full == NULL && HAL_GetTick() - txc_full_ms < txc_vuf_settle_ms(txc_key_hz) + 60u;
+}
+
 /* 0: this key-up began at On; 1: it is at full; 2: it came down from it */
 int Pmr171TxCarrier_VuFull(void)
 {
@@ -926,6 +934,13 @@ void Pmr171TxCarrier_Reading(float fwd_w, float fit_w)
         if (!txc_vu_full_same(vu_full_at(vu_row(txc_key_hz), txc_key_hz, 1), txc_full))
         {
             (void)vu_full_down();
+            return;
+        }
+        /* vu-19: over its stop or the user's Watt protection: down to On at the first result, before the protection's second one ends the
+         * key-up; at On that one still does */
+        if (Pmr171TxProtect_FullOver(fwd_w, txc_full_stop, HAL_GetTick() - txc_full_ms < txc_vuf_settle_ms(txc_key_hz) + 60u))
+        {
+            txc_full_over = vu_full_down() == 0;
             return;
         }
         txc_vu_full_next(&txc_vu, fwd_w);

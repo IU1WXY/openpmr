@@ -388,14 +388,14 @@ static void t_full(void)
 }
 
 /* gps-find: On at 12.0, 13.8, 14.8 and 16.8 V: it goes on at each, with forward's early peak and without, and over the row's own stop it ends
- * soon.  A user's radio read 9.9 W at 146.650 from a full pack and the 6 W cap stopped it (31 Dec 2026).  Anything but the BK4819's own FM keeps the cap */
+ * soon.  A user's radio read 9.9 W at 146.650 from a full pack and the 6 W cap stopped it (31 Dec 2026) */
 static void t_edge(void)
 {
     static const uint32_t hz[] = { 430000000u, 430010000u, 431000000u, 432500000u, 433500000u, 434800000u, 434999999u, 435000000u, 435500000u, 440000000u, 446000000u, 446500000u, 449990000u, 144010000u, 146520000u, 146650000u, 147990000u };
     static const float x[3] = { 1.0f, 1.4f, 1.98f };
-    for (uint32_t h = 144000000u; h <= 450000000u; h += 250000u) {      /* the IF path's sounds keep the cap */
+    for (uint32_t h = 144000000u; h <= 450000000u; h += 250000u) {      /* the IF path's sounds: 2 m's have narrow FM's stop (vu-19), 70 cm's keep the cap */
         const txc_vu_t *b = txc_vu_row(6u, 2u, h, 0);
-        CHECK(b == NULL || b->path == TXC_VU_CHIP || txc_vu_on_stop_w(b, h) == 0u, "%u Hz: the cap by the IF path", (unsigned)h);
+        CHECK(b == NULL || b->path == TXC_VU_CHIP || txc_vu_on_stop_w(b, h) == (h < 300000000u && b->ready && vu_try_on == 1u ? 25u : 0u), "%u Hz: the stop by the IF path", (unsigned)h);
     }
     CHECK(txc_vu_on_stop_w(NULL, 432000000u) == 0u, "no row: the cap");
     if (may(146650000u, S_FM)) for (unsigned pk = 0; pk < 3u; pk++) {

@@ -63,6 +63,7 @@ int      Pmr171TxCarrier_CwGap(void);            /* tx-guards */
 int      Pmr171TxCarrier_VuFactor(uint32_t hz, float *pf);
 int      Pmr171TxCarrier_VuLow(void);            /* vu-join: 1 keyed on V/UHF with no drive level that gives the band's least watts */
 uint8_t  Pmr171TxCarrier_VuFullW(void);          /* vu-full: the stop of a key-up at "Full power", W, and of one just down from it; 0: On's */
+int      Pmr171TxCarrier_VuCame(void);           /* vu-19: 1 just after full power came down for its watts: the results are from before */
 uint8_t  Pmr171TxCarrier_VuStopW(uint32_t hz);   /* gps-find: that, or On's own stop at hz where it isn't the V/UHF cap (txc_vu_on_stop_w); 0: the cap */
 int      Pmr171TxCarrier_VuFull(void);           /* vu-full: 0 the key-up now began at On, 1 it is at full power, 2 it came down from it */
 float    Pmr171TxCarrier_VuOverW(void);          /* vu-17: the reading over the V/UHF cap that took this key-up's drive away, W; 0 none */

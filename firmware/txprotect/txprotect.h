@@ -383,6 +383,9 @@ void          txpr_one_line(const char *txt, char *buf, unsigned n);
 uint8_t       txpr_watt_limit(const txpr_board_t *b, uint8_t watt_w, uint32_t freq_hz);
 /* vu-full: the same with full_w in the V/UHF cap's place, 0: none.  Under vu_from_hz it changes nothing */
 uint8_t       txpr_watt_limit_full(const txpr_board_t *b, uint8_t watt_w, uint32_t freq_hz, uint8_t full_w);
+/* vu-19: a reading at Full power over its stop, or over the user's Watt protection: the key-up goes down to On, which goes on sending.  early: the
+ * detector isn't settled, and reads up to TXPR_VU_HOT_HIGH too high.  Not a number: no */
+_Bool         txpr_full_over(float fwd_w, uint8_t stop_w, uint8_t watt_w, _Bool early);
 /* 1: w may go out at full: the user's Watt protection lets it, and the PA's heat is known and low enough to start, or keyed to go on */
 _Bool         txpr_full_may(const txpr_board_t *b, uint8_t watt_w, float w, _Bool temp_known, int16_t temp_c, _Bool keyed);
 /* fix-66-2 (Q10, the owner: "Yes, with a notification why"): power in watts (0.1 W, 0 steps) never over the watt

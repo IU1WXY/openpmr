@@ -50,6 +50,7 @@ int Pmr171TxProtect_LevelHeld(void) { return held_level; }
 static uint8_t watt_lim;         /* vu-watts-3: the Watt protection, 0: none asked */
 uint8_t Pmr171TxProtect_WattLimit(uint32_t hz) { (void)hz; return watt_lim; }
 static uint8_t full_lim = 20; static int full_c = 30, full_known = 1;     /* vu-full: the user's Watt protection and the PA's heat, by the real rule's numbers (test_txprotect) */
+int Pmr171TxProtect_FullOver(float w, uint8_t stop, int early) { if (early) w /= 2.0f; return w > (float)stop || w > (float)full_lim; }     /* the real one: test_txprotect */
 int Pmr171TxProtect_FullMay(float w, int keyed) { return (float)full_lim >= w && full_known && (keyed ? full_c < 50 : full_c <= 45); }
 float Pmr171EepromCal_LoopTargetW(float step_w, float max_w) { (void)max_w; return w_target >= 0.0f ? w_target : step_w; }
 uint8_t Pmr171EepromCal_LoopCapStep(uint8_t step_cap) { return w_cap ? w_cap : step_cap; }
@@ -914,8 +915,8 @@ static void t_full(void)
         if (c != 10u) CHECK(Pmr171TxCarrier_VuFull() == full && Pmr171TxCarrier_VuFullW() == (full ? at[a].stop : 0u), "%u Hz, case %u: full %d, its stop %u", (unsigned)hz, c, Pmr171TxCarrier_VuFull(), Pmr171TxCarrier_VuFullW());
         vu_try_on = 1u;
         nev = 0;
-        for (unsigned i = 0; full && i < 200u; i++) {   /* the watts that were read, the early peak first, and up to just under the stop: On's rule would go down at 6 W */
-            tick_ms += 50u, Pmr171TxCarrier_Reading(i < 5u ? 1.98f * at[a].w : i < 100u ? at[a].w : 0.98f * at[a].stop, 0.0f);
+        for (unsigned i = 0; full && i < 200u; i++) {   /* the watts that were read, the early peak first, and up to just under the stop and the user's limit: On's rule would go down at 6 W */
+            tick_ms += 50u, Pmr171TxCarrier_Reading(i < 5u ? 1.98f * at[a].w : i < 100u ? at[a].w : 0.98f * (float)(at[a].stop < full_lim ? at[a].stop : full_lim), 0.0f);
         }
         CHECK(pa_writes(&w) == 0u && !Pmr171TxCarrier_VuLow() && !txc_vu.capped, "%u Hz, case %u: the level moved", (unsigned)hz, c);
         aprs_sound = 0;
@@ -968,6 +969,46 @@ static void t_full(void)
         CHECK(Pmr171TxCarrier_VuFull() == 2 && pa_writes(&w) == 0u && !Pmr171TxCarrier_VuLow(), "%u Hz, case %u: it never goes back up, and On goes on", (unsigned)hz, c);
         unkey();
     }
+    /* vu-19: over full's stop, or over the user's Watt protection: down to On at the first result, and On goes on; the peak of a detector that isn't settled is
+     * not over; a write that fails is tried again; the results from before it count as an unsettled detector's until the settle time is over, then no more */
+    for (unsigned a = 1; a < sizeof at / sizeof at[0]; a++) for (unsigned c = 0; c < 4u; c++) {
+        const uint32_t hz = at[a].hz;
+        const float lim = c & 1u ? 13.0f : (float)at[a].stop, over = lim + 0.1f;
+        full_lim = c & 1u ? 13u : 20u;
+        if (c == 0u && lim > 20.0f) full_lim = 48u;
+        if (c == 2u && lim > 20.0f) full_lim = 48u;
+        CHECK(Pmr171TxCarrier_Key(hz) == 0 && Pmr171TxCarrier_VuFull() == 1 && !Pmr171TxCarrier_VuCame(), "%u Hz: full", (unsigned)hz);
+        const int moves = at[a].word != 0xFF90u || hz < 300000000u;
+        nev = 0;
+        const uint32_t t0 = tick_ms;
+        while (tick_ms + 50u - t0 < txc_vuf_settle_ms(hz) + 60u) { tick_ms += 50u; Pmr171TxCarrier_Reading(1.98f * lim, 0.0f); }
+        CHECK(Pmr171TxCarrier_VuFull() == 1 && pa_writes(&w) == 0u, "%u Hz, case %u: the early peak took it down", (unsigned)hz, c);
+        tick_ms = t0 + txc_vuf_settle_ms(hz) + 60u;
+        Pmr171TxCarrier_Reading(lim - 0.1f, 0.0f);
+        CHECK(Pmr171TxCarrier_VuFull() == 1 && !Pmr171TxCarrier_VuCame(), "%u Hz, case %u: just under", (unsigned)hz, c);
+        if (c >= 2u && moves) {
+            busy_ms = 1u, tick_ms += 50u, Pmr171TxCarrier_Reading(over, 0.0f), busy_ms = 0;
+            CHECK(Pmr171TxCarrier_VuFull() == 1 && !Pmr171TxCarrier_VuCame(), "%u Hz, case %u: the write failed", (unsigned)hz, c);
+        }
+        tick_ms += 50u, Pmr171TxCarrier_Reading(over, 0.0f);
+        CHECK(Pmr171TxCarrier_VuFull() == 2 && Pmr171TxCarrier_VuCame() && pa_writes(&w) == (unsigned)moves && (!moves || on_word(hz, w, 0u)) && Pmr171TxCarrier_VuFullW() == at[a].stop, "%u Hz, case %u: over: %d, %04x", (unsigned)hz, c, Pmr171TxCarrier_VuFull(), w);
+        const uint32_t down = txc_full_ms;
+        tick_ms = down + txc_vuf_settle_ms(hz) + 59u;
+        CHECK(Pmr171TxCarrier_VuCame(), "old results to the end of the settle time");
+        tick_ms++;
+        CHECK(!Pmr171TxCarrier_VuCame(), "and no longer");
+        nev = 0;
+        for (unsigned i = 0; i < 100u; i++) { tick_ms += 50u; Pmr171TxCarrier_Reading(3.3f, 0.0f); }
+        CHECK(Pmr171TxCarrier_VuFull() == 2 && pa_writes(&w) == 0u && !Pmr171TxCarrier_VuLow() && !txc_vu.capped, "%u Hz, case %u: On goes on", (unsigned)hz, c);
+        unkey();
+        CHECK(!Pmr171TxCarrier_VuCame(), "unkeyed");
+        CHECK(Pmr171TxCarrier_Key(hz) == 0 && Pmr171TxCarrier_VuFull() == 1 && !Pmr171TxCarrier_VuCame(), "the next one starts at full again");
+        full_c = 50, tick_ms += 1000u, Pmr171TxCarrier_Reading(3.3f, 0.0f);
+        CHECK(Pmr171TxCarrier_VuFull() == 2 && !Pmr171TxCarrier_VuCame(), "%u Hz: down for its heat: not for its watts", (unsigned)hz);
+        full_c = 30;
+        unkey();
+    }
+    full_lim = 20u;
     /* gps-find: the stop a key-up has at On: the BK4819's own FM's; at full, full's, the same; 0 (the 6 W cap) off the band */
     CHECK(Pmr171TxCarrier_VuStopW(435000000u) == 14u && Pmr171TxCarrier_VuStopW(446000000u) == 14u && Pmr171TxCarrier_VuStopW(146650000u) == 25u && Pmr171TxCarrier_VuStopW(14200000u) == 0u
           && Pmr171TxCarrier_VuStopW(434800000u) == 14u && Pmr171TxCarrier_VuStopW(VU70_HZ_CHIP) == 14u, "On's stops: %u at 146.650", Pmr171TxCarrier_VuStopW(146650000u));

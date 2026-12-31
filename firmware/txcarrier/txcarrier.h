@@ -176,7 +176,7 @@ typedef struct {
     uint8_t  stop_w;
 } txc_vu_full_t;
 const txc_vu_full_t *txc_vu_full(const txc_vu_t *b, uint32_t hz);     /* NULL: full power isn't on, or b isn't the BK4819's own FM */
-/* gps-find: the stop of a key-up at On there, in place of the V/UHF cap, W; 0: the cap */
+/* gps-find: the stop of a key-up at On there, in place of the V/UHF cap, W; 0: the cap.  vu-19: 2 m's IF path has it too */
 uint8_t txc_vu_on_stop_w(const txc_vu_t *b, uint32_t hz);
 int32_t txc_vu_full_pa36(const txc_vu_full_t *f, int own, uint8_t model_b, int region_itu);    /* never over own, the unit's level; -1 as txc_fm_pa36 */
 int     txc_vu_full_same(const txc_vu_full_t *a, const txc_vu_full_t *b);      /* 1: the same word and stop */
@@ -240,6 +240,13 @@ uint8_t txc_vu_path(uint8_t model, uint8_t variant, uint32_t hz);     /* narrow 
 #define TXC_VUF_HIGH      1.5f    /* the forward detector reads this much high for txc_vuf_settle_ms after the drive goes on, and as long after each
                                      step until the bench has looked */
 uint32_t txc_vuf_settle_ms(uint32_t hz);    /* the band's own, the meters row's settle_ms: one number in vu_bench.h for both */
+/* vu-19: 2 m's own three, in place of TXC_VUF_TOP_W, TXC_VUF_AIM_W and TXC_VU_CAP_W, which are 70 cm's: the most the drive curve was read at,
+ * 5 W, with its stray signals there under the stock's (VU2M_SB_5W_DBM), and the stop narrow FM has on the band (VU2M_ON_STOP_W).  The 6 W cap
+ * held speech to 2 W, 3 dB under itself for a radio stronger than the bench's, where the stock's own FM sends 11 W by the same amplifier */
+#define TXC_VUF_2M_W      5.0f
+float   txc_vuf_top_w(const txc_vu_t *b);
+float   txc_vuf_most_w(const txc_vu_t *b);
+float   txc_vuf_cap_w(const txc_vu_t *b);
 #define TXC_VUF_AMP_FM    0.875f  /* the sound's peak at the ALC's knee: FM, and the rest with a tune (docs/reports/tx-power-b.md) */
 #define TXC_VUF_AMP_REST  1.037f
 float   txc_vuc_w(const txc_vu_t *b, float f);       /* the curve's watts; above its last row as the factor's square; 0 for no factor */

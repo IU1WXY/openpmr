@@ -14,6 +14,7 @@
 #include "meters.h"
 #include <math.h>
 
+#define STOCK_2M_W 11.0f     /* what the stock's own FM sends by the same amplifier at 12.0 V (docs/reports/vu-rows-29dec.md): no key-up passes it, however wrong the radio or its detector */
 static int fails;
 #define CHECK(c, ...) do { if (!(c)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
 
@@ -489,16 +490,18 @@ static void test_vuf(void)
     for (float f = 0.0100f; f < 0.0370f; f += 0.0001f)
         VC(fabsf(txc_vuc_w(&b, f) / vuf_w(&bench, f) - 1.0f) < 2e-3f && fabsf(txc_vuc_f(&b, txc_vuc_w(&b, f)) / f - 1.0f) < 1e-3f);
     VC(fabsf(txc_vuc_w(&b, 0.0756f) - 4.0f * 4.94f) < 0.05f && txc_vuc_w(&b, 0.0f) == 0.0f && txc_vuc_f(&b, 0.0f) == 0.0f);
-    /* vu-2m-next: the top by the frequency: 4.2 W by the curve and the row's two ends, or the last factor read; it falls as the band rises */
+    VC(txc_vuf_top_w(&b) == 5.0f && txc_vuf_most_w(&b) == 5.0f && txc_vuf_cap_w(&b) == 25.0f && b.curve[b.n - 1u].w <= 5.0f);
+    /* vu-2m-next, vu-19: the top by the frequency: 5 W by the curve and the row's two ends, or the last factor read; it falls as the band rises */
     float was_top = 1.0f;
     for (uint32_t at = b.lo_hz; at <= b.hi_hz; at += 10000u) {
         const float top = txc_vuf_top(&b, at), w = txc_vuc_w(&b, top) * txc_vuf_gain(&b, at);
-        CHECK(top <= b.f_top && top <= was_top && w <= TXC_VUF_TOP_W * 1.0001f && (top == b.f_top || w >= TXC_VUF_TOP_W * 0.9999f), "top at %u: %.4f, %.2f W", at, (double)top, (double)w);
+        CHECK(top <= b.f_top && top <= was_top && w <= txc_vuf_top_w(&b) * 1.0001f && (top == b.f_top || w >= txc_vuf_top_w(&b) * 0.9999f), "top at %u: %.4f, %.2f W", at, (double)top, (double)w);
         was_top = top;
     }
-    VC(txc_vuf_top(&b, 144010000u) == 0.0378f && fabsf(txc_vuf_top(&b, 146520000u) - 0.0352f) < 1e-4f && fabsf(txc_vuf_top(&b, 147990000u) - 0.0330f) < 1e-4f);
-    VC(txc_vuf_aim_w(&b, 144010000u, 5.0f, 0) == TXC_VUF_AIM_W && txc_vuf_aim_w(&b, 147990000u, 5.0f, 1) == TXC_VUF_AIM_W && TXC_VUF_AIM_W * TXC_VU_DOWN < 0.7079f * TXC_VU_CAP_W);
-    VC(TXC_VUF_AIM_W * TXC_VUF_HIGH < 5.34f);      /* read that high after a step it doesn't reach the 6 W stop, at 5.34 W here (test_meters) */
+    VC(txc_vuf_top(&b, 144010000u) == 0.0378f && txc_vuf_top(&b, 146520000u) == 0.0378f && fabsf(txc_vuf_top(&b, 147990000u) - 0.0355f) < 1e-4f);
+    /* it aims at 5 W where the curve gives it, at what the last factor read gives elsewhere: 3.9 W at the weak end */
+    VC(fabsf(txc_vuf_aim_w(&b, 144010000u, 5.0f, 0) - 3.86f) < 0.02f && fabsf(txc_vuf_aim_w(&b, 146520000u, 5.0f, 1) - 4.97f) < 0.03f && txc_vuf_aim_w(&b, 147990000u, 5.0f, 1) == 5.0f);
+    VC(5.0f * TXC_VU_DOWN * TXC_VUF_HIGH * 1.96f < txc_vuf_cap_w(&b));     /* read high after a step, from a full pack: under the stop */
     /* keyed at the top at one end and moved to the other: down to the top there at once, and never up by a move */
     txc_vuf_start(&l, &b, b.lo_hz, 1.0f, 3.8f, 0);
     VC(l.f == 0.0378f && l.top == l.f);
@@ -535,7 +538,7 @@ static void test_vuf(void)
         VC(txc_refused(&x) == TXC_NK_VU);
     }
     /* what a key-up starts at, with nothing remembered: a steady carrier 3 dB under its aim at the band's strong end, a held one a
-     * margin under it, over TXC_VU_SEEN_W at the weak end, and neither over the aim nor the top */
+     * margin under it where it is, over TXC_VU_SEEN_W at the weak end, and neither over the aim nor the top */
     const txc_vuf_was_t none = { 0 };
     const uint32_t hz = 146520000u;
 #define FIRST(ww, h, ms, aim, held) txc_vuf_first(&b, ww, h, ms, aim, held)
@@ -544,14 +547,14 @@ static void test_vuf(void)
         const float a0 = txc_vuf_aim_w(&b, hz, txc_vu_target_w(step), 0), a1 = txc_vuf_aim_w(&b, hz, txc_vu_target_w(step), 1);
         const float s = FIRST(&none, hz, 5u, a0, 0), h = FIRST(&none, hz, 5u, a1, 1);
         CHECK(fabsf(vuf_w(&bench, s) * b.hi_g / a0 - 0.5f) < 0.01f, "step %u: FM starts at %.2f W for %.2f", step, (double)(vuf_w(&bench, s) * b.hi_g), (double)a0);
-        CHECK(vuf_w(&bench, h) * b.hi_g < a1 * 0.9f && vuf_w(&bench, h) * b.lo_g >= 0.499f && h < b.f_top, "step %u: SSB at %.2f to %.2f W for %.2f", step,
+        CHECK(vuf_w(&bench, h) * txc_vuf_gain(&b, hz) < a1 * 0.9f && vuf_w(&bench, h) * b.lo_g >= 0.499f && h < b.f_top, "step %u: SSB at %.2f to %.2f W for %.2f", step,
               (double)(vuf_w(&bench, h) * b.lo_g), (double)(vuf_w(&bench, h) * b.hi_g), (double)a1);
-        /* a radio that needs 2 dB less drive than the one measured stays under the cap at once */
+        /* a radio that needs 2 dB less drive than the one measured: under the stock's watts at once */
         const vuf_pa_t hot = { 2.0f, b.hi_g, 1.0f, 0u, 0u };
-        CHECK(vuf_w(&hot, h) < TXC_VU_CAP_W && vuf_w(&hot, s) < TXC_VU_CAP_W, "step %u, 2 dB hotter: %.2f W", step, (double)vuf_w(&hot, h));
+        CHECK(vuf_w(&hot, h) < STOCK_2M_W && vuf_w(&hot, s) < TXC_VU_CAP_W, "step %u, 2 dB hotter: %.2f W", step, (double)vuf_w(&hot, h));
     }
     VC(vuf_w(&bench, FIRST(&none, hz, 5u, 0.3f, 1)) * b.hi_g < 0.27f && txc_vuf_aim_w(&b, hz, 0.3f, 1) == 0.3f);     /* watts set under what the meter sees */
-    VC(txc_vuf_aim_w(&b, hz, 1.0f, 0) == 2.0f && txc_vuf_aim_w(&b, hz, 1.0f, 1) == 1.0f && txc_vuf_aim_w(&b, hz, 20.0f, 1) == TXC_VUF_AIM_W
+    VC(txc_vuf_aim_w(&b, hz, 1.0f, 0) == 2.0f && txc_vuf_aim_w(&b, hz, 1.0f, 1) == 1.0f && txc_vuf_aim_w(&b, hz, 20.0f, 1) > 4.9f
        && txc_vuf_aim_w(&b, hz, 20.0f, 0) == txc_vuf_aim_w(&b, hz, 20.0f, 1));
     /* a steady carrier: every step, radios that need 3 dB more drive to 2.5 dB less, both ends of the band, detectors that read right, half, late, and high after a step */
     unsigned short_n = 0;
@@ -564,8 +567,8 @@ static void test_vuf(void)
                     const float t = txc_vu_target_w(step), aim = txc_vuf_aim_w(&b, end_hz, t, 0);
                     txc_vuf_start(&l, &b, end_hz, FIRST(&none, end_hz, 5u, aim, 0), aim, 0);
                     const float most = vuf_run(&l, &p, t, 200, &ch), end = vuf_w(&p, l.f), can = vuf_w(&p, l.top) * p.det;
-                    /* the detector reading half is bounded by the top alone: 6 W holds up to the 1.3 dB of drive the row leaves */
-                    CHECK(most < TXC_VU_CAP_W || (k == 1u && p.drive_db > 1.3f), "drive %+.1f dB, x%.2f, detector %u, step %u: %.2f W on the way to %.2f",
+                    /* the detector reading half is bounded by the top alone */
+                    CHECK(most < (k == 1u ? STOCK_2M_W : 1.3f * TXC_VUF_2M_W), "drive %+.1f dB, x%.2f, detector %u, step %u: %.2f W on the way to %.2f",
                           (double)p.drive_db, (double)p.gain, k, step, (double)most, (double)aim);
                     /* the start is 3 dB of watts under the aim, 1.4 dB of drive: a stronger radio starts over it and comes down */
                     CHECK(k == 1u || p.drive_db > 1.4f || most <= aim * TXC_VU_DOWN * 1.06f, "drive %+.1f dB, x%.2f, detector %u, step %u: %.2f W over %.2f", (double)p.drive_db, (double)p.gain, k, step,
@@ -573,8 +576,8 @@ static void test_vuf(void)
                     CHECK(ch == 0u, "drive %+.1f dB, x%.2f, detector %u, step %u: %u changes at the end", (double)p.drive_db, (double)p.gain, k, step, ch);
                     if (l.low) {
                         CHECK(l.f == 0.0f, "low with drive");
-                        /* only a radio that can't give the least, one 2 dB weaker, or a reading high after a step near the cap */
-                        CHECK(can < b.least_w || p.drive_db < -1.4f || (k == 3u && aim * TXC_VUF_HIGH * TXC_VU_DOWN * 1.06f >= TXC_VU_CAP_W), "drive %+.1f dB, x%.2f, detector %u, step %u: low",
+                        /* only a radio that can't give the least, or one 2 dB weaker */
+                        CHECK(can < b.least_w || p.drive_db < -1.4f , "drive %+.1f dB, x%.2f, detector %u, step %u: low",
                               (double)p.drive_db, (double)p.gain, k, step);
                     } else {
                         CHECK(end * p.det >= b.least_w * 0.999f, "settled at %.2f W", (double)end);
@@ -595,7 +598,7 @@ static void test_vuf(void)
                 if (f > top) top = f;
                 if (f != f0) since = (unsigned)-1;
             }
-            CHECK(l.low && l.f == 0.0f && top <= txc_vuf_blind(&b) && vuf_w(&p, top) < TXC_VU_CAP_W && n < 60u, "dead, drive %+.1f dB, step %u: %.4f, %.2f W, %u results",
+            CHECK(l.low && l.f == 0.0f && top <= fmaxf(txc_vuf_blind(&b), FIRST(&none, hz, 5u, aim, 0)) && vuf_w(&p, top) < TXC_VU_CAP_W && n < 60u, "dead, drive %+.1f dB, step %u: %.4f, %.2f W, %u results",
                   (double)p.drive_db, step, (double)top, (double)vuf_w(&p, top), n);
         }
     txc_vuf_start(&l, &b, hz, 0.02f, 4.0f, 0);
@@ -610,10 +613,10 @@ static void test_vuf(void)
     /* what it reads in the settle time doesn't count towards the end, but the time a cut drive has been off does */
     txc_vuf_start(&l, &b, hz, 0.0300f, 4.0f, 0);
     for (unsigned i = 0; i < 20u; i++) VC(txc_vuf_next(&l, 4.0f, 0.01f, 0.01f, 1) == 0.0300f && !l.low);
-    (void)txc_vuf_next(&l, 4.0f, 6.0f, 6.0f, 1);
+    (void)txc_vuf_next(&l, 4.0f, 25.0f, 25.0f, 1);
     for (unsigned i = 0; i < TXC_VU_STUCK; i++) (void)txc_vuf_next(&l, 4.0f, 0.01f, 0.01f, 1);
     VC(l.low && l.f == 0.0f);
-    /* point 2 of the review: 2.9 W read, 5 W wanted, a radio whose true slope there is 2.1 to 4.2 dB a dB: never 6 W.  Also on a row that lets it aim at 5 W */
+    /* point 2 of the review: 2.9 W read, 5 W wanted, a radio whose true slope there is 2.1 to 4.2 dB a dB: never two fifths over it (7 W; the band's stop is 25).  Also on a row that lets it aim at 5 W */
     txc_vu_t five = b;
     five.f_top = 0.0378f, five.hi_g = 1.02f;
     for (unsigned r = 0; r < 2u; r++)
@@ -626,18 +629,19 @@ static void test_vuf(void)
                     w = 2.9f * powf(txc_vuf_next(&l, 5.0f, w, w, i % 7u < 5u) / f0, 2.0f * s);
                     most = w > most ? w : most;
                 }
-                CHECK(most < TXC_VU_CAP_W - 0.3f && !l.low, "row %u, slope %.1f from %.4f: %.2f W", r, (double)s, (double)f0, (double)most);
+                CHECK(most < 1.4f * TXC_VUF_2M_W && !l.low, "row %u, slope %.1f from %.4f: %.2f W", r, (double)s, (double)f0, (double)most);
             }
     /* a radio weaker than the curve: little read at a factor where the curve is flatter; the step takes the steeper of the two slopes */
     txc_vuf_start(&l, &b, hz, 0.0300f, 4.0f, 0);
     for (unsigned i = 0; i < 2u; i++) (void)txc_vuf_next(&l, 4.0f, 0.6f, 0.6f, 0);
     VC(l.f > 0.0300f && 20.0f * log10f(l.f / 0.0300f) < 1.01f / 2.94f);
-    /* within the settle time after a step: no step up; a reading high by TXC_VUF_HIGH is no reason to come down, more is; 6 W always is */
+    /* within the settle time after a step: no step up; a reading high by TXC_VUF_HIGH is no reason to come down, more is; the stop always is */
     txc_vuf_start(&l, &b, hz, 0.0250f, 2.0f, 0);
     for (unsigned i = 0; i < 20u; i++) VC(txc_vuf_next(&l, 2.0f, 1.0f, 1.0f, 1) == 0.0250f && txc_vuf_next(&l, 2.0f, 3.2f, 3.2f, 1) == 0.0250f);
     VC(txc_vuf_next(&l, 2.0f, 3.4f, 3.4f, 1) < 0.0250f);
     txc_vuf_start(&l, &b, hz, 0.0250f, 4.0f, 0);
-    VC(txc_vuf_next(&l, 4.0f, 6.0f, 6.0f, 1) == 0.0f && l.capped);
+    VC(txc_vuf_next(&l, 4.0f, 24.9f, 24.9f, 1) > 0.0f && !l.capped);
+    VC(txc_vuf_next(&l, 4.0f, 25.0f, 25.0f, 1) == 0.0f && l.capped);
     /* a step that jumps over the aim, steeper than any slope read: down at once, the least reached by the factor just over, held */
     txc_vuf_start(&l, &b, hz, 0.0230f, 2.0f, 0);
     (void)txc_vuf_next(&l, 1.0f, 1.2f, 1.2f, 0);
@@ -660,9 +664,9 @@ static void test_vuf(void)
         (void)txc_vuf_next(&l, 4.0f, w, w, 0);
     }
     VC(l.f < 0.0236f && l.f * TXC_VUF_GAP * TXC_VUF_GAP > 0.0236f && over == 0u && !l.low);
-    /* the 6 W stop: 0 at once, for this key-up, and low (79) */
+    /* the stop: 0 at once, for this key-up, and low (79) */
     txc_vuf_start(&l, &b, hz, 0.0230f, 2.0f, 0);
-    VC(txc_vuf_next(&l, 1.0f, TXC_VU_CAP_W, TXC_VU_CAP_W, 0) == 0.0f);
+    VC(txc_vuf_next(&l, 1.0f, txc_vuf_cap_w(&b), txc_vuf_cap_w(&b), 0) == 0.0f);
     for (unsigned i = 0; i < TXC_VU_STUCK; i++)
         VC(txc_vuf_next(&l, 5.0f, 0.0f, 0.0f, 0) == 0.0f);
     VC(l.low);
@@ -696,7 +700,7 @@ static void test_vuf(void)
     VC(NEARLY(txc_vuf_next(&l, 1.0f, 1.0f, 1.0f, 0), cut * txc_vuc_f(&b, 1.0f) / txc_vuc_f(&b, a5)));      /* 1 W for 3.5: by the curve, not by the watts' own ratio */
     VC(FIRST(&none, hz, 5u, a5, 1) * txc_vuc_f(&b, 1.0f) / txc_vuc_f(&b, a5) > 0.0200f);     /* over 0.37 W from the curve's start, not 0.15 */
     const float f = l.f;
-    VC(txc_vuf_next(&l, 5.0f, 1.0f, 1.0f, 0) == f && txc_vuf_next(&l, 5.0f, 6.0f, 6.0f, 0) == 0.0f);
+    VC(txc_vuf_next(&l, 5.0f, 1.0f, 1.0f, 0) == f && txc_vuf_next(&l, 5.0f, 25.0f, 25.0f, 0) == 0.0f);
     /* from the last steady carrier, in place of the curve: for a radio that needs less drive too */
     txc_vuf_was_t w = { 146520000u, 1000u, 0.0260f, 4.0f, 0u };
     VC(NEARLY(FIRST(&w, hz, 5000u, 4.0f, 0), 0.0208f) && NEARLY(FIRST(&w, hz, 5000u, 4.2f, 0), 0.0208f));
@@ -860,17 +864,17 @@ static void test_vul(void)
         if (getenv("VUE_SHOW"))
             printf("unit drive %+.0f dB, gain %+.0f dB, bend %.2f: third order raw %.0f (%.1f W), bench's curve %.0f (%.1f W), after one FM key-up %.0f, two %.0f (%.1f W); drive read %+.2f dB\n", (double)unit[k].drive,
                    (double)unit[k].gain, (double)vue_bend, (double)raw, (double)w_raw, (double)no, (double)w_no, (double)first, (double)yes, (double)w_yes, 20.0 * log10((double)drive));
-        CHECK(w_no < TXC_VU_CAP_W && w_yes < TXC_VU_CAP_W && w_raw < TXC_VU_CAP_W, "unit %u: peaks %.2f, %.2f W", k, (double)w_no, (double)w_yes);
+        CHECK(w_no < STOCK_2M_W && w_yes < STOCK_2M_W && w_raw < STOCK_2M_W, "unit %u: peaks %.2f, %.2f W", k, (double)w_no, (double)w_yes);
         CHECK(yes > raw + 6.0f && first > raw + 6.0f, "unit %u: learned %.1f dB, raw %.1f", k, (double)yes, (double)raw);
         if (vue_bend == 1.0f)
             CHECK(got && fabsf(20.0f * log10f(drive) - unit[k].drive) < 0.5f && yes > 28.0f, "unit %u: %d, drive %.2f dB, %.1f dB", k, got, 20.0 * log10((double)drive), (double)yes);
     }
     vue_bend = 1.0f;
-    /* with nothing known, 3 dB either way stays under the cap at the peak, at every frequency */
+    /* with nothing known, 3 dB either way stays under the stock's watts at the peak, at every frequency */
     for (uint32_t at = b->lo_hz; at <= b->hi_hz; at += 20000u) {
         const float f = txc_vuf_held_top(b, at), g = txc_vuf_gain(b, at);
         const vuf_pa_t more = { 0.0f, TXC_VUF_STRONG * g, 1.0f, 0u, 0u };
-        CHECK(vuf_w(&more, f) < TXC_VU_CAP_W && txc_vuc_w(b, f * sqrtf(TXC_VUF_STRONG)) * g < TXC_VU_CAP_W && f <= txc_vuf_top(b, at), "held top at %u: %.4f", at, (double)f);
+        CHECK(vuf_w(&more, f) < STOCK_2M_W && txc_vuc_w(b, f * sqrtf(TXC_VUF_STRONG)) * g < STOCK_2M_W && f <= txc_vuf_top(b, at), "held top at %u: %.4f", at, (double)f);
     }
     txc_vuf_t l;
     /* after any steady carrier, whatever its factor or how near, a held one starts at the held top at most, and a move takes the top there */
@@ -879,8 +883,8 @@ static void test_vul(void)
         const float h = txc_vuf_first(b, &was, hz, 2000u, 3.0f, 1), top = txc_vuf_held_top(b, hz);
         CHECK(h <= top && fabsf(h - (f0 / TXC_VU_DOWN < top ? f0 / TXC_VU_DOWN : top)) < 1e-6f, "after FM at %.4f: %.4f", (double)f0, (double)h);
     }
-    txc_vuf_start(&l, b, hz, 0.0330f, 3.5f, 1);
-    VC(l.f == txc_vuf_held_top(b, hz) && l.f < 0.0300f);
+    txc_vuf_start(&l, b, hz, 0.0500f, 3.5f, 1);
+    VC(l.f == txc_vuf_held_top(b, hz) && l.f == b->f_top);
     txc_vuf_restart(&l, 0.5f * l.f);             /* vu-70-mend: speech keeps its own on a far move, a steady carrier goes down, never up */
     VC(l.f == txc_vuf_held_top(b, hz));
     txc_vuf_t still = l;
@@ -895,7 +899,7 @@ static void test_vul(void)
     VC(l.f == low);
     /* nothing learned from what the meter can't see, over the cap, outside the row, or not a number */
     txc_vul_t u = { 0 }, zero = { 0 };
-    txc_vul_add(&u, b, hz, 0.0250f, 0.49f), txc_vul_add(&u, b, hz, 0.0250f, 6.0f), txc_vul_add(&u, b, hz, 0.0194f, 1.0f), txc_vul_add(&u, b, hz, 0.0379f, 1.0f);
+    txc_vul_add(&u, b, hz, 0.0250f, 0.49f), txc_vul_add(&u, b, hz, 0.0250f, txc_vuf_cap_w(b)), txc_vul_add(&u, b, hz, 0.0194f, 1.0f), txc_vul_add(&u, b, hz, 0.0379f, 1.0f);
     txc_vul_add(&u, b, hz, 0.0250f, __builtin_nanf("")), txc_vul_add(&u, b, hz, __builtin_nanf(""), 1.0f);
     VC(memcmp(&u, &zero, sizeof u) == 0);
     /* none: the bench's curve.  One, 2 dB of watts over it: some of each, never all of it */
