@@ -29,7 +29,7 @@ The stock firmware gave about a third more on 2 m at 13.8 V (15 W), and a quarte
 ## Read this before you update
 
 - Back up your settings and channels in the app first.
-- From test.15, 16 or 17, install it by cable or USB stick. Update the app too: it is the same app with a new number.
+- From test.15, 16 or 17, install it by cable or USB stick. The app hasn't changed since test.17: update it if yours is older.
 - From test.14 or older, read [the install notes](../install.md) first, and "Read this before you update" in [the test.17 notes](release-notes-test17.md).
 
 Set a low power for your first key-up, on a band your antenna matches. <!-- TX -->
@@ -72,7 +72,7 @@ By USB stick, from the stock firmware (V3.6.0 or later) or an OpenPMR build (fro
 
 From the stock firmware, turn the radio off and on once more before you use it. [The install notes](../install.md) have what to do if it fails.
 
-By cable, from OpenPMR test.15 on: press "Update the radio" in the app, or run `pmr171 fw update FW-NEW.bin`. Update the app along with the radio.
+By cable, from OpenPMR test.15 on: press "Update the radio" in the app, or run `pmr171 fw update FW-NEW.bin`. If your app is older than test.17's, update it too.
 
 ## Going back
 

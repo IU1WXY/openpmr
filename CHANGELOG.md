@@ -2,7 +2,7 @@
 
 ## 1.0-beta1-test.18 - 2026-12-31
 
-The seventeenth firmware build for testers, not a release. A small one, made for what testers of test.17 met on 2 m, 70 cm and GPS. Read [the release notes](docs/public/release-notes-test18.md) first. From test.14 or older you need test.15 first, or a USB stick. The app is the same but for its number.
+The seventeenth firmware build for testers, not a release. A small one, made for what testers of test.17 met on 2 m, 70 cm and GPS. Read [the release notes](docs/public/release-notes-test18.md) first. From test.14 or older you need test.15 first, or a USB stick. The app is test.17's, unchanged.
 
 Changes since test.17. Where a line does not say it was tried on the radio, no radio test is recorded here.
 
