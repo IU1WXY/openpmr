@@ -107,11 +107,12 @@ static struct { struct { uint32_t dial_value; } band[2]; } vfo[2];
 static bool radioManagement_SwitchTxRx_running;
 static int32_t radioManagement_xit_on_air;
 static uint8_t tx_by, keyup_by;
+static uint32_t reads_from;     /* the clock where a test of many presses began this one (test_unknown_board.c); 0: the whole run */
 static uint32_t now_read(void) { return reads; }
 static void mute_at(void) { mute_seen = true; mute_left = ts.audio_dac_muting_buffer_count; mute_read = reads; }
 static uint32_t HAL_GetTick(void)
 {
-    if (++reads > 400000u) { printf("FAIL: the switch never ended\n"); exit(1); }
+    if (++reads - reads_from > 400000u) { printf("FAIL: the switch never ended\n"); exit(1); }
     if (!stopped && reads % 4u == 0u && ts.audio_dac_muting_buffer_count > 0u) ts.audio_dac_muting_buffer_count--;
     return reads / 4u;
 }

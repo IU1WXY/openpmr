@@ -63,6 +63,7 @@ enum { SRCS = sizeof src / sizeof src[0] };
 static void press(unsigned i, char *log)
 {
     rec[0] = 0;
+    reads_from = reads;
     exp_n = drops = notes = 0;
     noted = 0;
     ts.ptt_req = false;
