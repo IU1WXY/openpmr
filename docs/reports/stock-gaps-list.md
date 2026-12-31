@@ -73,7 +73,7 @@ Not a page or a key: the unit's own I/Q trim at each transmit frequency and the 
 | N31 | RS232 as a CAT port | never tried |
 | N32 | PTT output on the ACC socket | never tried |
 | N33 | I/Q sound to an SDR program; PTT by RTS | the I/Q over USB is right on a radio, 30 Dec 2026: the carrier on its own side, 47998 samples a second, no gap in 60 s; an SDR program and RTS not tried |
-| N34 | WSJT-X and the like, sending | never tried with the program |
+| N34 | WSJT-X and the like, sending | a program keys it: 10 of 10 by plain CAT and 10 of 10 by Hamlib, on 40 m at the lowest step, each on and off again (31 Dec 2026). WSJT-X itself not tried |
 | N35 | FT-817 commands, for programs that know them | 15 commands answered and did what they say on a radio, 30 Dec 2026; no program used |
 | N36 | DIR: GPS page and compass | the page opens and closes by keys on a radio, 30 Dec 2026; a heading not seen |
 | N37 | Hopping on and off, rate, GPS sync | starts, stops and hops in order over a range and over stored channels, by the receiver's own frequency (30 Dec 2026); never between two radios |
