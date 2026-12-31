@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- The APRS page now sets the beacon: press 2 and the radio opens the beacon's settings, and holding MENU brings you back. If your call sign is missing or your grid is too short, 2 opens that setting first. A tester could not find the beacon, which was the 13th line of Settings › Position and time. Tested on a computer. <!-- TX -->
+- APRS has its own group in Settings, "APRS and packet", the 14th. The settings themselves are the same and keep the values you set.
+- The APRS page says what is wrong with what you typed: "Grid EM12 is too short: enter 6", or "Too long: call, a space, then grid". Before, it said "6-character grid or GPS needed" to somebody who had set a call and a grid.
+- GPS now fills in your grid. With "Grid from GPS" on, as it comes, a fix writes your 6-character grid into "Station call, grid", and it stays when the fix is lost or the radio is turned off. Before, the radio used the GPS grid only while it had a fix. Tested on a computer.
+- GPS on radios with the newer GPS part, a cellular module: the position should no longer come and go, or be wrong for a second now and then. The radio lost characters from that part, because a setting of the serial port switched off the buffer that was there to hold them. Most updates were thrown away, and a few got through with a digit missing. A time or a position with a digit too few is now refused, and a sudden jump is believed only when the next update says the same. Tested on a computer, not yet on a radio with that part. Radios with the older GPS receiver never used that buffer.
+
 ## 1.0-beta1-test.18 - 2026-12-31
 
 The seventeenth firmware build for testers, not a release. A small one, made for what testers of test.17 met on 2 m, 70 cm and GPS. Read [the release notes](docs/public/release-notes-test18.md) first. From test.14 or older you need test.15 first, or a USB stick. The app is test.17's but for one line of help.

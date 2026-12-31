@@ -100,6 +100,8 @@ typedef struct {
     uint8_t aprs_view;       /* APRS: UA_APRS_LIST, _DETAIL or _MSGS */
     uint8_t aprs_sel, aprs_top;   /* APRS: the station picked (newest first), the first message shown */
     uint8_t aprs_n, aprs_m;  /* APRS: the stations and messages held, set by the glue before each key */
+    uint8_t aprs_need;       /* APRS: 1 the call or the grid is missing or too short, set by the glue too: 2 opens that row first */
+    uint8_t set_from;        /* Settings: the view that opened this group's page (UA_V_APRS), where a hold goes back to; 0 the group list */
 } ua_state_t;
 
 /* A text row's edit as shown: the character at the entry's place in brackets, "[_]" past the end. */

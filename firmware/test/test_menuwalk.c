@@ -357,16 +357,17 @@ static void test_table(void)
         }
     }
     CHECK(order && parents && unique);
-    CHECK(rows == ST_ROWS - 11u && groups == 13);   /* the user's corrections: 178 and 379 hidden */   /* freqcal-hide: 75 hidden too */   /* am-fm-always: AM on Mode on no page */   /* fm-recall: FM on Mode on no page */   /* mode-rows: SAM on Mode on no page */   /* apps-join: Broadcast FM after A-CALL */   /* acall: A-CALL */   /* settings-g7-10: Crypt and hopping */   /* settings-g89: Links and Radio */   /* decoders-mode: 523 and 540 on no page */         /* every row on the PMR-171, once; the 3 empty groups left out */
+    CHECK(rows == ST_ROWS - 11u && groups == 14);   /* the user's corrections: 178 and 379 hidden */   /* freqcal-hide: 75 hidden too */   /* am-fm-always: AM on Mode on no page */   /* fm-recall: FM on Mode on no page */   /* mode-rows: SAM on Mode on no page */   /* apps-join: Broadcast FM after A-CALL */   /* acall: A-CALL */   /* settings-g7-10: Crypt and hopping */   /* settings-g89: Links and Radio */   /* decoders-mode: 523 and 540 on no page */         /* every row on the PMR-171, once; the 3 empty groups left out */
     for (unsigned r = 0; r < ST_ROWS; r++)
         CHECK(seen[r] == (st_table[r].models ? 1 : 0));
     CHECK(n == rows + groups && n == total);   /* menu-out: the table only, no "UHSDR menu" after it (walk_table: none after) */
     CHECK(mw_all_find(ST_M_PMR171, 0x4000 + 169, &e) && e.row == ST_R_TXLOCK && e.parent == 0xD003);
     CHECK(mw_all_find(ST_M_PMR171, 0x1001, &e) && e.row == ST_R_CWKEYER && e.parent == 0xD005);
-    CHECK(!mw_all_find(ST_M_PMR171, 5, &e) && !mw_all_find(ST_M_PMR171, 0xA004, &e) && !mw_all_find(ST_M_PMR171, 0xD00E, &e));   /* apps-join: 0xD00D is Broadcast FM */   /* acall: 0xD00C is A-CALL */   /* menu-out: UHSDR's item, text and group ids are gone */
+    CHECK(!mw_all_find(ST_M_PMR171, 5, &e) && !mw_all_find(ST_M_PMR171, 0xA004, &e) && !mw_all_find(ST_M_PMR171, 0xD00F, &e));   /* apps-join: 0xD00D is Broadcast FM */   /* acall: 0xD00C is A-CALL */   /* menu-out: UHSDR's item, text and group ids are gone */
     CHECK(mw_all_find(ST_M_PMR171, 0x4000 + 671, &e) && e.row == ST_R_MODEL_ASK);   /* owner-asks: the model question's answer */
     CHECK(!mw_all_find(ST_M_PMR171, 0x4000 + 816, &e));   /* apps-join: 814-815 FM presets 9-10 */   /* acall: 675-813 */
     CHECK(mw_all_find(ST_M_PMR171, 0x4000 + 513, &e) && e.row == ST_R_FM_FREQ && e.parent == 0xD00D);   /* apps-join: Broadcast FM is group 13 */
+    CHECK(mw_all_find(ST_M_PMR171, 0x4000 + 544, &e) && e.row == ST_R_APRS_INT && e.parent == 0xD00E);   /* aprs-page-beacon: APRS and packet is group 14 */
     {   /* apps-join: rows past 255 over the link, by their ids; SET_VALUE and SET_TEXT on them */
         int32_t v = 99;
         CHECK(ST_R_FM_VOL > 255u && mw_all_find(ST_M_PMR171, 0x4000 + 514, &e) && e.row == ST_R_FM_VOL && mw_row_value((unsigned)e.row, false, &v) == 0 && v == 15);

@@ -56,14 +56,15 @@ static void test_geo_text(void)
         CHECK(aa_who_text("N0CALL-9", AA_FIX_GPS, 44020833, -71958333, "FN44bb", 1, w, sizeof w) == AA_WAIT_NONE && !strcmp(w, "N0CALL-9, FN44aa (GPS)"), "%s", w);
         CHECK(aa_who_text("N0CALL-9", AA_FIX_GRID, 0, 0, "FN44aa", 1, w, sizeof w) == AA_WAIT_NONE && !strcmp(w, "N0CALL-9, FN44aa (grid)"), "%s", w);
         CHECK(aa_who_text("N0CALL", AA_FIX_GRID, 0, 0, "FN44aa09", 1, w, sizeof w) == AA_WAIT_NONE && !strcmp(w, "N0CALL, FN44aa09 (grid)"), "%s", w);
-        CHECK(aa_who_text("N0CALL-9", AA_FIX_GRID, 0, 0, "FN44", 1, w, sizeof w) == AA_WAIT_STATION && !strcmp(w, "6-character grid or GPS needed"), "%s", w);
-        CHECK(aa_who_text("N0CALL-15", AA_FIX_NONE, 0, 0, "", 1, w, sizeof w) == AA_WAIT_STATION && !strcmp(w, "6-character grid or GPS needed"), "%s", w);
+        CHECK(aa_who_text("N0CALL-9", AA_FIX_GRID, 0, 0, "EM12", 1, w, sizeof w) == AA_WAIT_STATION && !strcmp(w, "Grid EM12 is too short: enter 6"), "%s", w);
+        CHECK(aa_who_text("N0CALL-15", AA_FIX_NONE, 0, 0, "", 1, w, sizeof w) == AA_WAIT_STATION && !strcmp(w, "No grid yet: enter 6 characters"), "%s", w);
         CHECK(aa_who_text("N0CALL-9", AA_FIX_GRID, 0, 0, "FN44aa", 0, w, sizeof w) == AA_WAIT_FIX && !strcmp(w, "N0CALL-9: no GPS fix"), "%s", w);
-        CHECK(aa_who_text("-9", AA_FIX_GPS, 0, 0, "", 1, w, sizeof w) == AA_WAIT_STATION && !strcmp(w, "No call: Settings, Modes, Station"), "%s", w);
+        CHECK(aa_who_text("-9", AA_FIX_GPS, 0, 0, "", 1, w, sizeof w) == AA_WAIT_STATION && !strcmp(w, "No call sign yet"), "%s", w);
         CHECK(aa_who_text("", AA_FIX_GRID, 0, 0, "FN44aa", 1, w, sizeof w) == AA_WAIT_STATION, "%s", w);
         CHECK(aa_who_text("N0CALL/P-9", AA_FIX_GPS, 0, 0, "", 1, w, sizeof w) == AA_WAIT_STATION && !strcmp(w, "APRS call: 6 letters and digits"), "%s", w);
         CHECK(aa_who_text("N0CALLX-9", AA_FIX_GPS, 0, 0, "", 1, w, sizeof w) == AA_WAIT_STATION, "%s", w);
-        CHECK(!strcmp(aa_wait_text(AA_WAIT_STATION), "Set Station in Modes:") && !strcmp(aa_wait_text(AA_WAIT_FIX), "Beacon waits for GPS"), "where to set it");
+        CHECK(aa_who_text("N0CALLEM12AA-9", AA_FIX_NONE, 0, 0, "", 1, w, sizeof w) == AA_WAIT_STATION && !strcmp(w, "Too long: call, a space, then grid"), "typed with no space: %s", w);
+        CHECK(!strcmp(aa_wait_text(AA_WAIT_STATION), "Press 2 to set it:") && !strcmp(aa_wait_text(AA_WAIT_FIX), "Beacon waits for GPS"), "where to set it");
         CHECK(strlen(aa_wait_text(AA_WAIT_STATION)) <= AA_WAIT_W && strlen(aa_wait_text(AA_WAIT_FIX)) <= AA_WAIT_W, "beside the count");
         static const char *const cs[] = { "", "-15", "N0CALL-15", "N0CALL/P-15", "N0CALL/QRPP-15" }, *const gs[] = { "", "FN44", "FN44aa", "FN44aa09" };
         for (unsigned a = 0; a < 5; a++) for (unsigned b = 0; b < 4; b++) for (int fx = 0; fx < 4; fx++) for (unsigned fr = 0; fr < 2; fr++) {
@@ -94,7 +95,7 @@ static void test_geo_text(void)
         s1.lon = 108000000; s1.lat = -44000000;
         aa_station_row(&s1, AA_FIX_GRID, 44020833, -71958333, 0, &r1); CHECK(strlen(r1.where) < sizeof r1.where - 1u, "the far side fits: %s", r1.where);
     }
-    aa_beacon_text(0, false, 0, t, sizeof t);  CHECK(!strcmp(t, "Beacon off"), "%s", t);
+    aa_beacon_text(0, false, 0, t, sizeof t);  CHECK(!strcmp(t, "Beacon off: press 2"), "%s", t);
     aa_beacon_text(10, false, 0, t, sizeof t); CHECK(!strcmp(t, "Beacon 10 min, none sent yet"), "%s", t);
     aa_beacon_text(10, true, 200, t, sizeof t); CHECK(!strcmp(t, "Beacon 10 min, last 3m ago"), "%s", t);
 }

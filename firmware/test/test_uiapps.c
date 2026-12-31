@@ -1065,6 +1065,35 @@ static void test_aprs(void)
     CHECK(s.aprs_top == 2, "aprs: messages scroll %u", s.aprs_top);
     const ua_pair_t *b;
     CHECK(ua_bar(&s, &b) == 3 && !strcmp(b[1].key, "1"), "aprs: messages bar");
+    /* aprs-page-beacon: 2 opens the beacon's row in Settings, a hold or the left arrow there comes back to the same page */
+    for (int back = 0; back < 3; back++) {
+        const uint8_t was = s.aprs_view;
+        o = ua_press(&s, UK_NUM, 0, 2, &io);
+        CHECK(o.act == UA_A_DRAW && s.view == UA_V_SETPAGE && ua_set_entry(&s) == (int)ST_R_APRS_INT && !s.edit && o.tx == 0, "aprs: 2 opens the beacon's row, %d", ua_set_entry(&s));
+        ua_press(&s, UK_TURN, 0, 1, &io);
+        CHECK(ua_set_entry(&s) == (int)ST_R_APRS_FROM, "aprs: the rows beside it, %d", ua_set_entry(&s));
+        o = back == 0 ? ua_press(&s, UK_MENU, 1, 0, &io) : back == 1 ? ua_press(&s, UK_ENC, 1, 0, &io) : ua_press(&s, UK_LR, 0, -1, &io);
+        CHECK(o.act == UA_A_DRAW && s.view == UA_V_APRS && s.aprs_view == was, "aprs: back to the page, way %d", back);
+    }
+    s.aprs_need = 1;
+    ua_press(&s, UK_NUM, 0, 2, &io);
+    CHECK(s.view == UA_V_SETPAGE && ua_set_entry(&s) == (int)ST_R_FT8_STATION, "aprs: no call or a short grid: that row first, %d", ua_set_entry(&s));
+    ua_press(&s, UK_MENU, 1, 0, &io);
+    s.aprs_need = 0;
+    CHECK(s.view == UA_V_APRS, "aprs: and back");
+    ua_press(&s, UK_NUM, 0, 2, &io);     /* left with the page open, Settings opened from its tile after: a hold goes to the groups */
+    s.view = UA_V_SET;
+    ua_press(&s, UK_NUM, 0, 1, &io);
+    CHECK(s.view == UA_V_SETPAGE && s.group == 0, "a group opened from the list");
+    ua_press(&s, UK_MENU, 1, 0, &io);
+    CHECK(s.view == UA_V_SET, "goes back to the list, view %u", s.view);
+    s.view = UA_V_APRS; s.aprs_view = UA_APRS_LIST;
+    CHECK(ua_bar(&s, &b) == 4 && !strcmp(b[2].key, "2") && !strcmp(b[2].what, "beacon"), "aprs: the list's bar");
+    s.aprs_n = 0;
+    CHECK(ua_bar(&s, &b) == 3 && !strcmp(b[1].what, "beacon"), "aprs: nobody heard yet: 2 all the same");
+    s.aprs_need = 1;
+    CHECK(ua_bar(&s, &b) == 3 && !strcmp(b[1].key, "2") && !strcmp(b[1].what, "call, grid"), "aprs: the call first");
+    s.aprs_need = 0; s.aprs_n = 8; s.aprs_view = UA_APRS_MSGS;
     s.aprs_n = 2;   /* stations aged out while away */
     o = ua_press(&s, UK_NUM, 0, 1, &io);
     CHECK(s.aprs_view == UA_APRS_LIST && s.aprs_sel == 1, "aprs: back to the list, the pick held in range %u", s.aprs_sel);

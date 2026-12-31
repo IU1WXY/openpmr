@@ -449,21 +449,9 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     { 542, 6, ST_ONOFF, 0, A, 1, 0, 1, 1, "GPS sets the clock", "", "", o_offon, NULL,
       "Sets the clock from GPS UTC while there is a fix. Clock source from GPS turns it on." },
     { 543, 6, ST_ONOFF, 0, A, 1, 0, 1, 1, "Grid from GPS", "", "", o_offon, NULL,
-      "Sets the station grid from the GPS position while a fix is held." },
+      "A GPS fix puts your 6-character grid in Station call, grid, and it stays there after." },
     { 504, 6, ST_ONOFF, 0, A, 1, 0, 1, 1, "GPS to computer", "", "", o_offon, NULL,
       "Passes the GPS module's sentences on to the port that last had CAT. The stock's GPS_TRANS." },
-    { 544, 6, ST_NUM, 0, A, 1, 0, 60, 1, "APRS beacon", " min", "off", NULL, NULL,
-      "Sends an APRS position beacon on FM every so many minutes. Off sends none." },
-    { 642, 6, ST_LIST, 0, A, 1, 0, 1, 1, "Position from", "", "", o_aprs_from, NULL,   /* station-grid */
-      "The beacon's place: GPS, or with no GPS the station's 6-character grid. A lost fix is waited for." },
-    { 545, 6, ST_NUM, 0, A, 1, 0, 15, 1, "APRS SSID", "", "", NULL, NULL,
-      "The SSID after the station's call in APRS, 0 to 15." },
-    { 546, 6, ST_LIST, 0, A, 1, 0, 2, 1, "APRS path", "", "", o_aprs_path, NULL,
-      "The digipeater path the beacon asks for." },
-    { 547, 6, ST_LIST, 0, A, 1, 0, 5, 1, "APRS symbol", "", "", o_aprs_sym, NULL,
-      "The symbol the beacon shows on a map." },
-    { 548, 6, ST_ONOFF, 0, A, 1, 0, 1, 1, "KISS TNC", "", "", o_offon, NULL,
-      "Sends frames from a KISS program on the link on the air." },
     { 436, 7, ST_LIST, 0, A, 1, 0, 1, 1, "USB to the PC", "", "", o_usbsdr, NULL,
       "What the radio sends the PC over USB: the receive audio, or I/Q for SDR programs." },
     { 438, 7, ST_LIST, 0, A, 1, 0, 7, 1, "RS-232 CAT", "", "", o_rs232, NULL,
@@ -704,6 +692,18 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "The broadcast FM frequency, 87.5 to 108.0 MHz in 100 kHz steps." },   /* menu-out-fix */
     { 514, 12, ST_NUM, 0, A, 1, 0, 15, 1, "FM volume", "", "", NULL, NULL,
       "The broadcast FM receiver's volume, 0 to 15." },   /* menu-out-fix */
+    { 544, 13, ST_NUM, 0, A, 1, 0, 60, 1, "APRS beacon", " min", "off", NULL, NULL,
+      "Sends your position in FM on the frequency you are on, every so many minutes." },
+    { 642, 13, ST_LIST, 0, A, 1, 0, 1, 1, "Position from", "", "", o_aprs_from, NULL,   /* station-grid */
+      "The beacon's place: GPS, or with no GPS the station's 6-character grid. A lost fix is waited for." },
+    { 545, 13, ST_NUM, 0, A, 1, 0, 15, 1, "APRS SSID", "", "", NULL, NULL,
+      "The SSID after the station's call in APRS, 0 to 15." },
+    { 546, 13, ST_LIST, 0, A, 1, 0, 2, 1, "APRS path", "", "", o_aprs_path, NULL,
+      "The digipeater path the beacon asks for." },
+    { 547, 13, ST_LIST, 0, A, 1, 0, 5, 1, "APRS symbol", "", "", o_aprs_sym, NULL,
+      "The symbol the beacon shows on a map." },
+    { 548, 13, ST_ONOFF, 0, A, 1, 0, 1, 1, "KISS TNC", "", "", o_offon, NULL,
+      "Sends frames from a KISS program on the link on the air." },
 };
 #undef A
 
@@ -714,13 +714,14 @@ const st_group_t st_groups[ST_GROUPS] ST_BANK2 = {
     { "Receive", "Tuning step, AGC, NB, NR, notch." },
     { "Modes", "CW, FM and the digital modes." },
     { "Scan", "What a scan covers and how it stops." },
-    { "Position and time", "The clock, GPS and APRS." },
+    { "Position and time", "The clock and GPS." },
     { "Links", "USB, RS-232 CAT, PTT by RTS." },
     { "Radio", "Fan, tuner, low voltage." },
     { "Crypt and hopping", "Crypt, its ids, and receive hopping." },
     { "System", "Update, channels, about, satellites." },
     { "A-CALL", "Auto-call texts, COUNT, DELAY." },
     { "Broadcast FM", "Station, volume, presets." },
+    { "APRS and packet", "The beacon: how often, from where." },   /* aprs-page-beacon: 2 on the APRS page opens it */
 };
 
 __attribute__((weak)) int32_t st_step_top(void) { return 0; }

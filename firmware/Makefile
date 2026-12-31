@@ -3063,6 +3063,7 @@ build/test_station: test/test_station.c test/glue_cut.awk $(STCALL_F8) $(dir $(S
 	awk -f test/glue_cut.awk -v re='^void Pmr171Ft8_StationGrid[(]' $(STCALL_F8) >> build/station_fn.c
 	awk -f test/glue_cut.awk -v re='^void Pmr171Ft8_StationFull[(]' $(STCALL_F8) >> build/station_fn.c
 	awk -f test/glue_cut.awk -v re='^int Pmr171Ft8_SetStation[(][^)]*whole[)]$$' $(STCALL_F8) >> build/station_fn.c
+	awk -f test/glue_cut.awk -v re='^static (int station_from_gps|void station_tick)[(]' $(STCALL_F8) >> build/station_fn.c
 	$(CC) $(CFLAGS) -Igps -Iaprsapp -I$(dir $(STCALL_F8)) -DSTATION_FN='"$(abspath build/station_fn.c)"' test/test_station.c gps/gps.c aprsapp/aprsapp.c -o $@ -lm
 
 GPSO_SRC = $(dir $(OPG_SRC))pmr171_cat_glue.c

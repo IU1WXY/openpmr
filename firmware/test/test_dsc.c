@@ -120,7 +120,7 @@ static void make_calls(void)
     struct dsc_call *k = calls;
     memset(calls, 0, sizeof calls);
     k->fmt = DSC_DISTRESS; k->category = DSC_CAT_DISTRESS; strcpy(k->from, "3160123450"); k->nature = 100;
-    strcpy(k->pos, "1443906335"); strcpy(k->utc, "1215"); k->subseq = 109; k->eos = DSC_EOS; k++;
+    strcpy(k->pos, "1513000012"); strcpy(k->utc, "1215"); k->subseq = 109; k->eos = DSC_EOS; k++;
     k->fmt = DSC_ALL_SHIPS; k->category = DSC_CAT_SAFETY; strcpy(k->from, "0031600010"); k->tc1 = 100; k->tc2 = 126;
     k->info[0] = 90; k->info[1] = 0; k->info[2] = 16; k->ninfo = 3; k->eos = DSC_EOS; k++;
     k->fmt = DSC_INDIVIDUAL; k->category = DSC_CAT_ROUTINE; strcpy(k->to, "3161112220"); strcpy(k->from, "3169998880");
@@ -163,7 +163,7 @@ int main(int argc, char **argv)
     char line[160];
     calls[0].vhf = false;
     dsc_call_text(&calls[0], line, sizeof line);
-    CHECK(strcmp(line, "DSC DISTRESS from 316012345 nature 100 at 4439N 06335W 1215 UTC, then 109") == 0, "text [%s]", line);
+    CHECK(strcmp(line, "DSC DISTRESS from 316012345 nature 100 at 5130N 00012W 1215 UTC, then 109") == 0, "text [%s]", line);
     dsc_call_text(&calls[2], line, sizeof line);
     CHECK(strcmp(line, "DSC VHF INDIVIDUAL routine from 316999888 to 316111222 tc 100 126 info 900072 eos 117") == 0, "text [%s]", line);
     for (int i = 0; i < 5; i++) calls[i].vhf = false;
@@ -183,7 +183,7 @@ int main(int argc, char **argv)
         g = run(vhf, gen(&calls[0], vhf, 3, 0, 99.0f));
         CHECK(g.n == 1 && same(&g.c, &calls[0]), "%s phasing from two DX and one RX: %d", vhf ? "VHF" : "HF", g.n);
     }
-    static const char *quad[4] = { "4439N 06335E", "4439N 06335W", "4439S 06335E", "4439S 06335W" };
+    static const char *quad[4] = { "5130N 00012E", "5130N 00012W", "5130S 00012E", "5130S 00012W" };
     for (int q = 0; q < 4; q++) {
         struct dsc_call k = calls[0];
         k.pos[0] = (char)('0' + q);

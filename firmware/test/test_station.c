@@ -24,6 +24,10 @@ void Pmr171Ft8_StationText(char *out, size_t cap);
 void Pmr171Ft8_StationGrid(char *g);
 void Pmr171Ft8_StationFull(char *out, size_t cap);
 int  Pmr171Ft8_SetStation(const uint8_t *t, uint16_t n, int whole);
+static const char *gps_says;     /* the GPS position's grid; NULL: no fix, or "Grid from GPS" off */
+static int saves;
+static int Pmr171Gps_Grid(char *out, int chars) { if (!gps_says) return 0; memcpy(out, gps_says, (size_t)chars); out[chars] = 0; return chars; }
+static void UiDriver_SaveAsk(void) { saves++; }
 #include STATION_FN
 
 static int set(const char *t, int whole) { return Pmr171Ft8_SetStation((const uint8_t *)t, (uint16_t)strlen(t), whole); }
@@ -122,6 +126,44 @@ static void test_store(void)
     CHECK(set("N0CALL FN44aa", 1) == 0 && stops == 1, "a new station stops what runs");
 }
 
+static void two(uint32_t *t) { station_tick(*t += 1000); station_tick(*t += 1000); }
+/* aprs-page-beacon: a fix fills the row's grid */
+static void test_from_gps(void)
+{
+    uint32_t t = 10000;
+    RUN.run = FXR_IDLE; stops = 0; saves = 0;
+    CHECK(set("N0CALL EM12", 1) == 0, "a grid of 4 typed");
+    gps_says = NULL; station_tick(t += 1000);
+    CHECK(!strcmp(full(), "N0CALL EM12") && saves == 0, "no fix: as typed, '%s'", full());
+    gps_says = "EM12aa09"; station_tick(t += 999);
+    CHECK(!strcmp(full(), "N0CALL EM12"), "once a second");
+    station_tick(t += 1);
+    CHECK(!strcmp(full(), "N0CALL EM12"), "told once: not yet");
+    gps_says = "EM02aa09"; station_tick(t += 1000);
+    CHECK(!strcmp(full(), "N0CALL EM12"), "another one: not yet either");
+    gps_says = "EM12aa09"; station_tick(t += 1000); station_tick(t += 1000);
+    CHECK(!strcmp(full(), "N0CALL EM12aa") && !strcmp(text(), "N0CALL EM12") && saves == 1, "a fix: 6 characters, saved, '%s'", full());
+    gps_says = NULL; for (int i = 0; i < 5; i++) station_tick(t += 1000);
+    CHECK(!strcmp(full(), "N0CALL EM12aa") && saves == 1, "the fix lost: it stays, '%s'", full());
+    gps_says = "EM12AB"; two(&t);
+    CHECK(!strcmp(full(), "N0CALL EM12ab") && saves == 1, "on the road: the new one, no save of its own, '%s'", full());
+    gps_says = "EM13xx"; two(&t);
+    CHECK(!strcmp(full(), "N0CALL EM13xx"), "another square, '%s'", full());
+    CHECK(set("N0CALL EM13xx37", 1) == 0, "8 typed"); two(&t);
+    CHECK(!strcmp(full(), "N0CALL EM13xx37"), "8 characters in the same 6 stay, '%s'", full());
+    CHECK(set("N0CALL/QRPP", 1) == 0, "a call alone"); two(&t);
+    CHECK(!strcmp(full(), "N0CALL/QRPP EM13xx"), "a call with no grid gets one, '%s'", full());
+    CHECK(set("", 1) == 0, "cleared"); two(&t);
+    CHECK(!strcmp(full(), "") && !strcmp(grid(), ""), "no call: no grid alone, '%s'", full());
+    CHECK(set("N0CALL EM12aa", 1) == 0, "typed"); RUN.run = 2; stops = 0; two(&t);
+    CHECK(!strcmp(full(), "N0CALL EM12aa") && stops == 0 && RUN.run == 2, "FT8 runs: not under it, and it goes on, '%s'", full());
+    RUN.run = FXR_IDLE; two(&t);
+    CHECK(!strcmp(full(), "N0CALL EM13xx"), "after it, '%s'", full());
+    gps_says = "EM1"; CHECK(!station_from_gps("EM1\0\0\0"), "no grid at all");
+    CHECK(!strcmp(full(), "N0CALL EM13xx"), "nothing changed, '%s'", full());
+    gps_says = NULL;
+}
+
 /* when the grid may stand in for a missing GPS fix */
 static void test_waits(void)
 {
@@ -138,6 +180,7 @@ int main(void)
     test_waits();
     test_grid();
     test_store();
+    test_from_gps();
     printf("test_station: %d checks, %d failed\n", checks, failed);
     return failed != 0;
 }
