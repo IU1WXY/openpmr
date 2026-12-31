@@ -51,8 +51,9 @@ Set a low power for your first key-up, on a band your antenna matches. <!-- TX -
 
 On my radio, 30 Dec 2026, on earlier builds of this code:
 
-- Settings, squelch in every mode, hopping and the key click, checked by the radio's own readings, not by ear.
+- Settings, squelch in every mode (on a fading station and on empty noise), hopping and the key click, checked by the radio's own readings, not by ear.
 - The quick tuner search, as above. <!-- TX -->
+- The built-in GPS got its fix.
 - Hold TUNE set my outside tuner going on 80, 40, 20 and 17 m. <!-- TX -->
 - Watts asked and shown agreed from 5 to 20 W. <!-- TX -->
 - The SWR sweep drew five HF bands. <!-- TX -->
