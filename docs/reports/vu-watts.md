@@ -11,9 +11,9 @@
 
 | Band, sound | Least | Stops | Why |
 |---|---|---|---|
-| 2 m, all | 2 W | 2, 2.5, 3, 3.5 W | the drive rule aims at 3.5 W at most (`TXC_VUF_AIM_W`), under the 5 W top |
+| 2 m, all | 1.36 W | up to 5 W | since 31 Dec 2026 the drive rule aims at 5 W at most (`TXC_VUF_2M_W`); 3.5 W before |
 | 70 cm, narrow FM from the mic | 3 W | one: about 3.9 W near 446.000, else about 5 W | the BK4819 settles at its first level of 3 W or more; only 430.010, 446.000 and 449.990 were read |
-| 70 cm, the rest | 3 W | 3 W, to 3.5 where the curve gives it | the IF path's curves (vu-70-side) |
+| 70 cm, the rest | 2.31 W | up to 4 W where the curve gives it | the IF path's curves (vu-70-side) |
 
 - `vu-watts.md` names 2.2, 5.7 and 6.9 W for 70 cm too. 2.2 is under the least; 5.7 and 6.9 are over the 5 W top. All are in the table.
 - **When the top goes up**, `TXC_VU_TOP_W`, `TXC_VUF_AIM_W`, `TXC_VUF_TOP_W` and `TXC_VU_CAP_W` must go up with it, and `txc_vu_next` needs the levels' own ratios: it climbs only when x1.85 still fits, so 5.7 W asked at 446.000 would give 3.9.

@@ -80,7 +80,7 @@ Most rows here are amber. VOX, the TX compressor and the TX bass, treble and EQ 
 | Power set by | Watts, Steps: what the knob and the screens use ([the words](05-transmitting.md)) | Watts |
 | Power in watts | steps, or 0.5 W and up by 0.5 W; the same power as the PA key's Power panel | 5W |
 | 100 % means 20 W | off, on: a program's power percent as watts, 0.2 W each, or as steps | off |
-| Watt protection | 1-50 W, one limit for every band, always on; SSB and CW on 2 m stop at 6 W at most | 20 W |
+| Watt protection | 1-50 W, one limit for every band, always on; 2 m stops at 25 W at most, 70 cm at 14 W | 20 W |
 | PA temp limit | 40-70 °C | 70 |
 | PA throttle from | 40-65 °C, off | 50 |
 | V/UHF transmit ([experimental: read this first](05-transmitting.md#2-m-and-70-cm-experimental)) | off, experimental, full power | off |

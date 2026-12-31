@@ -222,7 +222,7 @@ uint8_t txc_vu_path(uint8_t model, uint8_t variant, uint32_t hz);     /* narrow 
  * No power read climbs too, but only up to txc_vuf_blind, where any radio like the one measured reads TXC_VU_SEEN_W: there it
  * stays, and TXC_VU_STUCK results later the drive goes to 0 and it ends (the detector is dead, or there is no carrier).
  * The top is the only bound when the detector reads low.  vu-2m-next: it follows the frequency (txc_vuf_top): where the curve, times
- * the row's two ends drawn straight in dB between them, gives TXC_VUF_TOP_W, and never past the last factor read, f_top.
+ * the row's two ends drawn straight in dB between them, gives txc_vuf_top_w, and never past the last factor read, f_top.
  * held (SSB, AM, CW, data: no steady carrier, and a loop on the average would drive the peaks up): the factor set at
  * the key-up, from the last steady one or the curve, only ever lowered, and never over txc_vuf_held_top: there a radio that gives
  * TXC_VUF_STRONG times the watts, or needs that much less drive, is still under the cap at its peaks.  After a steady carrier too, as
@@ -263,7 +263,7 @@ typedef struct {
     float   lo, hi;            /* the highest factor that read at or under the aim and the lowest that read over it; 0 none */
     uint8_t n, stuck, wait;    /* wait: the next result can hold reads from before the last step, 1 up, 2 down */
     uint8_t held, cut, force, capped, low;   /* cut: held, and a result over the aim lowered it; force: over the aim, as the factor just under it reads under least_w */
-    float   over_w;            /* vu-17: the reading at or over TXC_VU_CAP_W that took the drive away, W; 0 none: low is then too little power */
+    float   over_w;            /* vu-17: the reading at or over txc_vuf_cap_w that took the drive away, W; 0 none: low is then too little power */
 } txc_vuf_t;
 /* What the last steady key-up settled at, in memory alone.  Used within TXC_VUF_NEAR_HZ and TXC_VUF_KEEP_MS, in place of the
  * curve, less a margin: TXC_VUF_BACK for a steady carrier, which climbs that back, TXC_VU_DOWN for a held one.  So the drive's

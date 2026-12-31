@@ -6,7 +6,7 @@
 - **The image's sum is 11** (`PMR171_VU_OPEN`): the first half's narrow FM, and bit 2. Bit 2 is now LSB and USB from the microphone, and CW, on 2 m, by the IF path. TUNE keys in all three.
 - **CW has no bit of its own.** It is one tone, as the stray signals were read, and it stands on the same numbers.
 - **With the switch off** these modes say 87, "TX off: Settings, V/UHF transmit". Sideband from the computer, the voice keyer or the radio's own tones says 80 once it is on. AM and data say 70, or 76 with the switch off.
-- **CW on 70 cm** is refused at every sum (70).
+- **CW on 70 cm** was refused at every sum (70) until 31 Dec 2026: it opens with sideband there now.
 
 ## 2. The numbers
 - **On trust, not read** (`VU_TRUST`): `VU2M_REV_LINE`, reflected's 51 counts a watt, taken as forward's (row 14), with the least for a steady carrier worked out from it, 1.36 W; and `VU2M_SB_WEAK_DBM`, the stray signal at 0.32 W.
@@ -41,6 +41,7 @@ Trip at 3, 146.520 MHz, 20 words a minute. The time is from key-down to the end.
 - **A dot that is a key-up of its own** (a pause longer than the break-in time) mostly gives no whole result, so nothing judges it. HF has the same gap.
 
 ## 5. 70 cm sideband and CW, what they still take
+**In since 31 Dec 2026** ([vu-open.md](vu-open.md)): the stock's figure is read, 1 below; 2 and 3 are on trust by name in `vu_open.h`.
 1. The stock's own sideband stray signals there (row C). Ours are +8.4 to +12.7 dBm.
 2. Reflected's counts a watt by the IF path (row 39), and the least watts from it.
 3. More of the drive curve and the settle time (rows 36, 37, 40 and 41). Two tones are read (row G: third order 26.6 and 28.3 dB, strays to +8.4 dBm).

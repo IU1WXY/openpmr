@@ -141,8 +141,8 @@ uint16_t txc_fmpl_next(uint16_t p, uint8_t step, float fwd_w, int fresh)
 
 /* vu-2m-drive: 2 m's drive curve by the IF path, in FM at 146.520 (vu_bench.h) */
 static const txc_vuc_t vu_2m_curve[] = { VU2M_DRIVE };
-/* The row's ready, start, last factor, ends and curve.  The top gives 4.2 W by the curve (3.9 W at the weak end, where the last
- * factor read is the bound), 1.6 dB under the 6 W cap, and nothing aims over 3.5 W (TXC_VUF_AIM_W).
+/* The row's ready, start, last factor, ends and curve.  The top gives 5 W by the curve (3.9 W at the weak end, where the last
+ * factor read is the bound), and nothing aims over that (TXC_VUF_2M_W).
  * TXC_VU_2M_READY by step 2 (vu_open.h); what it stands on without a reading: docs/reports/vu-modes.md */
 #ifndef TXC_VU_2M_READY
 #define TXC_VU_2M_READY ((PMR171_VU_OPEN & VU_2M_SB) ? 1u : 0u)
@@ -275,10 +275,11 @@ const txc_vu_full_t *txc_vu_full(const txc_vu_t *b, uint32_t hz)
     return f;
 }
 
-/* gps-find: the BK4819's own FM can't be turned down under its lowest level, so there On has Full power's stop too, not the 6 W cap */
+/* gps-find: the BK4819's own FM can't be turned down under its lowest level, so there On has Full power's stop too, not the 6 W cap.
+ * vu-19: and the IF path, whose average the drive rule holds at 5 W on 2 m and 4 on 70 cm */
 static const struct { uint8_t model, variant, band; uint32_t lo_hz, hi_hz; uint8_t stop_w; } vu_on_stops[] = {
     { 6u, 2u, TXC_VU_2M, 144000000u, 148000000u, VU2M_ON_STOP_W },
-    { 6u, 2u, TXC_VU_70, VU70_HZ_CHIP, VU70_HZ_END, VU70_ON_STOP_W },
+    { 6u, 2u, TXC_VU_70, VU70_HZ_A, VU70_HZ_END, VU70_ON_STOP_W },
 };
 
 uint8_t txc_vu_on_stop_w(const txc_vu_t *b, uint32_t hz)
@@ -430,7 +431,7 @@ float txc_vu_target_w(uint8_t step)
 }
 
 /* vu-watts: each band's own top: 5 W on both until the 6 W limit goes up (question 196: 2 m 15 W, 70 cm 8 W, once the reflected side is
- * proven, set again from the readings at 12.0 to 15.0 V).  Over TXC_VU_TOP_W it does nothing: that, TXC_VUF_AIM_W, TXC_VUF_TOP_W and
+ * proven, set again from the readings at 12.0 to 15.0 V).  Over TXC_VU_TOP_W it does nothing: that, the IF path's own (txc_vuf_top_w, txc_vuf_most_w) and
  * TXC_VU_CAP_W go up with it */
 static const struct { uint8_t model, variant, band; float w; } vu_tops[] = {
     { 6u, 2u, TXC_VU_2M, 5.0f },

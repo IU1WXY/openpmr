@@ -10,7 +10,7 @@ Figures marked "Guohetec" are from its manual, and those marked "datasheet" from
 |---|---|
 | Receive range | 100 kHz to 2 GHz (the firmware's tuning limits). Sensitivity: see below |
 | Transmit | Amateur bands 160 m to 10 m, and 6 m. 10 m and 6 m are off until you allow them. The Filters and Regional TX ranges don't transmit on 4 m <!-- TX --> |
-| 2 m and 70 cm | Receive. Transmit is an experiment, off until you turn it on: FM voice, about 3 to 5 W, SSB and CW on 2 m, about 2 W at most, and APRS and 1200 baud packets in FM ([chapter 5](05-transmitting.md#2-m-and-70-cm-experimental)) <!-- TX --> |
+| 2 m and 70 cm | Receive. Transmit is an experiment, off until you turn it on: FM voice, about 3 to 5 W, SSB and CW, up to about 4 to 5 W on 2 m and 4 W on 70 cm, and APRS and 1200 baud packets in FM, all at 12 V ([chapter 5](05-transmitting.md#2-m-and-70-cm-experimental)) <!-- TX --> |
 | Modes | LSB, USB, CW, AM, FM, RTTY, PSK31, FT8, FT4, JS8, WSPR, Olivia, DIGI, NavTex, DSC, Feld Hell, APRS, SSTV, WeFax; broadcast FM receive. No DMR voice yet ([what each does](07-modes-and-apps.md#every-mode)) |
 | Antenna sockets | HF up to 74 MHz, BNC; VHF/UHF from 74 to 520 MHz, TNC (datasheet; check yours, as sellers list another HF socket). Which socket serves above 520 MHz is not known |
 | Frequency stability | 0.5 ppm from -10 to 60 °C (Guohetec) |

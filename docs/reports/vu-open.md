@@ -14,8 +14,8 @@
 
 **In no step:**
 - **FM by the IF path:** `PMR171_VU_FM_IF`, 0. Its stray signals are 6 to 8 dB over the stock's in FM on 2 m at 2 to 3.5 W, and 17 dB or more over on 70 cm. The cost: no FM on 2 m, and on 70 cm none with the 5 kHz deviation, from the computer, the voice keyer, APRS or packets, or from 430 MHz to `VU70_HZ_CHIP`.
-- **CW on 70 cm, AM and data:** nobody has read the stock's stray signals in them. Sideband from the computer, a program, the voice keyer or the radio's own tones counts as data here: `PMR171_VU_SB_SOUND`, 0. That is this job's choice, for the coordinator to change if it should open with sideband.
-- **The higher limits (2 m 15 W, 70 cm 8 W):** `TXC_VU_CAP_W` and `vu_watt_cap_w` are one figure for both bands, so each needs its own first, after the SWR trip has been seen to act on both (question 196). The 6 W stop stays for the IF path; the BK4819's own FM has 25 W on 2 m and 14 W on 70 cm since 31 Dec 2026.
+- **AM and data:** nobody has read the stock's stray signals in them. CW counts as sideband's one tone, on 2 m and since 31 Dec 2026 on 70 cm. Sideband from the computer, a program, the voice keyer or the radio's own tones counts as data here: `PMR171_VU_SB_SOUND`, 0. That is this job's choice, for the coordinator to change if it should open with sideband.
+- **The higher limits (2 m 15 W, 70 cm 8 W):** `TXC_VU_CAP_W` and `vu_watt_cap_w` are one figure for both bands, so each needs its own first, after the SWR trip has been seen to act on both (question 196). Every sound has 25 W on 2 m and 14 W on 70 cm since 31 Dec 2026: 6 W ended a user's FM on a full pack, and held sideband to about 2 W. At full power the first reading over goes down to On, and only On's ends the key-up.
 - **The SWR sweep** on both bands: `TXSW_VU_SWEEP_OPEN`. It keys with the SWR trip at 10.
 
 ## 2. What the build waits for
@@ -33,13 +33,13 @@ Numbers in `firmware/meters/vu_bench.h`, lists in `vu_open.h`. The bench reads, 
 | 2 | `VU2M_REV_LINE`, 51 counts a watt: forward's, on trust ([vu-modes.md](vu-modes.md)) | 14 | as bit 1's | as bit 1's |
 | 2 | `VU2M_LEAST_W`, 1.36 W, worked out from it | 14 | 79 ("too little power here") where the drive is short | as bit 1's |
 | 2 | `VU2M_TONES_READ`, 1: read | G | - | - |
-| 4 | `VU70_REV_LINE`, 0 counts a watt | 39 | as bit 1's | as bit 1's |
-| 4 | `VU70_LEAST_W`, 3.0 W | 39, worked out | 449.990 gives 2.64 W at the last factor read: every key-up there ends with 79 | as bit 1's |
-| 4 | `VU70_LOW_READ`, 0 | 36 | the start is too strong | a slower climb |
-| 4 | `VU70_MID_READ`, 0 | 37 | over the aim until the meter turns it down | 79 between 430 and 446 MHz |
-| 4 | `VU70_SUPPLY_READ`, 0 | 40 | over 1.23 times: the first moment can pass 5 W | none |
+| 4 | `VU70_REV_LINE`, 30 counts a watt: forward's, on trust | 39 | as bit 1's | as bit 1's |
+| 4 | `VU70_LEAST_W`, 2.31 W, worked out from it | 39 | over 2.64 W, 449.990's at the last factor read, every key-up there ends with 79 | as bit 1's |
+| 4 | `VU70_LOW_READ`, 0: on trust, the drive rule goes by the watts it reads | 36 | the start is too strong | a slower climb |
+| 4 | `VU70_MID_READ`, 0: on trust, the drive rule goes by the watts it reads | 37 | over the aim until the meter turns it down | 79 between 430 and 446 MHz |
+| 4 | `VU70_SUPPLY_READ`, 0: on trust, the drive rule goes by the watts it reads | 40 | over 1.23 times: the first moment can pass 5 W | none |
 | 4 | `VU70_SETTLE`, 250 ms: the meter's wait and the drive rule's, one number | 41 | a slower climb | power turned down on a high reading, SWR read low that long |
-| 4 | `VU70_TONES_READ`, 0 | G | sideband opens unseen | - |
+| 4 | `VU70_TONES_READ`, 1: read | G | - | - |
 
 - **It also stops on a number out of reason:** reflected under 0.7 or over 1.35 times forward's counts a watt (two detectors alike give 1.3 at most); under 7 counts back at SWR 2 and the least watts, since the meter reads 6 as none; a least of 4 W or more; `VU70_HZ_CHIP` not between 430 and 446 MHz; 1.73 times `VU70_EDGE_W` at 14 W or more; `VU70_HZ_CHIP` moved without its watts read again; a settle time not between 100 and 1000 ms. A wrong number inside those bounds still builds: the review and O1 to O3 are what is left for it. Reflected at half of forward's counts a watt stops the build: every least would double, which the 6 W stop has no room for. On a radio whose reflected detector reads as its forward one, any number inside them still trips on a 3:1.
 - **A number the bench confirms as it stands** keeps its row in the list, with a 1 at its end, and the row and date beside it in `vu_bench.h`.
@@ -58,17 +58,17 @@ Numbers in `firmware/meters/vu_bench.h`, lists in `vu_open.h`. The bench reads, 
 | 2 | `VU2M_SB_LO_1W_DBM`, `VU2M_SB_LO_3W_DBM` | 44, 144.010, 1.33 and 3.66 | **+6.6**, allowed (`VU2M_SB_OVER_DB`, 1.8 dB), +3.4 | +4.8 |
 | 2 | `VU2M_SB_TONES_DBM` | G, two tones at 144.200, 2.20 | **+6.3**, allowed the same: these two alone (`VU_OVER_YES_`) | +4.8 |
 | 2 | `VU2M_SB_HI_1W_DBM`, `VU2M_SB_HI_3W_DBM` | 44, 147.990 | +3.3, +1.1 | +4.8 |
-| 4 | `VU70_SB_430_DBM`, `VU70_SB_446_DBM`, `VU70_SB_449_DBM` | 26, 2.57, 2.72, 2.64 | +9.0, +8.4, +8.7 | **not read**: row C |
-| 4 | `VU70_SB_430_4W_DBM`, `VU70_SB_446_4W_DBM` | 26, 430.010 at 4.11, 446.000 at 4.16 | +12.7, +12.7 | **not read** |
+| 4 | `VU70_SB_430_DBM`, `VU70_SB_446_DBM`, `VU70_SB_449_DBM` | 26, 2.57, 2.72, 2.64 | +9.0, +8.4, +8.7 | +13.4: row C read again, 30 Dec 2026 |
+| 4 | `VU70_SB_430_4W_DBM`, `VU70_SB_446_4W_DBM` | 26, 430.010 at 4.11, 446.000 at 4.16 | +12.7, +12.7 | +13.4 |
 
-- 0.3 dB at 1.18 W is less than two runs of one line differ by (0.5 dB). Bit 4 aims at 3.5 W, and nothing was read between 2.7 and 4.1 W, so +12.7 is what the stock's has to reach.
+- 0.3 dB at 1.18 W is less than two runs of one line differ by (0.5 dB). Bit 4 aims at 4 W, and nothing was read between 2.7 and 4.1 W, so +12.7 is what the stock's has to reach. It does: +13.4 dBm, the median of its strongest line at 446.000 USB (+14.1 at its peak), read on 30 Dec 2026 by @aramder. The bit is in since 31 Dec 2026.
 
 ## 3. What the build doesn't wait for
 | What | Where | Row | What it decides |
 |---|---|---|---|
 | 2 m FM by the BK4819 itself | `vu_chip_w` (`txcarrier.c`, 0 W) and a row of its own in `vu_bands` | 30, 31 | a cleaner 2 m FM. At 9 to 11 W it needs the higher limits first (question 195) |
 | 70 cm's top end | `VU70_DRIVE_C`, `VU70_LAST_C` | 38 | the least at 449.990 (section 2) |
-| Each band's most power | `vu_tops`, `TXC_VU_TOP_W` 5, `TXC_VUF_AIM_W` 3.5, `TXC_VUF_TOP_W` 4.2, `TXC_VU_CAP_W` 6, `vu_watt_cap_w` 6, and curves past 5 W | the stock's and ours at 12.0 to 15.0 V | too high: over what the PA or a supply can give; too low: less than the stock |
+| Each band's most power | `vu_tops`, `TXC_VU_TOP_W` 5; by the IF path `TXC_VUF_2M_W` 5 on 2 m, `TXC_VUF_AIM_W` 4 and `TXC_VUF_TOP_W` 4.2 on 70 cm; `TXC_VU_CAP_W` 6 and `vu_watt_cap_w` 6 where a row has no stop of its own; and curves past 5 W | the stock's and ours at 12.0 to 15.0 V | too high: over what the PA or a supply can give; too low: less than the stock |
 
 ## 4. The order on the day
 1. The step's numbers and stray signals go into `vu_bench.h`, with their rows. `make run-vuopen` in `firmware`: the made-up numbers still pass, a step that has all its own is keyed on them, and one that hasn't lists what it waits on.
