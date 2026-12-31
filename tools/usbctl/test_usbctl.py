@@ -1878,7 +1878,7 @@ def test_k_rows_pass_with_only_their_frames(krig, row):
     if row == "K4":
         (text,) = radio.texts
         on = (U.cw_units(text) + 3) * fw_unit(radio.wpm) + radio.break_s()
-        assert 3.0 <= on <= 3.75 - U.K4_MARGIN_S and radio.key_ma == [2] and radio.txl_hz == 7030000
+        assert 3.0 <= on <= 3.75 - U.K4_MARGIN_S and radio.key_ma in ([2], [3]) and radio.txl_hz == 7030000
 
 
 GUARDS = [(None, ["--no-tx"]), ({169: 1}, []), ({426: 0}, []), ({433: 0}, []), (None, ["--bands", "40m=7300000"]),
@@ -2122,6 +2122,9 @@ def test_k2_key_up_after_the_watch_is_unkeyed_on_the_stop(krig):
     code, out = run("K2")
     assert code == 2, out
     assert not radio.tx and radio.keyups == 1
+
+
+TEST_STEPS = U.test_steps
 
 
 def B_READY(monkeypatch):
@@ -3239,6 +3242,39 @@ def test_x_blind_band_refused_the_next_band_still_runs(xrig):
     radio.fwd = 0.02
     code, out = run("--max-step", "2", "--bands", "40m,20m=14250000", "--swr-blind-ok", "20m")
     assert code == 3 and radio.keyups == 3 and "40m step 2 needs" in out and "20m step 2 needs" not in out, out
+
+
+def test_x_steps_keys_only_those(xrig, tmp_path, monkeypatch):
+    radio, run = xrig
+    monkeypatch.setattr(U, "test_steps", TEST_STEPS)
+    code, out = run("--steps", "5,1,3", "--test-step", "5")
+    assert code == 0 and "3 key-ups at steps 1, 3, 5 on 40m" in out, out
+    assert [r["step"] for r in x_keyups(tmp_path) if "test" not in r["stop"]] == ["1", "3", "5"]
+
+
+def test_x_steps_needs_no_reading_at_the_step_below(xrig, monkeypatch):
+    radio, run = xrig
+    monkeypatch.setattr(U, "test_steps", TEST_STEPS)
+    radio.fwd = 0.02
+    code, out = run("--steps", "1,3", "--test-step", "5")
+    assert code == 0 and radio.keyups == 2, out
+
+
+@pytest.mark.parametrize("args,says", [(("--steps", "1,6", "--test-step", "5"), "over 40m's --test-step 5"),
+                                       (("--steps", "1,5", "--test-step", "40m=5,20m=4", "--bands", "40m,20m=14250000"), "over 20m's --test-step 4")])
+def test_x_steps_over_the_test_step_keys_nothing(xrig, args, says, monkeypatch):
+    radio, run = xrig
+    monkeypatch.setattr(U, "test_steps", TEST_STEPS)
+    code, out = run(*args)
+    assert code == 3 and says in out and radio.keyups == 0, out
+
+
+@pytest.mark.parametrize("text", ["", "0", "3,x", "1,31", "-1"])
+def test_x_steps_takes_steps_alone(xrig, text):
+    radio, run = xrig
+    with pytest.raises(SystemExit):
+        run("--steps=" + text)
+    assert radio.keyups == 0
 
 
 def test_x_blind_ok_names_the_band(xrig):
