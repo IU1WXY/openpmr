@@ -890,9 +890,9 @@ static int on_word(uint32_t hz, uint16_t w, unsigned lvl) { return hz < 30000000
 static void t_full(void)
 {
     static const struct { uint32_t hz; uint16_t word; uint8_t stop; float w; } at[] = {
-        { 144000000u, 0xFF90u, 20u, 10.44f }, { 144010000u, 0xFF90u, 20u, 10.44f }, { 146520000u, 0xFF90u, 20u, 10.44f }, { 148000000u, 0xFF90u, 20u, 10.44f },
-        { 435000000u, 0xFF90u, 11u, 4.763f }, { 439999990u, 0xFF90u, 11u, 4.763f }, { 440000000u, 0xFF90u, 11u, 3.50f }, { 441999990u, 0xFF90u, 11u, 3.50f },
-        { 442000000u, 0xFF91u, 11u, 4.695f }, { 445999990u, 0xFF91u, 11u, 4.695f }, { 446000000u, 0xFF93u, 11u, 6.86f }, { 450000000u, 0xFF93u, 11u, 6.86f } };
+        { 144000000u, 0xFF90u, 25u, 10.44f }, { 144010000u, 0xFF90u, 25u, 10.44f }, { 146520000u, 0xFF90u, 25u, 10.44f }, { 148000000u, 0xFF90u, 25u, 10.44f },
+        { 435000000u, 0xFF90u, 14u, 4.763f }, { 439999990u, 0xFF90u, 14u, 4.763f }, { 440000000u, 0xFF90u, 14u, 3.50f }, { 441999990u, 0xFF90u, 14u, 3.50f },
+        { 442000000u, 0xFF91u, 14u, 4.695f }, { 445999990u, 0xFF91u, 14u, 4.695f }, { 446000000u, 0xFF93u, 14u, 6.86f }, { 450000000u, 0xFF93u, 14u, 6.86f } };
     uint16_t w = 0;
     plan_v = EEPROMCAL_PLAN_ITU2;
     for (unsigned i = 0; i < 256u; i++) fm_lvl[i] = 6;
@@ -968,10 +968,10 @@ static void t_full(void)
         CHECK(Pmr171TxCarrier_VuFull() == 2 && pa_writes(&w) == 0u && !Pmr171TxCarrier_VuLow(), "%u Hz, case %u: it never goes back up, and On goes on", (unsigned)hz, c);
         unkey();
     }
-    /* gps-find: the stop a key-up has at On: its own from the edge to 435 MHz, 0 (the 6 W cap) elsewhere; at full, full's */
-    CHECK(Pmr171TxCarrier_VuStopW(435000000u) == 0u && Pmr171TxCarrier_VuStopW(446000000u) == 0u && Pmr171TxCarrier_VuStopW(146520000u) == 0u && Pmr171TxCarrier_VuStopW(14200000u) == 0u
-          && Pmr171TxCarrier_VuStopW(434800000u) == 11u && Pmr171TxCarrier_VuStopW(VU70_HZ_CHIP) == 11u, "On's stops: %u at 434.800", Pmr171TxCarrier_VuStopW(434800000u));
-    CHECK(Pmr171TxCarrier_Key(146520000u) == 0 && Pmr171TxCarrier_VuFull() == 1 && Pmr171TxCarrier_VuStopW(146520000u) == 20u, "at full: full's");
+    /* gps-find: the stop a key-up has at On: the BK4819's own FM's; at full, full's, the same; 0 (the 6 W cap) off the band */
+    CHECK(Pmr171TxCarrier_VuStopW(435000000u) == 14u && Pmr171TxCarrier_VuStopW(446000000u) == 14u && Pmr171TxCarrier_VuStopW(146650000u) == 25u && Pmr171TxCarrier_VuStopW(14200000u) == 0u
+          && Pmr171TxCarrier_VuStopW(434800000u) == 14u && Pmr171TxCarrier_VuStopW(VU70_HZ_CHIP) == 14u, "On's stops: %u at 146.650", Pmr171TxCarrier_VuStopW(146650000u));
+    CHECK(Pmr171TxCarrier_Key(146520000u) == 0 && Pmr171TxCarrier_VuFull() == 1 && Pmr171TxCarrier_VuStopW(146520000u) == 25u, "at full: full's");
     unkey();
     /* the long-sending hold and the last step of the heat's (step 10, 2.5 W) are under what On gives on 2 m and near 446.000: down to On, which goes on */
     for (unsigned a = 0; a < 2u; a++) {

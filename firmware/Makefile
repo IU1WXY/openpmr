@@ -2700,6 +2700,10 @@ build/test_vu_modes: test/test_vu_modes.c txcarrier/txcarrier.c txprotect/txprot
 	$(CC) $(CFLAGS) -DPMR171_VU_TRY_AT_START=1 -Itxcarrier -Imeters $(sort $(filter %.c,$^)) -o $@ -lm
 # every way in (the keys, CAT and the FT-817, the links, TUNE, VOX, split and a shift, XIT, a keyed move) at each sum of the steps: test_spur's cut-outs
 VUW_T = $(if $(wildcard $(TXCG_SRC)),$(VUO_N:%=build/test_vu_ways%) build/test_vu_ways_own)
+test: run-nofloat
+.PHONY: run-nofloat
+run-nofloat:
+	@sh test/no_float_print.sh
 test: run-vuopen
 .PHONY: run-vuopen test_vu_waits
 run-vuopen: $(VUO_T) $(VUO_OWN) $(VUW_T) build/test_txcarrier_hold $(if $(TXRX_T),build/test_txrxswitch_open build/test_txrxswitch_try) test_vu_waits
