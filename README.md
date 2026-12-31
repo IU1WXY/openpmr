@@ -22,11 +22,20 @@ OpenPMR will be buggy at first too. It relies on you: tell me what doesn't work 
 
 ## Status
 
-These are early test builds. The latest firmware test build is 1.0-beta1-test.17 (see [CHANGELOG.md](CHANGELOG.md)), a testing pre-release. The firmware, the Linux app (`.deb` and AppImage), the tester zip and the source are on the [Releases](https://github.com/picocryptfan/openpmr/releases) page. It has run on two radios: mine for almost every test, and a second tester's, Aram's, mostly on a bench. The radio's power meter now shows forward watts from a curve measured on one PMR-171, so yours may differ, and its SWR reads high into a good load (see the known bugs). TX lock is on when your radio has no setting saved (Settings › Transmit › TX lock). <!-- TX -->
+These are early test builds. The latest firmware test build is 1.0-beta1-test.18 (see [CHANGELOG.md](CHANGELOG.md)), a testing pre-release. The firmware, the Linux app (`.deb` and AppImage), the tester zip and the source are on the [Releases](https://github.com/picocryptfan/openpmr/releases) page. It has run on two radios: mine for almost every test, and a second tester's, Aram's, mostly on a bench. The radio's power meter now shows forward watts from a curve measured on one PMR-171, so yours may differ, and its SWR reads high into a good load (see the known bugs). TX lock is on when your radio has no setting saved (Settings › Transmit › TX lock). <!-- TX -->
 
-What test.17 changes, what to read before you update and what was tried on a radio are in its [release notes](docs/public/release-notes-test17.md). The older notes for [test.16](docs/public/release-notes-test16.md), [test.15](docs/public/release-notes-test15.md), [test.14](docs/public/release-notes-test14.md), [test.13](docs/public/release-notes-test13.md), [test.11](docs/public/release-notes-test11.md) and [test.10](docs/public/release-notes-test10.md) are kept. The manual, covering what the firmware and the apps do, don't do, and will do, is in [docs/manual/](docs/manual/README.md), with [known issues](docs/known-issues.md) and [the tester guide](docs/tester-guide.md) beside it.
+What test.18 changes, what to read before you update and what was tried on a radio are in its [release notes](docs/public/release-notes-test18.md). The older notes for [test.17](docs/public/release-notes-test17.md), [test.16](docs/public/release-notes-test16.md), [test.15](docs/public/release-notes-test15.md), [test.14](docs/public/release-notes-test14.md), [test.13](docs/public/release-notes-test13.md), [test.11](docs/public/release-notes-test11.md) and [test.10](docs/public/release-notes-test10.md) are kept. The manual, covering what the firmware and the apps do, don't do, and will do, is in [docs/manual/](docs/manual/README.md), with [known issues](docs/known-issues.md) and [the tester guide](docs/tester-guide.md) beside it.
 
 **Testers wanted, 2 m and 70 cm most of all.** [Tests we need](docs/reports/tests-needed.md) lists each one, most important first: why, with what gear, and step by step.
+
+## New in test.18
+
+A small build, for what testers of test.17 met. The [release notes](docs/public/release-notes-test18.md) say what was tried on a radio.
+
+- 70 cm FM is open from 430 to 450 MHz. Test.17 started at 435. <!-- TX -->
+- A warm PA no longer stops a 2 m or 70 cm transmission long before its limit. <!-- TX -->
+- A new way of looking for the newer GPS part. It needs a radio that has one: please try it.
+- ABOUT has a page of the parts in your radio, to photograph for us.
 
 ## New in test.17
 
