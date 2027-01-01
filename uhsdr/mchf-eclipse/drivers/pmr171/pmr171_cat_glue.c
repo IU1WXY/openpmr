@@ -1193,6 +1193,16 @@ static void glue_set_level(uint8_t cmd, int32_t v)
          * the levels table, never a UHSDR level there (a step 0 is held to step 1 by SetPowerLevel) */
         if (RadioManagement_PowerLevels() != &mchf_power_levelsInfo)
         {   /* tuner-floor: the link's and the panel's setter; fix-374-2: a running scan ends first, as for the link's */
+            const uint32_t hz = RadioManagement_GetTXDialFrequency();
+            uint8_t all;
+            if (Pmr171EepromCal_VuStep(hz, &all) != 0u)     /* vu-steps: 2 m and 70 cm: that share of the band's own steps */
+            {
+                const uint8_t st = cat_power_step(pmr171_pwr_range, (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v));
+                const unsigned k = (st * all + 24u) / 25u;      /* the stock's 25 is all of them */
+                (void)Pmr171EepromCal_RemotePwrW(Pmr171EepromCal_VuStepSet(hz, (uint8_t)k));
+                Pmr171UiKeys_PowerNote();
+                break;
+            }
             if (Pmr171EepromCal_PctOn())   /* watts-power: "100 % means 20 W": 0.2 W each; refused, the power stays */
             {
                 (void)Pmr171EepromCal_RemotePwrW(wattset_percent_dw((uint8_t)(v < 0 ? 0 : v > 100 ? 100 : v)));

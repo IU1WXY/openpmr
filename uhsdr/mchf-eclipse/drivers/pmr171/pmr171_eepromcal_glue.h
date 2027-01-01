@@ -82,10 +82,11 @@ extern uint8_t pmr171_vu_chan;
 /* vu-watts-2: what a computer set on the channel in use goes on with in the VFO, when its next move leaves the channel: pmr171_vu_w
  * then, by hz, the TX dial it was set at.  *form: 1 when the level and pmr171_pwr_store go on too, 0 when HF's own come back */
 uint16_t Pmr171EepromCal_VuOver(uint32_t hz, uint8_t *form);
-uint16_t Pmr171EepromCal_VuAsk(uint32_t hz, float top_w);     /* vu-steps: what full power is asked for there, 0.1 W; 0 all */
+uint16_t Pmr171EepromCal_VuAsk(uint32_t hz);     /* vu-steps: the step picked there, 0.1 W on the bench; 0 where V/UHF isn't keyed */
+uint8_t Pmr171EepromCal_VuStep(uint32_t hz, uint8_t *n);     /* its number, of *n; 0 elsewhere */
+uint16_t Pmr171EepromCal_VuStepSet(uint32_t hz, uint8_t step);     /* what step is there, for SetPwrW; 0 elsewhere */
 uint16_t Pmr171EepromCal_VuDw(uint32_t hz);     /* the figure V/UHF runs on at hz, 0.1 W; 0: by step, not V/UHF, or not keyed there */
 uint16_t Pmr171EepromCal_PwrSetDw(uint32_t hz); /* the watts set for hz's band, 0 by step: V/UHF's there, else HF's */
-int Pmr171EepromCal_VuRaised(uint32_t hz);      /* 1: that figure is under the least V/UHF is keyed at, so more goes out */
 extern uint16_t pmr171_pwr_store;
 void Pmr171EepromCal_PwrStoreRead(void);    /* after a settings load: the two from pmr171_pwr_store */
 /* The one setter for watts, 0.1 W, 0 steps (the step in use stays): NULL taken, else why not (buf may hold it) */

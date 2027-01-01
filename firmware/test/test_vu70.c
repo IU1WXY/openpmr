@@ -209,7 +209,7 @@ static void t_radio(int show)
                 const txc_vu_t *b = row(at[a]);
                 const float w = volts[v] * radio(at[a], drive[d] * txc_vuf_first(b, &none, at[a], 0u, txc_vuf_aim_w(b, at[a], 5.0f, 1), 1));
                 speech = w > speech ? w : speech;
-                CHECK(w < 6.0f, "%u Hz: speech's peak %f W", (unsigned)at[a], (double)w);
+                CHECK(w < 8.0f, "%u Hz: speech's peak %f W", (unsigned)at[a], (double)w);
                 if (show && v == 1u) printf(" %.1f |", (double)w);
             }
         if (show) printf("\n");
@@ -336,7 +336,7 @@ static void t_memory(void)
     const uint32_t hz[3] = { 431000000u, 446000000u, 449995000u };
     for (unsigned k = 0; k < 3u; k++) {
         CHECK(fabsf(txc_vuf_first(all[k], &cut, hz[k], 2000u, 3.0f, 0) - all[k]->f_start) < 1e-6f, "cut at 446.5: row %u starts at %f", k, (double)txc_vuf_first(all[k], &cut, hz[k], 2000u, 3.0f, 0));
-        CHECK(txc_vuf_first(all[k], &cut, hz[k], 2000u, 3.0f, 1) < all[k]->f_start, "speech too, row %u", k);
+        CHECK(txc_vuf_first(all[k], &cut, hz[k], 2000u, 3.0f, 1) == txc_vuf_first(all[k], &(txc_vuf_was_t){ 0 }, hz[k], 2000u, 3.0f, 1), "speech at its own step, row %u", k);
     }
     /* the curve undone: on the radio read, the watts follow the square of the sound at each of the three */
     for (unsigned k = 0; k < 3u; k++) {

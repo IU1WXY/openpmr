@@ -353,7 +353,7 @@ int Pmr171Meters_UpdatePowerAndVSWR(void)
 static const meters_vu_t *vul_row;     /* the key-up's meter row, NULL on HF */
 static ua_vul_t vul;
 static uint8_t vul_pkt;     /* vu-aprs: the key-up is a packet's, by the FM chip's tones */
-static uint8_t vul_full;    /* vu-full: Pmr171TxCarrier_VuFull's, the last word of the key-up */
+static uint8_t vul_step, vul_steps, vul_to;    /* vu-steps: the key-up's power step, of how many, and the one it ended at */
 static const char *vul_mode;    /* vu-19: the key-up's mode as it was keyed */
 static const char *vul_mode_now(void)
 {
@@ -381,7 +381,7 @@ static void vul_take(void)
     meters_power_t p = { .fwd_w = NAN, .swr = NAN };
     vul = (ua_vul_t){ .hz = r->tx_hz, .ms = r->keyed_ms, .fwd = (uint16_t)r->steady, .rev = (uint16_t)(r->steady >> 16), .supply = (uint16_t)(r->supply >> 16),
                       .supply_lo = (uint16_t)r->supply_lo, .temp_c = (int16_t)(uint16_t)(r->temp_kp >> 16), .why = (uint8_t)(r->flags >> 8), .packet = vul_pkt,
-                      .full = vul_full, .most = NAN, .temp_was = (int16_t)(uint16_t)r->temp_kp, .temp_after = UA_VUL_NO_TEMP, .mode = vul_mode };
+                      .step = vul_step, .steps = vul_steps, .to = vul_to, .most = NAN, .temp_was = (int16_t)(uint16_t)r->temp_kp, .temp_after = UA_VUL_NO_TEMP, .mode = vul_mode };
     if (read)
     {
         meters_power_vu(vul_row, 10.0f, (float)vul.fwd, (float)vul.rev, &p);
@@ -406,12 +406,14 @@ void Pmr171Meters_TxLastKey(int keyed, uint32_t ms, uint32_t hz, int temp_known,
         vul_row = vu_row(hz);
         vul_pkt = 0u;
         vul_most = 0.0f;
-        vul_full = 0u;
+        vul_step = vul_steps = vul_to = 0u;
         vul_mode = vul_mode_now();
     }
-    if (keyed && Pmr171TxCarrier_VuFull() != 0)
+    if (keyed && vul_row != NULL)
     {
-        vul_full = (uint8_t)Pmr171TxCarrier_VuFull();
+        const uint16_t fm = Pmr171TxCarrier_VuFullDw(hz), dw = fm != 0u ? fm : Pmr171EepromCal_VuDw(hz);
+        vul_to = dw != 0u ? Pmr171TxCarrier_VuStep(hz, -1, dw, &vul_steps) : 0u;
+        vul_step = vul_step != 0u ? vul_step : vul_to;
     }
     if (keyed && Pmr171TxCarrier_Tones())
     {

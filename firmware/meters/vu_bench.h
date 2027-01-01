@@ -48,6 +48,8 @@
  * driver's bias are written as they were read.  Read on one radio at one frequency: the band's two ends and another radio's watts are not known */
 #define VU2M_CHIP_PA36  0xFF82u
 /* vu-steps: the level over it, row 48 again: 8.560 W in one sweep, second harmonic -9.2 dBm, the strongest other line -19.2: under the stock's -6.3 */
+#define VU2M_CHIP_LOW   0xFF81u     /* next to nothing at 12.0 V: the same row */
+#define VU2M_CHIP_LOW_W 0.0002f
 #define VU2M_CHIP_MID   0xFF83u
 #define VU2M_CHIP_MID_W 8.56f
 #define VU2M_CHIP_BIAS  2u      /* channel 1 of step 10 is the unit's own shifted right by this */

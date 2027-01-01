@@ -36,11 +36,6 @@ _Static_assert(PMR171_VU_CHIP_TONES == 0 || PMR171_VU_CHIP_TONES == 1, "PMR171_V
 #include <stdint.h>
 extern uint8_t vu_try_on;
 __attribute__((weak)) uint8_t vu_try_on = PMR171_VU_TRY_AT_START;
-/* vu-full: and its third choice, "Full power": 1 lets narrow FM from the microphone out at the highest level the bench has read (txc_vu_full).
- * It counts only with vu_try_on at 1, is never stored, and has the same one writer: on in receive alone, off at once */
-extern uint8_t vu_full_on;
-__attribute__((weak)) uint8_t vu_full_on = 0u;
-#define VU_FULL_NOW (vu_try_on == 1u && vu_full_on == 1u)
 #define VU_OPEN_NOW(bits) ((PMR171_VU_OPEN & (bits)) != 0 && vu_try_on == 1u)
 
 /* FM by the IF path: with the 5 kHz deviation, from the computer, APRS and packets, all FM on 2 m, and 430 MHz to VU70_HZ_CHIP.  Its

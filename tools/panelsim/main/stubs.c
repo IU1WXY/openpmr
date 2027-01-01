@@ -318,7 +318,7 @@ void Pmr171EepromCal_OutEnd(void) { }
 int Pmr171EepromCal_CouplingHeld(uint32_t hz) { (void)hz; return 1; }   /* tx-vu-2: the store's coupling factors taken as held */
 int Pmr171TxCarrier_Move(uint32_t hz) { (void)hz; return 0; }
 void Pmr171TxCarrier_Reading(float fwd_w, float fit_w) { (void)fwd_w; (void)fit_w; }        /* txc-fm-digi-2: the FM power loop */
-float Pmr171TxCarrier_VuW(uint32_t hz, uint8_t step, int *raised) { (void)hz; (void)step; *raised = 0; return 0.0f; }   /* vu-join: 2 m and 70 cm aren't keyed: the step alone */
+uint8_t Pmr171EepromCal_VuStep(uint32_t hz, uint8_t *n) { (void)hz; *n = 0; return 0; }   /* vu-steps: 2 m and 70 cm aren't keyed: no steps of their own */
 int Pmr171TxCarrier_CwYoung(void) { return 0; }                   /* vu-modes */
 int Pmr171TxCarrier_CwSignal(void) { return 1; }                  /* cw-meter: the steady counts take every result */
 int Pmr171TxCarrier_MoveRefused(uint32_t hz) { (void)hz; return 0; }
@@ -336,8 +336,7 @@ void Pmr171TxCarrier_VuForget(void) { }
 unsigned char pmr171_pa_temp_limit = 70;   /* pa-temp-limit */
 unsigned char pmr171_pa_throttle = 50;     /* full-power */
 unsigned char pmr171_vu_try;               /* vu-try: off, as the radio's default */
-unsigned char pmr171_vu_full;
-void Pmr171VuTry_Set(int v) { pmr171_vu_try = v != 0; pmr171_vu_full = v == 2; }
+void Pmr171VuTry_Set(int on) { pmr171_vu_try = on != 0; }
 void Pmr171VuTry_Poll(void) {}
 uint32_t sim_right_began;                  /* vu-try: the radio's own RIGHT, for V/UHF transmit's question; weak: the usbkbd run has the real ones */
 __attribute__((weak)) int Pmr171Keys_FromPanel(uint8_t code) { (void)code; return sim_right_began != 0u; }
@@ -502,7 +501,6 @@ void Pmr171EepromCal_PwrStoreRead(void) { }
 const char *Pmr171EepromCal_RemotePwrW(uint16_t dw) { pmr171_pwr_w = dw; return NULL; }
 int Pmr171EepromCal_PctOn(void) { return 0; }
 uint8_t pmr171_vu_chan;     /* vu-watts: V/UHF isn't keyed here */
-int Pmr171EepromCal_VuRaised(uint32_t hz) { (void)hz; return 0; }
 uint16_t Pmr171EepromCal_VuOver(uint32_t hz, uint8_t *form) { (void)hz; *form = 1; return 0; }   /* vu-watts-2 */
 uint16_t Pmr171EepromCal_PwrSetDw(uint32_t hz) { (void)hz; return pmr171_pwr_w; }
 void Pmr171EepromCal_PutForm(uint8_t level, uint16_t store) { (void)store; RadioManagement_SetPowerLevel(ts.band, (power_level_t)level); }
@@ -992,6 +990,6 @@ void Pmr171Gps_Part(struct ua_parts *p)
 const struct ua_vul *Pmr171Meters_VuLast(void)
 {
     static const ua_vul_t v = { .hz = 446000000u, .ms = 12400u, .fwd = 1234u, .rev = 1023u, .w = 14.8f, .swr = 12.3f,
-                                .supply = 1382u, .supply_lo = 1294u, .temp_c = 100, .why = 1u, .full = 2u, .most = 16.4f, .temp_was = -20, .temp_after = 100, .mode = "TUNE" };
+                                .supply = 1382u, .supply_lo = 1294u, .temp_c = 100, .why = 1u, .step = 15u, .steps = 15u, .to = 10u, .most = 16.4f, .temp_was = -20, .temp_after = 100, .mode = "TUNE" };
     return &v;
 }

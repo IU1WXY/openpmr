@@ -501,6 +501,13 @@ static void fill_state(struct oproto_state *s)
     s->power_step = RadioManagement_PowerStepUse(RadioManagement_PowerStepSet());   /* power-steps (1.6): the step set, 0 not steps; tuner-floor: raised to the floor */
     s->step_top = RadioManagement_PowerStepTopIn(0);   /* steps-30-fix: the picker's tops, 0 not steps */
     s->step_fm_top = RadioManagement_PowerStepTopIn(1);
+    uint8_t all;
+    const uint8_t vu = Pmr171EepromCal_VuStep(s->tx_hz, &all);
+    if (vu != 0u) {     /* vu-steps: 2 m and 70 cm go by steps of their own, never by watts */
+        s->power_dw = 0;
+        s->power_step = vu;
+        s->step_top = s->step_fm_top = all;
+    }
     s->rit_hz = (int16_t)(ts.rit_value * 20);          /* vfo-keep: as RadioManagement adds it on receive */
     s->xit_hz = (int16_t)Pmr171UiKeys_XitHz();         /* vfo-keep: R/X's XIT, added at key-up */
     fill_held(s);       /* full-power: why the power is under what is set; pushed when it changes */
@@ -657,11 +664,17 @@ static bool set_state(const struct oproto_msg *m, uint8_t seq)
         send_error(OPE_BAD_VALUE, m->type, seq);    /* the power stays; what came before it in the message is set */
         return false;
     }
-    if ((mask & OPROTO_SET_STEP) && in_steps && pick == WATTSET_LINK_STEP) {   /* fix-374-2: a running scan ends first; the step held as the setter holds it */
+    const uint16_t vu = in_steps && pick == WATTSET_LINK_STEP ? Pmr171EepromCal_VuStepSet(RadioManagement_GetTXDialFrequency(), v->power_step) : 0u;
+    if (vu != 0u) {                             /* vu-steps */
+        if (Pmr171EepromCal_RemotePwrW(vu) != NULL) {
+            send_error(OPE_BAD_VALUE, m->type, seq);
+            return false;
+        }
+    } else if ((mask & OPROTO_SET_STEP) && in_steps && pick == WATTSET_LINK_STEP) {   /* fix-374-2: a running scan ends first; the step held as the setter holds it */
         const uint8_t top = RadioManagement_PowerStepTop(), st = v->power_step < 1u ? 1u : v->power_step > top ? top : v->power_step;
         Pmr171ChanUi_RemoteWill(PMR171_RK_POWER, (uint8_t)(PMR171_POWER_STEPS - st));
     }
-    if ((mask & OPROTO_SET_STEP) && pick == WATTSET_LINK_STEP)   /* pa-panel: the setter the PA panel shares; it holds the step to the model's 1-PMR171_POWER_STEPS */
+    if ((mask & OPROTO_SET_STEP) && pick == WATTSET_LINK_STEP && vu == 0u)   /* pa-panel: the setter the PA panel shares; it holds the step to the model's 1-PMR171_POWER_STEPS */
         (void)RadioManagement_SetPowerStep(v->power_step);   /* steps-usb: 26-30 as the radio's keys set them (radio-rx-3 R4 read 25) */
     if ((mask & OPROTO_SET_POWER) && !in_steps) {   /* power-steps: UHSDR's nearest level */
         uint32_t best = 0;

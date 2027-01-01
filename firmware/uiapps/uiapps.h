@@ -164,8 +164,6 @@ unsigned ua_set_rows(const ua_state_t *s, uint16_t *out);
 #define UA_VT_LINES 5u
 extern const char ua_vt_title[], ua_vt_yes[], ua_vt_refused[], ua_vt_here[];   /* vu-try: the V/UHF transmit row's question */
 extern const char *const ua_vt_lines[UA_VT_LINES];
-extern const char ua_vf_title[], ua_vf_yes[];      /* vu-full: the same row's second question */
-extern const char *const ua_vf_lines[UA_VT_LINES];
 extern const char ua_rs_title[], ua_rs_yes[], ua_rs_refused[], ua_rs_going[];
 extern const char *const ua_rs_lines[UA_RS_LINES];
 extern const char *const ua_rs_other[UA_RS_LINES];   /* store-asks 3: store_closed 2, another build's store */
@@ -231,7 +229,7 @@ typedef struct ua_vul {
     int16_t temp_c;         /* the hottest; UA_VUL_NO_TEMP not known, as the two below */
     uint8_t why;            /* txprotect's reason, 0: no protection ended it */
     uint8_t packet;         /* vu-aprs: 1: APRS or a packet, by the FM chip's own tones */
-    uint8_t full;           /* vu-full: 1: at full power to its end, 2: down from it on the way */
+    uint8_t step, steps, to;    /* vu-steps: the power step it was keyed at, of how many, and the one it ended at; 0: none of them, a tune's own */
     float most;             /* the most watts read once forward had settled; NaN: not known */
     int16_t temp_was, temp_after;   /* gps-find: as it was keyed, and UA_VUL_AFTER_MS after its end, in receive all that time: a reading that is
                              * high only while the radio sends is not heat */

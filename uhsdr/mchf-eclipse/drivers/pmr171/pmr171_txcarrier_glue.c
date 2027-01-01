@@ -70,7 +70,7 @@ static float txc_full_x = 1.0f, txc_full_sup = 1.0f, txc_full_more[2] = { 1.0f, 
 void Pmr171TxCarrier_VuForget(void) { txc_full_more[0] = txc_full_more[1] = 1.0f; }     /* the limit or the meter's scale set again: try anew */
 static uint32_t txc_full_ms;
 /* vu-join: what the last V/UHF key-up settled at, for the power panel; the same from the key-up now, taken over at its unkey */
-static struct { uint32_t hz; float aim_w, w, f; } txc_vu_was, txc_vu_now;   /* f: the I/Q factor that gave w, 0 by the BK4819 */
+static struct { uint32_t hz; float aim_w, w, f; } txc_vu_now;   /* f: the I/Q factor that gave w, 0 by the BK4819 */
 static uint8_t txc_vuf_on;              /* vu-2m-drive: keyed on V/UHF by the IF path, the I/Q factor by txc_vuf_next */
 static txc_vuf_t txc_vuf;
 static float txc_vuf_amp;               /* the key-up's sound: its peak at the ALC's knee */
@@ -79,7 +79,6 @@ static txc_vul_t txc_vul, txc_vul_70;   /* vu-2m-next: this unit's curve, from i
 static txc_vue_t txc_vue[2];            /* and the curve undone for a mode without one: the main loop makes the idle table, one byte makes it live */
 static volatile uint8_t txc_vue_live, txc_vue_on;
 static txc_vuf_was_t txc_vuf_was, txc_vuf_was_70;   /* what the last steady carrier settled at, for the next key-up's start; a band each */
-#define TXC_VU_NEAR_HZ 500000u     /* the same level's watts change by about a tenth over 1 MHz */
 static uint16_t txc_fmpl_p;
 static int txc_fmpl_lvl, txc_fill_lvl = -1;
 static uint8_t txc_fmpl_b, txc_fill_b;
@@ -112,36 +111,43 @@ static float vu_full_x(const txc_vu_t *b)
 }
 
 #define TXC_VU_ALL_W 1000.0f
-#define TXC_VU_NEARLY 1.1f      /* a level counts as the figure set up to a tenth over it: the supply moves after it was set */
 
-/* the highest level that gives no more than that, x times the bench's watts; top: the highest there is */
+/* the highest level up to the step asked (0.1 W on the bench) that keeps under the band's watt limit where it gives x times the bench's watts;
+ * the lowest where none does */
 static const txc_vu_full_t *vu_full_fit(const txc_vu_full_t *top, const txc_vu_t *b, uint32_t hz, float x, uint16_t ask_dw)
 {
-    const float ask = (float)ask_dw / 10.0f * TXC_VU_NEARLY, lim = (float)Pmr171TxProtect_UserW(hz);
-    float most = lim < (float)top->stop_w ? lim : (float)top->stop_w;
-    if (ask_dw != 0u && ask < most)
-        most = ask;
-    return txc_vu_full(b, hz, most / x);
+    const float ask = (float)ask_dw / 10.0f + 0.05f, lim = (float)Pmr171TxProtect_UserW(hz);
+    const float most = (lim < (float)top->stop_w ? lim : (float)top->stop_w) / x;
+    const txc_vu_full_t *f = txc_vu_full(b, hz, ask < most ? ask : most), *u;
+    for (f = f != NULL ? f : top; f->w > ask && (u = txc_vu_full_under(f)) != NULL; )
+        f = u;
+    return f;
 }
 
-/* vu-full: the row "Full power" goes out by at hz on b, NULL: at On.  Never under a hold (the PA's heat, long sending), and only with the PA known
- * to be cool (Pmr171TxProtect_FullMay).  vu-steps: the highest level that fits, at this supply, under the watts asked (0.1 W, 0: all there is) and
- * the band's own watt limit; keyed, never one over the key-up's */
+/* vu-steps: the level narrow FM goes out by at hz on b: the step asked; the low one at most under a hold (the PA's heat, long sending), and where
+ * the PA isn't known to be cool enough for more (Pmr171TxProtect_FullMay); keyed, never one over the key-up's.  NULL: not by these levels */
 static const txc_vu_full_t *vu_full_pick(const txc_vu_t *b, uint32_t hz, int keyed, uint16_t ask_dw)
 {
-    const txc_vu_full_t *f = txc_vu_full(b, hz, TXC_VU_ALL_W);
-    if (f == NULL || !plan_itu() || vu_hold_w() > 0.0f)
+    const txc_vu_full_t *f = txc_vu_full(b, hz, TXC_VU_ALL_W), *const low = txc_vu_full_low(b, hz);
+    if (f == NULL || !plan_itu())
         return NULL;
     f = vu_full_fit(f, b, hz, keyed ? txc_full_x : vu_full_x(b), ask_dw);
-    if (keyed && f != NULL && txc_full != NULL && f->w > txc_full->w)
-        f = txc_full;
-    return f != NULL && Pmr171TxProtect_FullMay(f->w, keyed) ? f : NULL;
+    if (keyed && txc_full != NULL)      /* 70 cm's by the level, whose watts differ along the band */
+        for (const txc_vu_full_t *u; (f->pa36 != 0u ? f->w > txc_full->w : f->level > txc_full->level) && (u = txc_vu_full_under(f)) != NULL; )
+            f = u;
+    return f->w > low->w && (vu_hold_w() > 0.0f || !Pmr171TxProtect_FullMay(f->w, keyed)) ? low : f;
 }
 
 static const txc_vu_full_t *vu_full_at(const txc_vu_t *b, uint32_t hz, int keyed)
 {
-    const txc_vu_full_t *top = txc_vu_full(b, hz, TXC_VU_ALL_W);
-    return top == NULL ? NULL : vu_full_pick(b, hz, keyed, Pmr171EepromCal_VuAsk(hz, top->w * (keyed ? txc_full_x : vu_full_x(b))));
+    return vu_full_pick(b, hz, keyed, Pmr171EepromCal_VuAsk(hz));
+}
+
+/* and the low one at most */
+static const txc_vu_full_t *vu_full_low(const txc_vu_t *b, uint32_t hz, int keyed)
+{
+    const txc_vu_full_t *f = vu_full_at(b, hz, keyed), *const low = txc_vu_full_low(b, hz);
+    return f != NULL && f->w > low->w ? low : f;
 }
 
 /* vu-70-side: 1 where narrow FM from the microphone and the rest have a row each, both ready */
@@ -204,7 +210,7 @@ int Pmr171TxCarrier_VuHeld(uint32_t hz)
     if (top == NULL || !(txc_full_more[b->band == TXC_VU_70] > 1.0f))
         return 0;
     const float x = txc_keyed ? txc_full_sup : txc_vu_supply_x(b, Pmr171Meters_RxVolts());
-    const uint16_t ask = Pmr171EepromCal_VuAsk(hz, top->w * x);
+    const uint16_t ask = Pmr171EepromCal_VuAsk(hz);
     return vu_full_fit(top, b, hz, x * txc_full_more[b->band == TXC_VU_70], ask) != vu_full_fit(top, b, hz, x, ask);
 }
 
@@ -294,7 +300,7 @@ static int txc_fill(txc_in_t *in, uint32_t hz)
         txc_fill_b = v.b;
         txc_fill_itu = plan_itu();
         in->pa36_fm_hi = txc_vu_pa36(vu_row_in(in, hz), txc_fill_lvl, TXC_FMPL_START, txc_fill_b, txc_fill_itu);     /* vu-try: 2 m's one word */
-        txc_fill_full = in->chip_tones ? NULL : vu_full_at(vu_row_in(in, hz), hz, 0);   /* vu-full: a packet at full has never been read */
+        txc_fill_full = in->chip_tones ? vu_full_low(vu_row_in(in, hz), hz, 0) : vu_full_at(vu_row_in(in, hz), hz, 0);   /* a packet has never been read over the low level */
         if (txc_fill_full != NULL)
         {
             in->pa36_fm_hi = txc_vu_full_pa36(txc_fill_full, txc_fill_lvl, txc_fill_b, txc_fill_itu);
@@ -607,9 +613,11 @@ static float vu_target_at(uint32_t hz)
     float w;
     if (dw != 0u)
     {
+        txc_in_t in;
+        txc_path_in(&in, hz);
         const uint8_t lim = Pmr171TxProtect_WattLimit(hz);
-        const float top = txc_vu_top_w(vu_row(hz));
-        w = vu_raise(hz, (float)dw / 10.0f < top ? (float)dw / 10.0f : top);
+        const float fit = (float)txc_vu_fit(vu_row(hz), hz, dw) / 10.0f, top = txc_vu_top_w(vu_row(hz));
+        w = vuf_held(&in) ? fit : vu_raise(hz, fit < top ? fit : top);  /* vu-steps: a step as it is; a tune's carrier at least the least */
         if (lim != 0u && (float)lim < w)
             w = (float)lim;
     }
@@ -636,23 +644,6 @@ static int vuf_held(const txc_in_t *in)
     return (in->mode != TXC_FM || ts.tx_audio_source == TX_AUDIO_DIGIQ) && !in->tune;
 }
 
-/* vu-watts-3: what speech gives at most at hz by the IF path, 0.1 W, where the drive's top is under the band's least (449.990 MHz); 0
- * anywhere else, and for a steady carrier, which asks for the least there and ends (79).  narrow 2: a channel in such a mode */
-static uint16_t vu_speech_dw(const txc_vu_t *b, uint32_t hz, int narrow)
-{
-    if (b == NULL || b->path != TXC_VU_IF || !txc_vu_ready(b) || (narrow >= 0 && narrow != 2))
-        return 0u;
-    if (narrow < 0)
-    {
-        txc_in_t in;
-        txc_path_in(&in, hz);
-        if (!vuf_held(&in))
-            return 0u;
-    }
-    const float w = txc_vuf_aim_w(b, hz, TXC_VU_TOP_W, 1);
-    return w < b->least_w ? (uint16_t)(w * 10.0f + 0.5f) : 0u;
-}
-
 /* vu-watts: the row whose watts are shown at hz: narrow 1 or 0 for a channel's own width (2: speech, by the IF path), -1 for the sound now.  None where V/UHF isn't keyed */
 static const txc_vu_t *vu_show_row(uint32_t hz, int narrow)
 {
@@ -668,102 +659,27 @@ int Pmr171TxCarrier_VuBand(uint32_t hz)
     return b != NULL ? (int)b->band : -1;
 }
 
-static const txc_vu_full_t *vu_show_full(const txc_vu_t *b, uint32_t hz, int narrow, uint16_t ask_dw);
-static uint16_t vu_full_dw(const txc_vu_t *b, const txc_vu_full_t *f)
-{
-    return (uint16_t)(f->w * vu_full_x(b) * 10.0f + 0.5f);
-}
+/* vu-steps: the power control's stops at hz, 0.1 W on the bench: the next past dw, the top one, and what dw is there */
+uint16_t Pmr171TxCarrier_VuStop(uint32_t hz, int narrow, uint16_t dw, int dir) { return txc_vu_stop(vu_show_row(hz, narrow), hz, dw, dir); }
+uint16_t Pmr171TxCarrier_VuTop(uint32_t hz) { return txc_vu_stop(vu_show_row(hz, -1), hz, 0xFFFFu, -1); }
+uint16_t Pmr171TxCarrier_VuFit(uint32_t hz, int narrow, uint16_t dw) { return txc_vu_fit(vu_show_row(hz, narrow), hz, dw); }
 
-/* vu-steps: with full power on, On's stops and then each level's watts at this supply, up to the band's own watt limit */
-uint16_t Pmr171TxCarrier_VuStop(uint32_t hz, int narrow, uint16_t dw, int dir)
-{
-    const txc_vu_t *b = vu_show_row(hz, narrow);
-    uint16_t got = txc_vu_stop(b, hz, dw, dir);
-    for (const txc_vu_full_t *f = vu_show_full(b, hz, narrow, 0xFFFFu); f != NULL; f = txc_vu_full_under(f))
-    {
-        const uint16_t w = vu_full_dw(b, f);
-        if (dir > 0 ? w > dw && (got == 0u || w < got) : w < dw && w > got)
-            got = w;
-    }
-    return got;
-}
-
-uint16_t Pmr171TxCarrier_VuTop(uint32_t hz)
-{
-    const txc_vu_t *b = vu_show_row(hz, -1);
-    const txc_vu_full_t *f = vu_show_full(b, hz, -1, 0xFFFFu);
-    const uint16_t top = (uint16_t)(txc_vu_top_w(b) * 10.0f + 0.5f), full = f != NULL ? vu_full_dw(b, f) : 0u;
-    return full <= top ? top : full < 255u ? full : 255u;       /* the store has a byte for it */
-}
-
-uint16_t Pmr171TxCarrier_VuFit(uint32_t hz, int narrow, uint16_t dw)
+/* and its number, of *n */
+uint8_t Pmr171TxCarrier_VuStep(uint32_t hz, int narrow, uint16_t dw, uint8_t *n)
 {
     const txc_vu_t *b = vu_show_row(hz, narrow);
-    const uint16_t speech = vu_speech_dw(b, hz, narrow);
-    const txc_vu_full_t *f = speech == 0u && dw != 0u ? vu_show_full(b, hz, narrow, dw) : NULL;
-    return speech != 0u ? speech : f != NULL ? vu_full_dw(b, f) : b != NULL ? txc_vu_fit(b, hz, dw) : 0u;
+    *n = (uint8_t)txc_vu_steps(b, hz);
+    return (uint8_t)txc_vu_step_at(b, hz, dw);
 }
 
-/* vu-full: the row at hz whose watts are shown for the watts asked, 0.1 W (0: what the power set asks; keyed, the key-up's).  narrow as vu_show_row's */
-static const txc_vu_full_t *vu_show_full(const txc_vu_t *b, uint32_t hz, int narrow, uint16_t ask_dw)
-{
-    txc_in_t in;
-    if (b == NULL)
-    {
-        return NULL;
-    }
-    if (narrow < 0 && txc_keyed && ask_dw == 0u)
-    {
-        return txc_full;
-    }
-    if (narrow < 0)
-    {
-        txc_path_in(&in, hz);
-        narrow = txc_vu_narrow(&in) && !in.chip_tones;
-    }
-    return narrow != 1 ? NULL : ask_dw != 0u ? vu_full_pick(b, hz, 0, ask_dw) : vu_full_at(b, hz, 0);
-}
-
-/* vu-steps: the watts of the level of full power the power set asks for at hz (keyed: the key-up's), 0.1 W; 0: On's */
+/* the step a key-up by the BK4819 is at now, or the next one would be at for its step asked, 0.1 W; 0: not by it */
 uint16_t Pmr171TxCarrier_VuFullDw(uint32_t hz)
 {
+    txc_in_t in;
     const txc_vu_t *b = vu_show_row(hz, -1);
-    const txc_vu_full_t *f = vu_show_full(b, hz, -1, 0u);
-    return f != NULL ? vu_full_dw(b, f) : 0u;
-}
-
-/* The last key-up's own watts near hz by the same aim, 0 none */
-static float vu_was_w(uint32_t hz, float aim)
-{
-    const uint32_t off = hz > txc_vu_was.hz ? hz - txc_vu_was.hz : txc_vu_was.hz - hz;
-    return txc_vu_was.w > 0.0f && off <= TXC_VU_NEAR_HZ && fabsf(txc_vu_was.aim_w - aim) < 0.05f ? txc_vu_was.w : 0.0f;
-}
-
-pmr171_vu_gives_t Pmr171TxCarrier_VuGives(uint32_t hz, int narrow, uint16_t dw)
-{
-    const txc_vu_t *b = vu_show_row(hz, narrow);
-    const uint16_t fit = Pmr171TxCarrier_VuFit(hz, narrow, dw);
-    pmr171_vu_gives_t g = { .dw = fit, .aim = fit, .raised = fit > dw };
-    const txc_vu_full_t *full = vu_show_full(b, hz, narrow, narrow < 0 ? 0u : dw);
-    if (full != NULL)
-    {   /* a level's own watts at this supply, so nothing is "raised" */
-        const float was = narrow < 0 ? vu_was_w(hz, full->w) : 0.0f;
-        g.dw = g.aim = was > 0.0f ? (uint16_t)(was * 10.0f + 0.5f) : vu_full_dw(b, full);
-        g.raised = 0;
-        return g;
-    }
-    if (b == NULL || txc_vu_known(b, hz))
-        return g;
-    const float top = txc_vu_top_w(b), aim = txc_vu_aim_w((float)dw / 10.0f < top ? (float)dw / 10.0f : top, b->least_w);
-    const float w = narrow < 0 && txc_vu_was.f == 0.0f ? vu_was_w(hz, aim) : 0.0f;  /* a channel's width needn't be the last key-up's */
-    const uint16_t least = (uint16_t)(b->least_w * 10.0f + 0.5f);
-    g.aim = (uint16_t)(aim * 10.0f + 0.5f);
-    g.raised = w > 0.0f && dw < least;
-    if (w > 0.0f)
-        g.dw = (uint16_t)(w * 10.0f + 0.5f);
-    else
-        g.low = least;
-    return g;
+    txc_path_in(&in, hz);
+    const txc_vu_full_t *f = b == NULL || !txc_vu_narrow(&in) ? NULL : txc_keyed ? txc_full : in.chip_tones ? vu_full_low(b, hz, 0) : vu_full_at(b, hz, 0);
+    return f == NULL ? 0u : f->w < 0.1f ? 1u : (uint16_t)(f->w * 10.0f + 0.5f);
 }
 
 /* vu-2m-drive: where a key-up at hz starts, from the last steady one; *held: the mode has no steady carrier.  The computer's own I and Q
@@ -928,8 +844,8 @@ static int vu_level_0(void)
     return 0;
 }
 
-/* vu-full: from full power down to On, for the rest of the key-up; 1: that write didn't go out, and the key-up is still at full, its stop with it.
- * vu-steps: or down to the level to, never up again */
+/* vu-steps: down to the level to, for the rest of the key-up, never up again; 1: that write didn't go out, and the key-up is where it was.  NULL: the
+ * rule without levels */
 static int vu_full_to(const txc_vu_full_t *to)
 {
     if (to != NULL)
@@ -949,8 +865,6 @@ static int vu_full_to(const txc_vu_full_t *to)
     txc_full_ms = HAL_GetTick();
     return 0;
 }
-
-static int vu_full_down(void) { return vu_full_to(NULL); }
 
 /* The stop of a key-up at full, W; 0: none.  After a step down it stays while forward's results still hold the watts from before it: the settle
  * time and one result's reads.  On's own would end the key-up for them */
@@ -1035,24 +949,21 @@ void Pmr171TxCarrier_Reading(float fwd_w, float fit_w)
             return;
         }
         /* vu-19: over its stop or the band's own watt limit: down a level at the first result, before the protection's second one ends the
-         * key-up; at On's own level that one still does.  vu-steps: this radio reads more than the bench's, so the next key-up starts lower */
-        if (Pmr171TxProtect_FullOver(fwd_w, txc_full_stop, HAL_GetTick() - txc_full_ms < txc_vuf_settle_ms(txc_key_hz) + 60u))
+         * key-up; at the lowest that one still does.  vu-steps: this radio reads more than the bench's, so the next key-up starts lower */
+        const txc_vu_full_t *const under = txc_vu_full_under(txc_full);
+        if (under != NULL && Pmr171TxProtect_FullOver(fwd_w, txc_full_stop, HAL_GetTick() - txc_full_ms < txc_vuf_settle_ms(txc_key_hz) + 60u))
         {
             const uint8_t user = Pmr171TxProtect_UserW(txc_key_hz), lim = user < txc_full_stop ? user : txc_full_stop;
             float *more = &txc_full_more[txc_full->band == TXC_VU_70];
             const float was = txc_full->w * txc_full_sup, now = 1.01f * (float)lim / was;
-            if (vu_full_to(txc_vu_full_under(txc_full)) == 0)
+            if (vu_full_to(under) == 0)
             {
                 txc_full_over = 1u;
                 *more = now > *more ? now : *more;
             }
             return;
         }
-        txc_vu_full_next(&txc_vu, fwd_w);
-        if (fwd_w >= txc_vu.least_w && HAL_GetTick() - txc_full_ms >= txc_vuf_settle_ms(txc_key_hz) + 60u)
-        {
-            txc_vu_now.hz = txc_key_hz, txc_vu_now.aim_w = txc_full->w, txc_vu_now.w = fwd_w, txc_vu_now.f = 0.0f;
-        }
+        txc_vu_full_next(&txc_vu, txc_full, fwd_w);
         return;
     }
     if (txc_vu_on && Pmr171TxCarrier_VuFullW() != 0u)
@@ -1112,32 +1023,6 @@ int Pmr171TxCarrier_VuLow(void)
 float Pmr171TxCarrier_VuOverW(void)
 {
     return txc_keyed && txc_vuf_on ? txc_vuf.over_w : 0.0f;
-}
-
-/* The last key-up's own watts near there at the same aim; before one, what the rule aims at.  *raised: the step asks for less
- * than the band's least */
-float Pmr171TxCarrier_VuW(uint32_t hz, uint8_t step, int *raised)
-{
-    const float least = Pmr171TxSwitch_VuLeastW(hz), t = txc_vu_target_w(step);
-    const txc_vu_t *b = vu_row(hz);
-    const txc_vu_full_t *full = least > 0.0f ? vu_show_full(b, hz, -1, 0u) : NULL;
-    if (full != NULL)
-    {
-        const float was = vu_was_w(hz, full->w);
-        *raised = 0;
-        return was > 0.0f ? was : full->w * vu_full_x(b);
-    }
-    const uint16_t speech = vu_speech_dw(b, hz, -1);
-    const float aim = speech != 0u ? (float)speech / 10.0f
-                    : b != NULL && b->path == TXC_VU_IF ? txc_vuf_aim_w(b, hz, t, 0) : txc_vu_aim_w(t, least);     /* 2 m's row gives less than step 25 asks */
-    *raised = t < (speech != 0u ? aim : least);
-    if (!(least > 0.0f) || !(t > 0.0f))
-    {
-        *raised = 0;
-        return 0.0f;
-    }
-    const float w = vu_was_w(hz, aim);
-    return w > 0.0f ? w : aim;
 }
 
 /* tx-guards: the least 10 m FM gives, whatever the power set, while its loop runs; 0: not that path */
@@ -1200,8 +1085,7 @@ void Pmr171TxCarrier_Unkey(int part)
     Pmr171BkTone_Stop();        /* vu-chip-sound: whatever ends the key-up ends the packet, before the bus is asked for */
 #endif
     if (txc_vuf_on && part == 0)
-    {   /* remembered when it settled; after one that was cut the next starts from the row's start; a held one that read over the aim leaves
-         * its lower one */
+    {   /* a tune's, remembered when it settled; after one that was cut the next starts from the row's start */
         txc_vuf_was_t *was = vuf_was(txc_vuf.b);
         if (txc_vuf.capped || txc_vuf.low)
         {
@@ -1211,18 +1095,8 @@ void Pmr171TxCarrier_Unkey(int part)
         {
             *was = (txc_vuf_was_t){ txc_vu_now.hz, HAL_GetTick(), txc_vu_now.f, txc_vu_now.w, 0u };
         }
-        else if (txc_vuf.held && txc_vuf.cut)
-        {   /* no younger than the entry it lowers, but there also with none: the curve would start the next one too high again */
-            const uint32_t now = HAL_GetTick();
-            const int on = txc_vuf_taught(was, txc_key_hz, now);
-            *was = (txc_vuf_was_t){ txc_key_hz, on ? was->ms : now, txc_vuf.f, txc_vuf.aim_w, on ? was->bad : 0u };
-        }
     }
-    if ((txc_vu_on || txc_vuf_on) && txc_vu_now.w > 0.0f)
-    {
-        txc_vu_was = txc_vu_now;
-        txc_vu_now.w = 0.0f;
-    }
+    txc_vu_now.w = 0.0f;
     if (part == 0 && Pmr171TxSwitch_VuPath(txc_key_hz) && txc_once(&txc_off, 0) != 0)
     {
 #ifndef PMR171_RX_ONLY
@@ -1344,9 +1218,14 @@ int Pmr171TxCarrier_Move(uint32_t hz)
     int bad = !txc_fill(&in, hz) || txc_retune(&in, &txc_seq) != TXC_MAY;
     const txc_vu_full_t *full = !bad && txc_full != NULL ? vu_full_at(vu_row_in(&in, hz), hz, 1) : NULL;
     if (!bad && txc_vu_on)
-    {   /* vu-full: to another full level, or far: down to On first, for the rest of the key-up */
-        bad = txc_full != NULL && (far || !txc_vu_full_same(full, txc_full)) ? vu_full_down() : far ? vu_level_0() : 0;
-        full = txc_full != NULL ? full : NULL;
+    {   /* vu-steps: to another level, or far: down to the low one first, for the rest of the key-up */
+        if (txc_full != NULL && (far || !txc_vu_full_same(full, txc_full)))
+        {
+            full = vu_full_low(vu_row_in(&in, hz), hz, 1);
+            bad = vu_full_to(full);
+        }
+        else
+            bad = txc_full == NULL && far ? vu_level_0() : 0;
     }
     if (bad)
     {
@@ -1467,6 +1346,6 @@ void Pmr171TxCarrier_CwTx(float *i, float *q, uint16_t n, int signal_active, uin
 #include "pmr171_devpeek_glue.h"
 /* PEEK never reads these: the calibration in the key-up's register values */
 DPK_NO(txc_seq); DPK_NO(txc_fill_lvl); DPK_NO(txc_fmpl_lvl); DPK_NO(txc_fmpl_36);
-DPK_NO(txc_vu); DPK_NO(txc_vu_was); DPK_NO(txc_vu_now); DPK_NO(txc_vuf); DPK_NO(txc_vuf_was); DPK_NO(txc_vuf_was_70);
+DPK_NO(txc_vu); DPK_NO(txc_vu_now); DPK_NO(txc_vuf); DPK_NO(txc_vuf_was); DPK_NO(txc_vuf_was_70);
 DPK_NO(txc_vul); DPK_NO(txc_vul_70); DPK_NO(txc_vue);   /* V/UHF's levels and curves, as this unit's carriers settled */
 #endif

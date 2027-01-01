@@ -112,8 +112,10 @@ static float vu_over;
 float Pmr171TxCarrier_VuOverW(void) { return vu_over; }
 static int tones;     /* vu-aprs */
 int Pmr171TxCarrier_Tones(void) { return tones; }
-static int vfull; static uint8_t vfull_w;     /* vu-full */
-int Pmr171TxCarrier_VuFull(void) { return vfull; }
+static uint8_t vfull_w, vstep;     /* vu-steps: the step the key-up is at, of 4; 0: no FM by the BK4819 */
+uint16_t Pmr171TxCarrier_VuFullDw(uint32_t hz) { (void)hz; return vstep * 10u; }
+uint16_t Pmr171EepromCal_VuDw(uint32_t hz) { (void)hz; return 0u; }
+uint8_t Pmr171TxCarrier_VuStep(uint32_t hz, int narrow, uint16_t dw, uint8_t *n) { (void)hz, (void)narrow; *n = 4u; return (uint8_t)(dw / 10u); }
 uint8_t Pmr171TxCarrier_VuStopW(uint32_t hz) { (void)hz; return vfull_w; }
 static int vcame;     /* vu-19 */
 int Pmr171TxCarrier_VuCame(void) { return vcame; }
@@ -830,7 +832,7 @@ static void t_vu_last(void)
         (void)updates((METERS_VU_REST_TAIL + METERS_VU_REST_RUN + 1u) * METERS_PWR_SAMPLES);
         ts.txrx_mode = TRX_MODE_TX;
         Pmr171TxProtect_DriveOn();
-        vfull = i == 1u ? 1 : i == 3u ? 2 : 0;
+        vstep = i == 1u ? 3u : i == 3u ? 4u : 0u;
         const int d_was = ts.dmod_mode;
         ts.dmod_mode = i == 3u ? DEMOD_USB : i == 2u ? DEMOD_CW : DEMOD_FM, ts.tune = i == 1u;
         Pmr171Meters_TxLastKey(1, 1000u, hz[i], 1, 25);
@@ -841,9 +843,9 @@ static void t_vu_last(void)
         now_ms += 400u;
         (void)updates(12u * METERS_PWR_SAMPLES);
         tones = i == 1u;
-        if (i == 3u) Pmr171Meters_TxLastTrip(TXPR_VSWR_HIGH, 0, 1, 0);
+        if (i == 3u) vstep = 2u, (void)updates(METERS_PWR_SAMPLES), Pmr171Meters_TxLastTrip(TXPR_VSWR_HIGH, 0, 1, 0);      /* down two steps on the way */
         Pmr171Meters_TxLastKey(1, 4200u, hz[i], 1, 31);
-        ts.txrx_mode = TRX_MODE_RX, tones = 0, vfull = 0;
+        ts.txrx_mode = TRX_MODE_RX, tones = 0, vstep = 0;
         Pmr171Meters_TxLastKey(0, 4210u, hz[i], 1, 30);
         const ua_vul_t *v = Pmr171Meters_VuLast();
         if (i == 0u) { CHECK(v == NULL || v->hz > 100000000u, "HF is no V/UHF key-up"); continue; }
@@ -851,7 +853,7 @@ static void t_vu_last(void)
         CHECK(v != NULL && v->hz == hz[i < 3u ? 1 : 3] && v->ms == 3200u && v->fwd == 230u && v->rev == 75u && v->temp_c == 31 && v->why == (i < 3u ? 0u : (unsigned)TXPR_VSWR_HIGH), "key-up %u: %u Hz", i, v ? (unsigned)v->hz : 0u);
         CHECK(v != NULL && v->packet == (i < 3u), "key-up %u: a packet kept through HF, voice after it", i);
         CHECK(v != NULL && v->mode != NULL && !strcmp(v->mode, i < 3u ? "TUNE" : "USB"), "key-up %u: its mode, %s", i, v && v->mode ? v->mode : "none");
-        CHECK(v != NULL && v->full == (i < 3u ? 1u : 2u) && fabsf(v->most - v->w) < 0.05f, "key-up %u: full %u, the most %.2f W, the early peak left out", i, v ? v->full : 9u, v ? (double)v->most : 0.0);
+        CHECK(v != NULL && v->step == (i < 3u ? 3u : 4u) && v->steps == 4u && v->to == (i < 3u ? 3u : 2u) && fabsf(v->most - v->w) < 0.05f, "key-up %u: step %u, the most %.2f W, the early peak left out", i, v ? v->step : 9u, v ? (double)v->most : 0.0);
         CHECK(v != NULL && want > 2.5f && fabsf(v->w - want) < 0.05f && v->swr > 1.5f && v->swr < 2.2f, "key-up %u: %.2f W, SWR %.2f", i, v ? (double)v->w : 0.0, v ? (double)v->swr : 0.0);
     }
     dial_hz = was, ts.txrx_mode = mode;

@@ -66,7 +66,7 @@
     [17057,53251,2,3,"Watt protection",1,50,1,1," W","",null,"Always on: over this, TX stops. It acts at the shown watts or sooner. 2 m and 70 cm have their own.",0],
     [17262,53251,2,3,"PA temp limit",40,70,1,1," C","",null,"At this PA heat transmit stops, until the PA is 6 C cooler. PA throttle from cuts power before.",0],
     [17021,53251,1,3,"PA throttle from",40,66,1,1,"","",["40 C","41 C","42 C","43 C","44 C","45 C","46 C","47 C","48 C","49 C","50 C","51 C","52 C","53 C","54 C","55 C","56 C","57 C","58 C","59 C","60 C","61 C","62 C","63 C","64 C","65 C","off"],"From here power is held to step 20, then 15, 10 and 1 by the limit. Off: only the limit acts.",0],
-    [17022,53251,1,3,"V/UHF transmit",0,2,1,1,"","",["off","experimental","full power"],"Experimental: FM, SSB, CW and APRS on 2 m and 70 cm. Full power: FM. On only at the radio.",0],
+    [17022,53251,1,3,"V/UHF transmit",0,1,1,1,"","",["off","experimental"],"Experimental: FM, SSB, CW and APRS on 2 m and 70 cm, by power steps. On only at the radio.",0],
     [17028,53251,2,3,"2 m watt limit",1,25,1,1," W","",null,"Over this on 2 m, power goes down a level and TX goes on. It stops only if the lowest is over too.",0],
     [17029,53251,2,3,"70 cm watt limit",1,14,1,1," W","",null,"Over this on 70 cm, power goes down a level and TX goes on. It stops only if the lowest is over.",0],
     [17372,53251,2,3,"Power meter scale",50,5000,10,1," %","",null,"The shown watts x this, after the meter's curve. 100: none. HF and 6 m.",0],

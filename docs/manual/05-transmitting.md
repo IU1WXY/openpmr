@@ -57,8 +57,8 @@ FM, SSB, CW and APRS on 2 m and 70 cm are there to try, and they are off until y
 
 What works once it's on, inside your TX range: <!-- TX -->
 
-- FM from the microphone with the 2.5 kHz deviation, 144 to 148 MHz and 430 to 450 MHz. If you have set a sub-tone (CTCSS), it goes out under your voice. At "experimental" the power is fixed, about 3 to 5.5 W at 12 V: your power setting changes nothing there. More volts give more, and on 2 m radios differ: one user's showed 9.9 W from a full battery pack. <!-- TX -->
-- LSB and USB from the microphone, and CW, on the same frequencies. At 12 V we aim for up to about 4 to 5 W on 2 m and 2.5 to 4 W on 70 cm, and less if you set less. In SSB the screen shows an average, so it reads lower than your peaks. These watts are worked out, not measured on a finished build. <!-- TX -->
+- FM from the microphone with the 2.5 kHz deviation, 144 to 148 MHz and 430 to 450 MHz. If you have set a sub-tone (CTCSS), it goes out under your voice. <!-- TX -->
+- LSB and USB from the microphone, and CW, on the same frequencies. In SSB the screen shows an average, so it reads lower than your peaks. <!-- TX -->
 - APRS beacons, and 1200 baud packets from a program by KISS or from the app, go out too, in FM with the 2.5 kHz deviation. No radio has tried them yet, and we don't know whether other stations can decode them. If you try one, tell us either way. The screen stands still while a packet goes out, under 4 seconds. <!-- TX -->
 
 What doesn't: AM, digital modes, FM with the 5 kHz deviation, sound from a program or the app, the voice keyer and the 1750 Hz tone burst. Each is refused, and the screen says why. <!-- TX -->
@@ -68,44 +68,50 @@ What doesn't: AM, digital modes, FM with the 5 kHz deviation, sound from a progr
 - SWR protection isn't proven on these bands. The radio does watch the SWR and stops when it reads high, but nobody has checked that reading against an outside meter yet. The stock firmware has no SWR protection there at all. <!-- TX -->
 - An SWR of 1.0 on the screen is no proof of a good antenna on these bands. If the part of the radio that reads the SWR has failed, it also shows about 1.0, and the SWR protection does not act. Check the antenna with an outside SWR meter made for the band. <!-- TX -->
 - Use an antenna with an SWR under 1.5 on the frequency you try, or a dummy load made for it. <!-- TX -->
-- Your radio may give more power than the few that were measured. In FM it stops over 25 W on 2 m and over 14 W on 70 cm, about half a second after you key at the latest. Each band has a watt limit of its own in Settings that you can set lower. SSB and CW have the same limits, and there the radio can take about a second. In SSB it goes by the average, so nothing stops short peaks: a radio with twice the power of the one measured would send peaks of about 8 W on 2 m. All of this is worked out on a computer, not measured. <!-- TX -->
-- If your radio gives much less power than the one measured, SSB may be too weak for the radio to see a bad antenna. <!-- TX -->
+- Your radio may give more power than the one that was measured. The radio stops over 25 W on 2 m and over 14 W on 70 cm by its own estimate, in FM about half a second after you key at the latest, in SSB and CW in about a second. Each band has a watt limit of its own in Settings that you can set lower. In SSB the estimate goes by the average, so nothing stops short peaks: a radio with twice the power of the one measured would send peaks of about 10 W on 2 m. All of this is worked out on a computer, not measured. <!-- TX -->
+- At the low steps, or if your radio gives much less power than the one measured, SSB may be too weak for the radio to see a bad antenna. <!-- TX -->
 - In CW the radio judges the SWR from your dots and dashes, and takes the careful side. With the SWR trip at 3 it can stop from a true SWR of about 2.4. <!-- TX -->
 - How well the radio sees a bad SWR in SSB and CW on 70 cm hasn't been measured at all. It goes by the figure it uses for FM there, which is an estimate too. <!-- TX -->
 - The stray signals from SSB on 2 m are about as strong as the stock firmware's, and a little stronger at the bottom of the band. On 70 cm they are a little weaker than the stock's strongest. CW is taken to be the same. <!-- TX -->
 
 To turn it on, open Settings › Transmit › V/UHF transmit at the radio and pick "experimental". A page asks if you are sure. Wait a second, then press ▶ on the radio itself. Any other key means no, the knob does nothing, and after 30 seconds the page goes away. It stays on when you switch the radio off and on again. Turning it off takes one press, and the app and other programs can turn it off too, never on. A backup or a reset doesn't turn it on. <!-- TX -->
 
-**Full power** is the third choice in the same setting, for FM from the microphone alone. SSB, CW and packets go out as before. <!-- TX -->
+#### Power steps on 2 m and 70 cm
 
-| Where | The levels, at 12 V | Limit |
-|---|---|---|
-| 144 to 148 MHz | about 3, 9 and 10 W | 25 W |
-| 430 to 435 MHz | 5 to 5.5 W, the same as "experimental" | 14 W |
-| 435 to 442 MHz | 3 to 5 W, the same as "experimental" | 14 W |
-| 442 to 446 MHz | two: "experimental", and 4 to 5 W | 14 W |
-| 446 to 450 MHz | four: about 2, 3 to 4, 5 to 6 and 6.5 to 7 W | 14 W <!-- TX --> |
+On these bands you set the power in fixed steps, with the knob on the PA key's Power panel or from the app. The screen says "3 of 17". A step always sends the same setting to the transmitter. It doesn't follow the watts the radio shows, because those haven't been checked well enough there. When you turn V/UHF transmit on, both bands start at step 1, the lowest. <!-- TX -->
 
-FM there has a few fixed levels, not a smooth power. Turn the power down as you do on HF and the radio takes the highest level that fits under what you set. Turning "Full power" on clears the power you had set for the two bands, so it starts with all there is. <!-- TX -->
+**SSB and CW:** 17 steps on 2 m and 15 on 70 cm, in even small moves. At 12 V we aim for these peaks: 0.1, 0.2, 0.3, 0.4, 0.6, 0.8, 1, 1.2, 1.4, 1.7, 2, 2.5, 3, 3.5, 4, 4.5 and 5 W. On 70 cm the last is 4 W, and close to 450 MHz it is 12 steps, up to 2.5 W. These come from our drive curves, and haven't been measured on a finished build. <!-- TX -->
 
-At 13.8 V expect up to a third more: about 14 W on 2 m and up to 9 W on 70 cm. From a full battery pack, 16.8 V, it may be about 20 W on 2 m and 12 W on 70 cm. That part is worked out, not measured. The radio picks the level by the supply it reads before you key, so a full pack can start a level lower than a 12 V supply does. These are the levels we have measured, all on one radio. Between 430 and 446 MHz the stock firmware sends more. <!-- TX -->
+**FM:** four steps, because the chip that makes FM has only a few fixed levels. At 12 V, on one radio: <!-- TX -->
 
-- It has a page of its own that asks, at the radio, and the yes works as before. Use a dummy load made for the power, or an antenna you know is good on that band. <!-- TX -->
-- The watts on the screen are worked out from one radio. Compare them with your own meter, and set the band's [meter scale](#if-your-wattmeter-says-something-else-on-2-m-or-70-cm) if they differ. <!-- TX -->
-- "2 m watt limit" and "70 cm watt limit" (Settings › Transmit) start at 25 W and 14 W, and you can set them lower. If the radio reads more than that, it goes down one level at a time and keeps sending. It stops only if the lowest level is still over. The next time you key it starts at the lower level, until you switch the radio off or set the limit or the meter scale again. If you had Watt protection under 20 W, it holds on a band until you set that band's own limit. <!-- TX -->
-- A bad antenna may not show. If the radio's reading is as low as we fear it could be, a true SWR of 5 reads about 2.8, under a trip set at 3. <!-- TX -->
-- It starts only with the PA at 45 °C or cooler. At 50 °C it goes down to "experimental" power and stays there until you key again. So does two and a half minutes of sending within 5. "Experimental" is the lowest power there is in FM on these bands, so heat and long sending don't lower it further: it goes on until the PA temp limit (70 °C unless you set it lower), and after four minutes of sending within 5 the next key-up waits. <!-- TX -->
-- Nobody has measured how fast the radio heats up at this power. Keep the first ones short. <!-- TX -->
-- After you switch the radio off and on it is back at "experimental". The app and other programs can turn it down, never up. <!-- TX -->
+| Where | Step 1 | Step 2 | Step 3 | Step 4 | The stock firmware |
+|---|---|---|---|---|---|
+| 144 to 148 MHz | next to nothing | 3.3 W | 8.6 W | 10.4 W | 11 W |
+| 430 to 435 MHz | 5.5 W | 5.8 W, not read | 6.2 W, not read | 6.6 W, not read | 6.6 W |
+| 435 to 440 MHz | 4.8 W | 5.4 W, not read | 6 W, not read | 6.7 W, not read | |
+| 440 to 446 MHz | 3.5 W | 4.7 W | 5.8 W, not read | 6.8 W, not read | |
+| 446 to 450 MHz | 1.5 to 2.1 W | 2.9 to 3.9 W | 5 to 5.7 W | 6.5 to 6.9 W | 6.5 to 6.7 W <!-- TX --> |
+
+"Not read" means we worked it out from the levels beside it, and never above what the stock firmware sends there. <!-- TX -->
+
+- Step 1 of FM on 2 m sends so little that nobody will hear you. Use step 2 or more, for APRS too. <!-- TX -->
+- More volts give more power. At 13.8 V expect up to a third more, about 14 W on 2 m and up to 9 W on 70 cm at the top FM step. From a full battery pack, 16.8 V, it may be about 20 W on 2 m and 12 W on 70 cm. That is worked out, not measured. <!-- TX -->
+- FM and the other modes share one power setting on each band. It is kept in watts at 12 V, so when you change the mode the number changes and the power stays about the same: step 14 in SSB is step 2 in FM on 2 m. <!-- TX -->
+- The watts the radio shows here are its own estimate, from one radio at 12 V, and it was checked only up to about 11.5 W on 2 m and 7 W on 70 cm. Above that the last-transmission page says "Power unchecked". Compare them with your own wattmeter, and set the band's [meter scale](#if-your-wattmeter-says-something-else-on-2-m-or-70-cm) if they differ. <!-- TX -->
+- "2 m watt limit" and "70 cm watt limit" (Settings › Transmit) start at 25 W and 14 W, and you can set them lower. In FM, if the radio reads more than that it goes down one step at a time and keeps sending, and it stops only if the lowest step is still over. The next time you key it starts at the lower step, until you switch the radio off or set the limit or the meter scale again. In SSB and CW going over ends the transmission. If you had Watt protection under 20 W, it holds on a band until you set that band's own limit. <!-- TX -->
+- A step held back shows as "2 (3)": step 3 is set and step 2 goes out. <!-- TX -->
+- FM goes out above 3.3 W on 2 m, or above step 1 on 70 cm, only if the PA is at 45 °C or cooler when you key. At 50 °C it goes down to that lower step and stays there until you key again. So does two and a half minutes of sending within 5. It isn't lowered further: it goes on until the PA temp limit (70 °C unless you set it lower), and after four minutes of sending within 5 the next key-up waits. <!-- TX -->
+- Nobody has measured how fast the radio heats up at the top steps. Keep the first ones short, into a dummy load made for the power or an antenna you know is good on that band. A bad antenna may not show: if the radio's reading is as low as we fear it could be, a true SWR of 5 reads about 2.8, under a trip set at 3. <!-- TX -->
+- APRS and packets go out at 3.3 W at most on 2 m, and at step 1 on 70 cm. <!-- TX -->
 
 To try it: <!-- TX -->
 
-1. Key for 3 seconds and let go. Say your call sign. <!-- TX -->
+1. Set step 2 in FM, or a middle step in SSB and CW. Key for 3 seconds and let go. Say your call sign. <!-- TX -->
 2. Look at the main screen while you key. A "~" in front of the watts and the SWR, as in "~4.8 W SWR ~1.3", means they are a guide, not a measurement. <!-- TX -->
 3. Feel the back of the radio. If it gets hot, stop. If a message ends the transmission, read it before you key again. <!-- TX -->
 4. Then try a little longer each time, and let it cool in between. <!-- TX -->
 
-What to send us: open Apps › ABOUT, turn to the last row, "Last V/UHF transmission", and press the knob. Photograph that page. It shows the frequency (with "full" after full power, or "began full" if it went down on the way), the time on the air (with "a packet" after an APRS packet), the power and the most it read ("too short, try 3 s" if you let go before the meter had settled), the SWR, the supply, the PA's heat before it, at its most and 6 seconds after it, and what ended it. Tell us the antenna or dummy load you used, and what an outside meter said if you have one. The page is gone when the radio is switched off, so take the photo first. Post it in an [issue](https://github.com/picocryptfan/openpmr/issues). <!-- TX -->
+What to send us: open Apps › ABOUT, turn to the last row, "Last V/UHF transmission", and press the knob. Photograph that page. It shows the frequency with the power step ("step 2/4", or "step 15 to 14" if it went down on the way), the time on the air (with "a packet" after an APRS packet), the power and the most it read ("too short, try 3 s" if you let go before the meter had settled), the SWR, the supply, the PA's heat before it, at its most and 6 seconds after it, and what ended it. Tell us the antenna or dummy load you used, and what an outside meter said if you have one. The page is gone when the radio is switched off, so take the photo first. Post it in an [issue](https://github.com/picocryptfan/openpmr/issues). <!-- TX -->
 
 ## Power
 

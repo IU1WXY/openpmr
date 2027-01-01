@@ -116,6 +116,8 @@ pub struct Answer {
     pub power_dw: Option<u16>,
     /// What the power in use gives, 0.1 W, by the radio's tables; none where it doesn't say.
     pub drive_dw: Option<u16>,
+    /// The highest power step there is now, from a radio that says it.
+    pub step_top: Option<u8>,
     pub signal_dbm_x10: Option<i16>,
     pub fwd_dw: Option<u16>,
     pub swr_x100: Option<u16>,
@@ -177,16 +179,21 @@ struct State {
     power_step: Option<u8>,
     power_dw: Option<u16>,
     drive_dw: Option<u16>,
+    step_top: Option<u8>,
 }
 
 impl State {
     fn of(a: Answer) -> Result<State, i32> {
         match (a.rx_hz, a.tx_hz, a.mode, a.flags, a.filter_hz) {
             (Some(rx_hz), Some(tx_hz), Some(mode), Some(flags), Some(filter_hz)) => {
-                Ok(State { rx_hz, tx_hz, mode, flags, filter_hz, power_step: a.power_step, power_dw: a.power_dw, drive_dw: a.drive_dw })
+                Ok(State { rx_hz, tx_hz, mode, flags, filter_hz, power_step: a.power_step, power_dw: a.power_dw, drive_dw: a.drive_dw, step_top: a.step_top })
             }
             _ => Err(EPROTO),
         }
+    }
+    /// 2 m and 70 cm go by fixed steps of their own, no watts: how many there are.
+    fn vu_steps(&self) -> Option<u8> {
+        self.step_top.filter(|&n| n > 0 && self.tx_hz >= 118_000_000 && self.power_dw.is_none() && self.drive_dw.is_none())
     }
     fn transmitting(&self) -> bool { self.flags & 1 != 0 }
     fn split(&self) -> bool { self.flags & 2 != 0 }
@@ -511,8 +518,14 @@ impl Shared {
                 if !(0.0..=1.0).contains(&v) {
                     return Err(EINVAL);
                 }
-                if self.state()?.power_step.is_none() {
+                let st = self.state()?;
+                if st.power_step.is_none() {
                     return Err(ENAVAIL);
+                }
+                if let Some(all) = st.vu_steps() {
+                    let step = ((v * all as f64 - 1e-6).ceil() as u8).clamp(1, all); // as the radio's own CAT does it
+                    self.set_state(SetFields { power_step: Some(step), ..Default::default() })?;
+                    return set();
                 }
                 if self.percent_is_watts()? {
                     let dw = ((v * FULL_DW).round() as u16).clamp(1, FULL_DW as u16);
@@ -596,6 +609,9 @@ impl Shared {
         if level == "RFPOWER" {
             let st = self.state()?;
             let step = st.power_step.ok_or(ENAVAIL)?;
+            if let Some(all) = st.vu_steps() {
+                return one("", fmt_f((step as f64 / all as f64).min(1.0)));
+            }
             if self.percent_is_watts()? {
                 if let Some(dw) = st.power_dw.or(st.drive_dw) {
                     return one("", fmt_f((dw as f64 / FULL_DW).min(1.0)));

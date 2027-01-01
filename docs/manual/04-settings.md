@@ -77,7 +77,7 @@ Most rows here are amber. VOX, the TX compressor and the TX bass, treble and EQ 
 | TX range | filters, regional, wide open | filters |
 | Region | not set, IARU 1, 2, 3, Canada, United States | not set |
 | TX timer | 40-60 s, off, 2, 3, 5 or 10 min | 60 s |
-| Power set by | Watts, Steps: what the knob and the screens use ([the words](05-transmitting.md)) | Watts |
+| Power set by | Watts, Steps: what the knob and the screens use ([the words](05-transmitting.md)). 2 m and 70 cm always go by [steps of their own](05-transmitting.md#power-steps-on-2-m-and-70-cm) | Watts |
 | Power in watts | steps, or 0.5 W and up by 0.5 W; the same power as the PA key's Power panel | 5W |
 | 100 % means 20 W | off, on: a program's power percent as watts, 0.2 W each, or as steps | off |
 | Watt protection | 1-50 W, always on. 2 m and 70 cm have their own, below | 20 W |
@@ -85,7 +85,7 @@ Most rows here are amber. VOX, the TX compressor and the TX bass, treble and EQ 
 | 70 cm watt limit | 1-14 W | 14 W |
 | PA temp limit | 40-70 °C | 70 |
 | PA throttle from | 40-65 °C, off | 50 |
-| V/UHF transmit ([experimental: read this first](05-transmitting.md#2-m-and-70-cm-experimental)) | off, experimental, full power | off |
+| V/UHF transmit ([experimental: read this first](05-transmitting.md#2-m-and-70-cm-experimental)) | off, experimental | off |
 | Power meter scale (HF and 6 m) | 50-5000 % | 100 |
 | [2 m meter scale, 70 cm meter scale](05-transmitting.md#if-your-wattmeter-says-something-else-on-2-m-or-70-cm) | 50-200 % | 100 |
 | 10 m and 6 m TX ([what it's for](05-transmitting.md#tx-range-and-region)) | off, on | off |
@@ -170,7 +170,7 @@ GPS, FT8, FT4, WSPR, JS8 and logs always keep UTC.
 
 With Grid from GPS on, a GPS fix writes your 6-character grid into Station call, grid ([group 5](#5-modes)). It stays there when the fix is lost and after the radio has been off. Set your call sign first: with none, no grid is written. To keep a grid you typed yourself, turn this off.
 
-The radio finds out by itself which GPS part it has, and there is nothing to set. It listens for the plain GPS receiver first, and sends nothing while it does. If nothing comes, it looks for the other part the stock knows, a cellular module with a GPS receiver in it, and then speaks to the plain one. It goes through this four times, with a longer wait each time, about two minutes in all, and then goes on listening. From that module OpenPMR takes position and time only. It needs no SIM card, and the radio never tells it to call, send a message or open a data connection, so the stock's APRS over the cell network is not in OpenPMR. The module has not been tried on a radio yet.
+The radio finds out by itself which GPS part it has, and there is nothing to set. It listens for the plain GPS receiver first, and sends nothing while it does. If nothing comes, it looks for the other part the stock knows, a cellular module with a GPS receiver in it, and then speaks to the plain one. It goes through this four times, with a longer wait each time, about two minutes in all, and then goes on listening. From that module OpenPMR takes position and time only. It needs no SIM card, and the radio never tells it to call, send a message or open a data connection, so the stock's APRS over the cell network is not in OpenPMR. A user's radio with that module, a Quectel MC25, found it and got its position in test.18. The mend for the position that came and went is not tried on a radio yet.
 
 GPS to computer is the stock's GPS_TRANS: with a GPS module in the radio, each sentence it sends (GGA, RMC and VTG, about once a second) goes on to the port that last sent the radio CAT commands: USB, RS-232 or Bluetooth, and USB before any has. A mapping or clock program can read it there. No sentence is sent within 2 seconds of a CAT command, so none comes between a program's request and its answer. A program that asks more often than that gets no sentences on that port. Nothing is sent while the OpenPMR app has the port, or with KISS TNC on (RS-232 still gets them). Not tried on a radio yet.
 

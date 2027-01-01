@@ -2,7 +2,7 @@
 
 28 Dec 2026, branch `vu-watts`, from `vu-70-side` (`a41dc7009`). No radio, no probe, no firmware build. Transmit on 2 m and 70 cm is shut by the same constants as before, and watts show there only where the radio already shows a power row (`Pmr171TxSwitch_VuLeastW` over 0), so as it ships a user sees no change.
 
-**Since 1 Jan 2027 (branch `vu-19`, for test.19)** full power in FM has levels too (`vu_fulls[]`), the stops are 25 W on 2 m and 14 W on 70 cm, and each band has a watt limit and a meter scale of its own. Manual chapter 5 has what holds now.
+**Since 1 Jan 2027 (branch `vu-19`, for test.19)** 2 m and 70 cm go by fixed steps, not watts: `vu_fulls[]` has FM's, `TXC_VU_STEPS` the rest's, each held as the watts it gave on the bench at 12.0 V. The stops are 25 W on 2 m and 14 W on 70 cm, and each band has a watt limit and a meter scale of its own. Manual chapter 5 has what holds now.
 
 ## 1. The five tests, and the order of a keyed move (`65d811ce7`)
 - On the IF path a keyed move now writes the lower factor, waits 2 ms (two sound blocks are 1.33 ms; a static assert holds it to the block rate), then writes the new frequency. HF, and moves that don't lower the factor, have no wait. The codec's own delay is still not known; about 0.67 ms is left for it.

@@ -2,7 +2,7 @@
 
 30 Dec 2026, branch `vu-try`, cut from 562f33bfe. No radio and no probe were used: everything here is tested on a computer only.
 
-**Since 1 Jan 2027 (branch `vu-19`, for test.19)** the numbers below are out of date in four places: the 9 W stop is 25 W on 2 m and 14 W on 70 cm, full power comes down a level at a time in place of ending, SSB and CW open on 70 cm, and each band has a watt limit and a meter scale of its own. Manual chapter 5 has what holds now.
+**Since 1 Jan 2027 (branch `vu-19`, for test.19)** the numbers below are out of date in four places: the 9 W stop is 25 W on 2 m and 14 W on 70 cm, power is set in fixed steps and "full power" is gone (FM comes down a step at a time at the limit in place of ending), SSB and CW open on 70 cm, and each band has a watt limit and a meter scale of its own. Manual chapter 5 has what holds now.
 
 ## 1. What is built
 - **The setting,** id 638, "V/UHF transmit" in Settings › Transmit: off or experimental, off as it comes, kept over a restart.

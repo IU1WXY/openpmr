@@ -476,7 +476,7 @@ static BANK2_CODE int32_t row_get(void *ctx, unsigned row)
     case ST_R_WATT:      return pmr171_watt_w;
     case ST_R_PA_TEMP:   return pmr171_pa_temp_limit;
     case ST_R_PA_THROTTLE: return pmr171_pa_throttle;
-    case ST_R_VU_TRY:    return pmr171_vu_try + pmr171_vu_full;     /* vu-full: 2 */
+    case ST_R_VU_TRY:    return pmr171_vu_try;
     case ST_R_VU_LIM_2M: return Pmr171TxProtect_UserW(146000000u);      /* vu-steps: what counts, set or not */
     case ST_R_VU_LIM_70: return Pmr171TxProtect_UserW(440000000u);
     case ST_R_METER_SCALE: return pmr171_meter_scale;   /* tx-meter */
@@ -695,7 +695,7 @@ static volatile int32_t *iq_row(unsigned row)
     return (i & 1u) ? &b->phase : &b->gain;
 }
 
-static uint8_t vt_yes;   /* vu-try: the value said yes to, only inside vt_answer, the second press on the radio's own screen */
+static bool vt_yes;   /* vu-try: 1 only inside vt_answer, the second press on the radio's own screen */
 static int row_set(void *ctx, unsigned row, int32_t v)
 {
     (void)ctx;
@@ -719,8 +719,8 @@ static int row_set(void *ctx, unsigned row, int32_t v)
         refused = PMR171_KBD_NO_TX;
         return 1;
     }
-    if (row == ST_R_VU_TRY && v > row_get(NULL, row) && v != vt_yes)
-    {   /* vu-try: a link, a backup, a file or a program never turns it on, or up to full power (vu-full) */
+    if (row == ST_R_VU_TRY && v && pmr171_vu_try != 1u && !vt_yes)
+    {   /* vu-try: a link, a backup, a file or a program never turns it on */
         refused = ua_vt_here;
         return 1;
     }
@@ -1007,7 +1007,7 @@ static int row_set(void *ctx, unsigned row, int32_t v)
         break;
     case ST_R_PA_TEMP:   pmr171_pa_temp_limit = (uint8_t)v; break;   /* pa-temp-limit: 40-70 degC */
     case ST_R_PA_THROTTLE: pmr171_pa_throttle = (uint8_t)v; break;   /* full-power: 40-65 degC, 66 off */
-    case ST_R_VU_TRY:    Pmr171VuTry_Set(v); break;    /* vu-try */
+    case ST_R_VU_TRY:    Pmr171VuTry_Set(v != 0); break;    /* vu-try */
     case ST_R_VU_LIM_2M: case ST_R_VU_LIM_70:              /* vu-steps: the next result, or key-up, reads it */
         pmr171_vu_lim[row == ST_R_VU_LIM_70] = (uint8_t)v;
         Pmr171TxCarrier_VuForget();
@@ -1284,13 +1284,13 @@ int32_t st_clock_src(void) { return pmr171_clock_src; }   /* settings-time: sett
 int32_t st_hop_step_khz(void) { return pmr171_hop_step ? pmr171_hop_step : 25; }   /* settings-g7-10: settings.c's weak one replaced */
 
 /* The Settings page's own set: V/UHF transmit going on asks first (vt_ask, once the key's work is done) */
-static uint8_t vt_want;     /* vu-full: the value picked, 0 none */
+static bool vt_want;
 static int page_set(void *ctx, unsigned row, int32_t v)
 {
-    if (row == ST_R_VU_TRY && v > row_get(NULL, row))
+    if (row == ST_R_VU_TRY && v && pmr171_vu_try != 1u)
     {
         refused = NULL;
-        vt_want = (uint8_t)v;
+        vt_want = true;
         return 1;
     }
     return row_set(ctx, row, v);
@@ -3169,7 +3169,6 @@ bool Pmr171UiApps_ResetStoreUp(void) { return rs_up; }
 #define VT_GUARD_MS 1000u
 static uint32_t vt_ms;
 static unsigned vt_secs;
-static uint8_t vt_page, vt_to;      /* vu-full: the value this page asks for, 1 or 2, and the one picked: from off to full power both are asked */
 static unsigned vt_left_now(void)
 {
     const uint32_t gone = HAL_GetTick() - vt_ms;
@@ -3188,17 +3187,14 @@ static void vt_page_draw(void)
     const mv_colours_t *c = C();
     const uint16_t bg = col(c->bg), fg = col(c->fg);
     rect(0, 0, W, FU_LEFT_Y, bg);
-    const bool full = vt_page == 2u;
-    fu_centre(28, full ? ua_vf_title : ua_vt_title, col(c->red), bg, F17B);
-    for (unsigned i = 0; i < UA_VT_LINES; i++) { fu_centre(48 + 17 * (int)i, (full ? ua_vf_lines : ua_vt_lines)[i], fg, bg, F11); }
-    fu_key_box(128, full ? ua_vf_yes : ua_vt_yes, true, fg, col(c->strip));
+    fu_centre(28, ua_vt_title, col(c->red), bg, F17B);
+    for (unsigned i = 0; i < UA_VT_LINES; i++) { fu_centre(48 + 17 * (int)i, ua_vt_lines[i], fg, bg, F11); }
+    fu_key_box(128, ua_vt_yes, true, fg, col(c->strip));
     fu_key_box(168, fu_no, false, fg, col(c->strip));
     vt_left_draw();
 }
-static void vt_ask(uint8_t to)
+static void vt_ask(void)
 {
-    vt_to = to;
-    vt_page = row_get(NULL, ST_R_VU_TRY) == 0 ? 1u : 2u;
     vt_up = true;
     vt_ms = HAL_GetTick();
     vt_secs = vt_left_now();
@@ -3210,23 +3206,14 @@ static void vt_answer(bool yes)
 {
     vt_up = false;
     refused = NULL;
-    if (yes && vt_page > row_get(NULL, ST_R_VU_TRY) + 1)
-    {
-        vt_ask(vt_to);          /* turned off meanwhile, by the app: the first question again */
-        return;
-    }
+    vt_up = false;
+    refused = NULL;
     if (yes)
     {
-        vt_yes = vt_page;
-        const bool no = row_set(NULL, ST_R_VU_TRY, vt_page) != 0;
-        vt_yes = 0u;
-        if (no)
+        vt_yes = true;
+        if (row_set(NULL, ST_R_VU_TRY, 1) != 0)
             s.msg = ua_vt_refused;
-        else if (vt_to > vt_page)
-        {
-            vt_ask(vt_to);      /* the second question, with a second of its own before a press counts */
-            return;
-        }
+        vt_yes = false;
     }
     draw();
 }
@@ -3500,9 +3487,8 @@ bool Pmr171UiApps_Key(unsigned key, bool is_long, int arg)
 #endif
         if (vt_want)   /* vu-try: the page asks before it goes on; no key line over the question */
         {
-            const uint8_t to = vt_want;
-            vt_want = 0u;
-            vt_ask(to);
+            vt_want = false;
+            vt_ask();
             return false;
         }
         if (refused)

@@ -199,3 +199,13 @@ test('vu-watts: 2 m and 70 cm: the band\'s own most, the least said, and an olde
   assert.equal(O.wattsView({ ...s, drive_dw: 0, top_dw: 0 }, false, true).max, 20); // an older radio: no top there
   assert.equal(O.wattsView({ ...s, tx_hz: 14200000, top_dw: 180 }, false, true).max, 20); // HF as it was
 });
+
+test('vu-steps: 2 m and 70 cm: fixed steps of their own, whatever the radio\'s row says, and no watts told', () => {
+  const s = { tx_hz: 146520000, flags: 0, power_step: 2, power_dw: 0, step_top: 4, step_fm_top: 4 };
+  for (const byStep of [false, true]) {
+    const v = O.wattsView(s, byStep, true);
+    assert.deepEqual([v.label, v.min, v.max, v.step, v.value, v.steps, v.note, v.low], ['Power step, 1-4', 1, 4, 1, '2', true, '', '']);
+  }
+  assert.equal(O.wattsView({ ...s, held: 1, held_c: 57 }, false, true).note, 'Held back: the PA is at 57 °C.');
+  assert.equal(O.wattsView({ ...s, tx_hz: 14200000 }, false, true).steps, false); // HF: the row's word
+});

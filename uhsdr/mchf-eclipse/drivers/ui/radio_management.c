@@ -404,6 +404,12 @@ bool RadioManagement_SetPowerStep(uint8_t step)
     {
         return false;
     }
+    const uint16_t vu = Pmr171EepromCal_VuStepSet(RadioManagement_GetTXDialFrequency(), step);
+    static char no[48];
+    if (vu != 0u)
+    {
+        return Pmr171EepromCal_SetPwrW(vu, no, sizeof no) == NULL;     /* vu-steps: 2 m's and 70 cm's own */
+    }
     const uint8_t top = RadioManagement_PowerStepTop();   /* steps-30-fix (L3): 25 where 26-30 add no drive */
     const uint8_t st = step < 1u ? 1u : top != 0u && step > top ? top : step;
     Pmr171EepromCal_StepForm();   /* watts-power: a step set last wins over watts */

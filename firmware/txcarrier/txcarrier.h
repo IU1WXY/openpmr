@@ -164,8 +164,8 @@ typedef struct {
     uint8_t stuck, low;        /* TXC_VU_STUCK's count; 1: no level gives least_w */
     float   target_w, least_w;
 } txc_vu_loop_t;
-/* vu-full: what narrow FM from the microphone goes out at with "Full power" on (VU_FULL_NOW), from lo_hz to the next stretch's: the levels
- * whose watts the bench has read, a row each from the least up, never over the stock's own.  Going up the band a level gives less, so one read at or under hz stands for it.
+/* vu-steps: narrow FM's power steps by the BK4819, from lo_hz to the next stretch's: its levels, a row each from the least up, never over the
+ * stock's own.  Going up the band a level gives less, so one read at or under hz stands for it.
  * stop_w: just over the most the stock gives; two results over it end the key-up (txpr_in_t's vu_full_w) */
 typedef struct {
     uint8_t  model, variant, band;
@@ -175,10 +175,10 @@ typedef struct {
     float    w;                /* read there at 12.0 V */
     uint8_t  stop_w;
 } txc_vu_full_t;
-/* vu-steps: the highest of them at hz that gave most_w or less at 12.0 V.  NULL: none does (On's own level is under them all), full power isn't on,
- * or b isn't the BK4819's own FM */
+/* the highest of them at hz that gave most_w or less at 12.0 V.  NULL: none does, the switch is off, or b isn't the BK4819's own FM */
 const txc_vu_full_t *txc_vu_full(const txc_vu_t *b, uint32_t hz, float most_w);
-const txc_vu_full_t *txc_vu_full_under(const txc_vu_full_t *f);       /* the next one down there; NULL: On's */
+const txc_vu_full_t *txc_vu_full_under(const txc_vu_full_t *f);       /* the next one down there, NULL none */
+const txc_vu_full_t *txc_vu_full_low(const txc_vu_t *b, uint32_t hz);  /* the one a hot PA, long sending and a packet have at most: 2 m's 0xFF82, 70 cm's level 0 */
 /* what a level gives at this supply over what it gave at 12.0 V: worked out from the stock's rise from 12.0 to 14.8 V (vu-rows-29dec.md); the
  * most, a full pack's, where the supply isn't known */
 float txc_vu_supply_x(const txc_vu_t *b, float volts);
@@ -186,7 +186,7 @@ float txc_vu_supply_x(const txc_vu_t *b, float volts);
 uint8_t txc_vu_on_stop_w(const txc_vu_t *b, uint32_t hz);
 int32_t txc_vu_full_pa36(const txc_vu_full_t *f, int own, uint8_t model_b, int region_itu);    /* never over own, the unit's level; -1 as txc_fm_pa36 */
 int     txc_vu_full_same(const txc_vu_full_t *a, const txc_vu_full_t *b);      /* 1: the same word and stop */
-void    txc_vu_full_next(txc_vu_loop_t *l, float fwd_w);       /* one meter result at full: only the count of results under the least */
+void    txc_vu_full_next(txc_vu_loop_t *l, const txc_vu_full_t *f, float fwd_w);       /* one meter result at full: only the count of results under the least */
 /* The row a sound keys by at hz; NULL: none.  A row that isn't ready gives way to the band's first: with TXC_VU_70_IF_READY 0 every
  * sound on 70 cm finds the BK4819's own row, which refuses all but narrow FM (70, 80, 81); under VU70_HZ_CHIP it has none, and the
  * IF path's, not ready, refuses every sound (57) */
@@ -204,9 +204,16 @@ float   txc_vu_target_w(uint8_t step);                  /* 0 outside 1-TXC_FMPL_
  * number a band in txcarrier.c.  By the I/Q factor every 0.5 W (1 W from 10) up to what the drive rule aims at there; by the
  * BK4819's own FM only what its levels were read to give, and with none read near hz the band's top alone, as "about" */
 float    txc_vu_top_w(const txc_vu_t *b);                                      /* never over TXC_VU_TOP_W; 0 without a row */
-uint16_t txc_vu_stop(const txc_vu_t *b, uint32_t hz, uint16_t dw, int dir);    /* the next stop past dw, 0 none */
-uint16_t txc_vu_fit(const txc_vu_t *b, uint32_t hz, uint16_t dw);              /* what a figure gives there: at or under it, else the least there is */
-int      txc_vu_known(const txc_vu_t *b, uint32_t hz);     /* 0: by the BK4819's own FM with no level read near hz: from least_w to the top can go out */
+/* vu-steps: V/UHF's power steps, 1 to txc_vu_steps: each a fixed setting, the BK4819's level or the I/Q drive, never moved by the watts the radio
+ * reads.  The store, a channel and the link hold a step as what it gives on the bench at 12.0 V, 0.1 W (txc_vu_step_dw); the screens its number */
+/* By the IF path: 0.1 W to the band's top, seventeen on 2 m and fifteen on 70 cm, each a figure a channel's byte holds (wattset_chan_byte).
+ * By the BK4819 as many as it has levels there */
+#define TXC_VU_STEPS { 1u, 2u, 3u, 4u, 6u, 8u, 10u, 12u, 14u, 17u, 20u, 25u, 30u, 35u, 40u, 45u, 50u }
+unsigned txc_vu_steps(const txc_vu_t *b, uint32_t hz);                        /* 0: no ready row */
+uint16_t txc_vu_step_dw(const txc_vu_t *b, uint32_t hz, unsigned k);           /* 0: no such step */
+unsigned txc_vu_step_at(const txc_vu_t *b, uint32_t hz, uint16_t dw);          /* the highest that gives no more than dw, else the first */
+uint16_t txc_vu_stop(const txc_vu_t *b, uint32_t hz, uint16_t dw, int dir);    /* the next step's dw past dw, 0 none */
+uint16_t txc_vu_fit(const txc_vu_t *b, uint32_t hz, uint16_t dw);              /* step_at's */
 float    txc_vu_need_w(const txc_vu_t *b, uint32_t hz);    /* vu-watts-3: the least that goes out at hz: least_w, or the BK4819's lowest level over it, where it was read near there; 0 without a row */
 float   txc_vu_aim_w(float target_w, float least_w);    /* what the rule aims at: TXC_VU_TOP_W at most, least_w at least */
 void    txc_vu_start(txc_vu_loop_t *l, int own, float least_w);   /* at the key-up: own, the unit's level, 0-7; else 0 */
@@ -268,7 +275,7 @@ typedef struct {
     uint32_t hz;
     float   lo, hi;            /* the highest factor that read at or under the aim and the lowest that read over it; 0 none */
     uint8_t n, stuck, wait;    /* wait: the next result can hold reads from before the last step, 1 up, 2 down */
-    uint8_t held, cut, force, capped, low;   /* cut: held, and a result over the aim lowered it; force: over the aim, as the factor just under it reads under least_w */
+    uint8_t held, force, capped, low;   /* held: a power step's own drive, never moved by a result under the cap; force: over the aim, as the factor just under it reads under least_w */
     float   over_w;            /* vu-17: the reading at or over txc_vuf_cap_w that took the drive away, W; 0 none: low is then too little power */
 } txc_vuf_t;
 /* What the last steady key-up settled at, in memory alone.  Used within TXC_VUF_NEAR_HZ and TXC_VUF_KEEP_MS, in place of the

@@ -328,7 +328,7 @@ static void test_fork(void)
         { ST_R_TOT, "EEPROM_PMR171_TOT_TIMER", 40, 65, 1, 0, "" },
         { ST_R_SPUR_TX, "EEPROM_PMR171_SPUR_TX", 0, 1, 1, 0, "" },
         { ST_R_WATT, "EEPROM_PMR171_WATT", 1, 50, 1, 0, "" },
-        { ST_R_PA_TEMP, "EEPROM_PMR171_PA_TEMP_LIMIT", 40, 70, 1, 0, "" }, { ST_R_PA_THROTTLE, "EEPROM_PMR171_PA_THROTTLE", 40, 66, 1, 0, "" }, { ST_R_VU_TRY, "EEPROM_PMR171_VU_TRY", 0, 2, 1, 0, "" }, { ST_R_METER_SCALE, "EEPROM_PMR171_METER_SCALE", 50, 5000, 1, 0, "" }, { ST_R_PWR_W, "EEPROM_PMR171_PWR_W", 0, 500, 1, 0, "steps" },   /* pwr-watts */   /* power-limit */ { ST_R_TUNE_PWR, "EEPROM_TUNE_POWER_LEVEL", 0, 30, 1, 0, "" },
+        { ST_R_PA_TEMP, "EEPROM_PMR171_PA_TEMP_LIMIT", 40, 70, 1, 0, "" }, { ST_R_PA_THROTTLE, "EEPROM_PMR171_PA_THROTTLE", 40, 66, 1, 0, "" }, { ST_R_VU_TRY, "EEPROM_PMR171_VU_TRY", 0, 1, 1, 0, "" }, { ST_R_METER_SCALE, "EEPROM_PMR171_METER_SCALE", 50, 5000, 1, 0, "" }, { ST_R_PWR_W, "EEPROM_PMR171_PWR_W", 0, 500, 1, 0, "steps" },   /* pwr-watts */   /* power-limit */ { ST_R_TUNE_PWR, "EEPROM_TUNE_POWER_LEVEL", 0, 30, 1, 0, "" },
         { ST_R_MIC_SRC, "EEPROM_TX_AUDIO_SRC", 0, 4, 1, 0, "" }, { ST_R_MIC_GAIN, "EEPROM_MIC_GAIN", 2, 99, 1, 0, "" },
         { ST_R_LINE_GAIN, "EEPROM_LINE_GAIN", 3, 31, 1, 0, "" }, { ST_R_TX_COMP, "EEPROM_PMR171_TX_COMP", 0, 10, 1, 0, "off" },
         { ST_R_TX_BASS, "EEPROM_TX_BASS_GAIN", -20, 5, 1, 0, "" }, { ST_R_TX_TREBLE, "EEPROM_TX_TREBLE_GAIN", -20, 5, 1, 0, "" },
@@ -510,7 +510,6 @@ static void test_fork(void)
         if (lo_s == NULL || x == lo_s + 1 || y == hi_s + 1 || (*x && *x != ' ') || (*y && *y != ' '))
             continue;                          /* a symbolic bound: the TX rows' lines are pinned below */
         ranged++;
-        if (all[i].row == ST_R_VU_TRY) { CHECK(lo == 0 && hi == 1 && e->hi == 2, "V/UHF transmit: full power is never in the store"); continue; }    /* vu-full */
         CHECK(e->lo >= lo && e->hi <= hi, "row %u's range %d-%d inside the store's %ld-%ld", all[i].row, e->lo, e->hi, lo, hi);
     }
     CHECK(ranged >= 10, "store ranges compared: %u", ranged);

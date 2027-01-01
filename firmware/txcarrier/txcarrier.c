@@ -184,6 +184,7 @@ _Static_assert(!(PMR171_VU_OPEN & VU_70_FM) || VU70_EDGE_W * VU70_PACK_X < (floa
 _Static_assert(!(PMR171_VU_OPEN & VU_70_FM) || (VU70_EDGE_HZ >= VU70_HZ_CHIP && VU70_EDGE_HZ - VU70_HZ_CHIP <= 10000u), "VU70_EDGE_W was read at another frequency than VU70_HZ_CHIP: read it again");
 /* the band's strong end as by the IF path; and a radio that gives twice as much: a user's gave about 1.5 times the bench's */
 _Static_assert(!(PMR171_VU_OPEN & VU_2M_FM) || 2.0f * VU2M_CHIP_W * VU2M_PACK_X * VU2M_HI_G < (float)VU2M_ON_STOP_W, "VU2M_CHIP_W is too high: no room under the stop");
+_Static_assert(VU2M_CHIP_LOW == BK4819_PA_2M_FM_LOW, "the BK4819 driver lets another word through than 2 m's lowest level");
 _Static_assert(VU2M_CHIP_MID == BK4819_PA_2M_FM_MID, "the BK4819 driver lets another word through than 2 m's middle level");
 _Static_assert(VU2M_CHIP_PA36 == BK4819_PA_2M_FM, "the BK4819 driver lets another word through than 2 m's one level");
 _Static_assert(VU2M_SETTLE >= 100u && VU2M_SETTLE <= 1000u, "VU2M_SETTLE is out of reason: 100 to 1000 ms");
@@ -254,16 +255,28 @@ int32_t txc_vu_pa36(const txc_vu_t *b, int level, uint16_t pct, uint8_t model_b,
     return b != NULL && b->pa36 != 0u ? (int32_t)b->pa36 : txc_fm_pa36(level, pct, model_b, region_itu);
 }
 
-/* vu-full: docs/reports/vu-try.md has the stock's watts beside these.  446.000's strongest stray signal at level 3 is -13.9 dBm (row 3), 449.990's
- * -13.0 (row 45), 2 m's at 0xFF90 -6.3 (rows 2 and 4): each under the stock's */
+/* vu-steps: narrow FM's power steps, each one of the BK4819's own levels, from the least watts up: what the bench read at 12.0 V.  docs/reports/vu-try.md
+ * has the stock's watts beside these.  446.000's strongest stray signal at level 3 is -13.9 dBm (row 3), 449.990's -13.0 (row 45), 2 m's at 0xFF90
+ * -6.3 (rows 2 and 4): each under the stock's.  Under 446 MHz 70 cm's levels over the lowest are the stock's own words, none over the one it
+ * uses there itself (6.6 W at 430.1, docs/reports/vu-rows-29dec.md): only 442.000's level 1 is read, the rest lie between, on trust */
 static const txc_vu_full_t vu_fulls[] = {
-    /* vu-steps: every level read in a stretch, from its least watts up; On's own level is under them */
-    { 6u, 2u, TXC_VU_2M, 144000000u, VU2M_CHIP_MID, 0u, VU2M_CHIP_MID_W, VU2M_ON_STOP_W },   /* 146.520, row 48 */
+    { 6u, 2u, TXC_VU_2M, 144000000u, VU2M_CHIP_LOW, 0u, VU2M_CHIP_LOW_W, VU2M_ON_STOP_W },   /* 146.520, row 48, as the next two */
+    { 6u, 2u, TXC_VU_2M, 144000000u, VU2M_CHIP_PA36, 0u, VU2M_CHIP_W, VU2M_ON_STOP_W },
+    { 6u, 2u, TXC_VU_2M, 144000000u, VU2M_CHIP_MID, 0u, VU2M_CHIP_MID_W, VU2M_ON_STOP_W },
     { 6u, 2u, TXC_VU_2M, 144000000u, 0xFF90u, 0u, 10.44f, VU2M_ON_STOP_W },   /* the stock's own word; 144.010, 146.520 and 147.990 alike, rows 2 and 4 */
     { 6u, 2u, TXC_VU_70, VU70_HZ_CHIP, 0u, 0u, VU70_EDGE_W, VU70_ON_STOP_W },      /* 430.010, row 12 */
+    { 6u, 2u, TXC_VU_70, VU70_HZ_CHIP, 0u, 1u, 5.8f, VU70_ON_STOP_W },
+    { 6u, 2u, TXC_VU_70, VU70_HZ_CHIP, 0u, 2u, 6.2f, VU70_ON_STOP_W },
+    { 6u, 2u, TXC_VU_70, VU70_HZ_CHIP, 0u, 3u, 6.6f, VU70_ON_STOP_W },
     { 6u, 2u, TXC_VU_70, 435000000u, 0u, 0u, 4.763f, VU70_ON_STOP_W },        /* row 42 */
+    { 6u, 2u, TXC_VU_70, 435000000u, 0u, 1u, 5.4f, VU70_ON_STOP_W },
+    { 6u, 2u, TXC_VU_70, 435000000u, 0u, 2u, 6.0f, VU70_ON_STOP_W },
+    { 6u, 2u, TXC_VU_70, 435000000u, 0u, 3u, 6.7f, VU70_ON_STOP_W },
     { 6u, 2u, TXC_VU_70, 440000000u, 0u, 0u, 3.50f, VU70_ON_STOP_W },         /* row 42 */
-    { 6u, 2u, TXC_VU_70, 442000000u, 0u, 1u, 4.695f, VU70_ON_STOP_W },        /* row 46 */
+    { 6u, 2u, TXC_VU_70, 440000000u, 0u, 1u, 4.7f, VU70_ON_STOP_W },          /* 442.000, row 46: 4.695 */
+    { 6u, 2u, TXC_VU_70, 440000000u, 0u, 2u, 5.8f, VU70_ON_STOP_W },
+    { 6u, 2u, TXC_VU_70, 440000000u, 0u, 3u, 6.8f, VU70_ON_STOP_W },
+    { 6u, 2u, TXC_VU_70, 446000000u, 0u, 0u, 2.13f, VU70_ON_STOP_W },         /* row 12; 449.990 1.45 */
     { 6u, 2u, TXC_VU_70, 446000000u, 0u, 1u, 3.86f, VU70_ON_STOP_W },         /* docs/reports/vu-drive.md, as the next; 449.990 2.921, row 45 */
     { 6u, 2u, TXC_VU_70, 446000000u, 0u, 2u, 5.7f, VU70_ON_STOP_W },          /* 449.990 5.021 */
     { 6u, 2u, TXC_VU_70, 446000000u, 0u, 3u, 6.86f, VU70_ON_STOP_W },         /* row 3; 449.990 6.528, row 45 */
@@ -273,7 +286,7 @@ const txc_vu_full_t *txc_vu_full(const txc_vu_t *b, uint32_t hz, float most_w)
 {
     const txc_vu_full_t *f = NULL;
     uint32_t lo = 0u;
-    if (!VU_FULL_NOW || b == NULL || b->path != TXC_VU_CHIP || !row_open(b) || hz < b->lo_hz || hz > b->hi_hz)
+    if (b == NULL || b->path != TXC_VU_CHIP || !row_open(b) || hz < b->lo_hz || hz > b->hi_hz)
         return NULL;
     for (size_t i = 0; i < sizeof vu_fulls / sizeof vu_fulls[0]; i++) {
         const txc_vu_full_t *r = &vu_fulls[i];
@@ -284,6 +297,14 @@ const txc_vu_full_t *txc_vu_full(const txc_vu_t *b, uint32_t hz, float most_w)
         if (r->w <= most_w)
             f = r;
     }
+    return f;
+}
+
+const txc_vu_full_t *txc_vu_full_low(const txc_vu_t *b, uint32_t hz)
+{
+    const txc_vu_full_t *f = txc_vu_full(b, hz, 1000.0f), *u;
+    while (f != NULL && (b->pa36 != 0u ? f->pa36 != b->pa36 : f->level != 0u) && (u = txc_vu_full_under(f)) != NULL)
+        f = u;
     return f;
 }
 
@@ -330,8 +351,12 @@ int txc_vu_full_same(const txc_vu_full_t *a, const txc_vu_full_t *b)
     return a != NULL && b != NULL && a->band == b->band && a->pa36 == b->pa36 && a->level == b->level && a->stop_w == b->stop_w;
 }
 
-void txc_vu_full_next(txc_vu_loop_t *l, float fwd_w)
+void txc_vu_full_next(txc_vu_loop_t *l, const txc_vu_full_t *f, float fwd_w)
 {
+    if (f->w < 1.25f * l->least_w) {
+        l->stuck = 0u;          /* a low step picked by the user gives little: as on HF, little there says nothing */
+        return;
+    }
     l->stuck = fwd_w >= l->least_w ? 0u : l->stuck < TXC_VU_STUCK ? (uint8_t)(l->stuck + 1u) : l->stuck;
     if (l->stuck >= TXC_VU_STUCK)
         l->low = 1u;
@@ -487,16 +512,6 @@ static int vu_chip_near(size_t i, const txc_vu_t *b, uint32_t hz)
         && (b->pa36 != 0u || !txc_vu_far(vu_chip_w[i].hz, hz)) && vu_chip_w[i].w >= b->least_w;
 }
 
-int txc_vu_known(const txc_vu_t *b, uint32_t hz)
-{
-    if (b == NULL || b->path != TXC_VU_CHIP)
-        return b != NULL;
-    for (size_t i = 0; i < sizeof vu_chip_w / sizeof vu_chip_w[0]; i++)
-        if (vu_chip_near(i, b, hz))
-            return 1;
-    return 0;
-}
-
 float txc_vu_need_w(const txc_vu_t *b, uint32_t hz)
 {
     float low = 0.0f;
@@ -516,49 +531,61 @@ float txc_vu_top_w(const txc_vu_t *b)
     return 0.0f;
 }
 
+
 static uint16_t vu_dw(float w) { return (uint16_t)(w * 10.0f + 0.5f); }
 
-/* the BK4819's: the lowest level at or over the least first, under the top or not, as a key-up settles there; then those up to the top.
- * The one next to dw on dir's side, 0 none */
-static uint16_t vu_chip_stop(const txc_vu_t *b, uint32_t hz, uint16_t dw, int dir)
+static const uint8_t vu_steps_dw[] = TXC_VU_STEPS;
+
+unsigned txc_vu_steps(const txc_vu_t *b, uint32_t hz)
 {
-    const uint16_t top = vu_dw(txc_vu_top_w(b));
-    uint16_t low = 0u, got = 0u;
-    for (unsigned pass = 0; pass < 2u; pass++)
-        for (size_t i = 0; i < sizeof vu_chip_w / sizeof vu_chip_w[0]; i++) {
-            if (!vu_chip_near(i, b, hz))
-                continue;
-            const uint16_t s = vu_dw(vu_chip_w[i].w) < top ? vu_dw(vu_chip_w[i].w) : top;
-            if (pass == 0u)
-                low = low == 0u || s < low ? s : low;
-            else if ((vu_dw(vu_chip_w[i].w) <= top || s == low) && (dir > 0 ? s > dw && (got == 0u || s < got) : s < dw && s > got))
-                got = s;
-        }
-    return low != 0u ? got : (dir > 0 ? top > dw : top < dw) ? top : 0u;
+    unsigned n = 0u;
+    if (!txc_vu_ready(b))
+        return 0u;
+    if (b->path != TXC_VU_CHIP)
+    {
+        const uint16_t top = vu_dw(txc_vuf_aim_w(b, hz, txc_vu_top_w(b), 1));
+        while (n < sizeof vu_steps_dw && vu_steps_dw[n] <= top)
+            n++;
+        return n;
+    }
+    for (const txc_vu_full_t *f = txc_vu_full(b, hz, 1000.0f); f != NULL; f = txc_vu_full_under(f))
+        n++;
+    return n;
+}
+
+uint16_t txc_vu_step_dw(const txc_vu_t *b, uint32_t hz, unsigned k)
+{
+    const unsigned n = txc_vu_steps(b, hz);
+    if (k < 1u || k > n)
+        return 0u;
+    if (b->path != TXC_VU_CHIP)
+        return vu_steps_dw[k - 1u];
+    const txc_vu_full_t *f = txc_vu_full(b, hz, 1000.0f);
+    for (unsigned i = n; i > k; i--)
+        f = txc_vu_full_under(f);
+    return vu_dw(f->w) != 0u ? vu_dw(f->w) : 1u;
+}
+
+unsigned txc_vu_step_at(const txc_vu_t *b, uint32_t hz, uint16_t dw)
+{
+    unsigned k = txc_vu_steps(b, hz);
+    while (k > 1u && txc_vu_step_dw(b, hz, k) > dw)
+        k--;
+    return k;
 }
 
 uint16_t txc_vu_stop(const txc_vu_t *b, uint32_t hz, uint16_t dw, int dir)
 {
-    const float top = txc_vu_top_w(b);
-    if (!(top > 0.0f) || dir == 0)
+    const unsigned n = txc_vu_steps(b, hz), k = txc_vu_step_at(b, hz, dw);
+    if (n == 0u || dir == 0)
         return 0u;
-    if (b->path == TXC_VU_CHIP)
-        return vu_chip_stop(b, hz, dw, dir);
-    if (!txc_vu_ready(b))
-        return 0u;
-    const uint16_t least = vu_dw(b->least_w), aim = (uint16_t)(txc_vuf_aim_w(b, hz, top, 0) * 10.0f + 0.01f), most = aim > least ? aim : least;
-    const uint16_t by = dw > 100u || (dw == 100u && dir > 0) ? 10u : 5u;
-    if (dir > 0)
-        return dw >= most ? 0u : dw < least ? least : dw / by * by + by < most ? (uint16_t)(dw / by * by + by) : most;
-    return dw <= least ? 0u : dw > most ? most : (dw - 1u) / by * by > least ? (uint16_t)((dw - 1u) / by * by) : least;
+    const uint16_t at = txc_vu_step_dw(b, hz, k);
+    return dir > 0 ? (at > dw ? at : txc_vu_step_dw(b, hz, k + 1u)) : at < dw ? at : txc_vu_step_dw(b, hz, k - 1u);
 }
 
 uint16_t txc_vu_fit(const txc_vu_t *b, uint32_t hz, uint16_t dw)
 {
-    const uint16_t least = txc_vu_stop(b, hz, 0u, 1), most = txc_vu_stop(b, hz, 0xFFFFu, -1);
-    if (dw <= least || dw >= most)
-        return dw <= least ? least : most;
-    return b->path == TXC_VU_CHIP ? txc_vu_stop(b, hz, (uint16_t)(dw + 1u), -1) : dw;
+    return txc_vu_step_dw(b, hz, txc_vu_step_at(b, hz, dw));
 }
 
 float txc_vu_aim_w(float target_w, float least_w)
@@ -668,15 +695,10 @@ static float vuf_start_by(const txc_vu_t *b, const txc_vuf_was_t *was)
 float txc_vuf_first(const txc_vu_t *b, const txc_vuf_was_t *was, uint32_t hz, uint32_t now_ms, float aim_w, int held)
 {
     float f;
-    if (txc_vuf_taught(was, hz, now_ms)) {
-        f = was->f * vuf_start_by(b, was) * vuf_down(b, aim_w, was->w) / (held ? TXC_VU_DOWN : TXC_VUF_BACK);
-    } else if (held) {
-        /* the curve's factor for the aim there (vu-19: it was the aim at the band's strong end), less the margin; where the aim allows it, one that gives
-         * TXC_VU_SEEN_W at the weak end too */
-        f = txc_vuc_f(b, aim_w / txc_vuf_gain(b, hz)) / TXC_VU_DOWN;
-        const float least = txc_vuc_f(b, TXC_VU_SEEN_W / b->lo_g);
-        if (f < least && aim_w >= TXC_VU_SEEN_W * b->hi_g / b->lo_g)
-            f = least;
+    if (held) {
+        f = txc_vuc_f(b, aim_w / txc_vuf_gain(b, hz));      /* vu-steps: a power step's own drive, by the bench's curve alone */
+    } else if (txc_vuf_taught(was, hz, now_ms)) {
+        f = was->f * vuf_start_by(b, was) * vuf_down(b, aim_w, was->w) / TXC_VUF_BACK;
     } else {
         f = txc_vuc_f(b, 0.5f * aim_w / b->hi_g);     /* 3 dB under, and the meter does the rest */
     }
@@ -751,7 +773,7 @@ float txc_vuf_next(txc_vuf_t *l, float target_w, float fwd_w, float stop_w, int 
         txc_vuf_moved(l, l->hz);
     }
     const float is_w = early ? fwd_w / TXC_VUF_HIGH : fwd_w;
-    const _Bool num = fwd_w >= 0.0f, seen = fwd_w >= TXC_VU_SEEN_W, over = is_w > aim * TXC_VU_DOWN;
+    const _Bool num = fwd_w >= 0.0f, seen = fwd_w >= TXC_VU_SEEN_W, over = !l->held && is_w > aim * TXC_VU_DOWN;     /* vu-steps: a step stays as it is, whatever is read */
     if (fwd_w >= txc_vuf_cap_w(b) || stop_w >= txc_vuf_cap_w(b)) {
         if (!l->capped)
             l->over_w = stop_w > fwd_w || !num ? stop_w : fwd_w;
@@ -774,10 +796,6 @@ float txc_vuf_next(txc_vuf_t *l, float target_w, float fwd_w, float stop_w, int 
         l->n = 0u;
         if (l->wait == 2u) {
             l->wait = early ? 1u : 0u;
-        } else if (l->held) {
-            l->f *= vuf_down(b, aim, is_w);
-            l->wait = 2u;
-            l->cut = 1u;
         } else if (!l->force) {
             l->hi = l->f;
             l->f = l->lo > 0.0f && l->lo < l->f ? l->lo : l->f * vuf_down(b, aim, is_w);

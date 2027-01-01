@@ -1989,6 +1989,7 @@ fn state_answer(p: &[u8]) -> Result<Answer, LinkErr> {
         power_step: p.get(14).copied(),
         power_dw: Some(u16::from_le_bytes([p[12], p[13]])).filter(|&w| w > 0),
         drive_dw: (p.len() >= 25).then(|| u16::from_le_bytes([p[21], p[22]])).filter(|&w| w > 0), // watts-app; the band's most and the two limits after it are the page's
+        step_top: p.get(19).copied().filter(|&n| n > 0),
         ..Answer::default()
     })
 }

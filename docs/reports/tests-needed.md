@@ -60,12 +60,15 @@ Being done on @picocryptfan's radio, so not on this list: power, tuner and SWR o
 
 Test.18 or newer, 12.0 V, FM from the microphone, 50 ohm load or attenuator on the V/UHF port. 3 seconds each. The switch is Settings, Transmit, V/UHF transmit. No probe needed.
 
-1. "Experimental": 430.010, 435.100, 446.000 and 146.520 MHz. The outside meter's watts beside the radio's own. At 430.010, also the strongest other line on the analyzer (1 MHz RBW, as the stock was read).
-2. "Full power": 446.000, 144.100, 146.520 and 147.900 MHz. We expect about 6.9 W on 446.000 and 10 W on 146.520. The two ends of 2 m have never been read in FM. Your load has to take 15 W, or more on a higher supply.
-3. "Full power" at 13.8 V: 446.000 and 146.520 MHz. By our sums about 8 and 14 W.
-   With test.19 or newer the power setting picks the level there: about 3, 9 and 10 W on 2 m, up to four near 446 MHz. One reading at each level on 146.520 MHz is worth more than the top alone.
-4. Test.19 or newer, "Experimental": CW, key down 3 seconds, on 144.300, 146.520, 432.200 and 446.000 MHz. By our sums about 5 W on 2 m and 4 W on 70 cm. Then a whistle in USB on the same four.
-5. Only if step 2 went well: 146.520 MHz at full power, one key-up of up to 2 minutes, with the TX timer set to 2 minutes. Write down the PA heat every 5 seconds. At 50 °C the power should go down by itself.
+With test.19 or newer, where you pick the step on the Power panel:
+
+1. FM, steps 1 to 4: 430.010, 432.500, 435.100, 440.100, 446.000, 449.900 MHz, then 144.100, 146.520 and 147.900 MHz. The outside meter's watts beside the radio's own. Steps 2 to 4 have never been read between 430 and 446 MHz but for one. At 430.010 and 440.100, also the strongest other line on the analyzer at step 4 (1 MHz RBW, as the stock was read). Your load has to take 15 W, or more on a higher supply.
+2. The same top step at 13.8 V: 446.000 and 146.520 MHz. By our sums about 8 and 14 W.
+3. CW, key down 3 seconds, at steps 5, 11, 14 and the top: 144.300, 146.520, 432.200 and 446.000 MHz. By our sums 0.6, 2, 3.5 and 5 W on 2 m, and 4 W at the top on 70 cm. Then a whistle in USB at the top step on the same four.
+4. Only if step 1 went well: 146.520 MHz, FM at step 4, one key-up of up to 2 minutes, with the TX timer set to 2 minutes. Write down the PA heat every 5 seconds. At 50 °C the power should go down by itself.
+5. With the bench program, if you have it: nobody has read 11 of the FM chip's power settings on 2 m. On 146.520 MHz, the watts at register 0x36 = 0xFF84 to 0xFF87. The other seven, 0xFF89 to 0xFF8F, need a new bench image from us. Each one that gives a useful power becomes a step.
+
+With test.18: the same frequencies at "experimental" and "full power", one reading each.
 
 Send us: the watts by both meters, and a photo of the last-transmission page after each key-up.
 

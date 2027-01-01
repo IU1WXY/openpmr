@@ -52,6 +52,7 @@ test('watts-app: the watts set and what the power gives go to the server, from a
   assert.deepEqual(await s({ power_step: 10, power_dw: 50, step_top: 30, step_fm_top: 25, rit_hz: 0, xit_hz: 0, drive_dw: 48, top_dw: 145 }), [10, 50, 48]);
   assert.deepEqual(await s({ power_dw: 0, drive_dw: 32 }), [10, undefined, 32]);
   assert.deepEqual(await s({ power_dw: 0, drive_dw: 0, top_dw: 0 }), [10, undefined, undefined]);
+  assert.equal((await ask(d, { id: 9, op: 'state' })).answer.step_top, 30);
 });
 
 test('PTT keys through the session and waits for the radio', async () => {

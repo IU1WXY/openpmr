@@ -121,7 +121,7 @@ static void t_locks(void)
     for (int l = 0; ON(8) && l <= 7; l++)
         CHECK(txc_vu_pa36(txc_vu_row(6u, 2u, 146520000u, 1), l, 100u, 2u, 1) == (int32_t)VU2M_CHIP_PA36 && txc_vu_pa36(txc_vu_row(6u, 2u, 446000000u, 1), l, 100u, 2u, 1) == txc_fm_pa36(l, 100u, 2u, 1), "level %d", l);
     for (uint32_t w = 0; w <= 0xFFFFu; w++)
-        if (bk4819_tx_value_is_stock(0x36, (uint16_t)w) != ((w & 0xFFF8u) == 0xFFB8u || (w & 0xFFF8u) == 0xFF90u || w == VU2M_CHIP_PA36 || w == VU2M_CHIP_MID)) { CHECK(0, "the driver and 0x36 %x", (unsigned)w); break; }
+        if (bk4819_tx_value_is_stock(0x36, (uint16_t)w) != ((w & 0xFFF8u) == 0xFFB8u || (w & 0xFFF8u) == 0xFF90u || w == VU2M_CHIP_PA36 || w == VU2M_CHIP_LOW || w == VU2M_CHIP_MID)) { CHECK(0, "the driver and 0x36 %x", (unsigned)w); break; }
     CHECK(txc_vu_ready(txc_vu_row(6u, 2u, 446000000u, 1)) == ON(1) && txc_vu_ready(txc_vu_row(6u, 2u, VU70_HZ_CHIP, 1)) == ON(1), "the BK4819's own row on 70 cm");
     const int low_chip = 430010000u >= VU70_HZ_CHIP;      /* from the edge up the rest finds narrow FM's row, as at 446 MHz, and its path refuses it */
     CHECK(txc_vu_ready(txc_vu_row(6u, 2u, 430010000u, 0)) == (low_chip ? ON(5) : ON(4)) && txc_vu_ready(txc_vu_row(6u, 2u, 430010000u, 1)) == (low_chip ? ON(1) : ON(4)), "70 cm's IF rows");
@@ -179,7 +179,9 @@ static float chip_w(uint32_t hz, unsigned level)
     static const float low[7] = { 5.45f, 5.27f, 5.12f, 4.763f, 3.50f, 2.13f, 1.45f };
     static const float add[8][3] = { { 1.0f, 1.0f, 1.0f }, { 1.58f, 1.81f, 2.014f }, { 2.68f, 2.68f, 3.462f }, { 3.24f, 3.24f, 4.503f },
                                      { 3.7f, 3.7f, 5.1f }, { 4.0f, 4.0f, 5.5f }, { 4.2f, 4.2f, 5.8f }, { 4.3f, 4.3f, 5.9f } };
-    return along(at, low, 7u, hz) * along(up, add[level], 3u, hz);
+    const float w = along(at, low, 7u, hz) * along(up, add[level], 3u, hz);
+    /* levels 1 to 3 are never over the unit's own, at which the stock gave 6.5 to 6.9 W at 430.1, 446.0 and 449.9, 12.0 V (docs/reports/vu-rows-29dec.md) */
+    return level >= 1u && level <= 3u && w > 6.9f ? 6.9f : w;
 }
 
 /* the reflected detector's own counts a watt: 0 as the number in the file has it, else this many times forward's, whatever the number says */
@@ -242,7 +244,7 @@ static run_t key_up(uint32_t hz, unsigned s, uint8_t step, float unit, float swr
             const float stop = r.ms == spike_ms ? 40.0f : meters_vu_stop_w(m, cf);
             in.swr = r.swr = pw.swr, in.fwd_w = stop, in.shown_w = meters_vu_fwd_w(m, cf), in.swr_fwd_w = in.shown_w;
             since += 50u;
-            if (fp != NULL) txc_vu_full_next(&lv, in.shown_w);
+            if (fp != NULL) txc_vu_full_next(&lv, fp, in.shown_w);
             else if (chip && old) ;
             else if (chip) (void)txc_vu_next(&lv, ask, in.shown_w);
             else {
@@ -322,17 +324,15 @@ static void t_full(void)
 {
     static const uint32_t hz[] = { 144010000u, 146520000u, 147990000u, 430010000u, 432500000u, 434800000u, 435000000u, 440000000u, 442000000u, 446000000u, 449990000u };
     static const float x[3] = { 1.0f, 1.4f, 1.98f }, rev[2] = { 1.0f, 0.5f }, swr[3] = { 3.0f, 5.0f, 10.0f };
-    CHECK(txc_vu_full(txc_vu_row(6u, 2u, 146520000u, 1), 146520000u, 99.0f) == NULL, "full power off: no such level");
-    vu_full_on = 2u;
-    CHECK(txc_vu_full(txc_vu_row(6u, 2u, 146520000u, 1), 146520000u, 99.0f) == NULL, "no value but 1");
-    vu_full_on = 1u, vu_try_on = 0u;
-    CHECK(txc_vu_full(txc_vu_row(6u, 2u, 146520000u, 1), 146520000u, 99.0f) == NULL && txc_vu_full(txc_vu_row(6u, 2u, 446000000u, 1), 446000000u, 99.0f) == NULL, "nor with the switch off");
+    vu_try_on = 0u;
+    CHECK(txc_vu_full(txc_vu_row(6u, 2u, 146520000u, 1), 146520000u, 99.0f) == NULL && txc_vu_full(txc_vu_row(6u, 2u, 446000000u, 1), 446000000u, 99.0f) == NULL
+          && txc_vu_steps(txc_vu_row(6u, 2u, 146520000u, 1), 146520000u) == 0u && txc_vu_steps(txc_vu_row(6u, 2u, 146520000u, 0), 146520000u) == 0u, "no steps with the switch off");
     vu_try_on = 1u;
     for (uint32_t h = 144000000u; h <= 450000000u; h += 250000u) {      /* the BK4819's own FM alone, no level over the 3 that was read */
         const txc_vu_full_t *f = txc_vu_full(txc_vu_row(6u, 2u, h, 1), h, 99.0f);
         const txc_vu_t *other = txc_vu_row(6u, 2u, h, 0);
         CHECK((other == NULL || other->path == TXC_VU_CHIP || txc_vu_full(other, h, 99.0f) == NULL) && (f != NULL) == may(h, S_FM), "%u Hz: full power", (unsigned)h);
-        if (f != NULL) CHECK(f->stop_w == (h < 300000000u ? 25u : 14u) && f->level <= (h < 442000000u ? 0u : h < 446000000u ? 1u : 3u) && f->w * (h < 300000000u ? 1.96f : 1.73f) < (float)f->stop_w && (f->pa36 == 0xFF90u) == (h < 300000000u), "%u Hz: %u", (unsigned)h, f->level);
+        if (f != NULL) CHECK(f->stop_w == (h < 300000000u ? 25u : 14u) && f->level <= 3u && txc_vu_steps(txc_vu_row(6u, 2u, h, 1), h) == 4u && f->w * (h < 300000000u ? 1.96f : 1.73f) < (float)f->stop_w && (f->pa36 == 0xFF90u) == (h < 300000000u), "%u Hz: %u", (unsigned)h, f->level);
     }
     /* vu-steps: under any watts the highest level read there that gave them or less, and only of that stretch; the one under it a lower one of the same */
     for (uint32_t h = 144000000u; h <= 450000000u; h += 250000u)
@@ -401,7 +401,7 @@ static void t_full(void)
         if (say || hz[i] == 146520000u || hz[i] == 446000000u) printf("\n");
         rev_true = 0.0f;
     }
-    at_full = 0, vu_full_on = 0u;
+    at_full = 0;
 }
 
 /* gps-find: On at 12.0, 13.8, 14.8 and 16.8 V: it goes on at each, with forward's early peak and without, and over the row's own stop it ends
