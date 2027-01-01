@@ -39,7 +39,7 @@ static end_t run(uint32_t on, uint32_t off, float db, float swr, float high, uin
     meters_cw_t cw = { 0 };
     txpr_t p;
     txpr_init(&p, 6u, 2u);
-    txpr_in_t in = { .temp_known = 1, .temp_c = 30, .bat_known = 1, .bat_10mv = 1250u, .freq_hz = HZ, .swr_threshold = trip, .tot_s = 60u, .watt_w = 20u,
+    txpr_in_t in = { .temp_known = 1, .temp_c = 30, .bat_known = 1, .bat_10mv = 1250u, .freq_hz = HZ, .swr_threshold = trip, .tot_s = 60u, .watt_w = txc_vu_on_stop_w(b, HZ),
                      .temp_limit_c = 70u, .throttle_c = TXPR_THROTTLE_OFF, .dt_ms = 10u, .vu_row = 1, .vu_full_w = txc_vu_on_stop_w(b, HZ), .fwd_w = 0.01f, .shown_w = 0.01f, .swr = 1.0f };
     txpr_out_t o;
     txpr_tick(&p, &in, &o);
@@ -75,6 +75,7 @@ static end_t run(uint32_t on, uint32_t off, float db, float swr, float high, uin
         txpr_tick(&p, &in, &o);
         if (o.unkey) { e.ms = t; e.why = p.latch; break; }
     }
+    CHECK(e.why != TXPR_OK || (!(l.f < e.start) && !(l.f > e.start)), "vu-steps: what is read moved the step");
     e.last = txc_vuc_w(b, l.f) * g;
     return e;
 }
@@ -93,12 +94,12 @@ int main(void)
                     printf("  SWR %4.1f %4.1f to %4.1f W %5u ms (%d)", (double)ant[a], (double)e.most, (double)e.last, (unsigned)e.ms, (int)e.why);
                     const int cw = key[k].on != 0u;
                     CHECK(e.why != TXPR_NO_SWR && e.dark < TXPR_SWR_STALL_MS, "the watchdog: %u ms with no result", e.dark);
-                    if (hot[r] <= 6.0f && ant[a] < 2.1f) CHECK(e.why == TXPR_OK, "a good antenna ends it: %d", (int)e.why);
+                    if (hot[r] <= (h ? 3.0f : 6.0f) && ant[a] < 2.1f) CHECK(e.why == TXPR_OK, "a good antenna ends it: %d", (int)e.why);
                     if (cw && hot[r] >= -3.0f && ant[a] > 9.0f) CHECK(e.why != TXPR_OK && e.ms <= (key[k].on == 12u ? 6000u : 1500u), "SWR 10 goes on");
                     if (cw && key[k].on != 12u && hot[r] >= -3.0f && ant[a] > 3.1f) CHECK(e.why != TXPR_OK && e.ms <= 3300u, "SWR 3.2 goes on");
-                    /* vu-19: a radio up to 6 dB hotter goes on, turned down by the drive rule (a carrier of 5 W asked: 8 W at most stay); one 9 dB
-                     * hotter gives over the band's stop and a carrier of it is ended */
-                    if (e.why == TXPR_OK && ant[a] < 2.1f) CHECK(e.last <= 8.0f, "%.1f W stay", (double)e.last);
+                    /* vu-steps: the top step on a radio up to 3 dB hotter goes on as it is, whatever is read; 6 dB, 20 W, too, but where forward reads
+                     * half as much again at first, over the band's 25 W; one 9 dB hotter gives over it and a carrier of it is ended */
+                    if (cw && e.why == TXPR_OK && ant[a] < 2.1f) CHECK(e.last <= 25.0f, "%.1f W stay", (double)e.last);
                     if (cw && hot[r] >= 9.0f) CHECK(e.why != TXPR_OK && e.ms <= (key[k].on == 12u ? 6000u : 3000u), "9 dB hotter goes on");
                 }
                 printf("\n");

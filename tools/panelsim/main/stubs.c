@@ -319,6 +319,7 @@ int Pmr171EepromCal_CouplingHeld(uint32_t hz) { (void)hz; return 1; }   /* tx-vu
 int Pmr171TxCarrier_Move(uint32_t hz) { (void)hz; return 0; }
 void Pmr171TxCarrier_Reading(float fwd_w, float fit_w) { (void)fwd_w; (void)fit_w; }        /* txc-fm-digi-2: the FM power loop */
 uint8_t Pmr171EepromCal_VuStep(uint32_t hz, uint8_t *n) { (void)hz; *n = 0; return 0; }   /* vu-steps: 2 m and 70 cm aren't keyed: no steps of their own */
+uint16_t Pmr171EepromCal_VuStepSet(uint32_t hz, uint8_t step) { (void)hz; (void)step; return 0u; }
 int Pmr171TxCarrier_CwYoung(void) { return 0; }                   /* vu-modes */
 int Pmr171TxCarrier_CwSignal(void) { return 1; }                  /* cw-meter: the steady counts take every result */
 int Pmr171TxCarrier_MoveRefused(uint32_t hz) { (void)hz; return 0; }

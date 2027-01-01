@@ -405,7 +405,7 @@ bool RadioManagement_SetPowerStep(uint8_t step)
         return false;
     }
     const uint16_t vu = Pmr171EepromCal_VuStepSet(RadioManagement_GetTXDialFrequency(), step);
-    static char no[48];
+    char no[48];
     if (vu != 0u)
     {
         return Pmr171EepromCal_SetPwrW(vu, no, sizeof no) == NULL;     /* vu-steps: 2 m's and 70 cm's own */

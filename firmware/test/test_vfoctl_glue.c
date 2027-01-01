@@ -50,6 +50,8 @@ static uint8_t Pmr171EepromCal_HeldBy(uint32_t hz, int8_t *c) { held_asked++; he
 static uint8_t RadioManagement_PowerStepSet(void) { return 0; }
 static uint8_t RadioManagement_PowerStepUse(uint8_t s) { return s; }
 static uint8_t RadioManagement_PowerStepTopIn(int fm) { (void)fm; return 0; }
+static uint8_t vu_k;                                   /* vu-steps: the step 2 m or 70 cm is at, of 15; 0 off them */
+static uint8_t Pmr171EepromCal_VuStep(uint32_t hz, uint8_t *n) { *n = hz >= 118000000u && vu_k != 0u ? 15u : 0u; return hz >= 118000000u ? vu_k : 0u; }
 static int ab_wait;
 static int Pmr171ChanUi_AbBusy(void) { return ab_wait; }   /* a scan, or a request not yet applied */
 #define RadioManagement_LettingGo() false   /* app-hand: no release waits here: test_pttend */
@@ -202,7 +204,9 @@ int main(void)
     fill_state(&ws); CHECK(ws.power_dw == 50);          /* UHSDR's levels: theirs */
     levels = &step_levels;
     fill_state(&ws); CHECK(ws.power_dw == 73);
-    { const uint32_t was = df.tune_new; df.tune_new = 146520000u; fill_state(&ws); CHECK(ws.power_dw == 25); df.tune_new = was; }    /* vu-watts: the band's own there */
+    { const uint32_t was = df.tune_new; df.tune_new = 146520000u; fill_state(&ws); CHECK(ws.power_dw == 25);     /* vu-watts: the band's own there */
+      vu_k = 7u; fill_state(&ws); CHECK(ws.power_dw == 0 && ws.power_step == 7 && ws.step_top == 15 && ws.step_fm_top == 15);     /* vu-steps: steps of its own, no watts */
+      df.tune_new = was; fill_state(&ws); CHECK(ws.power_dw == 73 && ws.step_top == 0); vu_k = 0u; }
     pmr171_pwr_w = 0;
     fill_state(&ws); CHECK(ws.power_dw == 0);
     levels = &mchf_power_levelsInfo;

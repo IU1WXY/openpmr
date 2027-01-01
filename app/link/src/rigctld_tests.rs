@@ -307,12 +307,13 @@ fn levels_from_state_and_meters() {
     assert_eq!(f.st.lock().unwrap().power_step, Some(1));
     assert_eq!(ask(&sh, "L RFPOWER 1.5\n"), "RPRT -1\n");
     // 2 m and 70 cm: a share of the band's own steps, never 25ths, whatever the percent row says
+    let hf = f.st.lock().unwrap().clone();
     for (hz, all, set) in [
         (146_520_000, 4, [(0.0, 1), (0.25, 1), (0.26, 2), (0.5, 2), (0.75, 3), (1.0, 4)]),
         (446_000_000, 15, [(0.0, 1), (0.2, 3), (0.25, 4), (0.5, 8), (0.8, 12), (1.0, 15)]),
     ] {
         *f.pct.lock().unwrap() = Some(1);
-        let was = f.st.lock().unwrap().clone();
+        let was = hf.clone();
         *f.st.lock().unwrap() = Answer { tx_hz: Some(hz), rx_hz: Some(hz), power_dw: None, drive_dw: None, step_top: Some(all), ..was };
         for (v, k) in set {
             assert_eq!(ask(&sh, &format!("L RFPOWER {v}\n")), "RPRT 0\n");
@@ -320,6 +321,8 @@ fn levels_from_state_and_meters() {
             assert_eq!(ask(&sh, "l RFPOWER\n"), format!("{:.6}\n", k as f64 / all as f64));
         }
     }
+    *f.st.lock().unwrap() = hf;
+    *f.pct.lock().unwrap() = None;
     assert_eq!(ask(&sh, "l STRENGTH\n"), "-20\n"); // -93 dBm on 20 m: 20 dB under S9 (-73 dBm)
     f.st.lock().unwrap().rx_hz = Some(145_500_000);
     assert_eq!(ask(&sh, "l STRENGTH\n"), "0\n"); // S9 is -93 dBm above 30 MHz
