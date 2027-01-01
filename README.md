@@ -32,7 +32,7 @@ What test.19 changes, what to read before you update and what was tried on a rad
 
 For 2 m, 70 cm, APRS and GPS, from what testers told us. The [release notes](docs/public/release-notes-test19.md) have the watts and what was tried on a radio.
 
-- You pick the power on 2 m and 70 cm in steps: up to 17 in SSB and CW, four in FM. <!-- TX -->
+- You pick the power on 2 m and 70 cm in steps, from next to nothing to full power: fifteen in SSB and CW, four in FM. <!-- TX -->
 - SSB and CW transmit on 70 cm, and have more power on 2 m. <!-- TX -->
 - Each of the two bands has its own watt limit and meter scale. <!-- TX -->
 - The APRS beacon is set from the APRS page, which shows the frequency it goes out on. <!-- TX -->
