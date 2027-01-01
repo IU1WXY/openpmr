@@ -22,6 +22,8 @@ extern uint8_t pmr171_tot_timer;
 #define PMR171_TOT_DEFAULT 60u
 /* EEPROM_PMR171_WATT: the watt protection (watt-protect), every band, always on, 25 W by default */
 extern uint8_t pmr171_watt_w;
+extern uint8_t pmr171_vu_lim[2];          /* vu-steps: EEPROM_PMR171_VU_LIM, 2 m and 70 cm, W; 0 not set */
+uint8_t     Pmr171TxProtect_UserW(uint32_t hz);     /* the user's own watt limit at hz, whichever band's */
 /* EEPROM_PMR171_PA_TEMP_LIMIT: PA TEMP LIMIT, degC, TXPR_TEMP_MIN-MAX, default TXPR_TEMP_DEFAULT (pa-temp-limit) */
 extern uint8_t pmr171_pa_temp_limit;
 /* EEPROM_PMR171_PA_THROTTLE: PA THROTTLE FROM, TXPR_THROTTLE_MIN-MAX degC, TXPR_THROTTLE_OFF off (full-power) */

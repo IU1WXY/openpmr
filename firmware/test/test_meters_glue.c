@@ -553,7 +553,35 @@ static void t_vu_low(void)
             }
         }
     CHECK(lim[0] >= 5u && lim[1] >= 2u && fabsf((float)(lim[0] + 1u) / (float)(lim[1] + 1u) - TXPR_EARLY_HIGH) < 0.35f, "ends at a limit of %u W, just down from full at %u W", lim[0], lim[1]);
-    vcame = 0, pmr171_watt_w = was;
+    vcame = 0, pmr171_watt_w = 20u;
+    /* vu-steps: on 2 m the band's own limit ends it, wherever HF's stands */
+    const uint32_t d_was = dial_hz;
+    const uint8_t a_was = board.a;
+    const int k_was = board_known;
+    unsigned own[2] = { 0, 0 };
+    dial_hz = 146520000u, vfull_w = 25u, board.a = 2, board_known = 1;
+    for (unsigned h = 0; h < 2u; h++)
+        for (unsigned l = 25u; l >= 1u && own[h] == 0u; l--) {
+            pmr171_watt_w = h ? 50u : 2u, pmr171_vu_lim[0] = (uint8_t)l;
+            if (np_run((np_t){ .mode = DEMOD_FM, .w = 5, .f = 300, .r = 60, .ms = 1000 })) {
+                CHECK(pmr171_txpr_trip_last == TXPR_WATT_HIGH, "own limit %u: trip %u", l, pmr171_txpr_trip_last);
+                own[h] = l;
+            }
+        }
+    CHECK(own[0] > 2u && own[0] < 25u && own[1] == own[0], "ends at a limit of its own of %u and %u W", own[0], own[1]);
+    dial_hz = d_was, vfull_w = 0u, board.a = a_was, board_known = k_was;
+    pmr171_vu_lim[0] = pmr171_vu_lim[1] = 0, pmr171_watt_w = was;
+    /* vu-steps: 2 m and 70 cm have a limit each.  Not set: the band's stop, or the Watt protection where that was set under its default; it counts alone once set */
+    static const uint32_t there[3] = { 14200000u, 146520000u, 446000000u };
+    static const struct { uint8_t watt, two, seventy; uint8_t w[3]; } k[] = {
+        { 20, 0, 0, { 20, 25, 14 } }, { 50, 0, 0, { 50, 25, 14 } }, { 48, 0, 0, { 48, 25, 14 } }, { 19, 0, 0, { 19, 19, 14 } }, { 10, 0, 0, { 10, 10, 10 } }, { 1, 0, 0, { 1, 1, 1 } },
+        { 20, 8, 0, { 20, 8, 14 } }, { 20, 0, 3, { 20, 25, 3 } }, { 5, 12, 9, { 5, 12, 9 } }, { 20, 26, 15, { 20, 25, 14 } }, { 5, 26, 255, { 5, 5, 5 } } };
+    for (unsigned i = 0; i < sizeof k / sizeof k[0]; i++) {
+        pmr171_watt_w = k[i].watt, pmr171_vu_lim[0] = k[i].two, pmr171_vu_lim[1] = k[i].seventy;
+        for (unsigned b = 0; b < 3u; b++)
+            CHECK(Pmr171TxProtect_UserW(there[b]) == k[i].w[b], "case %u, %u Hz: %u W", i, (unsigned)there[b], Pmr171TxProtect_UserW(there[b]));
+    }
+    pmr171_watt_w = was, pmr171_vu_lim[0] = pmr171_vu_lim[1] = 0;
 }
 
 static void t_no_power(void)

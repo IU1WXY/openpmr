@@ -186,6 +186,8 @@ typedef struct {
  * protections' floors are in; 0: not known (a row with no curve, or never reached) */
 /* vu-drive: p from the two average counts by the row: true watts in every field, never the stock's curve, the band's
  * forward trim or the user's meter scale.  Both detectors' rest comes off first, so a rest never reads as reflected power */
+/* vu-steps: a band's own meter scale, percent: the watts and the powers in dBm x it, never the SWR, which both detectors share */
+void meters_vu_scaled(meters_power_t *p, uint16_t percent);
 void meters_power_vu(const meters_vu_t *v, float swr_max, float fwd_avg, float rev_avg, meters_power_t *p);
 float meters_x1_shown_w(const meters_board_t *b, uint8_t sensor_null, uint16_t fwd_trim, float x1_w);
 
@@ -272,6 +274,8 @@ bool meters_swr_trip(const meters_board_t *b, float swr, uint8_t threshold, uint
 /* tx-meter: the power meter's scale, a per-unit setting in percent of the stock's watts (100 = the
  * stock's formula, x1). Applied to forward and reflected alike, after the stock's floors and SWR
  * (meter-users), so the SWR and the no-carrier figures are the stock's at any scale. Out of range: x1. */
+#define METERS_VU_SCALE_MIN 50u     /* vu-steps: 2 m's and 70 cm's own, percent */
+#define METERS_VU_SCALE_MAX 200u
 #define METERS_SCALE_DEFAULT 100u
 #define METERS_SCALE_MIN     50u
 #define METERS_SCALE_MAX     5000u
@@ -354,6 +358,7 @@ typedef struct {
     int16_t temp_c;
     meters_power_t pwr;
     meters_power_t pwr_other;      /* tx-vu-4: the same counts at the other neighbour's forward trim */
+    uint16_t vu_scale;             /* vu-steps: that band's own meter scale, percent; 0: 100 */
     const meters_vu_t *vu_row;     /* vu-drive: the TX dial's row above 60 MHz, set by the glue with vu; NULL: none, the stock's path */
     float trip_swr, trip_fwd_w;    /* tx-vu-4: what the SWR trip and the watt limit take (meters_feed_pwr_trip) */
     float trip_fwd_x1_w;           /* swr-trip-2: the larger fwd_x1_w of the two trims, for the SWR time's floor */

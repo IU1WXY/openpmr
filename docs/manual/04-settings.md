@@ -80,11 +80,14 @@ Most rows here are amber. VOX, the TX compressor and the TX bass, treble and EQ 
 | Power set by | Watts, Steps: what the knob and the screens use ([the words](05-transmitting.md)) | Watts |
 | Power in watts | steps, or 0.5 W and up by 0.5 W; the same power as the PA key's Power panel | 5W |
 | 100 % means 20 W | off, on: a program's power percent as watts, 0.2 W each, or as steps | off |
-| Watt protection | 1-50 W, one limit for every band, always on; 2 m stops at 25 W at most, 70 cm at 14 W | 20 W |
+| Watt protection | 1-50 W, always on. 2 m and 70 cm have their own, below | 20 W |
+| 2 m watt limit | 1-25 W | 25 W |
+| 70 cm watt limit | 1-14 W | 14 W |
 | PA temp limit | 40-70 °C | 70 |
 | PA throttle from | 40-65 °C, off | 50 |
 | V/UHF transmit ([experimental: read this first](05-transmitting.md#2-m-and-70-cm-experimental)) | off, experimental, full power | off |
-| Power meter scale | 50-5000 % | 100 |
+| Power meter scale (HF and 6 m) | 50-5000 % | 100 |
+| [2 m meter scale, 70 cm meter scale](05-transmitting.md#if-your-wattmeter-says-something-else-on-2-m-or-70-cm) | 50-200 % | 100 |
 | 10 m and 6 m TX ([what it's for](05-transmitting.md#tx-range-and-region)) | off, on | off |
 | SWR trip | 2-10, never off | 3 |
 | Tune power | steps 30 down to 1 (26-30 show red), shown as about the watts each gives on this band ("~3W"), or as TX power | as TX power |
@@ -266,7 +269,7 @@ Some of UHSDR's and the stock's settings are left out on purpose. Each is listed
 | Calibration editing | Wrong values spoil frequency, power readings or the drive. Shown read only in System. |
 | The stock's TX IF | It is your radio's own value, read at start-up. Missing or out of range, every key-up that uses it is refused ("TX IF not known"). |
 | UHSDR's five power levels (full, 5 W, 2 W, 1 W, 0.5 W) | Never measured on this radio. The power is a step from 1 to 30 instead. |
-| Watt limit on or off, and the VHF/UHF watt limit | Removed. The watt protection is always on, as the SWR trip is, with one limit for every band. |
+| Watt limit on or off | Removed. The watt protection is always on, as the SWR trip is. |
 | The PA key panel's Range and Drive rows | Removed. Nothing on the radio read them. The panel's row is the real power step, 1 to 30. |
 | FT817 clone, TX audio via USB | Test aids or EEPROM writers. The link, CAT and the app's backup do the job. |
 | Touchscreen, SI570, TCXO and the other parts this board doesn't have | Not on this board. |

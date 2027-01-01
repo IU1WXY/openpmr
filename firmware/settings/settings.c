@@ -182,7 +182,7 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     /* watt-protect: one watt protection on every band, always on (the owner, 16 Dec 2026, Q5); 673, the old HF
      * limit's id, so its value is kept; 672 (on/off) and 674 (VHF/UHF) are gone (development/hidden-settings.md) */
     { 673, 2, ST_NUM, ST_F_TX, A, 1, 1, 50, 1, "Watt protection", " W", "", NULL, NULL,
-      "Always on: over this, TX stops. It acts at the shown watts or sooner. SSB and CW on 2 m: 6 W at most." },
+      "Always on: over this, TX stops. It acts at the shown watts or sooner. 2 m and 70 cm have their own." },
     /* pa-temp-limit: beside the SWR trip and the watt limit (the owner, 16 Dec 2026) */
     { 878, 2, ST_NUM, ST_F_TX, A, 1, 40, 70, 1, "PA temp limit", " C", "", NULL, NULL,
       "At this PA heat transmit stops, until the PA is 6 C cooler. PA throttle from cuts power before." },
@@ -192,9 +192,18 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     /* vu-try: on only by a second press at the radio's own screen (pmr171_uiapps_glue.c, vt_ask); every other way may only turn it off */
     { 638, 2, ST_LIST, ST_F_TX, A, 1, 0, 2, 1, "V/UHF transmit", "", "", o_vutry, NULL,
       "Experimental: FM, SSB, CW and APRS on 2 m and 70 cm. Full power: FM. On only at the radio." },
+    /* vu-steps: the owner, 31 Dec 2026: "We need more flexible power steps and protections specifically for vhf/UHF" */
+    { 644, 2, ST_NUM, ST_F_TX, A, 1, 1, 25, 1, "2 m watt limit", " W", "", NULL, NULL,
+      "Over this on 2 m, power goes down a level and TX goes on. It stops only if the lowest is over too." },
+    { 645, 2, ST_NUM, ST_F_TX, A, 1, 1, 14, 1, "70 cm watt limit", " W", "", NULL, NULL,
+      "Over this on 70 cm, power goes down a level and TX goes on. It stops only if the lowest is over." },
     /* tx-meter: the forward and reflected readings x this, so the watt limit acts on real watts */
     { 988, 2, ST_NUM, ST_F_TX, A, 1, 50, 5000, 10, "Power meter scale", " %", "", NULL, NULL,
-      "The shown watts x this, after the meter's curve. 100: none. An older scale isn't kept." },
+      "The shown watts x this, after the meter's curve. 100: none. HF and 6 m." },
+    { 646, 2, ST_NUM, ST_F_TX, A, 1, 50, 200, 1, "2 m meter scale", " %", "", NULL, NULL,
+      "Watts on your wattmeter, divided by the watts shown, x 100. The limits go by it too. 100: none." },
+    { 647, 2, ST_NUM, ST_F_TX, A, 1, 50, 200, 1, "70 cm meter scale", " %", "", NULL, NULL,
+      "Watts on your wattmeter, divided by the watts shown, x 100. The limits go by it too. 100: none." },
     /* pwr-watts: one power setting in watts for every band, from each band's power table (store 989) */
     { 989, 2, ST_NUM, ST_F_TX | ST_F_GLUE, A, 1, 0, 500, 5, "Power in watts", "", "steps", NULL, NULL,
       "About means a guess: between the bands, or on a band not measured at your power range. No table: steps." },

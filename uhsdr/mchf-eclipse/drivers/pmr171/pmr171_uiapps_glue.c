@@ -477,7 +477,11 @@ static BANK2_CODE int32_t row_get(void *ctx, unsigned row)
     case ST_R_PA_TEMP:   return pmr171_pa_temp_limit;
     case ST_R_PA_THROTTLE: return pmr171_pa_throttle;
     case ST_R_VU_TRY:    return pmr171_vu_try + pmr171_vu_full;     /* vu-full: 2 */
+    case ST_R_VU_LIM_2M: return Pmr171TxProtect_UserW(146000000u);      /* vu-steps: what counts, set or not */
+    case ST_R_VU_LIM_70: return Pmr171TxProtect_UserW(440000000u);
     case ST_R_METER_SCALE: return pmr171_meter_scale;   /* tx-meter */
+    case ST_R_VU_SCALE_2M: return pmr171_vu_scale[0];
+    case ST_R_VU_SCALE_70: return pmr171_vu_scale[1];
     case ST_R_PT_SLOT:   return pt_slot;                /* pwr-table: which point the next two rows show */
     case ST_R_PT_POINT:  return pt_point;
     case ST_R_PT_STEP:
@@ -1004,6 +1008,14 @@ static int row_set(void *ctx, unsigned row, int32_t v)
     case ST_R_PA_TEMP:   pmr171_pa_temp_limit = (uint8_t)v; break;   /* pa-temp-limit: 40-70 degC */
     case ST_R_PA_THROTTLE: pmr171_pa_throttle = (uint8_t)v; break;   /* full-power: 40-65 degC, 66 off */
     case ST_R_VU_TRY:    Pmr171VuTry_Set(v); break;    /* vu-try */
+    case ST_R_VU_LIM_2M: case ST_R_VU_LIM_70:              /* vu-steps: the next result, or key-up, reads it */
+        pmr171_vu_lim[row == ST_R_VU_LIM_70] = (uint8_t)v;
+        Pmr171TxCarrier_VuForget();
+        break;
+    case ST_R_VU_SCALE_2M: case ST_R_VU_SCALE_70:
+        pmr171_vu_scale[row == ST_R_VU_SCALE_70] = (uint16_t)v;
+        Pmr171TxCarrier_VuForget();
+        break;
     case ST_R_METER_SCALE: pmr171_meter_scale = (uint16_t)v; break;   /* tx-meter: the meters read it at their next result */
     case ST_R_PT_SLOT:   pt_slot = (uint8_t)v; pt_edit_on = 0u; break;   /* pwr-table; another point drops a half edit */
     case ST_R_PT_POINT:  pt_point = (uint8_t)v; pt_edit_on = 0u; break;

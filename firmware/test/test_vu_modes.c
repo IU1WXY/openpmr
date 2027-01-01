@@ -21,7 +21,7 @@ static float count_of(const meters_vu_t *v, float w)
     return lo;
 }
 
-typedef struct { uint32_t ms; txpr_reason_t why; float most, start; unsigned dark; } end_t;     /* why TXPR_OK: went on; dark: the longest time with no result told, ms */
+typedef struct { uint32_t ms; txpr_reason_t why; float most, start, last; unsigned dark; } end_t;     /* why TXPR_OK: went on; dark: the longest time with no result told, ms; last: what a full key gives at the end, W */
 /* a key-up of 10 s: on and off in ms (off 0: a held key; on 0: speech), the radio db hotter, the antenna, forward high for 250 ms after each start */
 static end_t run(uint32_t on, uint32_t off, float db, float swr, float high, uint8_t trip)
 {
@@ -40,10 +40,10 @@ static end_t run(uint32_t on, uint32_t off, float db, float swr, float high, uin
     txpr_t p;
     txpr_init(&p, 6u, 2u);
     txpr_in_t in = { .temp_known = 1, .temp_c = 30, .bat_known = 1, .bat_10mv = 1250u, .freq_hz = HZ, .swr_threshold = trip, .tot_s = 60u, .watt_w = 20u,
-                     .temp_limit_c = 70u, .throttle_c = TXPR_THROTTLE_OFF, .dt_ms = 10u, .vu_row = 1, .fwd_w = 0.01f, .shown_w = 0.01f, .swr = 1.0f };
+                     .temp_limit_c = 70u, .throttle_c = TXPR_THROTTLE_OFF, .dt_ms = 10u, .vu_row = 1, .vu_full_w = txc_vu_on_stop_w(b, HZ), .fwd_w = 0.01f, .shown_w = 0.01f, .swr = 1.0f };
     txpr_out_t o;
     txpr_tick(&p, &in, &o);
-    end_t e = { 0u, TXPR_OK, 0.0f, l.f, 0u };
+    end_t e = { 0u, TXPR_OK, 0.0f, l.f, 0.0f, 0u };
     uint32_t rnd = 1u, told = 0u;
     bool gap = true, sig = false;
     uint32_t since = 0u;
@@ -75,6 +75,7 @@ static end_t run(uint32_t on, uint32_t off, float db, float swr, float high, uin
         txpr_tick(&p, &in, &o);
         if (o.unkey) { e.ms = t; e.why = p.latch; break; }
     }
+    e.last = txc_vuc_w(b, l.f) * g;
     return e;
 }
 
@@ -82,26 +83,29 @@ int main(void)
 {
     static const struct { uint32_t on, off; const char *nm; } key[] = { { 60u, 60u, "dots, 20 wpm" }, { 180u, 60u, "dashes, 20 wpm" }, { 25u, 25u, "dots, 48 wpm" },
         { 12u, 12u, "dots, 100 wpm" }, { 5000u, 0u, "key held" }, { 0u, 0u, "voice" } };
-    static const float hot[] = { -6.0f, -3.0f, 0.0f, 3.0f, 6.0f }, ant[] = { 1.1f, 2.0f, 3.2f, 10.0f };
+    static const float hot[] = { -6.0f, -3.0f, 0.0f, 3.0f, 6.0f, 9.0f }, ant[] = { 1.1f, 2.0f, 3.2f, 10.0f };
     for (unsigned k = 0; k < sizeof key / sizeof key[0]; k++)
         for (unsigned h = 0; h < 2u; h++)
-            for (unsigned r = 0; r < 5u; r++) {
+            for (unsigned r = 0; r < 6u; r++) {
                 printf("%-15s %s %+3.0f dB:", key[k].nm, h ? "x1.5" : "true", (double)hot[r]);
                 for (unsigned a = 0; a < 4u; a++) {
                     const end_t e = run(key[k].on, key[k].off, hot[r], ant[a], h ? 1.5f : 1.0f, 3u);
-                    printf("  SWR %4.1f %4.1f W %5u ms (%d)", (double)ant[a], (double)e.most, (unsigned)e.ms, (int)e.why);
+                    printf("  SWR %4.1f %4.1f to %4.1f W %5u ms (%d)", (double)ant[a], (double)e.most, (double)e.last, (unsigned)e.ms, (int)e.why);
                     const int cw = key[k].on != 0u;
                     CHECK(e.why != TXPR_NO_SWR && e.dark < TXPR_SWR_STALL_MS, "the watchdog: %u ms with no result", e.dark);
-                    if (hot[r] <= 0.0f && ant[a] < 2.0f) CHECK(e.why == TXPR_OK, "a good antenna ends it: %d", (int)e.why);
+                    if (hot[r] <= 6.0f && ant[a] < 2.1f) CHECK(e.why == TXPR_OK, "a good antenna ends it: %d", (int)e.why);
                     if (cw && hot[r] >= -3.0f && ant[a] > 9.0f) CHECK(e.why != TXPR_OK && e.ms <= (key[k].on == 12u ? 6000u : 1500u), "SWR 10 goes on");
                     if (cw && key[k].on != 12u && hot[r] >= -3.0f && ant[a] > 3.1f) CHECK(e.why != TXPR_OK && e.ms <= 3300u, "SWR 3.2 goes on");
-                    if (cw && hot[r] >= 6.0f) CHECK(e.why != TXPR_OK && e.ms <= (key[k].on == 12u ? 6000u : 3000u), "6 dB hotter goes on");
+                    /* vu-19: a radio up to 6 dB hotter goes on, turned down by the drive rule (a carrier of 5 W asked: 8 W at most stay); one 9 dB
+                     * hotter gives over the band's stop and a carrier of it is ended */
+                    if (e.why == TXPR_OK && ant[a] < 2.1f) CHECK(e.last <= 8.0f, "%.1f W stay", (double)e.last);
+                    if (cw && hot[r] >= 9.0f) CHECK(e.why != TXPR_OK && e.ms <= (key[k].on == 12u ? 6000u : 3000u), "9 dB hotter goes on");
                 }
                 printf("\n");
             }
-    /* vu-17: a radio 6 dB hotter is ended for too much power, never told it has too little */
-    CHECK(run(180u, 60u, 6.0f, 1.1f, 1.0f, 3u).why == TXPR_WATT_HIGH && run(60u, 60u, 6.0f, 1.1f, 1.5f, 3u).why == TXPR_WATT_HIGH, "hot, the reason: %d, %d",
-          (int)run(180u, 60u, 6.0f, 1.1f, 1.0f, 3u).why, (int)run(60u, 60u, 6.0f, 1.1f, 1.5f, 3u).why);
+    /* vu-17: a radio 9 dB hotter is ended for too much power, never told it has too little */
+    CHECK(run(180u, 60u, 9.0f, 1.1f, 1.0f, 3u).why == TXPR_WATT_HIGH && run(60u, 60u, 9.0f, 1.1f, 1.5f, 3u).why == TXPR_WATT_HIGH, "hot, the reason: %d, %d",
+          (int)run(180u, 60u, 9.0f, 1.1f, 1.0f, 3u).why, (int)run(60u, 60u, 9.0f, 1.1f, 1.5f, 3u).why);
     CHECK(run(60u, 60u, 0.0f, 2.2f, 1.5f, 2u).why == TXPR_VSWR_HIGH, "trip at 2: SWR 2.2 goes on in dots");
     /* a carrier out while the keyer says none is judged all the same; one stray read at an edge is not */
     const meters_vu_t *v = meters_vu_if(METERS_PMR171, 2u, HZ);

@@ -11,6 +11,8 @@
 #ifdef PMR171_CAT
 #include "cat_driver.h"
 #include "pmr171_cat_glue.h"
+
+extern uint16_t pmr171_vu_w;     /* pmr171_eepromcal_glue.h */
 #endif
 
 uint8_t pmr171_vu_try, pmr171_vu_full;
@@ -61,6 +63,10 @@ void Pmr171VuTry_Poll(void)
 void Pmr171VuTry_Set(int v)
 {
     pmr171_vu_try = v != 0 ? 1u : 0u;
+    if (v == 2 && pmr171_vu_full == 0u)
+    {
+        pmr171_vu_w = 0u;       /* vu-steps: turned on it means all there is: a figure set for On would hold it to that.  The power control goes down from there */
+    }
     pmr171_vu_full = v == 2 ? 1u : 0u;
     Pmr171VuTry_Poll();
 }

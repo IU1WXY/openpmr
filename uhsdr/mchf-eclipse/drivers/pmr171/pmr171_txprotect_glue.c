@@ -15,6 +15,7 @@
 #include "pmr171_txswitch_glue.h"
 #include "pmr171_txcarrier_glue.h"
 #include "txprotect.h"
+#include "vu_bench.h"       /* vu-steps: the bands' stops */
 #include "txrefuse.h"
 #include "pmr171_txrefuse_glue.h"
 #include "cw_gen.h"
@@ -45,6 +46,7 @@ static uint8_t Pmr171TxProtect_ForcedModel(void)
 
 uint8_t pmr171_tot_timer = PMR171_TOT_DEFAULT;
 uint8_t pmr171_watt_w = TXPR_WATT_HF_DEFAULT;
+uint8_t pmr171_vu_lim[2];              /* vu-steps: settings 644 and 645, 2 m's and 70 cm's own watt limits; 0: not set */
 uint8_t pmr171_pa_temp_limit = TXPR_TEMP_DEFAULT;   /* pa-temp-limit: setting 878 */
 uint8_t pmr171_pa_throttle = TXPR_THROTTLE_DEFAULT;   /* full-power: setting 637 */
 volatile uint32_t pmr171_txpr_trip_count;
@@ -216,18 +218,30 @@ uint8_t Pmr171TxProtect_Band(uint32_t hz)
     return p->b ? (hz >= p->b->vu_from_hz ? 1u : 0u) : 0xffu;
 }
 
+/* vu-steps: the user's own watt limit at hz: HF's Watt protection, and one each on 2 m and 70 cm.  One not set yet is the band's stop, or the Watt
+ * protection where that was set under its default: it spoke there before these two */
+uint8_t Pmr171TxProtect_UserW(uint32_t hz)
+{
+    const txpr_t *p = Pmr171TxProtect_State();
+    if (p->b == NULL || hz < p->b->vu_from_hz)
+        return pmr171_watt_w;
+    const int s = hz >= 300000000u;
+    const uint8_t most = s ? VU70_ON_STOP_W : VU2M_ON_STOP_W, set = pmr171_vu_lim[s];
+    return set >= TXPR_WATT_MIN && set <= most ? set : pmr171_watt_w < TXPR_WATT_HF_DEFAULT && pmr171_watt_w < most ? pmr171_watt_w : most;
+}
+
 uint8_t Pmr171TxProtect_WattLimit(uint32_t hz)
 {
     const txpr_t *p = Pmr171TxProtect_State();
-    return p->b ? txpr_watt_limit_full(p->b, pmr171_watt_w, hz, Pmr171TxCarrier_VuStopW(hz)) : 0u;   // watt-protect: always on, the V/UHF cap under it
+    return p->b ? txpr_watt_limit_full(p->b, Pmr171TxProtect_UserW(hz), hz, Pmr171TxCarrier_VuStopW(hz)) : 0u;   // watt-protect: always on, the V/UHF cap under it
 }
 
-int Pmr171TxProtect_FullOver(float fwd_w, uint8_t stop_w, int early) { return txpr_full_over(fwd_w, stop_w, pmr171_watt_w, early != 0) ? 1 : 0; }
+int Pmr171TxProtect_FullOver(float fwd_w, uint8_t stop_w, int early) { return txpr_full_over(fwd_w, stop_w, Pmr171TxProtect_UserW(RadioManagement_GetTXDialFrequency()), early != 0) ? 1 : 0; }
 int Pmr171TxProtect_FullMay(float w, int keyed)
 {
     int16_t c = 0;
     const int known = Pmr171Meters_PaTempC(&c) != 0;
-    return txpr_full_may(Pmr171TxProtect_State()->b, pmr171_watt_w, w, known, c, keyed != 0) ? 1 : 0;
+    return txpr_full_may(Pmr171TxProtect_State()->b, Pmr171TxProtect_UserW(RadioManagement_GetTXDialFrequency()), w, known, c, keyed != 0) ? 1 : 0;
 }
 
 static void Pmr171TxProtect_PaOff(void)
@@ -351,7 +365,7 @@ const char *Pmr171TxProtect_Tick(uint32_t ms)
         .carrier_due = carr_due,     // tx-guards
         .fwd_none = carr_none,
         .rev_seen = carr_rev,
-        .watt_w = pmr171_watt_w,
+        .watt_w = Pmr171TxProtect_UserW(freq),
         .temp_limit_c = pmr171_pa_temp_limit,
         .throttle_c = pmr171_pa_throttle,
     };

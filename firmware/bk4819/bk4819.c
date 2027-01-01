@@ -59,7 +59,7 @@ int bk4819_tx_value_is_stock(uint8_t reg, uint16_t value)
     }
     if (reg == 0x36)
     {
-        return (value & 0xFFF8u) == 0xFFB8u || (value & 0xFFF8u) == 0xFF90u || value == BK4819_PA_2M_FM;
+        return (value & 0xFFF8u) == 0xFFB8u || (value & 0xFFF8u) == 0xFF90u || value == BK4819_PA_2M_FM || value == BK4819_PA_2M_FM_MID;
     }
     return 0;
 }

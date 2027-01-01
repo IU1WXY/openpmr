@@ -26,6 +26,7 @@
 
 static meters_t meters;
 uint16_t pmr171_meter_scale = METERS_SCALE_DEFAULT;   /* tx-meter: setting 988 (meter-fit-2; 876 before, no longer read) */
+uint16_t pmr171_vu_scale[2] = { 100u, 100u };   /* vu-steps: settings 646 and 647, 2 m's and 70 cm's own meter scale, percent */
 static float vul_most;      /* vu-full: forward's highest count in the key-up, once settled */
 __attribute__((used)) meters_txlast_t pmr171_txlast = { .magic = METERS_TXLAST_MAGIC };   /* run.py diag */
 static bool meters_ready;
@@ -272,6 +273,7 @@ int Pmr171Meters_UpdatePowerAndVSWR(void)
     const txpr_board_t *tpb = txpr_board(pmr171_rfpath_model, TXPR_ANY_VARIANT);
     m->vu = !tpb || tx_hz >= tpb->vu_from_hz;
     m->vu_row = m->vu ? vu_row(tx_hz) : NULL;   /* vu-drive: NULL keeps the stock's path, whose limit reads as over */
+    m->vu_scale = pmr171_vu_scale[tx_hz >= 300000000u];     /* vu-steps */
     /* vu-join: 2 m's forward detector reads about half as much again at first (settle_ms): no SWR to show or keep, no
      * reading for the drive rule, which would drop to its lowest level and stay there, and the watt limit takes that off it */
     early |= ts.txrx_mode == TRX_MODE_TX && m->vu_row != NULL && HAL_GetTick() - Pmr171TxProtect_DriveMs() < m->vu_row->settle_ms;
@@ -383,12 +385,14 @@ static void vul_take(void)
     if (read)
     {
         meters_power_vu(vul_row, 10.0f, (float)vul.fwd, (float)vul.rev, &p);
+        meters_vu_scaled(&p, pmr171_vu_scale[r->tx_hz >= 300000000u]);
     }
     vul.w = p.fwd_w;
     vul.swr = p.swr;
     if (read && vul_most > 0.0f)
     {
         meters_power_vu(vul_row, 10.0f, vul_most, 0.0f, &p);
+        meters_vu_scaled(&p, pmr171_vu_scale[r->tx_hz >= 300000000u]);
         vul.most = p.fwd_w;
     }
 }

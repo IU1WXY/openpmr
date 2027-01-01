@@ -53,6 +53,9 @@ int Pmr171TxSwitch_VuKeyed(uint32_t hz) { (void)hz; return 0; }
 int Pmr171TxSwitch_VuPath(uint32_t hz) { (void)hz; return 0; }
 #endif
 uint16_t Pmr171EepromCal_VuDw(uint32_t hz) { (void)hz; return 0u; }     /* vu-watts: V/UHF only */
+uint16_t Pmr171EepromCal_VuAsk(uint32_t hz, float top_w) { (void)hz; (void)top_w; return 0u; }     /* vu-steps: the same */
+float Pmr171Meters_RxVolts(void) { return 0.0f; }
+uint8_t Pmr171TxProtect_UserW(uint32_t hz) { (void)hz; return 0u; }
 uint8_t RadioManagement_PowerCap(void) { return 0u; }
 int Pmr171TxProtect_LevelHeld(void) { return 0; }
 int Pmr171TxProtect_FullOver(float w, uint8_t stop, int early) { (void)w; (void)stop; (void)early; return 0; }

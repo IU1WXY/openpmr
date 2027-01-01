@@ -1791,6 +1791,7 @@ void Pmr171Acall_LinkGone(int port);
 void Pmr171Acall_LinkGone(int port) { acall_gone = port; }
 void Pmr171CwText_LinkGone(int port);
 void Pmr171CwText_LinkGone(int port) { cwt_gone = port; }
+void UiDriver_SaveAsk(void) {}      /* station-grid: test_station.c has its counts */
 void Pmr171Hell_LinkGone(int port);
 void Pmr171Hell_LinkGone(int port) { hell_gone = port; }
 void Pmr171Olivia_LinkGone(int port);

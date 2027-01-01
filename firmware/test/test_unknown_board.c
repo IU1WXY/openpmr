@@ -107,7 +107,7 @@ static bool has(const char *file)
  * no pin, DAC, expander, relay, bias, codec or carrier write but the receive set again.
  * vu-70fm-open: with bit 1 of PMR171_VU_OPEN, FM from VU70_HZ_CHIP up keys, from every source (what sound a source sends is looked at by the
  * carrier's glue, a stand-in here: test_vu_ways), and goes back to receive with every line dead; all else is refused as it ships.
- * vu-modes: with bit 2, LSB, USB and CW on 2 m the same */
+ * vu-modes: with bit 2, LSB, USB and CW on 2 m the same, and with bit 4 (vu-19) on 70 cm */
 static unsigned vu_keys;
 static unsigned vu_shipped(char *log)
 {
@@ -120,7 +120,7 @@ static unsigned vu_shipped(char *log)
             for (uint32_t f = band[b].lo; f <= band[b].hi; f += 500000u)
                 for (unsigned m = 0; m < sizeof mine; m++) {
                     const bool fm = mine[m] == DEMOD_FM;
-                    const bool sb = b == 0u && VU_OPEN_NOW(VU_2M_SB) && (mine[m] == DEMOD_USB || mine[m] == DEMOD_LSB || mine[m] == DEMOD_CW);
+                    const bool sb = VU_OPEN_NOW(b == 0u ? VU_2M_SB : VU_70_SB) && (mine[m] == DEMOD_USB || mine[m] == DEMOD_LSB || mine[m] == DEMOD_CW);
                     df.tune_new = f;
                     ts.dmod_mode = mine[m];
                     /* at a band's very edge the range can refuse the mode's width first; anywhere else 70 off FM, on 2 m 76 */

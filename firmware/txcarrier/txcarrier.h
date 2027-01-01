@@ -164,8 +164,8 @@ typedef struct {
     uint8_t stuck, low;        /* TXC_VU_STUCK's count; 1: no level gives least_w */
     float   target_w, least_w;
 } txc_vu_loop_t;
-/* vu-full: what narrow FM from the microphone goes out at with "Full power" on (VU_FULL_NOW), from lo_hz to the next row's: the highest level
- * whose watts the bench has read, never over the stock's own.  Going up the band a level gives less, so one read at or under hz stands for it.
+/* vu-full: what narrow FM from the microphone goes out at with "Full power" on (VU_FULL_NOW), from lo_hz to the next stretch's: the levels
+ * whose watts the bench has read, a row each from the least up, never over the stock's own.  Going up the band a level gives less, so one read at or under hz stands for it.
  * stop_w: just over the most the stock gives; two results over it end the key-up (txpr_in_t's vu_full_w) */
 typedef struct {
     uint8_t  model, variant, band;
@@ -175,7 +175,13 @@ typedef struct {
     float    w;                /* read there at 12.0 V */
     uint8_t  stop_w;
 } txc_vu_full_t;
-const txc_vu_full_t *txc_vu_full(const txc_vu_t *b, uint32_t hz);     /* NULL: full power isn't on, or b isn't the BK4819's own FM */
+/* vu-steps: the highest of them at hz that gave most_w or less at 12.0 V.  NULL: none does (On's own level is under them all), full power isn't on,
+ * or b isn't the BK4819's own FM */
+const txc_vu_full_t *txc_vu_full(const txc_vu_t *b, uint32_t hz, float most_w);
+const txc_vu_full_t *txc_vu_full_under(const txc_vu_full_t *f);       /* the next one down there; NULL: On's */
+/* what a level gives at this supply over what it gave at 12.0 V: worked out from the stock's rise from 12.0 to 14.8 V (vu-rows-29dec.md); the
+ * most, a full pack's, where the supply isn't known */
+float txc_vu_supply_x(const txc_vu_t *b, float volts);
 /* gps-find: the stop of a key-up at On there, in place of the V/UHF cap, W; 0: the cap.  vu-19: 2 m's IF path has it too */
 uint8_t txc_vu_on_stop_w(const txc_vu_t *b, uint32_t hz);
 int32_t txc_vu_full_pa36(const txc_vu_full_t *f, int own, uint8_t model_b, int region_itu);    /* never over own, the unit's level; -1 as txc_fm_pa36 */

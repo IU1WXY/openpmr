@@ -762,6 +762,8 @@ uint16_t    UiConfiguration_ReadInUse(uint16_t id, uint16_t* value);   // later-
 #define EEPROM_PMR171_STATION_CHECK                 643     // PMR-171 station-grid: a check over 525-532, 640 and 641 (pmr171_station.h): 640 and 641 are not used unless it fits
 #define EEPROM_PMR171_PA_THROTTLE                   637     // PMR-171 full-power: PA THROTTLE FROM, degC, 40-65, 66 off, default 50
 #define EEPROM_PMR171_VU_TRY                        638     // PMR-171 vu-try: V/UHF transmit, 0 off (the default), 1 experimental: FM, SSB and CW on 2 m, FM on 70 cm
+#define EEPROM_PMR171_VU_LIM                        644     // PMR-171 vu-steps: 644 and 645 the watt limits of 2 m (1-25 W) and 70 cm (1-14 W), 0 not set: the band's stop, or a Watt protection (673) under its default
+#define EEPROM_PMR171_VU_SCALE                      646     // PMR-171 vu-steps: 646 and 647 the meter scale of 2 m and 70 cm, percent, 50-200, default 100
 #define EEPROM_PMR171_TUNER_MEM                     879     // PMR-171 tuner memory: 1 once 571-618 hold the 24-match form
 #define EEPROM_PMR171_PWRTAB                        880     // PMR-171 pwr-table: 880-963 the power table, 6 points per drive slot with a row (firmware/pwrtab), one u16 each: step in bits 15-11, 0.1 W in 10-0; 0 empty
 #define EEPROM_PMR171_TUNER_SWR                     964     // PMR-171 tuner memory: 964-987 each match's SWR x100 (bits 9-0) and check (15-10), slot k at 964+k (firmware/tuner)

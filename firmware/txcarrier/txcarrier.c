@@ -184,6 +184,7 @@ _Static_assert(!(PMR171_VU_OPEN & VU_70_FM) || VU70_EDGE_W * VU70_PACK_X < (floa
 _Static_assert(!(PMR171_VU_OPEN & VU_70_FM) || (VU70_EDGE_HZ >= VU70_HZ_CHIP && VU70_EDGE_HZ - VU70_HZ_CHIP <= 10000u), "VU70_EDGE_W was read at another frequency than VU70_HZ_CHIP: read it again");
 /* the band's strong end as by the IF path; and a radio that gives twice as much: a user's gave about 1.5 times the bench's */
 _Static_assert(!(PMR171_VU_OPEN & VU_2M_FM) || 2.0f * VU2M_CHIP_W * VU2M_PACK_X * VU2M_HI_G < (float)VU2M_ON_STOP_W, "VU2M_CHIP_W is too high: no room under the stop");
+_Static_assert(VU2M_CHIP_MID == BK4819_PA_2M_FM_MID, "the BK4819 driver lets another word through than 2 m's middle level");
 _Static_assert(VU2M_CHIP_PA36 == BK4819_PA_2M_FM, "the BK4819 driver lets another word through than 2 m's one level");
 _Static_assert(VU2M_SETTLE >= 100u && VU2M_SETTLE <= 1000u, "VU2M_SETTLE is out of reason: 100 to 1000 ms");
 _Static_assert(VU70_SETTLE >= 100u && VU70_SETTLE <= 1000u, "VU70_SETTLE is out of reason: 100 to 1000 ms");
@@ -256,23 +257,49 @@ int32_t txc_vu_pa36(const txc_vu_t *b, int level, uint16_t pct, uint8_t model_b,
 /* vu-full: docs/reports/vu-try.md has the stock's watts beside these.  446.000's strongest stray signal at level 3 is -13.9 dBm (row 3), 449.990's
  * -13.0 (row 45), 2 m's at 0xFF90 -6.3 (rows 2 and 4): each under the stock's */
 static const txc_vu_full_t vu_fulls[] = {
+    /* vu-steps: every level read in a stretch, from its least watts up; On's own level is under them */
+    { 6u, 2u, TXC_VU_2M, 144000000u, VU2M_CHIP_MID, 0u, VU2M_CHIP_MID_W, VU2M_ON_STOP_W },   /* 146.520, row 48 */
     { 6u, 2u, TXC_VU_2M, 144000000u, 0xFF90u, 0u, 10.44f, VU2M_ON_STOP_W },   /* the stock's own word; 144.010, 146.520 and 147.990 alike, rows 2 and 4 */
     { 6u, 2u, TXC_VU_70, VU70_HZ_CHIP, 0u, 0u, VU70_EDGE_W, VU70_ON_STOP_W },      /* 430.010, row 12 */
     { 6u, 2u, TXC_VU_70, 435000000u, 0u, 0u, 4.763f, VU70_ON_STOP_W },        /* row 42 */
     { 6u, 2u, TXC_VU_70, 440000000u, 0u, 0u, 3.50f, VU70_ON_STOP_W },         /* row 42 */
     { 6u, 2u, TXC_VU_70, 442000000u, 0u, 1u, 4.695f, VU70_ON_STOP_W },        /* row 46 */
+    { 6u, 2u, TXC_VU_70, 446000000u, 0u, 1u, 3.86f, VU70_ON_STOP_W },         /* docs/reports/vu-drive.md, as the next; 449.990 2.921, row 45 */
+    { 6u, 2u, TXC_VU_70, 446000000u, 0u, 2u, 5.7f, VU70_ON_STOP_W },          /* 449.990 5.021 */
     { 6u, 2u, TXC_VU_70, 446000000u, 0u, 3u, 6.86f, VU70_ON_STOP_W },         /* row 3; 449.990 6.528, row 45 */
 };
 
-const txc_vu_full_t *txc_vu_full(const txc_vu_t *b, uint32_t hz)
+const txc_vu_full_t *txc_vu_full(const txc_vu_t *b, uint32_t hz, float most_w)
 {
     const txc_vu_full_t *f = NULL;
+    uint32_t lo = 0u;
     if (!VU_FULL_NOW || b == NULL || b->path != TXC_VU_CHIP || !row_open(b) || hz < b->lo_hz || hz > b->hi_hz)
         return NULL;
-    for (size_t i = 0; i < sizeof vu_fulls / sizeof vu_fulls[0]; i++)
-        if (vu_fulls[i].model == b->model && vu_fulls[i].variant == b->variant && vu_fulls[i].band == b->band && hz >= vu_fulls[i].lo_hz)
-            f = &vu_fulls[i];
+    for (size_t i = 0; i < sizeof vu_fulls / sizeof vu_fulls[0]; i++) {
+        const txc_vu_full_t *r = &vu_fulls[i];
+        if (r->model != b->model || r->variant != b->variant || r->band != b->band || hz < r->lo_hz)
+            continue;
+        if (r->lo_hz != lo)
+            lo = r->lo_hz, f = NULL;    /* the next stretch up: only its own levels */
+        if (r->w <= most_w)
+            f = r;
+    }
     return f;
+}
+
+const txc_vu_full_t *txc_vu_full_under(const txc_vu_full_t *f)
+{
+    const txc_vu_full_t *r = f != NULL && f != vu_fulls ? f - 1 : NULL;
+    return r != NULL && r->model == f->model && r->variant == f->variant && r->band == f->band && r->lo_hz == f->lo_hz ? r : NULL;
+}
+
+float txc_vu_supply_x(const txc_vu_t *b, float volts)
+{
+    const float most = b != NULL && b->band == TXC_VU_2M ? VU2M_PACK_X : VU70_PACK_X;
+    if (!(volts >= 6.0f) || volts > 16.8f)
+        return most;                    /* not known: the most a pack gives */
+    const float x = 1.0f + (volts - 12.0f) / (16.8f - 12.0f) * (most - 1.0f);
+    return x > 0.5f ? x : 0.5f;
 }
 
 /* gps-find: the BK4819's own FM can't be turned down under its lowest level, so there On has Full power's stop too, not the 6 W cap.

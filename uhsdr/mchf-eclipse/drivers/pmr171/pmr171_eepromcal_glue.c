@@ -20,6 +20,7 @@
 #include "pmr171_meters_glue.h"     /* watts-power: Pmr171Meters_RxVolts */
 #include "pmr171_usercal.h"
 #include "pmr171_txcarrier_glue.h"  /* Pmr171TxCarrier_FmByChip */
+#include "txcarrier.h"               /* vu-steps: txc_vu_target_w */
 #include "wattset.h"
 #include "oproto.h"                  /* full-power: OPROTO_HELD_* */
 #include "drivewin.h"                /* window-guard */
@@ -672,11 +673,25 @@ static uint16_t vu_set_dw(uint32_t hz)
 
 uint16_t Pmr171EepromCal_VuDw(uint32_t hz)
 {
-    const uint16_t dw = vu_set_dw(hz), lim = (uint16_t)(pmr171_watt_w * 10u);
+    const uint16_t dw = vu_set_dw(hz), lim = (uint16_t)(Pmr171TxProtect_UserW(hz) * 10u);
     if (dw == 0u || snd.own || RadioManagement_PowerStepSet() == 0u
             || (RadioManagement_Tuning() && ts.tune_power_level != PA_LEVEL_TUNE_KEEP_CURRENT))
         return 0u;                      /* a tune on a step of its own runs on that */
     return lim != 0u && lim < dw ? lim : dw;
+}
+
+/* vu-steps: what the user asks of Full power at hz, 0.1 W; 0: all there is, top_w.  A figure set on the band, or on the channel; in steps their share
+ * of it, 25 and up all.  HF's own figure says nothing of it */
+uint16_t Pmr171EepromCal_VuAsk(uint32_t hz, float top_w)
+{
+    const int s = vu_shift(hz);
+    const uint16_t own = s < 0 || pmr171_vu_chan ? 0u : (uint16_t)(pmr171_vu_w >> s & 0xFFu);
+    if (own != 0u)
+        return own;
+    if (s >= 0 && form_dw() != 0u)
+        return pmr171_vu_chan ? pmr171_pwr_w : 0u;
+    const float share = txc_vu_target_w(RadioManagement_PowerStepUse(RadioManagement_PowerStepSet())) / TXC_VU_TOP_W;
+    return !(share > 0.0f) || share >= 1.0f ? 0u : (uint16_t)(share * top_w * 10.0f + 0.5f);
 }
 
 uint16_t Pmr171EepromCal_PwrSetDw(uint32_t hz)
@@ -700,6 +715,12 @@ static uint16_t vu_step_dw(uint32_t hz, uint8_t step)
 /* and what the power set gives there; *most: the band's most, under what is asked */
 static uint16_t vu_keyed_dw(uint32_t hz, uint8_t *most)
 {
+    const uint16_t full = Pmr171TxCarrier_VuFullDw(hz);
+    if (full != 0u)
+    {   /* vu-steps: a level of full power: its own watts */
+        *most = 0u;
+        return full;
+    }
     const uint16_t dw = Pmr171EepromCal_VuDw(hz), fit = dw != 0u ? Pmr171TxCarrier_VuFit(hz, -1, dw) : 0u;
     *most = fit < dw;
     return dw != 0u ? fit : vu_step_dw(hz, RadioManagement_PowerStepUse(RadioManagement_PowerStepSet()));
@@ -932,6 +953,8 @@ uint8_t Pmr171EepromCal_HeldBy(uint32_t hz, int8_t *deg_c)
             return OPROTO_HELD_HEAT;
         }
     }
+    if (!hf && Pmr171TxCarrier_VuHeld(hz))
+        return OPROTO_HELD_WATT;            /* vu-steps */
     wattset_in_t in;
     const uint16_t ask = w ? form_dw() : 0u;
     if (!w || !hf || gives == 0u || !watts_in(hz, tx_kind(), ask, &in))
@@ -1236,7 +1259,7 @@ static const char *pwr_w_check(uint16_t dw, char *buf, size_t n, uint8_t *under)
         return "1 W at least, or steps";
     if ((no = Pmr171EepromCal_PwrWHoldRefused(dw, buf, n)) != NULL)         /* pwr-hold-20 */
         return no;
-    if ((no = txpr_pwr_w_refused(dw, pmr171_watt_w, buf, n)) != NULL)       /* Q10 */
+    if ((no = txpr_pwr_w_refused(dw, Pmr171TxProtect_UserW(RadioManagement_GetTXDialFrequency()), buf, n)) != NULL)       /* Q10 */
         return no;
     if (*under != 0u)
     {

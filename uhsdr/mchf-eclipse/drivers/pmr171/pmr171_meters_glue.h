@@ -50,6 +50,7 @@ int Pmr171Meters_VuRowOn(void);    /* vu-2m-mend: the power results are a V/UHF 
 float Pmr171Meters_SwrGateW(void);
 /* tx-meter: the power meter's scale (setting 876, % of the stock's watts) */
 extern uint16_t pmr171_meter_scale;
+extern uint16_t pmr171_vu_scale[2];     /* vu-steps: EEPROM_PMR171_VU_SCALE, 2 m and 70 cm, 50 to 200 % */
 /* tx-meter: the last key-up's record (pmr171_txlast, meters_txlast_t), read by run.py diag */
 void Pmr171Meters_TxLastKey(int keyed, uint32_t ms, uint32_t hz, int temp_known, int16_t temp_c);
 struct ua_vul;   /* uiapps.h */

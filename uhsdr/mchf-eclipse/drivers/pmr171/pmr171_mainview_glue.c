@@ -20,6 +20,7 @@
 #include "pmr171_crypt_glue.h"   /* the lock and the last receive in the strip */
 #include "pmr171_rxsql_glue.h"   /* the squelch shut: "SQL" */
 #include "pmr171_hop_glue.h"     /* the hop mark */
+#include "pmr171_meters_glue.h"  /* vu-steps: pmr171_vu_scale */
 #include "pmr171_fault.h"        /* the TX hold after a rescue */
 #include "txrefuse.h"
 #include "pmr171_oproto_glue.h"  /* who holds control (usb-control) */
@@ -534,7 +535,9 @@ void Pmr171MainView_TxInfo(float watts, float swr)
     if (m == NULL || ts.Layout != &layout) { return; }
     const uint32_t ms = HAL_GetTick();
     char t[16];
-    (void)(RadioManagement_GetTXDialFrequency() >= 100000000u ? mv_tx_text_guide : mv_tx_text)(watts, swr, t);     /* vu-try: "~": a guide there */
+    const uint32_t hz = RadioManagement_GetTXDialFrequency();
+    /* vu-try: "~": a guide there.  vu-steps: the watts no more, once the band's meter scale is set by a wattmeter */
+    (void)(hz < 100000000u ? mv_tx_text : pmr171_vu_scale[hz >= 300000000u] != 100u ? mv_tx_text_swr_guide : mv_tx_text_guide)(watts, swr, t);
     if (strcmp(t, tx_last) == 0 || (tx_last[0] != 0 && ms - tx_last_ms < TX_TEXT_MS)) { return; }
     /* always MV_TX_CHARS wide: drawn over in place, no clear; 8 px in, clear of split's "TX B" frequency */
     Pmr171Font_Print(m->step_x + 8, text_top(m->vfo.y, m->vfo.h, 15, MV_F_VFOB), t, C(fg), Black, MV_F_VFOB);

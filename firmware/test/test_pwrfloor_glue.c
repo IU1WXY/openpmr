@@ -144,6 +144,14 @@ uint8_t RadioManagement_PowerCap(void) { return cap_now; }
 static int held_for = (int)TXPR_HIGH_TEMP;
 static int16_t pa_c = 52;
 static int Pmr171TxProtect_HeldFor(void) { return held_for; }
+#define TXC_VU_TOP_W 5.0f
+static float txc_vu_target_w(uint8_t step) { return step >= 25u ? TXC_VU_TOP_W : 0.2f * (float)step; }      /* a straight line will do: its own test is test_txcarrier */
+static uint16_t vu_full_dw;      /* vu-steps: what goes out at full power there, 0: not at full */
+static uint16_t Pmr171TxCarrier_VuFullDw(uint32_t hz) { return hz > 100000000u ? vu_full_dw : 0u; }
+static int vu_held;            /* vu-steps: full power a level lower */
+static int Pmr171TxCarrier_VuHeld(uint32_t hz) { return hz > 100000000u && vu_held; }
+static uint8_t vu_lim_w;       /* the band's own limit, 0: the Watt protection for every band */
+static uint8_t Pmr171TxProtect_UserW(uint32_t hz) { return hz > 100000000u && vu_lim_w ? vu_lim_w : pmr171_watt_w; }
 static bool Pmr171Meters_PaTempC(int16_t *c) { *c = pa_c; return pa_c != 0; }
 uint8_t Pmr171EepromCal_HeldBy(uint32_t hz, int8_t *deg_c);
 const char *Pmr171EepromCal_HeldWord(char *out, size_t n);
@@ -2150,6 +2158,38 @@ static void t_vu_watts(void)
     Pmr171EepromCal_StepForm();
     CHECK(pmr171_vu_w == 0u && pmr171_pwr_w == 0u && Pmr171EepromCal_VuDw(two) == 0u && !Pmr171EepromCal_PwrWOn(two));
     CHECK(set_w(30) == NULL && Pmr171EepromCal_VuDw(two) == 30u && pmr171_pwr_w == 0u && Pmr171EepromCal_PwrSetDw(hf) == 0u);     /* watts there, HF on its step */
+    /* vu-steps: the band's own limit, not HF's Watt protection */
+    vu_lim_w = 2u;
+    CHECK(Pmr171EepromCal_VuDw(two) == 20u && set_w(35) != NULL && Pmr171EepromCal_VuDw(two) == 20u);
+    vu_lim_w = 9u, pmr171_watt_w = 2u;
+    CHECK(Pmr171EepromCal_VuDw(two) == 30u);
+    vu_lim_w = 0u, pmr171_watt_w = 20u;
+    /* and what Full power is asked for: the band's own figure; none set, all there is; in steps their share, 25 and up all */
+    const uint8_t l = ts.power_level;
+    CHECK(Pmr171EepromCal_VuAsk(two, 10.44f) == 30u && Pmr171EepromCal_VuAsk(seventy, 6.9f) == Pmr171EepromCal_VuAsk(two + 100000000u, 6.9f));
+    pmr171_vu_w = 0;
+    for (unsigned st = 1; st <= 30u; st++) {
+        ts.power_level = (uint8_t)(PMR171_POWER_STEPS - st);
+        const uint16_t dw = Pmr171EepromCal_VuAsk(two, 10.0f);
+        const float share = txc_vu_target_w((uint8_t)st) / TXC_VU_TOP_W;
+        CHECK(st >= 25u ? dw == 0u : dw == (uint16_t)(share * 100.0f + 0.5f) && dw > 0u && dw < 100u);
+    }
+    ts.power_level = l;
+    dial = hf;
+    CHECK(set_w(50) == NULL && Pmr171EepromCal_VuAsk(two, 10.44f) == 0u);         /* 5 W on HF says nothing of 2 m */
+    chan_on = 1, dial = two;
+    Pmr171EepromCal_PutChan(wattset_chan_byte(30), 0, store);
+    CHECK(Pmr171EepromCal_VuAsk(two, 10.44f) == 30u);                              /* a channel's own does */
+    Pmr171EepromCal_PutForm(level, store);
+    chan_on = 0;
+    /* a level of full power: its own watts, whatever the figure */
+    vu_full_dw = 104u;
+    CHECK(Pmr171EepromCal_KeyedDw(two, &most) == 104u && most == 0u);
+    int8_t deg;
+    CHECK(Pmr171EepromCal_HeldBy(two, &deg) == OPROTO_HELD_NO);
+    vu_held = 1;
+    CHECK(Pmr171EepromCal_HeldBy(two, &deg) == OPROTO_HELD_WATT && deg == 0 && Pmr171EepromCal_HeldBy(hf, &deg) == OPROTO_HELD_NO);
+    vu_held = 0, vu_full_dw = 0u;
     vu_keys = 0, pmr171_vu_w = 0, dial = was, refuse_ok = ok;
 }
 

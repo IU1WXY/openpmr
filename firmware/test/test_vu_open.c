@@ -121,7 +121,7 @@ static void t_locks(void)
     for (int l = 0; ON(8) && l <= 7; l++)
         CHECK(txc_vu_pa36(txc_vu_row(6u, 2u, 146520000u, 1), l, 100u, 2u, 1) == (int32_t)VU2M_CHIP_PA36 && txc_vu_pa36(txc_vu_row(6u, 2u, 446000000u, 1), l, 100u, 2u, 1) == txc_fm_pa36(l, 100u, 2u, 1), "level %d", l);
     for (uint32_t w = 0; w <= 0xFFFFu; w++)
-        if (bk4819_tx_value_is_stock(0x36, (uint16_t)w) != ((w & 0xFFF8u) == 0xFFB8u || (w & 0xFFF8u) == 0xFF90u || w == VU2M_CHIP_PA36)) { CHECK(0, "the driver and 0x36 %x", (unsigned)w); break; }
+        if (bk4819_tx_value_is_stock(0x36, (uint16_t)w) != ((w & 0xFFF8u) == 0xFFB8u || (w & 0xFFF8u) == 0xFF90u || w == VU2M_CHIP_PA36 || w == VU2M_CHIP_MID)) { CHECK(0, "the driver and 0x36 %x", (unsigned)w); break; }
     CHECK(txc_vu_ready(txc_vu_row(6u, 2u, 446000000u, 1)) == ON(1) && txc_vu_ready(txc_vu_row(6u, 2u, VU70_HZ_CHIP, 1)) == ON(1), "the BK4819's own row on 70 cm");
     const int low_chip = 430010000u >= VU70_HZ_CHIP;      /* from the edge up the rest finds narrow FM's row, as at 446 MHz, and its path refuses it */
     CHECK(txc_vu_ready(txc_vu_row(6u, 2u, 430010000u, 0)) == (low_chip ? ON(5) : ON(4)) && txc_vu_ready(txc_vu_row(6u, 2u, 430010000u, 1)) == (low_chip ? ON(1) : ON(4)), "70 cm's IF rows");
@@ -219,7 +219,7 @@ static run_t key_up(uint32_t hz, unsigned s, uint8_t step, float unit, float swr
         const float aim = txc_vuf_aim_w(b, hz, ask, 0);
         txc_vuf_start(&f, b, hz, txc_vuf_first(b, &was, hz, 0u, aim, 0), aim, 0);
     }
-    const txc_vu_full_t *fp = at_full ? txc_vu_full(b, hz) : NULL;
+    const txc_vu_full_t *fp = at_full ? txc_vu_full(b, hz, 99.0f) : NULL;
     const float full_w = fp == NULL ? 0.0f : fp->pa36 != 0u ? fp->w : chip_w(hz, fp->level);
     unsigned fell = 0;
     CHECK(!at_full || fp != NULL, "%u Hz: no full power there", (unsigned)hz);
@@ -322,21 +322,38 @@ static void t_full(void)
 {
     static const uint32_t hz[] = { 144010000u, 146520000u, 147990000u, 430010000u, 432500000u, 434800000u, 435000000u, 440000000u, 442000000u, 446000000u, 449990000u };
     static const float x[3] = { 1.0f, 1.4f, 1.98f }, rev[2] = { 1.0f, 0.5f }, swr[3] = { 3.0f, 5.0f, 10.0f };
-    CHECK(txc_vu_full(txc_vu_row(6u, 2u, 146520000u, 1), 146520000u) == NULL, "full power off: no such level");
+    CHECK(txc_vu_full(txc_vu_row(6u, 2u, 146520000u, 1), 146520000u, 99.0f) == NULL, "full power off: no such level");
     vu_full_on = 2u;
-    CHECK(txc_vu_full(txc_vu_row(6u, 2u, 146520000u, 1), 146520000u) == NULL, "no value but 1");
+    CHECK(txc_vu_full(txc_vu_row(6u, 2u, 146520000u, 1), 146520000u, 99.0f) == NULL, "no value but 1");
     vu_full_on = 1u, vu_try_on = 0u;
-    CHECK(txc_vu_full(txc_vu_row(6u, 2u, 146520000u, 1), 146520000u) == NULL && txc_vu_full(txc_vu_row(6u, 2u, 446000000u, 1), 446000000u) == NULL, "nor with the switch off");
+    CHECK(txc_vu_full(txc_vu_row(6u, 2u, 146520000u, 1), 146520000u, 99.0f) == NULL && txc_vu_full(txc_vu_row(6u, 2u, 446000000u, 1), 446000000u, 99.0f) == NULL, "nor with the switch off");
     vu_try_on = 1u;
     for (uint32_t h = 144000000u; h <= 450000000u; h += 250000u) {      /* the BK4819's own FM alone, no level over the 3 that was read */
-        const txc_vu_full_t *f = txc_vu_full(txc_vu_row(6u, 2u, h, 1), h);
+        const txc_vu_full_t *f = txc_vu_full(txc_vu_row(6u, 2u, h, 1), h, 99.0f);
         const txc_vu_t *other = txc_vu_row(6u, 2u, h, 0);
-        CHECK((other == NULL || other->path == TXC_VU_CHIP || txc_vu_full(other, h) == NULL) && (f != NULL) == may(h, S_FM), "%u Hz: full power", (unsigned)h);
+        CHECK((other == NULL || other->path == TXC_VU_CHIP || txc_vu_full(other, h, 99.0f) == NULL) && (f != NULL) == may(h, S_FM), "%u Hz: full power", (unsigned)h);
         if (f != NULL) CHECK(f->stop_w == (h < 300000000u ? 25u : 14u) && f->level <= (h < 442000000u ? 0u : h < 446000000u ? 1u : 3u) && f->w * (h < 300000000u ? 1.96f : 1.73f) < (float)f->stop_w && (f->pa36 == 0xFF90u) == (h < 300000000u), "%u Hz: %u", (unsigned)h, f->level);
+    }
+    /* vu-steps: under any watts the highest level read there that gave them or less, and only of that stretch; the one under it a lower one of the same */
+    for (uint32_t h = 144000000u; h <= 450000000u; h += 250000u)
+        for (float w = 0.5f; w < 12.0f; w += 0.35f) {
+            const txc_vu_t *r = txc_vu_row(6u, 2u, h, 1);
+            const txc_vu_full_t *top = txc_vu_full(r, h, 99.0f), *f = txc_vu_full(r, h, w), *u = txc_vu_full_under(top), *best = NULL;
+            for (const txc_vu_full_t *g = top; g != NULL && best == NULL; g = txc_vu_full_under(g)) best = g->w <= w ? g : NULL;
+            CHECK(f == best && (u == NULL || (u->w < top->w && u->lo_hz == top->lo_hz && u->band == top->band)), "%u Hz, %.2f W: %.2f", (unsigned)h, (double)w, f ? (double)f->w : 0.0);
+        }
+    /* and by the supply: as read at 12.0 V, the rise to a full pack, and that where the supply isn't known */
+    for (unsigned b = 0; b < 2u; b++) {
+        const txc_vu_t *r = txc_vu_row(6u, 2u, b ? 446000000u : 146520000u, 1);
+        const float most = b ? VU70_PACK_X : VU2M_PACK_X;
+        if (r == NULL) continue;
+        CHECK(txc_vu_supply_x(r, 12.0f) == 1.0f && fabsf(txc_vu_supply_x(r, 16.8f) - most) < 1e-3f && txc_vu_supply_x(r, 14.4f) > 1.3f && txc_vu_supply_x(r, 14.4f) < most
+              && txc_vu_supply_x(r, 10.0f) < 0.8f && txc_vu_supply_x(r, 10.0f) >= 0.5f, "band %u: the supply", b);
+        CHECK(txc_vu_supply_x(r, 0.0f) == most && txc_vu_supply_x(r, 5.0f) == most && txc_vu_supply_x(r, 17.5f) == most && txc_vu_supply_x(r, NAN) == most, "band %u: not known", b);
     }
     at_full = 1;
     for (unsigned i = 0; i < sizeof hz / sizeof hz[0]; i++) for (unsigned pk = 0; pk < 3u && may(hz[i], S_FM); pk++) {
-        const float w0 = hz[i] < 300000000u ? 10.44f : chip_w(hz[i], txc_vu_full(txc_vu_row(6u, 2u, hz[i], 1), hz[i])->level);
+        const float w0 = hz[i] < 300000000u ? 10.44f : chip_w(hz[i], txc_vu_full(txc_vu_row(6u, 2u, hz[i], 1), hz[i], 99.0f)->level);
         peak = x[pk];
         for (unsigned v = 0; v < 4u; v++) {
             volts = v == 0u ? 1.0f : v == 1u ? 1.33f : v == 2u ? 1.42f : hz[i] < 300000000u ? 1.96f : 1.73f;       /* 12.0, 13.8 (read, 2 m), 14.8 and, worked out, 16.8 V */
@@ -365,7 +382,7 @@ static void t_full(void)
     }
     /* and just over it, it goes on: the limit takes the watts the meter shows, as under the 6 W cap (own_w) */
     for (unsigned i = 0; i < sizeof hz / sizeof hz[0]; i++) if (may(hz[i], S_FM)) {
-        const float w0 = hz[i] < 300000000u ? 10.44f : chip_w(hz[i], txc_vu_full(txc_vu_row(6u, 2u, hz[i], 1), hz[i])->level);
+        const float w0 = hz[i] < 300000000u ? 10.44f : chip_w(hz[i], txc_vu_full(txc_vu_row(6u, 2u, hz[i], 1), hz[i], 99.0f)->level);
         const run_t j = key_up(hz[i], S_FM, 1u, 1.0f, 1.1f, 3u, (uint8_t)(w0 + 1.0f), 60u, 8000u);
         CHECK(j.why == 0u, "%u Hz, %.2f W, a limit of %u W: %u after %u ms", (unsigned)hz[i], (double)w0, (unsigned)(w0 + 1.0f), j.why, j.ms);
     }

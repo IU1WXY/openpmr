@@ -112,7 +112,7 @@ static void t_rows(void)
         }
         for (float f = b->f_start; f <= top; f *= 1.04f)
             CHECK(radio(hz, f) <= txc_vuc_w(b, f) * 1.02f, "%u Hz, factor %f: %f W, the curve %f", (unsigned)hz, (double)f, (double)radio(hz, f), (double)txc_vuc_w(b, f));
-        CHECK(txc_vuc_w(b, b->f_start) < TXC_VU_SEEN_W && txc_vuc_w(b, txc_vuf_held_top(b, hz)) < 3.05f, "%u Hz: the start, speech's top", (unsigned)hz);
+        CHECK(txc_vuc_w(b, b->f_start) < TXC_VU_SEEN_W && txc_vuc_w(b, txc_vuf_held_top(b, hz)) < 4.25f, "%u Hz: the start, speech's top", (unsigned)hz);
     }
     /* the meter's row: read as itself where it was read, never under the line at the stop */
     const meters_vu_t *m = meters_vu_if(METERS_PMR171, 2u, 446000000u), *c = meters_vu_band(METERS_PMR171, 2u, 446000000u);
@@ -280,7 +280,7 @@ static void t_moves(void)
     CHECK(1.23f * radio(430010000u, 1.2f * kept.f) > 7.0f, "the factor kept, as it was before: %f W", (double)(1.23f * radio(430010000u, 1.2f * kept.f)));
     move(&l, 430010000u, 25u, &read);
     const float w0 = 1.23f * radio(430010000u, 1.2f * l.f), w1 = climb(&l, 430010000u, 25u, 1.2f, 1.23f, 160u, &read);
-    CHECK(w0 < 3.7f && w1 < 4.2f && !l.capped && l.f > 0.0f && 1.23f * radio(430010000u, 1.2f * l.f) > 3.0f, "441 to 430.010: %f W, at most %f", (double)w0, (double)w1);
+    CHECK(w0 < TXC_VUF_AIM_W && w1 < 4.2f && !l.capped && l.f > 0.0f && 1.23f * radio(430010000u, 1.2f * l.f) > 3.0f, "441 to 430.010: %f W, at most %f", (double)w0, (double)w1);
     /* from anywhere to anywhere, settled or still climbing, and to each side by no more than is near */
     static const uint32_t at[] = { 430010000u, 431000000u, 433000000u, 435000000u, 441000000u, 445900000u, 446000000u, 448000000u, 449990000u };
     static const float drive[3] = { 0.8f, 1.0f, 1.2f }, volts[3] = { 0.85f, 1.0f, 1.23f };

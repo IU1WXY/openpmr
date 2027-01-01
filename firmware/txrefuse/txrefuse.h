@@ -67,7 +67,7 @@ typedef enum {
     TXR_VU_LOW = TXR_AT(79), /* vu-join: V/UHF unkeyed, no drive level gives the least watts at which SWR 2 shows (TXPR_VU_LOW): 79 */
     TXR_VU_MIC = TXR_AT(80), /* vu-2m-numbers: 70 cm, FM from another sound than the microphone (TXC_NK_VU_MIC): 80 */
     TXR_VU_NARROW = TXR_AT(81), /* vu-2m-numbers: 70 cm, FM with the 5 kHz deviation (TXC_NK_VU_NARROW): 81 */
-    TXR_VU_WATT = TXR_AT(83), /* vu-watts-3: 2 m or 70 cm, the user's Watt protection under the least that goes out there (txr_vu_watt): 83 */
+    TXR_VU_WATT = TXR_AT(83), /* vu-watts-3: 2 m or 70 cm, the band's watt limit under the least that goes out there (txr_vu_watt): 83 */
     TXR_VU_REST = TXR_AT(85), /* vu-70fm-rest: 2 m or 70 cm, the power meter's own rest not read there yet, not steady or out of its window (meters_vu_rested): 85 */
     TXR_VU_OFF = TXR_AT(87), /* vu-try: narrow FM on 2 m or 70 cm that keys once setting 638 "V/UHF transmit" is on, and it is off (txc_vu_try_off): 87; 86 is kept for the app's CW text */
     TXR_COUNT
