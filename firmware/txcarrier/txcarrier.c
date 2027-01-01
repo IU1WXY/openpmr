@@ -667,7 +667,7 @@ uint8_t txc_vu_next(txc_vu_loop_t *l, float target_w, float fwd_w)
 
 float txc_vuf_aim_w(const txc_vu_t *b, float target_w, int held)
 {
-    const float top = txc_vuf_top_w(b), a = target_w <= top ? target_w : top;      /* not a number: the top */
+    const float top = txc_vuf_top_w(b), a = target_w > top ? top : target_w > 0.0f ? target_w : 0.1f;      /* nothing, or not a number: the lowest step */
     return !held && a < b->least_w ? b->least_w : a;
 }
 

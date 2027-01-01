@@ -516,7 +516,7 @@ static void test_vuf(void)
         const float w = txc_vuc_w(&b, r44[k].f / txc_vuf_ratio(&b, r44[k].hz));
         CHECK(fabsf(w / r44[k].w - 1.0f) < 0.10f, "%u Hz, %.4f: %.2f W for %.2f", (unsigned)r44[k].hz, (double)r44[k].f, (double)w, (double)r44[k].w);
     }
-    VC(txc_vuf_aim_w(&b, 5.0f, 0) == 5.0f && txc_vuf_aim_w(&b, 11.0f, 1) == 11.0f && txc_vuf_aim_w(&b, 50.0f, 0) == 11.0f && txc_vuf_aim_w(&b, __builtin_nanf(""), 1) == 11.0f);
+    VC(txc_vuf_aim_w(&b, 5.0f, 0) == 5.0f && txc_vuf_aim_w(&b, 11.0f, 1) == 11.0f && txc_vuf_aim_w(&b, 50.0f, 0) == 11.0f && txc_vuf_aim_w(&b, __builtin_nanf(""), 1) == 0.1f && txc_vuf_aim_w(&b, 0.0f, 1) == 0.1f);
     /* keyed at the top at one end and moved to the other: down to the top there at once, and never up by a move */
     txc_vuf_start(&l, &b, b.lo_hz, 1.0f, 3.8f, 0);
     VC(l.f == txc_vuf_top(&b, b.lo_hz) && l.top == l.f);
