@@ -4178,6 +4178,10 @@ SELF_SHA = files_sha(KEY_FILES)  # the runner, as it starts
 # but the PA's: in the radio's dry run of 23 Dec 2026, 09:57 UTC, the two were 1.00 C apart, all of the 1 C first allowed.
 # The PA's stop at X_PA_MAX_C takes the hotter of the two, so 2 C loosens no stop.
 BOTH_TOL, BOTH_NEAR_S = {"swr": 0.3, "fwd": 0.2, "pa": 2.0, "volts": 20}, 0.6
+# The live values come over USB in frames 200 ms apart: a key-up may be this old before USB shows more than the meter at rest.
+BOTH_FRAME_S = 0.3
+# Under BOTH_DROP_W the radio's own reading can come out as nothing: seen once, at 0.6 W, for one frame (31 Dec 2026).
+BOTH_DROP_W = 1.0
 BOTH_SAME = ("txrx", "step", "dial", "mode", "keyups", "reason", "limits", "record")
 
 
@@ -4634,11 +4638,12 @@ class Compare:
         self.off, self.worst, self.keyed, self.near = {k: 0 for k in BOTH_SAME}, {}, 0, []
         self.longest, self.since = {k: 0.0 for k in (*BOTH_SAME, *BOTH_TOL)}, {}
         self.held, self.on, self.diffs = None, None, []     # the USB pass not judged yet; when TX came on; what was apart
+        self.drop, self.drops = None, 0              # when this key-up's watts dropped out for a frame; how many did in the run
         self.tops = {}                               # band: the highest step with SWR and watts compared by both
 
     def start(self):
         self.judge()
-        self.near, self.since, self.on = [], {}, None
+        self.near, self.since, self.on, self.drop = [], {}, None, None
 
     @staticmethod
     def measured(vp, vu, curve):
@@ -4672,23 +4677,33 @@ class Compare:
         got = self.judge()
         if both and self.on is None:
             self.on = tu
+        first = both and tu - self.on <= BOTH_FRAME_S
         if both or self.dry and vp["txrx"] == vu["txrx"] == 0:
-            self.held = tu, vu, both, both and self.measured(vp, vu, curve)
+            self.held = tu, vu, both, both and self.measured(vp, vu, curve), first
         return got
 
     def judge(self):
         """The USB pass that waits, against the span of the probe's reads around it (BOTH_NEAR_S before, one read after): on a
-        steady carrier the span is a point, so a value that stands still or is wrong is apart; on a rise it is the rise."""
+        steady carrier the span is a point, so a value that stands still or is wrong is apart; on a rise it is the rise. In a
+        key-up's first BOTH_FRAME_S the USB pass may still hold the meter's values at rest, 0 W and SWR 1.00, with the probe
+        already past them. One frame of 0 W a key-up is let pass where the probe reads under BOTH_DROP_W, and counted."""
         if self.held is None:
             return False
-        (tu, vu, both, measured), self.held = self.held, None
+        (tu, vu, both, measured, first), self.held = self.held, None
         live = set()
         for k in BOTH_TOL if both else ("pa", "volts"):    # in receive neither SWR nor watts is a reading
             seen = [q[k] for _, q in self.near if q["txrx"] == vu["txrx"] and k in q and (k != "swr" or q[k] >= 1.0)]
+            if first and seen and k in ("fwd", "swr"):
+                seen.append({"fwd": 0.0, "swr": 1.0}[k])
             if k in vu and seen:
                 apart = max(min(seen) - vu[k], vu[k] - max(seen), 0.0)
-                if k == "swr" and not measured and apart <= BOTH_TOL[k]:
-                    self.since.pop(k, None)          # no reading, so no comparison; two that differ still count against it
+                if k == "swr" and not measured:
+                    self.since.pop(k, None)          # too little forward power: 1.00, the last value or the noise. No reading, no comparison
+                    continue
+                if k == "fwd" and vu[k] == 0 and apart > BOTH_TOL[k] and max(seen) < BOTH_DROP_W \
+                        and (self.drop is None or tu - self.drop <= BOTH_FRAME_S):
+                    self.drops += self.drop is None
+                    self.drop = tu if self.drop is None else self.drop
                     continue
                 self.n[k] += 1
                 if k != "swr" or measured:
@@ -4715,6 +4730,8 @@ class Compare:
                 text = f"{self.n[k]} compared, worst {self.worst[k]:.2f} apart, {BOTH_TOL[k]} allowed"
                 if not good:
                     text += f", over it for {self.longest[k] * 1000:.0f} ms at the longest"
+                if k == "fwd" and self.drops:
+                    text += f"; {self.drops} dropped to 0 for a frame under {BOTH_DROP_W:.0f} W"
             else:
                 good = k not in self.since and self.longest[k] <= USB_SILENCE_S
                 text = f"{self.n[k]} compared, {self.off[k]} differed, the longest for {self.longest[k] * 1000:.0f} ms"

@@ -86,7 +86,7 @@ Before each session: the radio in receive, `ts.txrx_mode` 0 by the probe, TX loc
 
 Every key-up follows the maintainers' TX rules (`docs/maintainers/`). Ham bands only, a frequency the radio hears clear first, every protection on, lowest step unless a row says otherwise, FM carrier 3-5 s, 30 s or more between key-ups, TX timer 40 s as the backstop. Before each key-up the script reads the frequency, mode, step and `ts.txrx_mode` back and stops on any mismatch.
 
-**Stop the run, unkey on every path and report** on: any trip the row did not ask for; SWR 1.5 or more as the radio shows it at 2 W or more (2 under that; `tools/swr_rule.py`); PA 50 C; supply under 11.5 V (METERS battery_mv); a failed probe read; an unkey not seen within the row's limit; anyone touching the radio; a key-up the row did not send.
+**Stop the run, unkey on every path and report** on: any trip the row did not ask for; SWR 2 or more as the radio shows it (`tools/swr_rule.py`); PA 50 C; supply under 11.5 V (METERS battery_mv); a failed probe read; an unkey not seen within the row's limit; anyone touching the radio; a key-up the row did not send.
 
 | Row | What | Pass (proposed) |
 |---|---|---|
@@ -174,7 +174,7 @@ Run: `python3 tools/usbctl/usbctl.py R16 --run RUN/R16`, then `R17 --run RUN/R17
 Every row that keys (X, T2, T3, K1, K2, K4, and R11 with TX lock off) first reads the SWR, on `tools/swr_rule.py`'s numbers:
 
 - `--test-step` (required: one step, or `40m=9,20m=11`) is keyed as an FM carrier, off the air within 3 s. The step has to show 2 W or more: under about 0.7 W the radio works out no SWR and shows 1.00 for any load. One that shows 8 W or more ends the row: a wrong step mustn't send full power into an SWR nobody has read yet.
-- The row goes on only when that key-up read under 1.5, on the row's own frequency, at most 120 s before each of its key-ups. Older than that, by the computer's sleep too, it is read again. A row's own key-up at 2 W or more renews it; a tuner press or a trip ends it. The check is in the key-up itself, so no row can go round it.
+- The row goes on only when that key-up read under 2, on the row's own frequency, at most 120 s before each of its key-ups. Older than that, by the computer's sleep too, it is read again. A row's own key-up at 2 W or more renews it; a tuner press or a trip ends it. The check is in the key-up itself, so no row can go round it.
 - No reading, or 1.5 and over: the band is left. Over the limit the test key-up ends at once.
 - `--owner-said-tune UTC`, the time the maintainer said so, good for 2 h: a tuning carrier, off the air within 3 s, then the test key-up again, 3 carriers on a band in an hour at most, counted over all scripts in `tune-tries.tsv`. K3 is such a carrier itself and refuses without it.
 

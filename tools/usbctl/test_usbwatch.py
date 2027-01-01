@@ -417,6 +417,28 @@ def test_a_usb_read_on_the_rise_lies_between_the_probes_reads(monkeypatch):
     assert ok and c.worst["fwd"] == 0 and "BOTH fwd     agree" in out, out
 
 
+def test_the_first_usb_read_of_a_key_up_may_still_be_the_meters_rest(monkeypatch):
+    steady = [(6.7, 6.7)] * 12
+    ok, c, out = compared([(6.7, 0.0), *steady], monkeypatch)
+    assert ok and c.worst["fwd"] == 0, out
+    ok, c, out = compared([(6.7, 6.7), (6.7, 0.0), *steady], monkeypatch)       # the frames are 200 ms apart
+    assert ok and c.worst["fwd"] == 0, out
+    ok, c, out = compared([*[(6.7, 6.7)] * 4, (6.7, 0.0), *steady], monkeypatch)       # and no later than that
+    assert not ok and "BOTH fwd     DIFFER" in out, out
+    ok, c, out = compared([(6.7, 9.0), *steady], monkeypatch)                    # and only up to what the probe saw
+    assert not ok and "BOTH fwd     DIFFER" in out, out
+
+
+def test_one_frame_of_no_watts_passes_only_at_the_weakest_steps(monkeypatch):
+    def run(w, zeros):
+        return compared([(w, 0.0 if i in zeros else w) for i in range(24)], monkeypatch)
+    ok, c, out = run(0.6, (12, 13))                  # two passes read the same frame
+    assert ok and c.drops == 1 and "1 dropped to 0 for a frame under 1 W" in out, out
+    assert not run(2.0, (12,))[0]                    # a carrier that counts
+    assert not run(0.6, (8, 16))[0]                  # twice in a key-up
+    assert not run(0.6, range(10, 16))[0]            # longer than a frame
+
+
 @pytest.mark.parametrize("usb", [[4.4] * 12, [6.7] * 8 + [7.0] + [6.7] * 3, [6.7] * 11 + [7.0]])
 def test_a_usb_read_apart_on_a_steady_carrier_fails(monkeypatch, usb):
     ok, c, out = compared([(0.1, 0.1), (6.7, 6.7), *[(6.7, u) for u in usb]], monkeypatch)
