@@ -68,6 +68,7 @@ static struct { uint8_t txrx_mode; _Bool ptt_req; _Bool tune; uint8_t vswr_prote
 static uint32_t Pmr171Meters_Supply10mv(void) { return 1380u; }
 static uint8_t req_seen, swr_new, pmr171_tot_timer = 3, pmr171_pa_temp_limit = 70, pmr171_pa_throttle = 50;
 static float swr_last = 1.5f, fwd_last = 0.3f, shown_last = 0.02f, fwd_x1_last = 0.04f, pmr171_watt_w = 0.3f;
+static float Pmr171TxProtect_UserW(uint32_t hz) { (void)hz; return pmr171_watt_w; }   /* HF alone here */
 static _Bool carr_due, carr_none, carr_rev;   /* tx-guards */
 static int Pmr171TxCarrier_VuLow(void) { return 0; }   /* vu-join: V/UHF only */
 static float Pmr171TxCarrier_VuOverW(void) { return 0.0f; }

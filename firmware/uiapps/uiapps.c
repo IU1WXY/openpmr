@@ -1012,10 +1012,13 @@ unsigned ua_vul_rows(const ua_vul_t *v, const char *release, ua_about_row_t *o)
     const unsigned w = v->w >= 0.0f ? tenths(v->w) : 0u, most = v->most >= 0.0f ? tenths(v->most) : 0u, swr = v->swr >= 1.0f ? tenths(v->swr) : 0u;
     if (v->w >= 0.0f) snprintf(t, sizeof t, "about %u.%u W", w / 10u, w % 10u);
     if (v->w >= 0.0f && v->most >= 0.0f) snprintf(t, sizeof t, "%u.%u W, most %u.%u W", w / 10u, w % 10u, most / 10u, most % 10u);
-    about_put(&o[2], "Power (a guide)", v->w >= 0.0f ? t : "not read");
+    /* let go before the forward detector had settled (most not read): what it gave is no power, and the SWR no SWR. A dot of
+     * CW text in a longer key-up, and what a protection ended, stay as they were read */
+    const int tap = v->why == 0u && v->w >= 0.0f && !(v->most >= 0.0f) && v->ms < UA_VUL_TAP_MS;
+    about_put(&o[2], "Power (a guide)", tap ? "too short, try 3 s" : v->w >= 0.0f ? t : "not read");
     if (v->swr >= 1.0f && v->swr < 9.95f) snprintf(t, sizeof t, "about %u.%u", swr / 10u, swr % 10u);
     else snprintf(t, sizeof t, "%s", v->swr >= 1.0f ? "10 or more" : "not read");
-    about_put(&o[3], "SWR (a guide)", t);
+    about_put(&o[3], "SWR (a guide)", tap ? "too short" : t);
     if (v->fwd | v->rev) snprintf(t, sizeof t, "%u out, %u back", v->fwd, v->rev);
     about_put(&o[4], "Meter counts", v->fwd | v->rev ? t : "not read");
     if (v->supply && v->supply_lo) snprintf(t, sizeof t, "%u.%u V, lowest %u.%u V", v->supply / 100u, v->supply / 10u % 10u, v->supply_lo / 100u, v->supply_lo / 10u % 10u);

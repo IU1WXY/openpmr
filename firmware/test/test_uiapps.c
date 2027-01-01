@@ -633,6 +633,15 @@ static void test_about(void)
         CHECK(!strcmp(v[6].value, "24 to 71 C"), "the PA's heat: '%s'", v[6].value);
         h.temp_after = 26; (void)ua_vul_rows(&h, "", v);
         CHECK(!strcmp(v[6].value, "24 to 71, 6 s later 26 C"), "and after it: '%s'", v[6].value);
+        /* let go before the detector had settled: no figure, whatever it gave; a settled one, a longer key-up and a protection's end keep theirs */
+        ua_vul_t tap = { 145950000u, 40u, 1184u, 56u, 21.9f, 1.0f, 1690u, 1690u, 26, 0, 0, 0, NAN, 26, 25, NULL };
+        (void)ua_vul_rows(&tap, "", v);
+        CHECK(!strcmp(v[1].value, "0.0 s") && !strcmp(v[2].value, "too short, try 3 s") && !strcmp(v[3].value, "too short") && !strcmp(v[4].value, "1184 out, 56 back"), "a tap: '%s', '%s'", v[2].value, v[3].value);
+        CHECK(strlen(v[2].label) + strlen(v[2].value) <= ROW_CHARS, "a tap fits its line");
+        tap.why = TXPR_WATT_HIGH; (void)ua_vul_rows(&tap, "", v); CHECK(!strcmp(v[2].value, "about 21.9 W") && !strcmp(v[3].value, "about 1.0"), "ended for its watts: '%s'", v[2].value);
+        tap.why = 0; tap.ms = UA_VUL_TAP_MS; (void)ua_vul_rows(&tap, "", v); CHECK(!strcmp(v[2].value, "about 21.9 W"), "dots in a longer key-up: '%s'", v[2].value);
+        tap.ms = 400u; tap.most = 9.9f; (void)ua_vul_rows(&tap, "", v); CHECK(!strcmp(v[2].value, "21.9 W, most 9.9 W"), "settled: '%s'", v[2].value);
+        tap.most = tap.w = NAN; (void)ua_vul_rows(&tap, "", v); CHECK(!strcmp(v[2].value, "not read"), "nothing read: '%s'", v[2].value);
         const ua_vul_t none = { 446000000u, 90u, 0, 0, NAN, NAN, 0, 0, UA_VUL_NO_TEMP, TXPR_WATT_HIGH, 1, 0, NAN, 24, 25, "FM" };
         (void)ua_vul_rows(&none, "", v);
         CHECK(!strcmp(v[1].value, "0.0 s, a packet") && !strcmp(v[7].value, "too much power"), "%s, %s", v[1].value, v[7].value);

@@ -35,7 +35,7 @@ You don't have to do them all, or in one sitting. Start at the top and stop when
 - **13 on the first radio: done** 31 December, thanks to @aramder. From 1.4 W up the watts were within 4 % on five bands and at most 11 % high on 80 m. On a 12.0 V supply, step 25 in FM gave 15.9 to 16.8 W on 30, 15 and 12 m, and 9.2 W on 80 m ([every figure](hf-watts-31dec.md)). The 50 ohm half of test 2 is done too.
 - **5, the stock's SWR cut and scan: not needed.** Our sweep and our trip both work on a radio, and nothing we would change waits on the stock's times.
 - **6, most power and heat on 2 m and 70 cm:** now part of test 1.
-- **The first key-ups with the V/UHF switch:** users have done them on both bands. Test 1 keeps only what needs a meter. Leave sideband and CW on 2 m until the next build: their power goes up in it.
+- **The first key-ups with the V/UHF switch:** users have done them on both bands. Test 1 keeps only what needs a meter.
 - **Rows 8 and 9 of the tuner's sheet** (`tune-wire-bench.md`): not needed. Rows 6 and 7 go with test 2, on the same loads.
 
 Being done on @picocryptfan's radio, so not on this list: power, tuner and SWR on 80, 40, 20 and 17 m, every receive test, and the ways to key over USB.
@@ -63,7 +63,9 @@ Test.18 or newer, 12.0 V, FM from the microphone, 50 ohm load or attenuator on t
 1. "Experimental": 430.010, 435.100, 446.000 and 146.520 MHz. The outside meter's watts beside the radio's own. At 430.010, also the strongest other line on the analyzer (1 MHz RBW, as the stock was read).
 2. "Full power": 446.000, 144.100, 146.520 and 147.900 MHz. We expect about 6.9 W on 446.000 and 10 W on 146.520. The two ends of 2 m have never been read in FM. Your load has to take 15 W, or more on a higher supply.
 3. "Full power" at 13.8 V: 446.000 and 146.520 MHz. By our sums about 8 and 14 W.
-4. Only if step 2 went well: 146.520 MHz at full power, one key-up of up to 2 minutes, with the TX timer set to 2 minutes. Write down the PA heat every 5 seconds. At 50 °C the power should go down by itself.
+   With test.19 or newer the power setting picks the level there: about 3, 9 and 10 W on 2 m, up to four near 446 MHz. One reading at each level on 146.520 MHz is worth more than the top alone.
+4. Test.19 or newer, "Experimental": CW, key down 3 seconds, on 144.300, 146.520, 432.200 and 446.000 MHz. By our sums about 5 W on 2 m and 4 W on 70 cm. Then a whistle in USB on the same four.
+5. Only if step 2 went well: 146.520 MHz at full power, one key-up of up to 2 minutes, with the TX timer set to 2 minutes. Write down the PA heat every 5 seconds. At 50 °C the power should go down by itself.
 
 Send us: the watts by both meters, and a photo of the last-transmission page after each key-up.
 
@@ -163,7 +165,7 @@ If your GPS page already shows numbers, your radio has the plain receiver. Steps
 
 Does anyone decode it?
 
-1. Set your call sign (Settings, Modes, Station call, grid) and let the GPS get a fix. Pick FM, 2.5 kHz, and your area's APRS frequency.
+1. Set your call sign (Settings, Modes, Station call, grid) and let the GPS get a fix. Pick FM, 2.5 kHz, and your area's APRS frequency: 144.800 MHz in Europe, 144.390 MHz in North America. No map shows a beacon from another frequency.
 2. Turn on Settings, Transmit, V/UHF transmit. Listen until the frequency is quiet.
 3. Set APRS BEACON to its shortest interval, let one go out, and turn it off.
 4. Look for your call on an APRS map site, or on the second radio. Write down yes or no, and the decoder's audio level if it gives one.

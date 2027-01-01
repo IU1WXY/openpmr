@@ -294,7 +294,27 @@ int aa_who_text(const char *call, int fix, int32_t lat, int32_t lon, const char 
     return AA_WAIT_NONE;
 }
 
-const char *aa_wait_text(int wait) { return wait == AA_WAIT_FIX ? "Beacon waits for GPS" : "Press 2 to set it:"; }
+const char *aa_wait_text(int wait)
+{
+    return wait == AA_WAIT_FIX ? "Beacon waits for GPS" : wait == AA_WAIT_FM ? "Beacon waits for FM" : "Press 2 to set it:";
+}
+
+void aa_mhz_text(uint32_t hz, char *out, size_t n)
+{
+    const unsigned long mhz = hz / 1000000u, rest = hz / 100u % 10000u;
+    if (rest % 10u) snprintf(out, n, "%lu.%04lu", mhz, rest); else snprintf(out, n, "%lu.%03lu", mhz, rest / 10u);
+}
+
+int aa_off_text(uint32_t hz, const uint32_t usual[2], char *out, size_t n)
+{
+    char at[AA_MHZ_W + 4u], a[AA_MHZ_W + 4u], b[AA_MHZ_W + 4u];
+    if (!usual[0] || hz == usual[0] || hz == usual[1]) return 0;
+    aa_mhz_text(hz, at, sizeof at);
+    aa_mhz_text(usual[0], a, sizeof a);
+    aa_mhz_text(usual[1], b, sizeof b);
+    if (usual[1]) snprintf(out, n, "%s isn't %s or %s", at, a, b); else snprintf(out, n, "On %s: APRS here is %s", at, a);
+    return 1;
+}
 
 void aa_beacon_text(unsigned minutes, int sent, uint32_t ago_s, char *out, size_t n)
 {

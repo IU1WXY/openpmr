@@ -66,6 +66,19 @@ static void test_geo_text(void)
         CHECK(aa_who_text("N0CALLEM12AA-9", AA_FIX_NONE, 0, 0, "", 1, w, sizeof w) == AA_WAIT_STATION && !strcmp(w, "Too long: call, a space, then grid"), "typed with no space: %s", w);
         CHECK(!strcmp(aa_wait_text(AA_WAIT_STATION), "Press 2 to set it:") && !strcmp(aa_wait_text(AA_WAIT_FIX), "Beacon waits for GPS"), "where to set it");
         CHECK(strlen(aa_wait_text(AA_WAIT_STATION)) <= AA_WAIT_W && strlen(aa_wait_text(AA_WAIT_FIX)) <= AA_WAIT_W, "beside the count");
+        CHECK(!strcmp(aa_wait_text(AA_WAIT_FM), "Beacon waits for FM") && strlen(aa_wait_text(AA_WAIT_FM)) <= AA_WAIT_W, "a beacon goes out in FM");
+        /* where it goes out, and when that is not the region's APRS channel */
+        static const uint32_t eu[2] = { 144800000u, 0 }, am[2] = { 144390000u, 0 }, both[2] = { 144800000u, 144390000u }, no[2] = { 0, 0 };
+        aa_mhz_text(144800000u, w, sizeof w); CHECK(!strcmp(w, "144.800"), "%s", w);
+        aa_mhz_text(144812500u, w, sizeof w); CHECK(!strcmp(w, "144.8125"), "%s", w);
+        aa_mhz_text(29600000u, w, sizeof w);  CHECK(!strcmp(w, "29.600"), "%s", w);
+        strcpy(w, "as it was");
+        CHECK(!aa_off_text(144800000u, eu, w, sizeof w) && !aa_off_text(144390000u, am, w, sizeof w) && !aa_off_text(144800000u, both, w, sizeof w)
+              && !aa_off_text(144390000u, both, w, sizeof w) && !aa_off_text(144925000u, no, w, sizeof w) && !strcmp(w, "as it was"), "on its channel, or none known: nothing said, %s", w);
+        CHECK(aa_off_text(144925000u, eu, w, sizeof w) && !strcmp(w, "On 144.925: APRS here is 144.800"), "%s", w);
+        CHECK(aa_off_text(144800000u, am, w, sizeof w) && !strcmp(w, "On 144.800: APRS here is 144.390"), "%s", w);
+        CHECK(aa_off_text(144912500u, eu, w, sizeof w) && strlen(w) <= AA_WHO_W, "%s", w);
+        CHECK(aa_off_text(144912500u, both, w, sizeof w) && !strcmp(w, "144.9125 isn't 144.800 or 144.390") && strlen(w) <= AA_WHO_W, "%s", w);
         static const char *const cs[] = { "", "-15", "N0CALL-15", "N0CALL/P-15", "N0CALL/QRPP-15" }, *const gs[] = { "", "FN44", "FN44aa", "FN44aa09" };
         for (unsigned a = 0; a < 5; a++) for (unsigned b = 0; b < 4; b++) for (int fx = 0; fx < 4; fx++) for (unsigned fr = 0; fr < 2; fr++) {
             aa_who_text(cs[a], fx, 44020833, -71958333, gs[b], fr, w, sizeof w);

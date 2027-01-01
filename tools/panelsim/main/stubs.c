@@ -329,6 +329,10 @@ int Pmr171TxSwitch_MoveRefused(uint32_t hz) { (void)hz; return 0; }
 unsigned char pmr171_txsw_pins_up;
 volatile unsigned short pmr171_txsw_unkey_fails;
 unsigned char pmr171_watt_w = 21;
+unsigned char pmr171_vu_lim[2];      /* vu-steps: 2 m's and 70 cm's own watt limits and meter scales, not set */
+unsigned short pmr171_vu_scale[2] = { 100u, 100u };
+unsigned char Pmr171TxProtect_UserW(uint32_t hz) { (void)hz; return pmr171_watt_w; }
+void Pmr171TxCarrier_VuForget(void) { }
 unsigned char pmr171_pa_temp_limit = 70;   /* pa-temp-limit */
 unsigned char pmr171_pa_throttle = 50;     /* full-power */
 unsigned char pmr171_vu_try;               /* vu-try: off, as the radio's default */
@@ -842,12 +846,14 @@ void Pmr171Aprs_Screen(aa_screen_t *v)
     memset(v, 0, sizeof *v);
     aa_init(&sim_ast);
     v->st = &sim_ast; v->now = 5000; v->rx_on = 1;
-    /* "aprsnone": a beacon on with a grid of 4; "aprsgrid": a grid of 6 and no fix */
+    /* "aprsnone": a beacon on with a grid of 4; "aprsgrid": a grid of 6 and no fix; "aprsfreq": on another channel than the region's */
     const char *const g = sim_aprs == 2 ? "FN44aa" : "FN44";
     v->fix = AA_FIX_GRID;
     if (sim_aprs) { v->fix = sim_aprs == 2 ? AA_FIX_GRID : AA_FIX_GPS; v->lat = 45000000; v->lon = -75000000; v->beacon_sent = 1; v->beacon_ago = 200; }
     v->beacon_min = 10;
     v->wait = (uint8_t)aa_who_text("N0CALL-9", v->fix, v->lat, v->lon, g, 1, v->who, sizeof v->who);
+    v->usual[0] = 144800000u;
+    v->hz = sim_aprs == 3 ? 144912500u : 144800000u;
     if (!sim_aprs) return;
     for (unsigned i = 0; i < AA_STATIONS; i++)
     {

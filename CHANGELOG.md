@@ -3,6 +3,7 @@
 ## Unreleased
 
 - The APRS page now sets the beacon: press 2 and the radio opens the beacon's settings, and holding MENU brings you back. If your call sign is missing or your grid is too short, 2 opens that setting first. A tester could not find the beacon, which was the 13th line of Settings › Position and time. Tested on a computer. <!-- TX -->
+- The APRS page shows the frequency the beacon goes out on, and says when it isn't your region's APRS frequency: "On 144.925: APRS here is 144.800". A tester was missing from the APRS map that way. In a mode other than FM it says "Beacon waits for FM". Tested on a computer. <!-- TX -->
 - APRS has its own group in Settings, "APRS and packet", the 14th. The settings themselves are the same and keep the values you set.
 - The APRS page says what is wrong with what you typed: "Grid EM12 is too short: enter 6", or "Too long: call, a space, then grid". Before, it said "6-character grid or GPS needed" to somebody who had set a call and a grid.
 - GPS now fills in your grid. With "Grid from GPS" on, as it comes, a fix writes your 6-character grid into "Station call, grid", and it stays when the fix is lost or the radio is turned off. Before, the radio used the GPS grid only while it had a fix. Tested on a computer.
@@ -12,7 +13,7 @@
 - "Full power" on 2 m and 70 cm follows your power setting now, in the levels FM has there: about 3, 9 and 10 W on 2 m, and up to four near 446 MHz, from about 2 to 7 W, all at 12 V. The radio takes the highest level that fits under what you set, and allows for the supply: a full battery pack gives nearly twice the power of 12 V on 2 m, by our sums. Tested on a computer. <!-- TX -->
 - 2 m and 70 cm have a watt limit each, "2 m watt limit" and "70 cm watt limit", 25 W and 14 W unless you set them lower. If a reading goes over, the power drops one level at a time and the radio keeps sending. Before, it ended the transmission, as a user's did at 30 W on the screen on 2 m. It still ends if the lowest level is over. The next transmission starts at the lower level. Tested on a computer. <!-- TX -->
 - New: "2 m meter scale" and "70 cm meter scale", to make the radio's watts agree with your wattmeter on each band. Radios differ there, and the limits go by the watts shown. Once a scale is set the watts lose their "~". Tested on a computer. <!-- TX -->
-- ABOUT's "Last V/UHF transmission" page also shows the mode. Tested on a computer. <!-- TX -->
+- ABOUT's "Last V/UHF transmission" page also shows the mode. After a tap of the key it says "too short, try 3 s" in place of watts, because the meter reads too high in the first moment. Tested on a computer. <!-- TX -->
 
 ## 1.0-beta1-test.18 - 2026-12-31
 

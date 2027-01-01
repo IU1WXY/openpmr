@@ -239,6 +239,7 @@ typedef struct ua_vul {
 } ua_vul_t;
 #define UA_VUL_AFTER_MS 6000u   /* two averages of the reading, 2.6 s each */
 #define UA_VUL_NO_TEMP (-32768)
+#define UA_VUL_TAP_MS 500u   /* a key-up under this with no settled reading shows no watts */
 #define UA_VUL_ROWS 9u
 extern const char ua_vul_title[], ua_vul_foot[];
 unsigned ua_vul_rows(const ua_vul_t *v, const char *release, ua_about_row_t *out);

@@ -471,6 +471,7 @@ static bool may_switch = true;
 static bool RadioManagement_SwitchTxRx_Possible(void) { return may_switch; }
 static bool RadioManagement_Tune(bool on) { CHECK(0, "no TUNE here"); return on; }
 #define RadioManagement_SwitchTxRx(m, t) (run((m), (t), NULL), on_at_unkey = vu_try_on)
+uint16_t pmr171_vu_w;   /* vu-steps: full power turned on clears it */
 #include VUTRY
 #undef RadioManagement_SwitchTxRx
 static int vutry(void)

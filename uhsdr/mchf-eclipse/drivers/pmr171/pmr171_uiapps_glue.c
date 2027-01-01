@@ -1882,7 +1882,10 @@ static BANK2_CODE void aprs_body(void)
         else snprintf(u, sizeof u, "%u heard", (unsigned)s.aprs_n);
         ap_line(AP_H1, t, dim, u, un ? amb : dim, bg);
     }
-    ap_line(AP_H2, ap.who, ap.wait ? amb : fg, NULL, fg, bg);
+    char at[AA_MHZ_W + 4u], off[AA_WHO_W + 8u];
+    const int out = ap.beacon_min && !ap.wait, wrong = out && aa_off_text(ap.hz, ap.usual, off, sizeof off);
+    aa_mhz_text(ap.hz, at, sizeof at);
+    ap_line(AP_H2, wrong ? off : ap.who, wrong || (ap.wait && ap.wait != AA_WAIT_FM) ? amb : fg, out && !wrong ? at : NULL, dim, bg);
     rect(6, AP_Y0 - 1, W - 12, 1, faint);
     const bool msgs = s.aprs_view == UA_APRS_MSGS;
     const unsigned n = msgs ? s.aprs_m : s.aprs_n, first = msgs ? s.aprs_top : ua_aprs_first(s.aprs_sel, n);

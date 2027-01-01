@@ -2,6 +2,8 @@
 
 30 Dec 2026, branch `vu-try`, cut from 562f33bfe. No radio and no probe were used: everything here is tested on a computer only.
 
+**Since 1 Jan 2027 (branch `vu-19`, for test.19)** the numbers below are out of date in four places: the 9 W stop is 25 W on 2 m and 14 W on 70 cm, full power comes down a level at a time in place of ending, SSB and CW open on 70 cm, and each band has a watt limit and a meter scale of its own. Manual chapter 5 has what holds now.
+
 ## 1. What is built
 - **The setting,** id 638, "V/UHF transmit" in Settings › Transmit: off or experimental, off as it comes, kept over a restart.
 - **It goes on only at the radio.** Picking "experimental" opens a page that asks. The yes is ▶ on the radio's own keys, begun a second or more after the page came up. The knob does nothing, any other key is a no, and so are 30 seconds. A link, CAT, a backup, a file or a USB keyboard can turn it off, never on (c4a9792d5).

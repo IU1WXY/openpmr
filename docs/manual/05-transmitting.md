@@ -105,7 +105,7 @@ To try it: <!-- TX -->
 3. Feel the back of the radio. If it gets hot, stop. If a message ends the transmission, read it before you key again. <!-- TX -->
 4. Then try a little longer each time, and let it cool in between. <!-- TX -->
 
-What to send us: open Apps › ABOUT, turn to the last row, "Last V/UHF transmission", and press the knob. Photograph that page. It shows the frequency (with "full" after full power, or "began full" if it went down on the way), the time on the air (with "a packet" after an APRS packet), the power and the most it read, the SWR, the supply, the PA's heat before it, at its most and 6 seconds after it, and what ended it. Tell us the antenna or dummy load you used, and what an outside meter said if you have one. The page is gone when the radio is switched off, so take the photo first. Post it in an [issue](https://github.com/picocryptfan/openpmr/issues). <!-- TX -->
+What to send us: open Apps › ABOUT, turn to the last row, "Last V/UHF transmission", and press the knob. Photograph that page. It shows the frequency (with "full" after full power, or "began full" if it went down on the way), the time on the air (with "a packet" after an APRS packet), the power and the most it read ("too short, try 3 s" if you let go before the meter had settled), the SWR, the supply, the PA's heat before it, at its most and 6 seconds after it, and what ended it. Tell us the antenna or dummy load you used, and what an outside meter said if you have one. The page is gone when the radio is switched off, so take the photo first. Post it in an [issue](https://github.com/picocryptfan/openpmr/issues). <!-- TX -->
 
 ## Power
 

@@ -163,6 +163,8 @@ New in test.16: does the watts figure match your outside meter? With "TX audio f
 
 New in test.17: does a backup from the app, put back, leave every setting and channel as it was? Which bands does the quick tuner search match (Settings › Radio › Tuner search)? Is the SWR sweep's dip where your own meter has it? How do the key click and the squelch outside FM sound? With the V/UHF experiment on, and a matched antenna or a load: what does your meter read, and can anyone decode your APRS? <!-- TX -->
 
+New in test.19: on 2 m and 70 cm, hold the key for 3 seconds or more in FM, SSB and CW. What does an outside wattmeter say beside the radio's watts, at which supply voltage? Does the power come down by itself, and keep sending, when it reads over the limit? Does somebody hear your SSB? With the beacon on and your area's APRS frequency, do you show up on an APRS map? Is the beacon easy to find now? Does your GPS keep its fix? <!-- TX -->
+
 New in test.18: does FM on 430 to 435 MHz go out, and with how many watts at which supply voltage? Does a V/UHF transmission still stop by itself after some seconds? Is your GPS found, and what does ABOUT's "Parts in this radio" show? Send photos of that page and of "Last V/UHF transmission". <!-- TX -->
 
 If you have an outside wattmeter, and an antenna matched on the band:
