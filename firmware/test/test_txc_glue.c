@@ -57,7 +57,7 @@ uint8_t Pmr171TxProtect_WattLimit(uint32_t hz) { (void)hz; return watt_lim; }
 static uint8_t full_lim = 20; static int full_c = 30, full_known = 1;     /* vu-full: the user's Watt protection and the PA's heat, by the real rule's numbers (test_txprotect) */
 int Pmr171TxProtect_FullOver(float w, uint8_t stop, int early) { if (early) w /= 2.0f; return w > (float)stop || w > (float)full_lim; }     /* the real one: test_txprotect */
 int Pmr171TxProtect_FullMay(float w, int keyed) { return (float)full_lim >= w && full_known && (keyed ? full_c < 50 : full_c <= 45); }
-uint8_t Pmr171TxProtect_UserW(uint32_t hz) { (void)hz; return full_lim; }     /* vu-steps: the band's own limit; the real one: test_txprotect_glue */
+uint8_t Pmr171TxProtect_UserW(uint32_t hz) { (void)hz; return full_lim; }     /* vu-steps: the band's own limit; the real one: test_meters_glue */
 static float rx_v = 12.0f;          /* the supply, and the watts asked of full power, 0.1 W, 0 all */
 float Pmr171Meters_RxVolts(void) { return rx_v; }
 static uint16_t ask_set;

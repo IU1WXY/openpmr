@@ -663,7 +663,7 @@ uint16_t    UiConfiguration_ReadInUse(uint16_t id, uint16_t* value);   // later-
 #define EEPROM_PMR171_DECODER                       540     // PMR-171: 0 off, 1 NavTex, 2 DSC HF, 3 DSC VHF, 4 Feld Hell, 5 APRS receive (off by default)
 #define EEPROM_PMR171_GPS                           541     // PMR-171: the GPS module read, 0 off, 1 on (on by default)
 #define EEPROM_PMR171_GPS_CLOCK                     542     // PMR-171: the clock set from GPS UTC, 0 off, 1 on (on by default)
-#define EEPROM_PMR171_GPS_GRID                      543     // PMR-171: the station grid from GPS while a fix is held, RAM only, 0 off, 1 on (on by default)
+#define EEPROM_PMR171_GPS_GRID                      543     // PMR-171: the station grid from GPS: 0 off, 1 on (on by default); a fix writes the grid, and it is stored
 // the PMR-171's store holds ids up to NB_OF_VAR - 1 (1022, misc/config_storage.h)
 #define EEPROM_PMR171_APRS_INT                      544     // PMR-171: APRS BEACON, the position beacon on FM every 1-60 min, 0 off (off by default)
 #define EEPROM_PMR171_APRS_SSID                     545     // PMR-171: APRS SSID 0-15 (9 by default)
