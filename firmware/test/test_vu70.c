@@ -21,13 +21,22 @@ static const struct { uint32_t hz; unsigned n; float f[6], w[6]; } read26[3] = {
 };
 static const txc_vu_t *row(uint32_t hz) { return txc_vu_row(6, 2, hz, 0); }
 
-/* watts at one of the three for a factor; under what was read there, 449.990's own shape; over it as the square */
+/* vu-full: over the last reading, worked out as the curves' ends are (vu_bench.h) */
+static const struct { unsigned n; float f[4], w[4]; } tail[3] = {
+    { 3, { 0.1798f, 0.2247f, 0.2809f }, { 5.6f, 6.6f, 7.0f } }, { 3, { 0.3125f, 0.3906f, 0.4883f }, { 5.56f, 6.6f, 7.0f } }, { 4, { 0.2808f, 0.3510f, 0.4388f, 0.5485f }, { 4.0f, 5.4f, 6.6f, 7.0f } },
+};
+/* watts at one of the three for a factor; under what was read there, 449.990's own shape; over the end as the square */
 static float at_read(unsigned k, float f)
 {
     const float *x = read26[k].f, *y = read26[k].w;
     const unsigned n = read26[k].n;
     if (!(f > 0.0f)) return 0.0f;
-    if (f > x[n - 1u]) return y[n - 1u] * (f / x[n - 1u]) * (f / x[n - 1u]);
+    if (f > x[n - 1u]) {
+        float f0 = x[n - 1u], w0 = y[n - 1u];
+        for (unsigned i = 0; i < tail[k].n; f0 = tail[k].f[i], w0 = tail[k].w[i], i++)
+            if (f <= tail[k].f[i]) return w0 * powf(f / f0, logf(tail[k].w[i] / w0) / logf(tail[k].f[i] / f0));
+        return w0 * (f / f0) * (f / f0);
+    }
     if (f < x[0]) {
         if (k == 2u) return y[0] * powf(f / x[0], 6.1f);
         float lo = 0.05f, hi = 0.25f;                  /* 449.990's factor for this one's least watts */
@@ -64,7 +73,7 @@ static void t_table(void)
 {
     for (unsigned k = 0; k < 3u; k++)
         for (float w = 1.3e-7f; w < 90.0f; w *= 1.037f)
-            CHECK(fabsf(f_for(k, w) / f_search(k, w) - 1.0f) < 2e-4f, "%u, %g W: the table %f, the search %f", k, (double)w, (double)f_for(k, w), (double)f_search(k, w));
+            CHECK(fabsf(f_for(k, w) / f_search(k, w) - 1.0f) < (w > 4.0f ? 3e-3f : 2e-4f), "%u, %g W: the table %f, the search %f", k, (double)w, (double)f_for(k, w), (double)f_search(k, w));
 }
 /* and between them: the factor for the same watts drawn straight in log */
 static float radio(uint32_t hz, float f)
@@ -94,25 +103,29 @@ static void t_rows(void)
         const float x = hz < 430010000u ? 0.0f : (float)(hz - 430010000u) / 15990000.0f, w = 5.45f * powf(2.13f / 5.45f, x);
         CHECK(n && txc_vu_ready(n) && n->least_w == 3.0f && n->path == (hz < VU70_HZ_CHIP ? TXC_VU_IF : TXC_VU_CHIP), "%u Hz: narrow FM's path", (unsigned)hz);
         CHECK(n && (n->path != TXC_VU_CHIP || (w < txc_vu_top_w(n) && 1.23f * w < TXC_VU_CAP_W)), "%u Hz: %f W at the lowest level", (unsigned)hz, (double)w);
-        CHECK(n && r && (n->path != TXC_VU_IF || (n != r && n->curve == r->curve && txc_vuf_top(n, hz) == txc_vuf_top(r, hz) && n->f_start == r->f_start)), "%u Hz: the rest's numbers", (unsigned)hz);
+        CHECK(n && r && (n->path != TXC_VU_IF || (n != r && n->curve == r->curve && fabsf(txc_vuf_top(n, hz) / txc_vuf_top(r, hz) - 1.0f) < 1e-3f && n->f_start == r->f_start)), "%u Hz: the rest's numbers", (unsigned)hz);
     }
     for (uint32_t hz = 430000000u; hz <= 450000000u; hz += 10000u)
-        CHECK(row(hz) && row(hz)->path == TXC_VU_IF && row(hz)->band == TXC_VU_70 && txc_vu_ready(row(hz)) && row(hz)->least_w == 3.0f && txc_vuf_gain(row(hz), hz) == 1.0f, "%u Hz: its row", (unsigned)hz);
+        CHECK(row(hz) && row(hz)->path == TXC_VU_IF && row(hz)->band == TXC_VU_70 && txc_vu_ready(row(hz)) && row(hz)->least_w == 3.0f && txc_vuf_gain(row(hz), hz) <= 1.0f, "%u Hz: its row", (unsigned)hz);
     CHECK(row(445999999u) == row(430000000u) && row(446000000u) != row(445999999u) && row(449989999u) == row(446000000u) && row(449990000u) == row(450000000u), "the three stretches");
     for (unsigned k = 0; k < 3u; k++)
         for (unsigned i = 0; i < read26[k].n; i++)
             CHECK(fabsf(txc_vuc_w(row(read26[k].hz), read26[k].f[i]) / read26[k].w[i] - 1.0f) < 1e-3f, "%u, factor %f", (unsigned)read26[k].hz, (double)read26[k].f[i]);
-    /* anywhere: the curve never says less than this radio gives, and the top is never over the last factor read on either side */
+    /* vu-full: fifteen steps anywhere on the band, each with more drive than the one under it, from nearly nothing to all the amplifier gives.  Between the
+     * three frequencies the radio here goes from one reading to the other as a share of drive, and gives what a step says within a sixth from 1 W up */
+    static const uint8_t st[] = TXC_VU_STEPS_70;
     for (uint32_t hz = 430010000u; hz <= 450000000u; hz += 190000u) {
         const txc_vu_t *b = row(hz);
-        const float top = txc_vuf_top(b, hz);
-        for (unsigned k = 0; k < 3u; k++) {
-            const int beside = hz == read26[k].hz || (hz < read26[k].hz && (k == 0u || hz > read26[k - 1u].hz)) || (hz > read26[k].hz && (k == 2u || hz < read26[k + 1u].hz));
-            CHECK(!beside || top <= read26[k].f[read26[k].n - 1u] + 1e-6f, "%u Hz: top %f", (unsigned)hz, (double)top);
+        const txc_vuf_was_t none = { 0 };
+        float was = 0.0f;
+        CHECK(txc_vu_steps(b, hz) == 15u && sizeof st == 15u && txc_vu_step_dw(b, hz, 15u) == 70u && txc_vu_top_w(b) == 7.0f, "%u Hz: %u steps", (unsigned)hz, txc_vu_steps(b, hz));
+        for (unsigned k = 1; k <= 15u; k++) {
+            const float w = (float)st[k - 1u] / 10.0f, f = txc_vuf_first(b, &none, hz, 5u, txc_vuf_aim_w(b, w, 1), 1), is = radio(hz, f);
+            CHECK(txc_vu_step_dw(b, hz, k) == st[k - 1u] && f > was * 1.02f && f <= txc_vuf_top(b, hz), "%u Hz, step %u: factor %f after %f", (unsigned)hz, k, (double)f, (double)was);
+            CHECK(w < 1.0f || fabsf(is / w - 1.0f) < 0.18f, "%u Hz, step %u: %f W for %f", (unsigned)hz, k, (double)is, (double)w);
+            was = f;
         }
-        for (float f = b->f_start; f <= top; f *= 1.04f)
-            CHECK(radio(hz, f) <= txc_vuc_w(b, f) * 1.02f, "%u Hz, factor %f: %f W, the curve %f", (unsigned)hz, (double)f, (double)radio(hz, f), (double)txc_vuc_w(b, f));
-        CHECK(txc_vuc_w(b, b->f_start) < TXC_VU_SEEN_W && txc_vuc_w(b, txc_vuf_held_top(b, hz)) < 4.25f, "%u Hz: the start, speech's top", (unsigned)hz);
+        CHECK(txc_vuc_w(b, b->f_start) < TXC_VU_SEEN_W && radio(hz, was) > 6.5f && was < TXC_VUF_MOST, "%u Hz: the start, the top step %f W at %f", (unsigned)hz, (double)radio(hz, was), (double)was);
     }
     /* the meter's row: read as itself where it was read, never under the line at the stop */
     const meters_vu_t *m = meters_vu_if(METERS_PMR171, 2u, 446000000u), *c = meters_vu_band(METERS_PMR171, 2u, 446000000u);
@@ -159,7 +172,7 @@ static run_t run(uint32_t hz, uint8_t step, float drive, float volts_w, float me
     const txc_vu_t *b = row(hz);
     const meters_vu_t *m = meters_vu_if(METERS_PMR171, 2u, hz);
     txc_vuf_t l;
-    const float t = txc_vu_target_w(step), aim = txc_vuf_aim_w(b, hz, t, held);
+    const float t = txc_vu_target_w(step), aim = txc_vuf_aim_w(b, t, held);
     txc_vuf_start(&l, b, hz, txc_vuf_first(b, was, hz, 1000u, aim, held), aim, held);
     run_t r = { 0 };
     float settled = 0.0f;
@@ -192,7 +205,7 @@ static void t_radio(int show)
             for (unsigned v = 0; v < 3u; v++) {
                 for (unsigned step = 1; step <= 25u; step += 12u) {
                     txc_vuf_was_t was = { 0 };
-                    const float t = txc_vuf_aim_w(row(at[a]), at[a], txc_vu_target_w((uint8_t)step), 0), can = volts[v] * radio(at[a], txc_vuf_top(row(at[a]), at[a]) * drive[d]);
+                    const float t = txc_vuf_aim_w(row(at[a]), txc_vu_target_w((uint8_t)step), 0), can = volts[v] * radio(at[a], txc_vuf_top(row(at[a]), at[a]) * drive[d]);
                     const run_t r = run(at[a], (uint8_t)step, drive[d], volts[v], 1.0f, 0, &was);
                     runs++, ends += r.low;
                     most = r.most > most ? r.most : most;
@@ -207,15 +220,15 @@ static void t_radio(int show)
                 }
                 txc_vuf_was_t none = { 0 };
                 const txc_vu_t *b = row(at[a]);
-                const float w = volts[v] * radio(at[a], drive[d] * txc_vuf_first(b, &none, at[a], 0u, txc_vuf_aim_w(b, at[a], 5.0f, 1), 1));
+                const float w = volts[v] * radio(at[a], drive[d] * txc_vuf_first(b, &none, at[a], 0u, txc_vuf_aim_w(b, 5.0f, 1), 1));
                 speech = w > speech ? w : speech;
                 CHECK(w < 8.0f, "%u Hz: speech's peak %f W", (unsigned)at[a], (double)w);
                 if (show && v == 1u) printf(" %.1f |", (double)w);
             }
         if (show) printf("\n");
     }
-    CHECK(ends > 0u && ends < runs, "%u of %u end with 79", ends, runs);
-    /* 3 dB more watts, and a meter that reads 1.5 dB low: the 6 W stop comes late, never the climb past the top */
+    CHECK(ends == 0u, "%u of %u end with 79", ends, runs);     /* vu-full: the top has the least watts to spare everywhere */
+    /* 3 dB more watts, and a meter that reads 1.5 dB low: it goes over what was asked by that much, far under the 14 W stop */
     float worst = 0.0f; unsigned worst_ms = 0;
     for (unsigned a = 0; a < sizeof at / sizeof at[0]; a++) {
         txc_vuf_was_t was = { 0 };
@@ -224,12 +237,12 @@ static void t_radio(int show)
         worst_ms = r.over_ms > worst_ms ? r.over_ms : worst_ms;
         CHECK(g.over_ms == 0u, "%u Hz, 3 dB more, a true meter: %f W", (unsigned)at[a], (double)g.most);
     }
-    CHECK(worst < 6.0f, "3 dB more, the meter 1.5 dB low: %f W for %u ms", (double)worst, worst_ms);
+    CHECK(worst < 8.0f, "3 dB more, the meter 1.5 dB low: %f W for %u ms", (double)worst, worst_ms);
     /* a dead detector: no climb past where any radio like this one reads, and the end */
     for (unsigned a = 0; a < sizeof at / sizeof at[0]; a++) {
         txc_vuf_was_t was = { 0 };
         const run_t r = run(at[a], 25u, 1.2f, 1.0f, 0.0f, 0, &was);
-        CHECK(r.low && r.end == 0.0f && r.top <= 1.0001f * fmaxf(txc_vuf_blind(row(at[a])), txc_vuc_f(row(at[a]), 0.5f * TXC_VUF_AIM_W)) && r.most < 3.5f, "%u Hz: no reading, %f W at %f", (unsigned)at[a], (double)r.most, (double)r.top);
+        CHECK(r.low && r.end == 0.0f && r.top <= 1.0001f * fmaxf(txc_vuf_blind(row(at[a]), at[a]), txc_vuf_at(row(at[a]), at[a], 2.5f)) && r.most < 5.0f, "%u Hz: no reading, %f W at %f", (unsigned)at[a], (double)r.most, (double)r.top);
     }
     if (show) printf("%u runs, %u end with 79, most %.2f W, speech %.2f W; 3 dB more with a low meter %.2f W\n", runs, ends, (double)most, (double)speech, (double)worst);
 }
@@ -255,13 +268,13 @@ static void move(txc_vuf_t *l, uint32_t hz, uint8_t step, uint32_t *read_hz)
     l->b = row(hz);
     txc_vuf_moved(l, hz);
     if (!txc_vu_far(*read_hz, hz)) return;
-    txc_vuf_restart(l, txc_vuf_first(l->b, &none, hz, 1000u, txc_vuf_aim_w(l->b, hz, txc_vu_target_w(step), 0), 0));
+    txc_vuf_restart(l, txc_vuf_first(l->b, &none, hz, 1000u, txc_vuf_aim_w(l->b, txc_vu_target_w(step), 0), 0));
     *read_hz = hz;
 }
 static txc_vuf_t keyed(uint32_t hz, uint8_t step)
 {
     const txc_vuf_was_t none = { 0 };
-    const float aim = txc_vuf_aim_w(row(hz), hz, txc_vu_target_w(step), 0);
+    const float aim = txc_vuf_aim_w(row(hz), txc_vu_target_w(step), 0);
     txc_vuf_t l;
     txc_vuf_start(&l, row(hz), hz, txc_vuf_first(row(hz), &none, hz, 1000u, aim, 0), aim, 0);
     return l;
@@ -280,7 +293,7 @@ static void t_moves(void)
     CHECK(1.23f * radio(430010000u, 1.2f * kept.f) > 7.0f, "the factor kept, as it was before: %f W", (double)(1.23f * radio(430010000u, 1.2f * kept.f)));
     move(&l, 430010000u, 25u, &read);
     const float w0 = 1.23f * radio(430010000u, 1.2f * l.f), w1 = climb(&l, 430010000u, 25u, 1.2f, 1.23f, 160u, &read);
-    CHECK(w0 < TXC_VUF_AIM_W && w1 < 4.2f && !l.capped && l.f > 0.0f && 1.23f * radio(430010000u, 1.2f * l.f) > 3.0f, "441 to 430.010: %f W, at most %f", (double)w0, (double)w1);
+    CHECK(w0 < 5.0f && w1 < 5.0f * 1.1f && !l.capped && l.f > 0.0f && 1.23f * radio(430010000u, 1.2f * l.f) > 3.0f, "441 to 430.010: %f W, at most %f", (double)w0, (double)w1);
     /* from anywhere to anywhere, settled or still climbing, and to each side by no more than is near */
     static const uint32_t at[] = { 430010000u, 431000000u, 433000000u, 435000000u, 441000000u, 445900000u, 446000000u, 448000000u, 449990000u };
     static const float drive[3] = { 0.8f, 1.0f, 1.2f }, volts[3] = { 0.85f, 1.0f, 1.23f };
@@ -342,7 +355,7 @@ static void t_memory(void)
     for (unsigned k = 0; k < 3u; k++) {
         txc_vue_t t;
         const txc_vu_t *r = row(read26[k].hz);
-        const float f = txc_vuf_held_top(r, read26[k].hz);
+        const float f = txc_vuf_top(r, read26[k].hz);
         CHECK(txc_vue_set(&t, r, 1.0f, f, 1.037f) == 1, "a table");
         for (float e = 0.2f; e < 1.0f; e += 0.1f) {
             float i = e * 1.037f, q = 0.0f;

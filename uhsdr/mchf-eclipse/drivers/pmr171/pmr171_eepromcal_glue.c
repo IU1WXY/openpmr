@@ -20,7 +20,7 @@
 #include "pmr171_meters_glue.h"     /* watts-power: Pmr171Meters_RxVolts */
 #include "pmr171_usercal.h"
 #include "pmr171_txcarrier_glue.h"  /* Pmr171TxCarrier_FmByChip */
-#include "txcarrier.h"               /* vu-steps: txc_vu_target_w */
+#include "txcarrier.h"               /* vu-full: txc_vu_share_w */
 #include "wattset.h"
 #include "oproto.h"                  /* full-power: OPROTO_HELD_* */
 #include "drivewin.h"                /* window-guard */
@@ -678,10 +678,10 @@ static uint16_t vu_chan_dw(uint32_t hz, int narrow, uint16_t dw)
     return got;
 }
 
-/* what a power step of HF's 25 is on V/UHF, for a channel that holds one, and a tune's own: its share of 1 to 5 W */
+/* what a power step of HF's 25 is on V/UHF, for a channel that holds one, and a tune's own: its share of 1 W to the top there */
 static uint16_t vu_step_dw(uint32_t hz, uint8_t step)
 {
-    return step == 0u || vu_shift(hz) < 0 ? 0u : Pmr171TxCarrier_VuFit(hz, -1, (uint16_t)(txc_vu_target_w(step) * 10.0f + 0.5f));
+    return step == 0u || vu_shift(hz) < 0 ? 0u : Pmr171TxCarrier_VuFit(hz, -1, (uint16_t)(txc_vu_share_w((float)Pmr171TxCarrier_VuTop(hz) / 10.0f, step) * 10.0f + 0.5f));
 }
 
 static uint16_t vu_set_dw(uint32_t hz)

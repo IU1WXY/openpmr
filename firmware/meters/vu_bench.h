@@ -20,15 +20,17 @@
 #if VU2M_GAIN == 7u
 /* 0x36, as the stock has it on the IF path */
 #define VU2M_PA36     0xFFB8u
-/* the drive: the I/Q factor in FM, and the analyzer's watts at 146.520 (rows 24 and 25, 26 Dec 2026) */
-#define VU2M_DRIVE    { 0.0125f, 0.002f }, { 0.0156f, 0.049f }, { 0.0195f, 0.318f }, { 0.0243f, 1.16f }, { 0.0303f, 2.93f }, { 0.0378f, 4.94f }
-/* where a steady carrier starts; the last factor read, which no key-up passes anywhere on the band (the top at a
- * frequency is txc_vuf_top's, mostly under it) */
+/* the drive: the I/Q factor in FM, and the analyzer's watts at 146.520 (rows 24 and 25, 26 Dec 2026).
+ * vu-full: the last four are WORKED OUT, not read: the slope goes on falling as it does in the readings, up to what the same amplifier gives in
+ * the stock's FM at 12.0 V, 11 W.  So the steps over 5 W are there to be measured, and their watts aren't known yet */
+#define VU2M_DRIVE    { 0.0125f, 0.002f }, { 0.0156f, 0.049f }, { 0.0195f, 0.318f }, { 0.0243f, 1.16f }, { 0.0303f, 2.93f }, { 0.0378f, 4.94f }, \
+                      /* worked out: */ { 0.0472f, 7.0f }, { 0.0590f, 9.0f }, { 0.0737f, 10.2f }, { 0.0921f, 11.0f }
+/* where a steady carrier starts, and the curve's last factor */
 #define VU2M_F_START  0.0195f
 #define VU2M_IF_BIAS  2u       /* channel 1 of step 10 shifted right by this: rows 24, 25, 44 and G were read so. Row 47, 144.010: the
                                 * whole of it gives 4.0 W at the start's factor, not 0.25 W, and the oscillator +8 to +10 dBm */
-#define VU2M_F_LAST   0.0378f
-/* the watts at one factor at 144.010 and at 147.990, over those at 146.520 */
+#define VU2M_F_LAST   0.0921f
+/* the watts at one factor at 144.010 and at 147.990, over those at 146.520, read at 1.16 W there (row 25; txc_vuf_ratio) */
 #define VU2M_LO_G     0.78f
 #define VU2M_HI_G     1.17f
 /* the least watts a steady carrier may settle at: worked out from reflected's counts a watt on trust, 63 over them and a tenth (vu-modes; was 2.0) */
@@ -71,7 +73,7 @@
 /* vu-70-side: 70 cm by the IF path: everything but narrow FM from the microphone.  Row 26, 26 and 28 Dec 2026, the same radio, at
  * 12.0 V and the oscillator level of the word below: a curve at each of three frequencies, the I/Q factor in FM and the analyzer's
  * watts.  The band's gain falls by a factor of 1.9 in drive from the first to the last.  Between two of them nothing was read:
- * there the one that needs the weaker drive holds, and the lower of the two last factors, so no key-up passes what was read at either.
+ * there it goes from one to the other in a straight line (VU70_END_G_A).
  * WORKED OUT, not read: the rows marked so, under the least watts read at the first two: 449.990's own curve, moved to meet theirs;
  * and 449.990's fourth factor, a step of 1.25 as the others.  A row read at another frequency adds a curve here and a row to vu_bands */
 #define VU70_PA36     0xFFB8u
@@ -136,16 +138,24 @@
 #ifndef VU70_TONES_READ
 #define VU70_TONES_READ 1u     /* row G: third order 26.6 and 28.3 dB down, strays to +8.4 dBm */
 #endif
-#define VU70_DRIVE_A  /* worked out: */ { 0.0481f, 0.060f }, { 0.0602f, 0.234f }, { 0.0752f, 0.651f }, /* read: */ { 0.0921f, 1.351f }, { 0.1151f, 2.571f }, { 0.1438f, 4.107f }
-#define VU70_DRIVE_B  /* worked out: */ { 0.0817f, 0.060f }, { 0.1021f, 0.234f }, /* read: */ { 0.1280f, 0.658f }, { 0.1600f, 1.46f }, { 0.2000f, 2.72f }, { 0.2500f, 4.16f }
-#define VU70_DRIVE_C  { 0.0921f, 0.060f }, { 0.1151f, 0.234f }, { 0.1438f, 0.651f }, { 0.1797f, 1.450f }, { 0.2246f, 2.638f }
-/* where a steady carrier starts at the least, and the last factor allowed: from each curve's frequency up to the next */
+#define VU70_DRIVE_A  /* worked out: */ { 0.0481f, 0.060f }, { 0.0602f, 0.234f }, { 0.0752f, 0.651f }, /* read: */ { 0.0921f, 1.351f }, { 0.1151f, 2.571f }, { 0.1438f, 4.107f }, \
+                      /* worked out: */ { 0.1798f, 5.6f }, { 0.2247f, 6.6f }, { 0.2809f, 7.0f }
+#define VU70_DRIVE_B  /* worked out: */ { 0.0817f, 0.060f }, { 0.1021f, 0.234f }, /* read: */ { 0.1280f, 0.658f }, { 0.1600f, 1.46f }, { 0.2000f, 2.72f }, { 0.2500f, 4.16f }, \
+                      /* worked out: */ { 0.3125f, 5.56f }, { 0.3906f, 6.6f }, { 0.4883f, 7.0f }
+#define VU70_DRIVE_C  { 0.0921f, 0.060f }, { 0.1151f, 0.234f }, { 0.1438f, 0.651f }, { 0.1797f, 1.450f }, { 0.2246f, 2.638f }, \
+                      /* worked out: */ { 0.2808f, 4.0f }, { 0.3510f, 5.4f }, { 0.4388f, 6.6f }, { 0.5485f, 7.0f }
+/* where a steady carrier starts at the least, and the curve's last factor.  vu-full: the worked out ends go on from the last readings as 2 m's do, up
+ * to what the same amplifier gives there in the BK4819's own FM, 6.5 to 6.9 W (row 12 and 45).
+ * *_END_G: the watts at one factor at the stretch's upper end over those at its lower one, at 1.16 W: from the next curve, so that one stretch
+ * ends where the next begins.  In between it is a straight line in dB, which nobody has read */
+#define VU70_END_G_A  0.266f
+#define VU70_END_G_B  0.683f
 #define VU70_START_A  0.0602f
-#define VU70_LAST_A   0.1438f
+#define VU70_LAST_A   0.2809f
 #define VU70_START_B  0.1021f
-#define VU70_LAST_B   0.2246f       /* 449.990's: 446.000 itself was read up to 0.25 */
+#define VU70_LAST_B   0.4883f
 #define VU70_START_C  0.1151f
-#define VU70_LAST_C   0.2246f
+#define VU70_LAST_C   0.5485f
 #ifndef VU70_LEAST_W
 #define VU70_LEAST_W 2.31f     /* as the BK4819's own FM there: worked out from reflected's line */
 #endif

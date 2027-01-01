@@ -27,7 +27,7 @@ static end_t run(uint32_t on, uint32_t off, float db, float swr, float high, uin
 {
     const meters_vu_t *v = meters_vu_if(METERS_PMR171, 2u, HZ);
     const txc_vu_t *b = txc_vu_row(6u, 2u, HZ, 0);
-    const float g = powf(10.0f, db / 10.0f), rho = (swr - 1.0f) / (swr + 1.0f), aim = txc_vuf_aim_w(b, HZ, TXC_VU_TOP_W, 1);
+    const float g = powf(10.0f, db / 10.0f), rho = (swr - 1.0f) / (swr + 1.0f), aim = txc_vuf_aim_w(b, TXC_VU_TOP_W, 1);
     txc_vuf_was_t was = { 0 };
     txc_vuf_t l;
     txc_vuf_start(&l, b, HZ, txc_vuf_first(b, &was, HZ, 0u, aim, 1), aim, 1);

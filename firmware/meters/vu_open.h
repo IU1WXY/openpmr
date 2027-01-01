@@ -91,7 +91,7 @@ __attribute__((weak)) uint8_t vu_try_on = PMR171_VU_TRY_AT_START;
  * stronger.  Each figure is the analyzer's with its 40 dB attenuator added back, and the sweep's file is named beside it in vu_bench.h, so a
  * reviewer can open it.  With that bit the build stops where one is stronger, where either isn't read, or where ours is more than 20 dB
  * under the stock's: that is the 40 dB forgotten, or dBc for dBm, before it is a clean radio.  A wrong sign can still pass: the review opens
- * the sweeps.  The watts count too: 2 m and 70 cm in sideband each need a row at the most a key-up aims at (TXC_VUF_2M_W, TXC_VUF_AIM_W) or over, and no
+ * the sweeps.  The watts count too: 2 m and 70 cm in sideband each need a row at the most the bench has read there (TXC_VUF_2M_READ_W, TXC_VUF_70_READ_W) or over, and no
  * row of narrow FM is under its least.
  * vu-modes: the last two of each: the dB it may be over the stock's, 0 but where the owner said yes to that figure (VU2M_SB_OVER_DB): a worse one
  * read later still stops the build; and VU_TRUST: nobody has read it, and the step opens without it, named here until a row reads it.  Then it

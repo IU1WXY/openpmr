@@ -218,7 +218,7 @@ static run_t key_up(uint32_t hz, unsigned s, uint8_t step, float unit, float swr
     CHECK(out.keyup == TXPR_OK, "%u Hz: refused by the protection, %d", (unsigned)hz, (int)out.keyup);
     txc_vu_start(&lv, b->pa36 != 0u ? 0 : 7, b->least_w);      /* as the glue: one level has nowhere to climb */
     if (!chip) {
-        const float aim = txc_vuf_aim_w(b, hz, ask, 0);
+        const float aim = txc_vuf_aim_w(b, ask, 0);
         txc_vuf_start(&f, b, hz, txc_vuf_first(b, &was, hz, 0u, aim, 0), aim, 0);
     }
     const txc_vu_full_t *fp = at_full ? txc_vu_full(b, hz, 99.0f) : NULL;

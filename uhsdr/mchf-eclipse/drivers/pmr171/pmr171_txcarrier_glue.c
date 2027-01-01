@@ -625,9 +625,10 @@ static float vu_target_at(uint32_t hz)
     else
     {
         const uint8_t s = RadioManagement_PowerStepUse(RadioManagement_PowerStepSet()), n = RadioManagement_PowerStep();
-        w = vu_raise(hz, Pmr171EepromCal_LoopTargetW(txc_vu_target_w(s), TXC_VU_TOP_W));
-        if (n < s && txc_vu_target_w(n) < w)    /* a step held down lowers it; one over the Watt protection trips on it, as on HF */
-            hold = hold > 0.0f && hold < txc_vu_target_w(n) ? hold : txc_vu_target_w(n);
+        const float top = txc_vu_top_w(vu_row(hz));
+        w = vu_raise(hz, Pmr171EepromCal_LoopTargetW(txc_vu_share_w(top, s), top));
+        if (n < s && txc_vu_share_w(top, n) < w)    /* a step held down lowers it; one over the Watt protection trips on it, as on HF */
+            hold = hold > 0.0f && hold < txc_vu_share_w(top, n) ? hold : txc_vu_share_w(top, n);
     }
     if (hold > 0.0f && hold < w)
     {
@@ -695,7 +696,7 @@ static float vuf_first(const txc_vu_t *b, const txc_in_t *in, float *aim_w, floa
     const int fm = in->mode == TXC_FM && ts.tx_audio_source != TX_AUDIO_DIGIQ;
     *held = vuf_held(in);
     *amp = fm && !in->tune ? TXC_VUF_AMP_FM : TXC_VUF_AMP_REST;
-    *aim_w = txc_vuf_aim_w(b, in->dial_hz, vu_target_at(in->dial_hz), *held);
+    *aim_w = txc_vuf_aim_w(b, vu_target_at(in->dial_hz), *held);
     return txc_vuf_first(b, vuf_was(b), in->dial_hz, HAL_GetTick(), *aim_w, *held);
 }
 
@@ -712,7 +713,7 @@ static void vue_make(void)
         const uint8_t k = txc_vue_live ^ 1u;
         float drive;
         (void)txc_vul_fit(vul(txc_vuf.b), txc_vuf.b, &drive);
-        if (txc_vue_set(&txc_vue[k], txc_vuf.b, drive, txc_vuf.f, txc_vuf_amp))
+        if (txc_vue_set(&txc_vue[k], txc_vuf.b, drive, txc_vuf.f / txc_vuf_ratio(txc_vuf.b, txc_vuf.hz), txc_vuf_amp))
         {
             __DMB();
             txc_vue_live = k;

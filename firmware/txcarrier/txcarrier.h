@@ -199,16 +199,19 @@ int     txc_vu_try_off(uint8_t model, uint8_t variant, uint32_t hz, int narrow);
 int32_t txc_vu_pa36(const txc_vu_t *b, int level, uint16_t pct, uint8_t model_b, int region_itu);
 int     txc_vu_narrow(const txc_in_t *in);              /* 1: narrow FM with the microphone's sound */
 int     txc_vu_ready(const txc_vu_t *b);                /* 1: its drive rule may key; 0 without a row, or with numbers out of bounds */
-float   txc_vu_target_w(uint8_t step);                  /* 0 outside 1-TXC_FMPL_TOP */
+float   txc_vu_target_w(uint8_t step);                  /* 0 outside 1-TXC_FMPL_TOP: what a hold leaves, 1 to 5 W */
+float   txc_vu_share_w(float top_w, uint8_t step);      /* vu-full: one of HF's 25 steps as its share of 1 W to top_w: a channel's that holds one, and a tune's own */
 /* vu-watts: the power in watts on 2 m and 70 cm, 0.1 W (docs/reports/vu-watts.md): from the row's least to the band's own top, one
- * number a band in txcarrier.c.  By the I/Q factor every 0.5 W (1 W from 10) up to what the drive rule aims at there; by the
+ * number a band in txcarrier.c.  By the I/Q factor its steps, up to all the amplifier gives there; by the
  * BK4819's own FM only what its levels were read to give, and with none read near hz the band's top alone, as "about" */
-float    txc_vu_top_w(const txc_vu_t *b);                                      /* never over TXC_VU_TOP_W; 0 without a row */
+float    txc_vu_top_w(const txc_vu_t *b);                                      /* TXC_VUF_2M_W or TXC_VUF_70_W; 0 without a row */
 /* vu-steps: V/UHF's power steps, 1 to txc_vu_steps: each a fixed setting, the BK4819's level or the I/Q drive, never moved by the watts the radio
  * reads.  The store, a channel and the link hold a step as what it gives on the bench at 12.0 V, 0.1 W (txc_vu_step_dw); the screens its number */
-/* By the IF path: 0.1 W to the band's top, seventeen on 2 m and fifteen on 70 cm, each a figure a channel's byte holds (wattset_chan_byte).
+/* By the IF path: fifteen on each band and all over it, from 0.1 W to all the amplifier gives, each a figure a channel's byte holds
+ * (wattset_chan_byte).  vu-full: no ceiling of ours on them (the owner, 1 Jan 2027).
  * By the BK4819 as many as it has levels there */
-#define TXC_VU_STEPS { 1u, 2u, 3u, 4u, 6u, 8u, 10u, 12u, 14u, 17u, 20u, 25u, 30u, 35u, 40u, 45u, 50u }
+#define TXC_VU_STEPS_2M { 1u, 5u, 10u, 15u, 20u, 25u, 30u, 40u, 50u, 60u, 70u, 80u, 90u, 100u, 110u }
+#define TXC_VU_STEPS_70 { 1u, 5u, 10u, 15u, 20u, 25u, 30u, 35u, 40u, 45u, 50u, 55u, 60u, 65u, 70u }
 unsigned txc_vu_steps(const txc_vu_t *b, uint32_t hz);                        /* 0: no ready row */
 uint16_t txc_vu_step_dw(const txc_vu_t *b, uint32_t hz, unsigned k);           /* 0: no such step */
 unsigned txc_vu_step_at(const txc_vu_t *b, uint32_t hz, uint16_t dw);          /* the highest that gives no more than dw, else the first */
@@ -234,38 +237,41 @@ uint8_t txc_vu_path(uint8_t model, uint8_t variant, uint32_t hz);     /* narrow 
  * TXC_VUF_GAP apart at the end.  A factor that reads under least_w is never the last: the next one up is, or the key-up ends (low: 79).
  * No power read climbs too, but only up to txc_vuf_blind, where any radio like the one measured reads TXC_VU_SEEN_W: there it
  * stays, and TXC_VU_STUCK results later the drive goes to 0 and it ends (the detector is dead, or there is no carrier).
- * The top is the only bound when the detector reads low.  vu-2m-next: it follows the frequency (txc_vuf_top): where the curve, times
- * the row's two ends drawn straight in dB between them, gives txc_vuf_top_w, and never past the last factor read, f_top.
+ * The top is the only bound when the detector reads low: the drive the curve has for txc_vuf_top_w, at that frequency (txc_vuf_ratio).
  * held (SSB, AM, CW, data: no steady carrier, and a loop on the average would drive the peaks up): the factor set at
- * the key-up, from the last steady one or the curve, only ever lowered, and never over txc_vuf_held_top: there a radio that gives
- * TXC_VUF_STRONG times the watts, or needs that much less drive, is still under the cap at its peaks.  After a steady carrier too, as
- * its watts were the detector's word (vu-2m-mend: one that reads half, on a radio that needs 3 dB less drive, sent 6.2 W for a whole over) */
-#define TXC_VUF_STRONG    1.9953f /* 3 dB */
+ * the key-up, from the last steady one or the curve, only ever lowered.  vu-full: up to the band's top as the steady carrier is;
+ * what ends a radio that gives far more is the stop */
 #define TXC_VUF_STEP_DB   1.0f
 #define TXC_VUF_BACK      1.25f   /* a steady carrier starts this much under the last one's factor, 1.9 dB */
 #define TXC_VUF_GAP       1.03f
 #define TXC_VUF_MOST      0.55f   /* a row's f_top at most: the stock's own cap (EEPROMCAL_HFP_CAP) */
-#define TXC_VUF_TOP_W     4.2f    /* 70 cm: what the curve gives at the top at most, at any frequency: the most the stray signals were read at */
-#define TXC_VUF_AIM_W     4.0f    /* and what any key-up aims at there, at most */
-#define TXC_VUF_WEAK      1.26f   /* a radio may need this much more factor than the curve says, 2 dB (txc_vuf_blind) */
+#define TXC_VUF_GAIN_W    1.16f   /* the watts a row's two ends were read at (row 25) */
+#define TXC_VUF_WEAK      1.45f   /* a radio may need this much more factor than the curve says, 3.2 dB (txc_vuf_blind) */
 #define TXC_VUF_HIGH      1.5f    /* the forward detector reads this much high for txc_vuf_settle_ms after the drive goes on, and as long after each
                                      step until the bench has looked */
 uint32_t txc_vuf_settle_ms(uint32_t hz);    /* the band's own, the meters row's settle_ms: one number in vu_bench.h for both */
-/* vu-19: a band's top, aim and stop.  2 m: the most the drive curve was read at, 5 W, with its stray signals there under the stock's (VU2M_SB_5W_DBM).
+/* vu-full: a band's top and stop.  The top is all the amplifier gives at 12.0 V, by the watts it gives in the stock's FM: 11 W on 2 m, 7 on 70 cm.
+ * Read on the bench is the drive up to 4.9 and 4.2 W, with the stray signals there (TXC_VUF_2M_READ_W, TXC_VUF_70_READ_W): over that the steps go by
+ * the worked out end of the curve, until somebody measures them.
  * The stop is the one narrow FM has on the band (VU2M_ON_STOP_W, VU70_ON_STOP_W).  The 6 W cap they had held speech to 2 W, 3 dB under itself for a
  * radio stronger than the bench's, where the stock's own FM sends 11 W on 2 m and 7 on 70 cm by the same amplifier */
-#define TXC_VUF_2M_W      5.0f
+#define TXC_VUF_2M_W      11.0f
+#define TXC_VUF_70_W      7.0f
+#define TXC_VUF_2M_READ_W 5.0f
+#define TXC_VUF_70_READ_W 4.0f
 float   txc_vuf_top_w(const txc_vu_t *b);
-float   txc_vuf_most_w(const txc_vu_t *b);
 float   txc_vuf_cap_w(const txc_vu_t *b);
 #define TXC_VUF_AMP_FM    0.875f  /* the sound's peak at the ALC's knee: FM, and the rest with a tune (docs/reports/tx-power-b.md) */
 #define TXC_VUF_AMP_REST  1.037f
 float   txc_vuc_w(const txc_vu_t *b, float f);       /* the curve's watts; above its last row as the factor's square; 0 for no factor */
 float   txc_vuc_f(const txc_vu_t *b, float w);       /* and the factor that gives w */
-float   txc_vuf_gain(const txc_vu_t *b, uint32_t hz);   /* the watts at hz over the curve's */
+float   txc_vuf_gain(const txc_vu_t *b, uint32_t hz);   /* the watts at hz over the curve's, at the factor that gives TXC_VUF_GAIN_W there */
+/* the factor hz needs over the curve's own frequency: as a share of the drive it holds at any power, where the watts run together at the top
+ * (row 44: 144.010 gave 0.86 times the curve's watts at 1.3 W and 0.95 times at 3.7) */
+float   txc_vuf_ratio(const txc_vu_t *b, uint32_t hz);
+float   txc_vuf_at(const txc_vu_t *b, uint32_t hz, float w);    /* the factor that gives w at hz by the curve */
 float   txc_vuf_top(const txc_vu_t *b, uint32_t hz);    /* the most factor at hz */
-float   txc_vuf_held_top(const txc_vu_t *b, uint32_t hz);
-float   txc_vuf_blind(const txc_vu_t *b);
+float   txc_vuf_blind(const txc_vu_t *b, uint32_t hz);
 float   txc_vuf_out(float f, float amp);             /* the factor for a sound whose peak is amp */
 /* vu-factor: the rule counts in the bench radio's factor; out as it leaves for this one: times own (Pmr171EepromCal_VuOwn), TXC_VUF_MOST at most */
 float   txc_vuf_own(float out, float own);
@@ -286,7 +292,7 @@ typedef struct {
 #define TXC_VUF_NEAR_HZ   500000u
 #define TXC_VUF_KEEP_MS   600000u
 typedef struct { uint32_t hz, ms; float f, w; uint8_t bad; } txc_vuf_was_t;
-float   txc_vuf_aim_w(const txc_vu_t *b, uint32_t hz, float target_w, int held);   /* what txc_vuf_top gives at most; least_w at least for a steady carrier alone, over that too */
+float   txc_vuf_aim_w(const txc_vu_t *b, float target_w, int held);   /* the band's top at most; least_w at least for a steady carrier alone */
 int     txc_vuf_taught(const txc_vuf_was_t *was, uint32_t hz, uint32_t now_ms);     /* 1: was is used at hz */
 float   txc_vuf_first(const txc_vu_t *b, const txc_vuf_was_t *was, uint32_t hz, uint32_t now_ms, float aim_w, int held);
 void    txc_vuf_start(txc_vuf_t *l, const txc_vu_t *b, uint32_t hz, float f, float aim_w, int held);
@@ -307,7 +313,7 @@ typedef struct { float peak; float x[TXC_VUE_N + 1u]; } txc_vue_t;   /* x[k]: th
 int  txc_vue_set(txc_vue_t *t, const txc_vu_t *b, float drive, float f_peak, float peak);   /* 0: not a TXC_VU_IF band with a curve, or no peak: nothing changed by _apply */
 void txc_vue_apply(const txc_vue_t *t, float *i, float *q, unsigned n, float scale);   /* scale: from i and q to the peak's unit.  In place; no powf: it runs in the sound's own interrupt */
 /* vu-2m-next: this unit's own curve, from its meter while a steady carrier climbs, in memory alone: the mean of the readings in cells
- * of TXC_VUL_DB of factor from the row's f_start up, taken to the curve's frequency by txc_vuf_gain.  The fit is the bench's curve moved,
+ * of TXC_VUL_DB of factor from the row's f_start up, taken to the curve's frequency by txc_vuf_ratio.  The fit is the bench's curve moved,
  * watts = a x curve(drive x f): the drive and a that miss the cells least, each dB of drive or of watts away from the bench's costing as
  * much as a miss of TXC_VUL_PULL dB in one cell.  One cell alone can't tell the two apart and gets the least of both together; the next
  * key-up starts 1.9 dB under the last (TXC_VUF_BACK), and its climb does.

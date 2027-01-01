@@ -145,7 +145,7 @@ static int held_for = (int)TXPR_HIGH_TEMP;
 static int16_t pa_c = 52;
 static int Pmr171TxProtect_HeldFor(void) { return held_for; }
 #define TXC_VU_TOP_W 5.0f
-static float txc_vu_target_w(uint8_t step) { return step >= 25u ? TXC_VU_TOP_W : 0.2f * (float)step; }      /* a straight line will do: its own test is test_txcarrier */
+static float txc_vu_share_w(float top_w, uint8_t step) { return step >= 25u ? top_w : 0.04f * top_w * (float)step; }      /* a straight line will do: its own test is test_txc_glue */
 static uint16_t vu_full_dw;      /* vu-steps: the step narrow FM by the BK4819 goes out at, 0: not by it */
 static uint16_t Pmr171TxCarrier_VuFullDw(uint32_t hz) { return hz > 100000000u ? vu_full_dw : 0u; }
 static int vu_held;            /* vu-steps: full power a level lower */
@@ -2147,11 +2147,11 @@ static void t_vu_steps(void)
         CHECK(Pmr171EepromCal_VuStep(hf, &n) == 0u && Pmr171EepromCal_VuStepSet(hf, 3u) == 0u);
     }
     pmr171_pwr_by = 0;
-    /* sideband has seventeen of its own; the band's setting is the same one, held to the highest step at or under it */
+    /* sideband has fifteen of its own; the band's setting is the same one, held to the highest step at or under it */
     vu_side = 1, dial = two;
-    CHECK(Pmr171EepromCal_VuStep(two, &n) == 17u && n == 17u && same(Pmr171EepromCal_PwrText(t, sizeof t), "17 of 17"));
-    for (unsigned k = 1; k <= 17u; k++) CHECK(set_w(Pmr171EepromCal_VuStepSet(two, (uint8_t)k)) == NULL && Pmr171EepromCal_VuStep(two, &n) == k);
-    CHECK(set_w(Pmr171EepromCal_VuStepSet(two, 14u)) == NULL && (vu_side = 0, Pmr171EepromCal_VuStep(two, &n)) == 2u);      /* 3.5 W */
+    CHECK(Pmr171EepromCal_VuStep(two, &n) == 14u && n == 15u && same(Pmr171EepromCal_PwrText(t, sizeof t), "14 of 15"));       /* FM's full, 10.4 W */
+    for (unsigned k = 1; k <= 15u; k++) CHECK(set_w(Pmr171EepromCal_VuStepSet(two, (uint8_t)k)) == NULL && Pmr171EepromCal_VuStep(two, &n) == k);
+    CHECK(set_w(Pmr171EepromCal_VuStepSet(two, 8u)) == NULL && (vu_side = 0, Pmr171EepromCal_VuStep(two, &n)) == 2u);      /* 4 W */
     /* the user's watt limit for the band: the step over it goes out lower, and the words say both; HF's Watt protection isn't asked */
     CHECK(set_w(86) == NULL);
     vu_lim_w = 5u;
@@ -2191,7 +2191,7 @@ static void t_vu_steps(void)
         for (vu_side = 0; vu_side < 2; vu_side++) {
             const uint32_t hz = i ? seventy : two;
             dial = hz;
-            for (unsigned k = 1; k <= (vu_side ? i ? 15u : 17u : 4u); k++) {
+            for (unsigned k = 1; k <= (vu_side ? 15u : 4u); k++) {
                 chan_on = 0, pmr171_vu_w = 0u;
                 CHECK(set_w(Pmr171EepromCal_VuStepSet(hz, (uint8_t)k)) == NULL);
                 const uint8_t b = Pmr171EepromCal_ChanWatts(&under);
@@ -2214,9 +2214,9 @@ static void t_vu_steps(void)
     pmr171_vu_w = 55u << 8;
     CHECK(!pmr171_vu_chan && Pmr171EepromCal_PwrNext(1) == 58u);
     dial = two, pmr171_vu_w = 33u;
-    /* a channel with one of HF's 25 steps: its share of 1 to 5 W */
-    Pmr171EepromCal_PutChan(0, 10, store);
-    CHECK(Pmr171EepromCal_VuDw(two) == 1u && (Pmr171EepromCal_PutChan(0, 25, store), Pmr171EepromCal_VuDw(two)) == 33u);
+    /* a channel with one of HF's 25 steps: its share of 1 W to the top there */
+    Pmr171EepromCal_PutChan(0, 1, store);
+    CHECK(Pmr171EepromCal_VuDw(two) == 1u && (Pmr171EepromCal_PutChan(0, 10, store), Pmr171EepromCal_VuDw(two)) == 33u && (Pmr171EepromCal_PutChan(0, 25, store), Pmr171EepromCal_VuDw(two)) == 104u);
     Pmr171EepromCal_PutForm(level, store);
     chan_on = 0;
     CHECK(!pmr171_vu_chan && Pmr171EepromCal_VuDw(two) == 33u && pmr171_pwr_w == 150u);

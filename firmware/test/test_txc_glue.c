@@ -349,8 +349,8 @@ static float am_pf;
 void Pmr171AmLin_Power(void) { am_maps++; am_pf = ts.tx_power_factor; }
 uint32_t HAL_GetTick(void) { return tick_ms; }
 #ifdef VU2M_ON
-#define FIRST_AT(hz) txc_vuf_first(vu_row(hz), vuf_was(vu_row(hz)), (hz), HAL_GetTick(), txc_vuf_aim_w(vu_row(hz), (hz), vu_target_w(), 0), 0)
-#define VUF_START(a) txc_vuf_out(txc_vuf_first(vu_row(146520000u), &(txc_vuf_was_t){ 0 }, 146520000u, 0u, txc_vuf_aim_w(vu_row(146520000u), 146520000u, (a), held), held), amp)
+#define FIRST_AT(hz) txc_vuf_first(vu_row(hz), vuf_was(vu_row(hz)), (hz), HAL_GetTick(), txc_vuf_aim_w(vu_row(hz), vu_target_w(), 0), 0)
+#define VUF_START(a) txc_vuf_out(txc_vuf_first(vu_row(146520000u), &(txc_vuf_was_t){ 0 }, 146520000u, 0u, txc_vuf_aim_w(vu_row(146520000u), (a), held), held), amp)
 #endif
 #ifdef VU2M_ON
 /* vu-2m-next: the curve is undone in a mode with no steady carrier and in no other, by the unit's own once FM has shown it; nothing passes
@@ -371,17 +371,17 @@ static void t_vu2m_curve(void)
     for (unsigned k = 0; k < 2u; k++) {
         /* k 1: after two FM key-ups on a radio that needs 2 dB less drive */
         for (unsigned ku = 0; ku < 2u * k; ku++) {
-            ts.dmod_mode = DEMOD_FM;
+            ts.dmod_mode = DEMOD_FM, w_target = 5.0f;
             CHECK(Pmr171TxCarrier_Key(146520000u) == 0 && !Pmr171TxCarrier_CurveOn() && fabsf(curve_at(1.6f) - 1.6f) < 1e-5f, "FM: as it is");
             for (unsigned i = 0; i < 160u; i++) { tick_ms += 50u; const float w = txc_vuc_w(b, ts.tx_power_factor * 1.2589f); Pmr171TxCarrier_Reading(w, w); }
             Pmr171TxCarrier_Abort(rx_tune);
         }
         float drive;
         CHECK(txc_vul_fit(&txc_vul, b, &drive) == (int)k && fabsf(drive - (k ? 1.2589f : 1.0f)) < 0.02f, "learned: %f", (double)drive);
-        ts.dmod_mode = DEMOD_USB, txc_vuf_was.f = 0.0f;
+        ts.dmod_mode = DEMOD_USB, txc_vuf_was.f = 0.0f, w_target = -1.0f;
         CHECK(Pmr171TxCarrier_Key(146520000u) == 0 && Pmr171TxCarrier_CurveOn(), "USB keyed");
         const float f0 = txc_vuf.f;
-        CHECK(f0 <= txc_vuf_held_top(b, 146520000u) && f0 > 0.9f * txc_vuf_held_top(b, 146520000u), "under the top with nothing remembered: %f", (double)txc_vuf.f);
+        CHECK(f0 <= txc_vuf_top(b, 146520000u) && f0 > 0.9f * txc_vuf_top(b, 146520000u), "under the top with nothing remembered: %f", (double)txc_vuf.f);
         CHECK(fabsf(curve_at(1.037f) - 1.037f) < 1e-4f && fabsf(curve_at(1.6f) - 1.037f) < 1e-4f && curve_at(0.0f) == 0.0f, "the peak: %f", (double)curve_at(1.6f));
         for (float a = 0.1f; a <= 1.0f; a += 0.1f) {        /* the watts follow the sound's square on that radio */
             const float gone = k ? 1.2589f : 1.0f, w = txc_vuc_w(b, txc_vuf.f * gone * curve_at(1.037f * a) / 1.037f), top = txc_vuc_w(b, txc_vuf.f * gone);
@@ -420,16 +420,16 @@ static void t_vu2m_curve(void)
     CHECK(Pmr171TxCarrier_Key(144010000u) == 0, "USB at 144.01");
     const float f1 = txc_vuf.f = txc_vuf_top(b, 144010000u);      /* as after a carrier that needed all of it */
     txc_vue_t t;
-    CHECK(Pmr171TxCarrier_Move(147990000u) == 0 && txc_vuf.f < f1 && txc_vue_set(&t, b, 1.0f, txc_vuf.f, txc_vuf_amp) && memcmp(&t, &txc_vue[txc_vue_live], sizeof t) == 0, "moved: the old factor's table, %f to %f", (double)f1, (double)txc_vuf.f);
+    CHECK(Pmr171TxCarrier_Move(147990000u) == 0 && txc_vuf.f < f1 && txc_vue_set(&t, b, 1.0f, txc_vuf.f / txc_vuf_ratio(b, 147990000u), txc_vuf_amp) && memcmp(&t, &txc_vue[txc_vue_live], sizeof t) == 0, "moved: the old factor's table, %f to %f", (double)f1, (double)txc_vuf.f);
     Pmr171TxCarrier_Abort(rx_tune);
     /* what a steady carrier teaches: not within the settle time, nor by the first result after it, which can hold reads from before the step;
      * and at 147.99 the band's strong end is taken off */
-    ts.dmod_mode = DEMOD_FM, txc_vuf_was.f = 0.0f;
+    ts.dmod_mode = DEMOD_FM, txc_vuf_was.f = 0.0f, w_target = 5.0f;
     CHECK(Pmr171TxCarrier_Key(147990000u) == 0, "FM at 147.99");
     unsigned steps = 0, after = 9u;
     for (unsigned i = 0; i < 120u; i++) {
         const txc_vul_t had = txc_vul;
-        const float f = txc_vuf.f, w = txc_vuc_w(b, f) * txc_vuf_gain(b, 147990000u);
+        const float f = txc_vuf.f, w = txc_vuc_w(b, f / txc_vuf_ratio(b, 147990000u));
         tick_ms += 50u;
         const uint32_t since = tick_ms - txc_vuf_ms;
         after = since < txc_vuf_settle_ms(txc_key_hz) ? 0u : after + 1u;
@@ -449,6 +449,7 @@ static void t_vu2m_curve(void)
         }
     CHECK(cells >= 3u, "%u cells", cells);
     Pmr171TxCarrier_Abort(rx_tune);
+    w_target = -1.0f;
     memset(&txc_vul, 0, sizeof txc_vul), txc_vuf_was.f = 0.0f;
     /* two key-ups, then two into an antenna that reads half: the last starts by dropping the mix, and its own readings are the curve SSB takes */
     for (unsigned ku = 0; ku < 4u; ku++) {
@@ -484,7 +485,7 @@ static void t_vu2m(void)
     for (unsigned m = 0; m < 6u; m++)
         for (unsigned wide = 0; wide < 4u; wide++) {
             const int held = m != 0u || wide == 3u;     /* the computer's own I and Q in FM: the program's level, as the rest */
-            const float amp = held ? TXC_VUF_AMP_REST : TXC_VUF_AMP_FM, want = VUF_START(3.0f);
+            const float amp = held ? TXC_VUF_AMP_REST : TXC_VUF_AMP_FM, want = VUF_START(6.0f);     /* HF's step 13, half way to 11 W */
             /* every mode, and FM wide or from the computer, by the IF path: the BK4819 at dial + IF with its sound muted, CLK2 with
              * our translation, the sideband turned as on HF, the factor set before the first write */
             ts.dmod_mode = mode[m], ts.flags2 = wide == 1u ? FLAGS2_FM_MODE_DEVIATION_5KHZ : 0u, ts.tx_audio_source = wide == 3u ? TX_AUDIO_DIGIQ : wide == 2u ? TX_AUDIO_DIG : TX_AUDIO_MIC;
@@ -540,7 +541,7 @@ static void t_vu2m(void)
 #define VU2M_READ(w) do { tick_ms += 50u; Pmr171TxCarrier_Reading((w), 0.0f); } while (0)
 #define VU2M_RUN(n) for (unsigned i = 0; i < (n); i++) VU2M_READ(VU2M_W())
     static const struct { uint8_t set, now; float watts, lo, hi; } c[5] = {
-        { 1, 0, -1.0f, 1.8f, 2.2f }, { 25, 0, -1.0f, 4.8f, 5.0f }, { 25, 13, -1.0f, 2.7f, 3.1f }, { 25, 0, 2.5f, 2.2f, 2.6f }, { 30, 0, 20.0f, 4.8f, 5.0f } };
+        { 1, 0, -1.0f, 1.8f, 2.2f }, { 25, 0, -1.0f, 9.9f, 11.1f }, { 25, 13, -1.0f, 5.4f, 6.2f }, { 25, 0, 2.5f, 2.2f, 2.6f }, { 30, 0, 20.0f, 9.9f, 11.1f } };
     for (unsigned k = 0; k < 5u; k++) {
         ts.dmod_mode = DEMOD_FM, pwr_step = c[k].set, pwr_now = c[k].now, w_target = c[k].watts, txc_vuf_was.f = 0.0f;
         CHECK(Pmr171TxCarrier_Key(146520000u) == 0, "FM keyed");
@@ -560,12 +561,12 @@ static void t_vu2m(void)
     /* the next key-up from it: FM a quarter under; SSB (vu-steps) at its own step's factor, by the bench's curve alone, whatever FM needed */
     pwr_step = 25, pwr_now = 0, w_target = -1.0f;
     const txc_vuf_was_t kept = txc_vuf_was;
-    const float a5 = txc_vuf_aim_w(vu_row(146520000u), 146520000u, 5.0f, 1);
+    const float a5 = txc_vuf_aim_w(vu_row(146520000u), 11.0f, 1);        /* HF's step 25: all there is */
     float amp = TXC_VUF_AMP_FM;
     CHECK(Pmr171TxCarrier_VuFactor(146520000u, &pf) == 1 && fabsf(pf - kept.f / 1.25f) < 1e-6f, "FM again: %f", (double)pf);
     ts.dmod_mode = DEMOD_USB, amp = TXC_VUF_AMP_REST;
-    const float htop = txc_vuf_held_top(vu_row(146520000u), 146520000u);
-#define STEP_F(hz) fminf(txc_vuc_f(vu_row(hz), 5.0f / txc_vuf_gain(vu_row(hz), hz)), txc_vuf_held_top(vu_row(hz), hz))
+    const float htop = txc_vuf_top(vu_row(146520000u), 146520000u);
+#define STEP_F(hz) txc_vuf_at(vu_row(hz), hz, 11.0f)
     CHECK(Pmr171TxCarrier_VuFactor(146520000u, &pf) == 1 && fabsf(pf - txc_vuf_out(STEP_F(146520000u), amp)) < 1e-6f && pf <= txc_vuf_out(htop, amp), "then USB, its step's: %f", (double)pf);
     txc_vuf_was.f = 0.0280f;
     CHECK(Pmr171TxCarrier_VuFactor(146520000u, &pf) == 1 && fabsf(pf - txc_vuf_out(STEP_F(146520000u), amp)) < 1e-6f, "after FM that needed less, the same: %f", (double)pf);
@@ -577,7 +578,7 @@ static void t_vu2m(void)
     CHECK(ts.tx_power_factor == first && !Pmr171TxCarrier_VuLow(), "USB: %f after %f", (double)ts.tx_power_factor, (double)first);
     pwr_now = 13;
     VU2M_READ(0.4f);
-    CHECK(fabsf(ts.tx_power_factor - first * txc_vuc_f(vu_row(146520000u), 3.0f) / txc_vuc_f(vu_row(146520000u), a5)) < 1e-6f, "USB, the step held down: %f", (double)ts.tx_power_factor);
+    CHECK(fabsf(ts.tx_power_factor - first * txc_vuc_f(vu_row(146520000u), 6.0f) / txc_vuc_f(vu_row(146520000u), a5)) < 1e-6f, "USB, the step held down: %f", (double)ts.tx_power_factor);
     pwr_now = 0;
     Pmr171TxCarrier_Abort(rx_tune);
     CHECK(txc_vuf_was.f == kept.f && txc_vuf_was.w == kept.w && txc_vuf_was.ms == kept.ms, "a step held down in it: the last steady carrier's kept");
@@ -591,12 +592,12 @@ static void t_vu2m(void)
     CHECK(Pmr171TxCarrier_VuFactor(146520000u, &pf) == 1 && pf == first, "the same much later: %f after %f", (double)pf, (double)first);
     /* vu-steps: every step keys at its own drive by the bench's curve, the weakest too, and no reading moves it */
     {
-        static const uint16_t st[] = TXC_VU_STEPS;
+        static const uint16_t st[] = TXC_VU_STEPS_2M;
         for (unsigned k = 0; k < sizeof st / sizeof st[0]; k++) {
             const txc_vu_t *b = vu_row(146520000u);
             vu_dw_set = st[k], tick_ms += 1000u;
             CHECK(Pmr171TxCarrier_Key(146520000u) == 0 && txc_vuf.held, "step %u keyed", k + 1u);
-            const float at = ts.tx_power_factor, want = txc_vuf_out(fminf(txc_vuc_f(b, (float)st[k] / 10.0f / txc_vuf_gain(b, 146520000u)), htop), amp);
+            const float at = ts.tx_power_factor, want = txc_vuf_out(txc_vuf_at(b, 146520000u, (float)st[k] / 10.0f), amp);
             CHECK(fabsf(at - want) < 1e-6f, "step %u: %f, its own %f", k + 1u, (double)at, (double)want);
             for (unsigned i = 0; i < 20u; i++) VU2M_READ(i < 10u ? 0.0f : 0.6f);
             CHECK(ts.tx_power_factor == at, "step %u, little read: %f after %f", k + 1u, (double)ts.tx_power_factor, (double)at);
@@ -605,21 +606,21 @@ static void t_vu2m(void)
             Pmr171TxCarrier_Abort(rx_tune);
         }
         /* turned while keyed, and held: what goes out is the step told, and it never goes up again in the key-up */
-        vu_dw_set = 17u, tick_ms += 1000u;
-        CHECK(Pmr171TxCarrier_VuFullDw(146520000u) == 17u && Pmr171TxCarrier_Key(146520000u) == 0 && Pmr171TxCarrier_VuFullDw(146520000u) == 17u, "step 10 keyed");
+        vu_dw_set = 15u, tick_ms += 1000u;
+        CHECK(Pmr171TxCarrier_VuFullDw(146520000u) == 15u && Pmr171TxCarrier_Key(146520000u) == 0 && Pmr171TxCarrier_VuFullDw(146520000u) == 15u, "step 4 keyed");
         const float ten = ts.tx_power_factor;
-        vu_dw_set = 50u;
+        vu_dw_set = 110u;
         for (unsigned i = 0; i < 3u; i++) VU2M_READ(0.6f);
-        CHECK(ts.tx_power_factor == ten && Pmr171TxCarrier_VuFullDw(146520000u) == 17u, "turned up: %f, told %u", (double)ts.tx_power_factor, Pmr171TxCarrier_VuFullDw(146520000u));
+        CHECK(ts.tx_power_factor == ten && Pmr171TxCarrier_VuFullDw(146520000u) == 15u, "turned up: %f, told %u", (double)ts.tx_power_factor, Pmr171TxCarrier_VuFullDw(146520000u));
         CHECK(Pmr171TxCarrier_Move(147900000u) == 0 && ts.tx_power_factor <= ten && Pmr171TxCarrier_Move(146520000u) == 0 && ts.tx_power_factor <= ten, "nor by a move: %f", (double)ts.tx_power_factor);
-        vu_dw_set = 17u; VU2M_READ(0.6f);
+        vu_dw_set = 15u; VU2M_READ(0.6f);
         CHECK(fabsf(ts.tx_power_factor - ten) < 1e-6f, "and back: %f after %f", (double)ts.tx_power_factor, (double)ten);
         vu_dw_set = 10u; VU2M_READ(0.6f);
         CHECK(ts.tx_power_factor < ten && Pmr171TxCarrier_VuFullDw(146520000u) == 10u, "turned down: %f, told %u", (double)ts.tx_power_factor, Pmr171TxCarrier_VuFullDw(146520000u));
         Pmr171TxCarrier_Abort(rx_tune);
-        vu_dw_set = 50u, cap_step = 5u, tick_ms += 1000u;     /* a hold, told before the key-up and in it */
+        vu_dw_set = 110u, cap_step = 5u, tick_ms += 1000u;     /* a hold, told before the key-up and in it */
         const uint16_t told = Pmr171TxCarrier_VuFullDw(146520000u);
-        CHECK(told != 0u && told < 50u && (float)told / 10.0f <= txc_vu_target_w(5) + 0.001f, "held: %u told of %f W", told, (double)txc_vu_target_w(5));
+        CHECK(told != 0u && told < 110u && (float)told / 10.0f <= txc_vu_target_w(5) + 0.001f, "held: %u told of %f W", told, (double)txc_vu_target_w(5));
         CHECK(Pmr171TxCarrier_Key(146520000u) == 0 && Pmr171TxCarrier_VuFullDw(146520000u) == told, "held and keyed: %u", Pmr171TxCarrier_VuFullDw(146520000u));
         cap_step = 0u; VU2M_READ(0.6f);
         CHECK(Pmr171TxCarrier_VuFullDw(146520000u) == told, "the hold over: not up in this key-up, %u", Pmr171TxCarrier_VuFullDw(146520000u));
@@ -654,7 +655,7 @@ static void t_vu2m(void)
         CHECK(k || ts.tx_power_factor == 0.0f, "25 W: %f", (double)ts.tx_power_factor);
         float top = 0;
         for (unsigned i = 0; i < 80u; i++) { VU2M_READ(0.01f); top = ts.tx_power_factor > top ? ts.tx_power_factor : top; }
-        CHECK(top < 0.0295f && ts.tx_power_factor == 0.0f && Pmr171TxCarrier_VuLow(), "case %u: top %f, now %f", k, (double)top, (double)ts.tx_power_factor);
+        CHECK(top < 0.0410f && ts.tx_power_factor == 0.0f && Pmr171TxCarrier_VuLow(), "case %u: top %f, now %f", k, (double)top, (double)ts.tx_power_factor);
         Pmr171TxCarrier_Abort(rx_tune);
         CHECK(txc_vuf_was.bad && !Pmr171TxCarrier_VuLow() && Pmr171TxCarrier_VuFactor(144100000u, &pf) == 1 && pf == vu_row(146520000u)->f_start, "case %u: over, the next from the row's start, %f", k, (double)pf);
         ts.dmod_mode = DEMOD_USB;
@@ -662,13 +663,13 @@ static void t_vu2m(void)
     }
     txc_vuf_was.f = 0.0f;
     /* vu-2m-fix: FM with the computer's own I and Q at the strong end: a quiet part doesn't raise the drive, so full scale after it
-     * (a peak of 1.0) stays at its step's 5 W; its TUNE is a steady carrier */
+     * (a peak of 1.0) stays at its step's 11 W; its TUNE is a steady carrier */
     ts.dmod_mode = DEMOD_FM, ts.tx_audio_source = TX_AUDIO_DIGIQ, pwr_step = 25, pwr_now = 0, w_target = -1.0f;
     CHECK(Pmr171TxCarrier_Key(147990000u) == 0, "I and Q keyed");
     VU2M_RUN(4u);
     for (unsigned i = 0; i < 160u; i++) VU2M_READ(0.02f);
-    const float iq_w = 1.17f * txc_vuc_w(vu_row(147990000u), ts.tx_power_factor / TXC_VUF_AMP_FM);
-    CHECK(iq_w > 1.6f && iq_w < 5.05f && !Pmr171TxCarrier_VuLow(), "I and Q at full scale after a quiet part: %.2f W", (double)iq_w);
+    const float iq_w = txc_vuc_w(vu_row(147990000u), ts.tx_power_factor / TXC_VUF_AMP_FM / txc_vuf_ratio(vu_row(147990000u), 147990000u));
+    CHECK(iq_w > 9.0f && iq_w < 11.05f && !Pmr171TxCarrier_VuLow(), "I and Q at full scale after a quiet part: %.2f W", (double)iq_w);
     Pmr171TxCarrier_Abort(rx_tune);
     ts.tune = 1;
     CHECK(Pmr171TxCarrier_Key(147990000u) == 0 && !txc_vuf.held && txc_vuf_amp == TXC_VUF_AMP_REST, "its TUNE climbs");
@@ -689,7 +690,7 @@ static void t_vu2m(void)
     /* vu-watts-2: 1 W is raised to the band's 2 W in speech too, in HF's steps */
     CHECK(Pmr171TxCarrier_VuFactor(146520000u, &pf) == 1, "USB at 1 W after it: %f", (double)pf);
     const float usb_w = txc_vuc_w(vu_row(146520000u), pf * TXC_VUF_AMP_REST / TXC_VUF_AMP_FM);
-    CHECK(usb_w < 2.0f && usb_w > 1.0f && fabsf(pf / txc_vuf_out(txc_vuc_f(vu_row(146520000u), 2.0f / txc_vuf_gain(vu_row(146520000u), 146520000u)), TXC_VUF_AMP_REST) - 1.0f) < 1e-3f, "USB at 1 W after it: %f, %.2f W", (double)pf, (double)usb_w);
+    CHECK(usb_w < 2.0f && usb_w > 1.0f && fabsf(pf / txc_vuf_out(txc_vuf_at(vu_row(146520000u), 146520000u, 2.0f), TXC_VUF_AMP_REST) - 1.0f) < 1e-3f, "USB at 1 W after it: %f, %.2f W", (double)pf, (double)usb_w);
     /* vu-2m-fix: a power lowered in AM: AM's map made again, after the write */
     ts.dmod_mode = DEMOD_AM, w_target = -1.0f, txc_vuf_was.f = 0.0f;
     CHECK(Pmr171TxCarrier_Key(146520000u) == 0, "AM keyed");
@@ -726,7 +727,7 @@ static void t_vu2m(void)
     Pmr171TxCarrier_Abort(rx_tune);
     /* nothing kept while it still steps: right after a step, and at the first result of the two */
     for (unsigned k = 0; k < 2u; k++) {
-        VU2M_FM(-1.0f);
+        VU2M_FM(5.0f);
         for (unsigned i = 0; i < 160u && !(VU2M_W() > 2.2f && (k ? txc_vuf.n == 1u : txc_vuf.wait == 1u && txc_vuf.n == 0u)); i++) VU2M_READ(VU2M_W());
         if (!k) VU2M_READ(VU2M_W());
         CHECK(VU2M_W() > 2.2f && VU2M_W() < 3.3f && (k ? txc_vuf.n == 1u : txc_vuf.wait == 1u), "case %u: still stepping, %.2f W", k, (double)VU2M_W());
@@ -734,13 +735,13 @@ static void t_vu2m(void)
         CHECK(txc_vuf_was.f == 0.0f, "case %u: kept while stepping: %f, %.2f W", k, (double)txc_vuf_was.f, (double)txc_vuf_was.w);
     }
     /* vu-2m-next: keyed at the top at the weak end and moved to the strong one: the factor is at the top there before the next reading */
-    txc_vuf_was.f = 0.0f, pwr_step = 25;
+    txc_vuf_was.f = 0.0f, pwr_step = 25, w_target = -1.0f;
     CHECK(Pmr171TxCarrier_Key(144010000u) == 0, "keyed at the weak end");
     for (unsigned i = 0; i < 200u; i++) VU2M_READ(0.55f * txc_vuc_w(vu_row(144010000u), ts.tx_power_factor));
-    CHECK(txc_vuf.f == 0.0378f, "the last factor read: %f", (double)txc_vuf.f);
+    CHECK(txc_vuf.f == txc_vuf_top(vu_row(144010000u), 144010000u), "the top there: %f", (double)txc_vuf.f);
     /* vu-70-mend: far from where it was read, so lower than that top: a key-up's start there.  A near move goes to the top alone */
     CHECK(Pmr171TxCarrier_Move(147990000u) == 0 && txc_vuf.f == FIRST_AT(147990000u) && txc_vuf.f < txc_vuf_top(vu_row(146520000u), 147990000u) && ts.tx_power_factor == txc_vuf_out(txc_vuf.f, txc_vuf_amp), "moved: %f", (double)ts.tx_power_factor);
-    for (unsigned i = 0; i < 200u; i++) VU2M_READ(0.55f * txc_vuf_gain(vu_row(147990000u), 147990000u) * txc_vuc_w(vu_row(147990000u), ts.tx_power_factor));
+    for (unsigned i = 0; i < 200u; i++) VU2M_READ(0.55f * txc_vuc_w(vu_row(147990000u), ts.tx_power_factor));
     CHECK(txc_vuf.f == txc_vuf_top(vu_row(146520000u), 147990000u) && !Pmr171TxCarrier_VuLow(), "and climbs to the top there: %f", (double)txc_vuf.f);
     Pmr171TxCarrier_Abort(rx_tune);
     txc_vuf_was.f = 0.0f;
@@ -752,7 +753,7 @@ static void t_vu2m(void)
     txc_vuf_was.f = 0.0f;
     /* nor under the least watts, at the row's top */
     VU2M_FM(-1.0f);
-    for (unsigned i = 0; i < 200u && txc_vuf.stuck < 5u; i++) VU2M_READ(0.38f * VU2M_W());
+    for (unsigned i = 0; i < 200u && txc_vuf.stuck < 5u; i++) VU2M_READ(0.17f * VU2M_W());
     CHECK(txc_vuf.stuck == 5u && txc_vuf.f == txc_vuf_top(vu_row(146520000u), 146520000u), "at the top under 2 W: %f, %u", (double)txc_vuf.f, txc_vuf.stuck);
     Pmr171TxCarrier_Abort(rx_tune);
     CHECK(txc_vuf_was.f == 0.0f, "kept under the least: %f, %.2f W", (double)txc_vuf_was.f, (double)txc_vuf_was.w);
@@ -1002,7 +1003,7 @@ static void t_steps(void)
     }
     CHECK(Pmr171TxCarrier_VuFullDw(146520000u) == 86u && (ask_set = 0u, Pmr171TxCarrier_VuFullDw(146520000u)) == 1u, "what the next one goes out at");
     ts.dmod_mode = DEMOD_USB;
-    CHECK(Pmr171TxCarrier_VuTop(146520000u) == 50u && Pmr171TxCarrier_VuFullDw(146520000u) == 0u, "sideband's top: %u", Pmr171TxCarrier_VuTop(146520000u));
+    CHECK(Pmr171TxCarrier_VuTop(146520000u) == 110u && Pmr171TxCarrier_VuTop(446000000u) == 70u && Pmr171TxCarrier_VuFullDw(146520000u) == 0u, "sideband's top: %u", Pmr171TxCarrier_VuTop(146520000u));
     ts.dmod_mode = DEMOD_FM, ask_set = 200u;
     /* a radio that reads half as much again, on 16.8 V: 30.8 W, 25.2, 9.6: down two levels, and the next key-up begins where this one ended */
     rx_v = 16.8f, full_lim = 25u, nev = 0;
@@ -1306,18 +1307,19 @@ static void t_vu70(void)
         Pmr171TxCarrier_Abort(rx_tune);
     }
     /* vu-70-mend: over 500 kHz from where the factor was last read a steady carrier goes down to a key-up's start there; speech keeps its own */
-#define FIRST_70(hz) txc_vuf_first(vu_row(hz), vuf_was(vu_row(hz)), (hz), HAL_GetTick(), txc_vuf_aim_w(vu_row(hz), (hz), vu_target_w(), 0), 0)
+#define FIRST_70(hz) txc_vuf_first(vu_row(hz), vuf_was(vu_row(hz)), (hz), HAL_GetTick(), txc_vuf_aim_w(vu_row(hz), vu_target_w(), 0), 0)
+    w_target = 4.0f;
     for (unsigned k = 0; k < 3u; k++) {     /* at once; in two moves with nothing settled between; in two with it */
         ts.dmod_mode = DEMOD_FM;
         memset(&txc_vuf_was_70, 0, sizeof txc_vuf_was_70);
         CHECK(Pmr171TxCarrier_Key(441000000u) == 0, "441");
-        for (unsigned i = 0; i < 160u; i++) { const float w = 0.8f * txc_vuc_w(vu_row(441000000u), txc_vuf.f); tick_ms += 50u; Pmr171TxCarrier_Reading(w, w); }
+        for (unsigned i = 0; i < 160u; i++) { const float w = 0.8f * txc_vuc_w(vu_row(441000000u), txc_vuf.f / txc_vuf_ratio(vu_row(441000000u), 441000000u)); tick_ms += 50u; Pmr171TxCarrier_Reading(w, w); }
         const float had = txc_vuf.f;
         const uint32_t to = k ? 440200000u : 430010000u;
         CHECK(had > 1.2f * FIRST_70(to), "settled: %f", (double)had);
         if (k) {
             CHECK(Pmr171TxCarrier_Move(440600000u) == 0 && txc_vuf.f == had, "near: kept");
-            const float w = 0.8f * txc_vuc_w(vu_row(441000000u), had);
+            const float w = 0.8f * txc_vuc_w(vu_row(441000000u), had / txc_vuf_ratio(vu_row(441000000u), 441000000u));
             for (unsigned i = 0; i < (k == 1u ? (txc_vuf_settle_ms(to) - 1u) / 50u : txc_vuf_settle_ms(to) / 50u + 1u); i++) { tick_ms += 50u; Pmr171TxCarrier_Reading(w, w); }
             CHECK(txc_vuf.f == had, "nothing to change");
         }
@@ -1331,15 +1333,16 @@ static void t_vu70(void)
         CHECK(Pmr171TxCarrier_Move(to + 400000u) == 0 && txc_vuf.f == now, "case %u: near where it started over", k);
         Pmr171TxCarrier_Abort(rx_tune);
     }
+    w_target = -1.0f;
     /* vu-watts: far over a stretch's edge: the start is the new place's own row's, never the old one's */
     static const uint32_t edge[4][2] = { { 446600000u, 445400000u }, { 445400000u, 446600000u }, { 449400000u, 449990000u }, { 449990000u, 449400000u } };
     for (unsigned k = 0; k < 4u; k++) {
         const uint32_t from = edge[k][0], to = edge[k][1];
         memset(&txc_vuf_was_70, 0, sizeof txc_vuf_was_70);
         CHECK(Pmr171TxCarrier_Key(from) == 0 && vu_row(from) != vu_row(to), "%u", (unsigned)from);
-        txc_vuf.f = 0.2f, ts.tx_power_factor = txc_vuf_out(0.2f, txc_vuf_amp), txc_read_hz = from - (to > from ? 600000u : 0u) + (to > from ? 0u : 600000u);
-        const float old = txc_vuf_first(vu_row(from), &txc_vuf_was_70, to, HAL_GetTick(), txc_vuf_aim_w(vu_row(from), to, vu_target_w(), 0), 0);
-        CHECK(fabsf(old / FIRST_70(to) - 1.0f) > 0.05f, "the two rows start apart: %f, %f", (double)old, (double)FIRST_70(to));
+        txc_vuf.f = 0.45f, ts.tx_power_factor = txc_vuf_out(0.45f, txc_vuf_amp), txc_read_hz = from - (to > from ? 600000u : 0u) + (to > from ? 0u : 600000u);
+        const float old = txc_vuf_first(vu_row(from), &txc_vuf_was_70, to, HAL_GetTick(), txc_vuf_aim_w(vu_row(from), vu_target_w(), 0), 0);
+        CHECK(fabsf(old / FIRST_70(to) - 1.0f) < 0.12f, "vu-full: one row ends about where the next begins: %f, %f", (double)old, (double)FIRST_70(to));
         CHECK(Pmr171TxCarrier_Move(to) == 0 && txc_vuf.f == FIRST_70(to) && txc_vuf.b == vu_row(to), "%u to %u: %f", (unsigned)from, (unsigned)to, (double)txc_vuf.f);
         Pmr171TxCarrier_Abort(rx_tune);
     }
@@ -1352,7 +1355,7 @@ static void t_vu70(void)
     memset(&txc_vuf_was_70, 0, sizeof txc_vuf_was_70);
     CHECK(Pmr171TxCarrier_Key(441000000u) == 0, "441, USB");
     const float held_f = txc_vuf.f;
-    CHECK(Pmr171TxCarrier_Move(430010000u) == 0 && txc_vuf.f == held_f && held_f <= txc_vuf_held_top(vu_row(430010000u), 430010000u), "speech: its own, safe there");
+    CHECK(Pmr171TxCarrier_Move(430010000u) == 0 && txc_vuf.f < held_f && fabsf(txc_vuf.f - txc_vuf_at(vu_row(430010000u), 430010000u, 7.0f)) < 1e-6f, "speech: its step's own there");
     Pmr171TxCarrier_Abort(rx_tune);
     memset(&txc_vul_70, 0, sizeof txc_vul_70);
     /* the 6 W stop, the wait after a step, too little power, and what it leaves the next one: 70 cm's own memory, 2 m's untouched */
@@ -1368,7 +1371,7 @@ static void t_vu70(void)
         if (ts.tx_power_factor != last) last = ts.tx_power_factor, at_ms = tick_ms;
     }
     const float w = txc_vuc_w(vu_row(430010000u), txc_vuf.f);
-    CHECK(w > 3.1f && w < 3.86f && !Pmr171TxCarrier_VuLow(), "settles at %.2f W", (double)w);
+    CHECK(w > 6.3f && w < 7.1f && !Pmr171TxCarrier_VuLow(), "settles at %.2f W", (double)w);
     unkey();
     CHECK(fabsf(txc_vuf_was_70.w - w) < 1e-3f && !txc_vuf_was_70.bad && memcmp(&two, &txc_vuf_was, sizeof two) == 0 && txc_vul_70.b == vu_row(430010000u), "kept, for 70 cm");
     CHECK(Pmr171TxCarrier_Key(430010000u) == 0, "again");
@@ -1468,22 +1471,22 @@ static void t_vuwatts(void)
               && Pmr171TxCarrier_VuStop(hz, -1, 0xFFFFu, -1) == chip[k].top, "chip %u: %u", k, Pmr171TxCarrier_VuStop(hz, 1, 0, 1));
         CHECK(Pmr171TxCarrier_VuFit(hz, 1, 200u) == chip[k].top && Pmr171TxCarrier_VuFit(hz, 1, 10u) == chip[k].lo && Pmr171TxCarrier_VuFit(hz, 1, chip[k].top) == chip[k].top && Pmr171TxCarrier_VuStep(hz, 1, 200u, &n) == 4u && n == 4u, "chip %u: what it gives", k);
     }
-    /* each band's top, under the 6 W limit; none without a row */
+    /* each band's top: what the amplifier gives in the stock's FM; none without a row */
     for (unsigned k = 0; k < 2u; k++) {
         const float top = txc_vu_top_w(txc_vu_row(6, 2, k ? 446000000u : 146520000u, 1));
-        CHECK(top == 5.0f && top <= TXC_VU_TOP_W && top < TXC_VU_CAP_W, "band %u: the top %f", k, (double)top);
+        CHECK(top == (k ? 7.0f : 11.0f), "band %u: the top %f", k, (double)top);
     }
     CHECK(txc_vu_top_w(NULL) == 0.0f, "no row");
 #ifdef VU2M_ON
-    /* 2 m by the I/Q factor: the steps up to what the rule aims at, 5 W */
-    static const uint8_t up[] = TXC_VU_STEPS;
+    /* 2 m by the I/Q factor: the steps up to all the amplifier gives, 11 W */
+    static const uint8_t up[] = TXC_VU_STEPS_2M;
     uint16_t dw = 0;
     for (unsigned k = 0; k < sizeof up; k++) {
         dw = Pmr171TxCarrier_VuStop(146520000u, -1, dw, 1);
         CHECK(dw == up[k] && Pmr171TxCarrier_VuFit(146520000u, -1, dw) == dw && Pmr171TxCarrier_VuStop(146520000u, -1, dw, -1) == (k != 0u ? up[k - 1u] : 0u), "stop %u: %u", k, dw);
     }
-    CHECK(Pmr171TxCarrier_VuStop(146520000u, -1, dw, 1) == 0u && dw == 50u && Pmr171TxCarrier_VuStop(146520000u, -1, 200u, -1) == 50u && Pmr171TxCarrier_VuStop(146520000u, -1, 27u, 1) == 30u && Pmr171TxCarrier_VuStop(146520000u, -1, 27u, -1) == 25u, "the ends, and between stops");
-    CHECK(Pmr171TxCarrier_VuFit(146520000u, -1, 200u) == 50u && Pmr171TxCarrier_VuFit(146520000u, -1, 0u) == 1u && Pmr171TxCarrier_VuFit(146520000u, -1, 27u) == 25u, "what a figure gives");
+    CHECK(Pmr171TxCarrier_VuStop(146520000u, -1, dw, 1) == 0u && dw == 110u && Pmr171TxCarrier_VuStop(146520000u, -1, 200u, -1) == 110u && Pmr171TxCarrier_VuStop(146520000u, -1, 27u, 1) == 30u && Pmr171TxCarrier_VuStop(146520000u, -1, 27u, -1) == 25u, "the ends, and between stops");
+    CHECK(Pmr171TxCarrier_VuFit(146520000u, -1, 200u) == 110u && Pmr171TxCarrier_VuFit(146520000u, -1, 0u) == 1u && Pmr171TxCarrier_VuFit(146520000u, -1, 27u) == 25u, "what a figure gives");
     /* never more than asked: the start under it, no step at more than a tenth over it by the meter, at three supplies and both ends */
     static const uint32_t at[3] = { 144010000u, 146520000u, 147990000u };
     static const float volts[3] = { 0.85f, 1.0f, 1.23f };
@@ -1497,11 +1500,11 @@ static void t_vuwatts(void)
             CHECK(txc_vuf.aim_w <= ask + 1e-4f, "aims at %f of %f", (double)txc_vuf.aim_w, (double)ask);
             float w = 0.0f;
             for (unsigned i = 0; i < 200u; i++) {
-                w = volts[h / 3u] * txc_vuf_gain(vu_row(hz), hz) * txc_vuc_w(vu_row(hz), txc_vuf.f);
+                w = volts[h / 3u] * txc_vuc_w(vu_row(hz), txc_vuf.f / txc_vuf_ratio(vu_row(hz), hz));
                 tick_ms += 50u;
                 Pmr171TxCarrier_Reading(w, w);
             }
-            const float most = txc_vuf_gain(vu_row(hz), hz) * txc_vuc_w(vu_row(hz), txc_vuf_top(vu_row(hz), hz));      /* 144.010: 3.9 W */
+            const float most = volts[h / 3u] * 11.0f;
             CHECK(w <= ask * TXC_VU_DOWN + 1e-3f && w > 0.7f * (ask < most ? ask : most), "%.1f W asked at %u: %.2f", (double)ask, (unsigned)hz, (double)w);
             Pmr171TxCarrier_Abort(rx_tune);
         }
@@ -1510,9 +1513,9 @@ static void t_vuwatts(void)
 #endif
     /* the figure, not the step; at most the top; a protection's hold wins over it, whatever HF's step is */
     vu_dw_set = 39u, pwr_step = 1;
-    CHECK(vu_target_at(446000000u) == 3.9f && vu_target_at(14200000u) == txc_vu_target_w(1), "the figure on V/UHF alone: %f", (double)vu_target_at(446000000u));
+    CHECK(vu_target_at(446000000u) == 3.9f && vu_target_at(14200000u) == 0.0f, "the figure on V/UHF alone: %f", (double)vu_target_at(446000000u));
     vu_dw_set = 200u;
-    CHECK(vu_target_at(446000000u) == 5.0f, "20 W asked: the band's top");
+    CHECK(vu_target_at(446000000u) == 6.9f, "20 W asked: the band's top");
     const float least_446 = txc_vu_need_w(vu_row(446000000u), 446000000u);
     CHECK(least_446 == 2.13f, "the least there, the low level: %f", (double)least_446);
     cap_step = 5u;
@@ -1525,10 +1528,10 @@ static void t_vuwatts(void)
     CHECK(vu_target_at(446000000u) == txc_vu_target_w(7), "speech goes under it");
     ts.dmod_mode = DEMOD_FM;
     held_level = 0, vu_dw_set = 0, pwr_step = 14;
-    CHECK(vu_target_at(446000000u) == txc_vu_target_w(14), "in steps: as before");
+    CHECK(vu_target_at(446000000u) == txc_vu_share_w(7.0f, 14), "in HF's steps: a share of 1 to 7 W");
     /* vu-watts-2: a set under the least is the least before any mode's rule, watts or a step; a protection's limit still goes under it */
-    pwr_step = 9;
-    CHECK(txc_vu_target_w(9) < 3.0f && vu_target_at(446000000u) == 3.0f, "a step under the least");
+    pwr_step = 8;
+    CHECK(txc_vu_share_w(7.0f, 8) < 3.0f && vu_target_at(446000000u) == 3.0f, "a step under the least");
     vu_dw_set = 10u;
     CHECK(vu_target_at(446000000u) == 3.0f && (vu_target_at(146520000u) == vu_row(146520000u)->least_w || txc_vu_steps(vu_row(146520000u), 146520000u) == 0u), "1 W asked: the least");
     cap_step = 2u;
@@ -1539,8 +1542,8 @@ static void t_vuwatts(void)
     /* vu-watts-3: in steps a protection's level comes in the place of the step set, and is never raised to the least; a tune's own step is */
     ts.dmod_mode = DEMOD_USB, pwr_step = 1, held_level = PMR171_POWER_STEPS - 1u;
     CHECK(vu_target_at(446000000u) == txc_vu_target_w(1), "the heat's hold in steps: %f", (double)vu_target_at(446000000u));
-    held_level = 0, pwr_step = 10, cap_step = 10u;
-    CHECK(vu_target_at(446000000u) == txc_vu_target_w(10), "a step-down in steps: %f", (double)vu_target_at(446000000u));
+    held_level = 0, pwr_step = 8, cap_step = 8u;
+    CHECK(vu_target_at(446000000u) == txc_vu_target_w(8), "a step-down in steps: %f", (double)vu_target_at(446000000u));
     cap_step = 0;
     CHECK(vu_target_at(446000000u) == 3.0f, "the same step, the user's: the least");
     tune_own = true, pwr_step = 1, cap_step = 1u;
@@ -1624,15 +1627,15 @@ static void t_vuwatts(void)
             CHECK(txc_key_hz != hz && Pmr171TxCarrier_VuFactor(hz, &before) == 1, "the factor asked at %u", (unsigned)hz);
             CHECK(Pmr171TxCarrier_Key(hz) == 0 && txc_vuf_on, "keyed at %u", (unsigned)hz);
             CHECK(before == ts.tx_power_factor, "%u in mode %u: %f before the key-up, %f in it", (unsigned)hz, k, (double)before, (double)ts.tx_power_factor);
-            const float want = txc_vuf_aim_w(vu_row(hz), hz, i % 2u ? 3.0f : 2.5f, (int)k);
-            CHECK(fabsf(txc_vuf.aim_w - want) < 1e-4f && ((i % 2u != 0u && k == 0u) || fabsf(txc_vuf_aim_w(vu_row(hz), hz, i % 2u ? 2.5f : 3.0f, (int)k) - want) > 0.1f), "%u in mode %u aims at %f, not %f", (unsigned)hz, k, (double)txc_vuf.aim_w, (double)want);
+            const float want = txc_vuf_aim_w(vu_row(hz), i % 2u ? 3.0f : 2.5f, (int)k);
+            CHECK(fabsf(txc_vuf.aim_w - want) < 1e-4f && ((i % 2u != 0u && k == 0u) || fabsf(txc_vuf_aim_w(vu_row(hz), i % 2u ? 2.5f : 3.0f, (int)k) - want) > 0.1f), "%u in mode %u aims at %f, not %f", (unsigned)hz, k, (double)txc_vuf.aim_w, (double)want);
             Pmr171TxCarrier_Abort(rx_tune);
         }
         /* and step 7, 1 W: speech at that, a steady carrier at the least */
         vu_dw_set = vu_dw_70 = 10u;
         for (unsigned i = 0; i < 2u; i++) {
             const uint32_t hz = i ? 446000000u : 146520000u;
-            CHECK(Pmr171TxCarrier_Key(hz) == 0 && txc_vuf.aim_w == (k != 0u ? 1.0f : txc_vuf_aim_w(vu_row(hz), hz, vu_row(hz)->least_w, 0)), "1 W in mode %u at %u: %f", k, (unsigned)hz, (double)txc_vuf.aim_w);
+            CHECK(Pmr171TxCarrier_Key(hz) == 0 && txc_vuf.aim_w == (k != 0u ? 1.0f : txc_vuf_aim_w(vu_row(hz), vu_row(hz)->least_w, 0)), "1 W in mode %u at %u: %f", k, (unsigned)hz, (double)txc_vuf.aim_w);
             Pmr171TxCarrier_Abort(rx_tune);
         }
         vu_dw_set = 25u, vu_dw_70 = 30u;
@@ -1640,14 +1643,13 @@ static void t_vuwatts(void)
     sw_vu = 0, vu_dw_set = vu_dw_70 = 0, ts.flags2 = 0, memset(&txc_vuf_was, 0, sizeof txc_vuf_was), memset(&txc_vuf_was_70, 0, sizeof txc_vuf_was_70);
 #endif
 #if TXC_VU_2M_READY && TXC_VU_70_IF_READY     /* vu-watts-3, test_vu70g2 */
-    /* 449.990 MHz: the drive's top is under the band's: fewer steps there, and a key-up aims at the one picked */
+    /* fifteen steps everywhere, and a key-up aims at the one picked */
     sw_vu = 1, least_w = 3.0f, ts.dmod_mode = DEMOD_USB;
     {
-        const float most = txc_vuf_aim_w(vu_row(449990000u), 449990000u, 5.0f, 1);
         uint8_t n = 0, n6 = 0, n2 = 0;
         const uint16_t top = Pmr171TxCarrier_VuFit(449990000u, -1, 0xFFFFu);
         CHECK(Pmr171TxCarrier_VuStep(449990000u, -1, 0xFFFFu, &n) == n && Pmr171TxCarrier_VuStep(446000000u, -1, 0xFFFFu, &n6) == n6 && Pmr171TxCarrier_VuStep(146520000u, -1, 0xFFFFu, &n2) == n2
-              && n >= 10u && n < n6 && n6 <= 15u && n2 == 17u && (float)top <= most * 10.0f + 0.5f && top + 5u >= (unsigned)(most * 10.0f), "sideband's steps: %u at 449.990, %u at 446, %u on 2 m", n, n6, n2);
+              && n == 15u && n6 == 15u && n2 == 15u && top == 70u, "sideband's steps: %u at 449.990, %u at 446, %u on 2 m", n, n6, n2);
         for (unsigned k = 1; k <= n2; k++) {        /* each step its own drive, one over the other, the same whatever was read before */
             static float was;
             uint8_t all;
@@ -1659,8 +1661,8 @@ static void t_vuwatts(void)
             CHECK(ts.tx_power_factor == was && !Pmr171TxCarrier_VuLow(), "step %u: moved by what is read: %f", k, (double)ts.tx_power_factor);
             Pmr171TxCarrier_Abort(rx_tune);
         }
-        vu_dw_set = 50u;
-        CHECK(Pmr171TxCarrier_Key(449990000u) == 0 && txc_vuf.aim_w <= most, "and it is what the key-up aims at: %f", (double)txc_vuf.aim_w);
+        vu_dw_set = 70u;
+        CHECK(Pmr171TxCarrier_Key(449990000u) == 0 && fabsf(txc_vuf.aim_w - 7.0f) < 0.01f, "and it is what the key-up aims at: %f", (double)txc_vuf.aim_w);
         Pmr171TxCarrier_Abort(rx_tune);
     }
     /* a hold in the key-up: wide FM goes down to the least, speech under it; a limit set lower ends wide FM */
