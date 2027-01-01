@@ -27,6 +27,8 @@ Watts depend on your supply. All of these are at 12 V. FM, from @aramder's bench
 
 "Not read" means worked out from the levels beside it. SSB and CW go from about 0.1 W to about 11 W on 2 m and 7 W on 70 cm at 12 V, worked out too: over 5 W on 2 m and 4 W on 70 cm nobody has measured the watts or the stray signals yet. [The manual](../manual/05-transmitting.md#power-steps-on-2-m-and-70-cm) has the steps. <!-- TX -->
 
+**On 70 cm, SSB and CW also send a weak signal about 100 MHz below the dial, and it grows with the power.** With the dial from 430 to 435.3 MHz it falls between 330 and 335.4 MHz, which aircraft use for landing. We read about 19 mW there at 4 W (step 9), and the stock firmware sent 22 mW at about 5 W. At 7 W (step 15) we expect 70 mW or more by our sums; nobody has measured it. Until somebody has, stay at step 9 or lower from 430 to 435.3 MHz, or use a dummy load. That is at 12 V: a full battery pack gives more at every step, so go lower with one. <!-- TX -->
+
 More volts give more watts. The stock firmware gave 15 W on 2 m and 8.2 to 8.4 W on 70 cm at 13.8 V, and we expect ours to come close to that at the top step. <!-- TX -->
 
 - **Step 1 of FM on 2 m is so low that nobody will hear you.** Use step 2 or more, for APRS too. <!-- TX -->
