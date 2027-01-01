@@ -351,7 +351,7 @@ static void t_full(void)
               && txc_vu_supply_x(r, 10.0f) < 0.8f && txc_vu_supply_x(r, 10.0f) >= 0.5f, "band %u: the supply", b);
         CHECK(txc_vu_supply_x(r, 0.0f) == most && txc_vu_supply_x(r, 5.0f) == most && txc_vu_supply_x(r, 17.5f) == most && txc_vu_supply_x(r, NAN) == most, "band %u: not known", b);
         /* vu-low: one level under On's on 2 m, none on 70 cm */
-        CHECK(txc_vu_low36(r) == (r->band == TXC_VU_2M ? VU2M_CHIP_LOW : 0u) && txc_vu_low36(NULL) == 0u, "band %u: the level under On's: %04x", b, txc_vu_low36(r));
+        CHECK(txc_vu_low36(r) == (r->band == TXC_VU_2M && (PMR171_VU_OPEN & VU_2M_FM) ? VU2M_CHIP_LOW : 0u) && txc_vu_low36(NULL) == 0u, "band %u: the level under On's: %04x", b, txc_vu_low36(r));
     }
     at_full = 1;
     for (unsigned i = 0; i < sizeof hz / sizeof hz[0]; i++) for (unsigned pk = 0; pk < 3u && may(hz[i], S_FM); pk++) {

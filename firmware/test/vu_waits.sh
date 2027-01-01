@@ -59,7 +59,7 @@ for name in $(sed -n 's/^#ifndef \(VU[A-Z0-9_]*\)$/\1/p' meters/vu_bench.h); do
     case "$numbers" in *":$name:"*) ;; *) no "$name of vu_bench.h is on no list";; esac
 done
 
-[ "$trust" = "VU2M_CHIP_REV_LINE VU70_CHIP_REV_LINE VU2M_REV_LINE VU70_REV_LINE VU70_LOW_READ VU70_MID_READ VU70_SUPPLY_READ VU70_SETTLE " ] || no "on trust: $trust"      # what stands so, by name: a row read takes its own out
+[ "$trust" = "VU2M_CHIP_REV_LINE VU2M_LOW_READ VU70_CHIP_REV_LINE VU2M_REV_LINE VU70_REV_LINE VU70_LOW_READ VU70_MID_READ VU70_SUPPLY_READ VU70_SETTLE " ] || no "on trust: $trust"      # what stands so, by name: a row read takes its own out
 
 wrong=0
 out() { wrong=$((wrong + 1)); stops "$@"; }
