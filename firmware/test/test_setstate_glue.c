@@ -84,6 +84,7 @@ static const char *Pmr171EepromCal_RemotePwrW(uint16_t dw) { if (watts_no) retur
 static uint16_t vu_dw;                                  /* vu-steps: what the step is on 2 m and 70 cm, 0 off them */
 static uint8_t vu_step;
 static uint16_t Pmr171EepromCal_VuStepSet(uint32_t hz, uint8_t st) { (void)hz; vu_step = st; return vu_dw; }
+static uint8_t Pmr171EepromCal_VuStep(uint32_t hz, uint8_t *n) { (void)hz; *n = vu_dw != 0u ? 4u : 0u; return vu_dw != 0u; }
 static uint32_t RadioManagement_GetTXDialFrequency(void) { return df.tune_new; }
 static void mode_seen(void) { hand_mode = hand; }
 #include SETSTATE
@@ -163,6 +164,16 @@ static void t_watts(void)
         vu_dw = 86u, watts_no = no, errors = 0, set_step = watts_set = -1;
         const int w = wills;
         CHECK(set_state(&m, 60) == (no == 0) && vu_step == 3u && set_step < 0 && watts_set == (no ? -1 : 86) && errors == no && wills == w);
+    }
+    /* an older app's step of 25 where the band has 4: refused, and nothing is set */
+    for (unsigned st = 4; st <= 25u; st++) {
+        struct oproto_msg m;
+        memset(&m, 0, sizeof m);
+        m.type = OP_STATE_SET;
+        m.u.state_set.mask = OPROTO_SET_STEP;
+        m.u.state_set.v.power_step = (uint8_t)st;
+        vu_dw = 104u, watts_no = 0, errors = 0, set_step = watts_set = -1;
+        CHECK(set_state(&m, 60) == (st <= 4u) && watts_set == (st <= 4u ? 104 : -1) && set_step < 0 && errors == (st > 4u));
     }
     vu_dw = 0u, watts_no = 0;
     in_steps_now = 0;

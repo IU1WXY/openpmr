@@ -710,6 +710,11 @@ int meters_cw_read(meters_cw_t *c, const meters_vu_t *v, float fwd_count, bool g
     return METERS_CW_NOTHING;
 }
 
+float meters_vu_young_x(const meters_t *m)
+{
+    return m->vu_young && !m->vu_early ? 1.0f / METERS_VU_YOUNG_HIGH : 1.0f;
+}
+
 float meters_vu_young_swr(float swr, float swr_max)
 {
     if (!(swr > 1.0f) || !(swr < swr_max))
@@ -767,8 +772,12 @@ bool meters_feed_pwr_trip(meters_t *m, uint16_t fwd_count, uint16_t rev_count,
         const float k = m->vu_scale >= METERS_VU_SCALE_MIN && m->vu_scale <= METERS_VU_SCALE_MAX ? (float)m->vu_scale / 100.0f : 1.0f;
         meters_vu_scaled(&m->pwr, m->vu_scale);
         m->pwr_other = m->pwr;
-        m->loop_fwd_w = m->pwr.fwd_w;
-        m->loop_fit_w = m->trip_fwd_w = m->trip_fwd_x1_w = stop_w * k > m->pwr.fwd_w ? stop_w * k : m->pwr.fwd_w;
+        m->trip_fwd_x1_w = stop_w * k > m->pwr.fwd_w ? stop_w * k : m->pwr.fwd_w;
+        /* a dot is read while forward still reads high, every one of them, not the key-up's first alone: with the most seen of it taken off, or CW at
+         * the top step on a full pack, 21 W, reads 32 and ends at the 25 W stop.  In the key-up's first settle time the protection has its own (watt_early) */
+        const float young = meters_vu_young_x(m);
+        m->loop_fwd_w = m->pwr.fwd_w * young;
+        m->loop_fit_w = m->trip_fwd_w = m->trip_fwd_x1_w * young;
         m->have_pwr = true;
         m->pwr_bad = false;
         meters_pwr_restart(m);

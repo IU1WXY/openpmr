@@ -1018,17 +1018,18 @@ static void t_vu_cw(void)
     for (unsigned i = 0; i < METERS_PWR_SAMPLES && got == CK_LEFT; i++) got = ck_read(230, 75);
     const float w = fwd_last, swr = swr_last;
     CHECK(got == CK_TOLD && w > 1.0f && swr > 1.5f && swr < 5.0f, "held: %d, %.2f W, SWR %.2f", got, (double)w, (double)swr);
+    const float held_w = shown_last;
     /* dots of 60 ms: every result reads as the held key does, none with a gap in it; the protection hears one every 60 ms; the time out of the
-     * settle time says SWR as it is, and in it with forward's early reading taken off (meters_vu_young_swr) */
+     * settle time says watts and SWR as they are, and in it with forward's early reading taken off (METERS_VU_YOUNG_HIGH) */
     for (cw_young = 0; cw_young < 2; cw_young++) {
         unsigned told = 0, nothing = 0, wrong = 0, dark = 0, most = 0;
-        const float want = cw_young ? meters_vu_young_swr(swr, bd()->swr_max) : swr;
+        const float want = cw_young ? meters_vu_young_swr(swr, bd()->swr_max) : swr, want_w = cw_young ? w / METERS_VU_YOUNG_HIGH : w;
         for (unsigned t = 0; t < 6000u; t += 10u) {
             cw_off = t % 120u >= 60u;
             if (t % 120u == 0u) cw_gap = 1;
             got = ck_read(cw_off ? 60 : 230, cw_off ? 62 : 75);
             told += got == CK_TOLD, nothing += got == CK_NOTHING;
-            wrong += got == CK_TOLD && !(fabsf(fwd_last - w) < 0.02f && fabsf(swr_last - want) < 0.02f);
+            wrong += got == CK_TOLD && !(fabsf(fwd_last - want_w) < 0.02f && fabsf(shown_last - (cw_young ? held_w / METERS_VU_YOUNG_HIGH : held_w)) < 0.02f && fabsf(swr_last - want) < 0.02f);
             dark = got == CK_LEFT ? dark + 10u : 0u;
             most = dark > most ? dark : most;
         }

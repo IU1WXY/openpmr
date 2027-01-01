@@ -391,6 +391,7 @@ typedef struct {
     bool rest_ok;                  /* the last rest read was a real one: a key-up's results may be corrected */
 #endif
 } meters_t;
+float meters_vu_young_x(const meters_t *m);     /* what the watt limits take of the last result: under 1 in CW dots (METERS_VU_YOUNG_HIGH) */
 
 void meters_set_range(meters_t *m, uint8_t range);     /* full-power: the shown watts by the power range in use */
 void meters_init(meters_t *m, uint8_t model, uint8_t variant);

@@ -664,6 +664,12 @@ static bool set_state(const struct oproto_msg *m, uint8_t seq)
         send_error(OPE_BAD_VALUE, m->type, seq);    /* the power stays; what came before it in the message is set */
         return false;
     }
+    /* 2 m and 70 cm: a step over the band's own is refused, never taken as the top: an app older than test.19 counts 25 there, and FM has four */
+    uint8_t vu_all = 0u;
+    if (in_steps && pick == WATTSET_LINK_STEP && Pmr171EepromCal_VuStep(RadioManagement_GetTXDialFrequency(), &vu_all) != 0u && v->power_step > vu_all) {
+        send_error(OPE_BAD_VALUE, m->type, seq);
+        return false;
+    }
     const uint16_t vu = in_steps && pick == WATTSET_LINK_STEP ? Pmr171EepromCal_VuStepSet(RadioManagement_GetTXDialFrequency(), v->power_step) : 0u;
     if (vu != 0u) {                             /* vu-steps */
         if (Pmr171EepromCal_RemotePwrW(vu) != NULL) {
