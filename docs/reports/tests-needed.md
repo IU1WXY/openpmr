@@ -64,7 +64,7 @@ With test.19 or newer, where you pick the step on the Power panel:
 
 1. FM, steps 1 to 4: 430.010, 432.500, 435.100, 440.100, 446.000, 449.900 MHz, then 144.100, 146.520 and 147.900 MHz. The outside meter's watts beside the radio's own. Steps 2 to 4 have never been read between 430 and 446 MHz but for one. At 430.010 and 440.100, also the strongest other line on the analyzer at step 4 (1 MHz RBW, as the stock was read). Your load has to take 15 W, or more on a higher supply.
 2. The same top step at 13.8 V: 446.000 and 146.520 MHz. By our sums about 8 and 14 W.
-3. CW, key down 3 seconds, at steps 5, 11, 14 and the top: 144.300, 146.520, 432.200 and 446.000 MHz. By our sums 0.6, 2, 3.5 and 5 W on 2 m, and 4 W at the top on 70 cm. Then a whistle in USB at the top step on the same four.
+3. CW, key down 3 seconds, at steps 5, 11, 14 and the top: 144.300, 146.520, 432.200 and 446.000 MHz. By our sums 0.6, 2 and 3.5 W; the top is 4 W at 144.300, 5 W at 146.520, 4 W at 432.200 and 3 W at 446.000. Then a whistle in USB at the top step on the same four.
 4. Only if step 1 went well: 146.520 MHz, FM at step 4, one key-up of up to 2 minutes, with the TX timer set to 2 minutes. Write down the PA heat every 5 seconds. At 50 °C the power should go down by itself.
 5. With the bench program, if you have it: nobody has read 11 of the FM chip's power settings on 2 m. On 146.520 MHz, the watts at register 0x36 = 0xFF84 to 0xFF87. The other seven, 0xFF89 to 0xFF8F, need a new bench image from us. Each one that gives a useful power becomes a step.
 

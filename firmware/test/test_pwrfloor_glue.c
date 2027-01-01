@@ -2205,6 +2205,15 @@ static void t_vu_steps(void)
     vu_side = 0, chan_on = 1, dial = two, pmr171_vu_w = 33u;
     Pmr171EepromCal_PutChan(wattset_chan_byte(50), 0, store);
     CHECK(Pmr171EepromCal_VuStep(two, &n) == 2u && Pmr171EepromCal_PwrNext(1) == 86u);
+    /* 430 to 435 MHz: a channel's byte can't tell steps 1 and 2 apart, so one click goes on to 3, and back to 1; the VFO's figure has all four */
+    dial = 432000000u;
+    Pmr171EepromCal_PutChan(wattset_chan_byte(55), 0, store);
+    CHECK(Pmr171EepromCal_VuStep(dial, &n) == 1u && Pmr171EepromCal_PwrNext(1) == 62u && set_w(62u) == NULL && Pmr171EepromCal_VuStep(dial, &n) == 3u);
+    CHECK(set_w(Pmr171EepromCal_PwrNext(-1)) == NULL && Pmr171EepromCal_VuStep(dial, &n) == 1u && Pmr171EepromCal_PwrNext(-1) == 0u && Pmr171EepromCal_PwrNext(9) == 66u);
+    Pmr171EepromCal_PutForm(level, store);
+    pmr171_vu_w = 55u << 8;
+    CHECK(!pmr171_vu_chan && Pmr171EepromCal_PwrNext(1) == 58u);
+    dial = two, pmr171_vu_w = 33u;
     /* a channel with one of HF's 25 steps: its share of 1 to 5 W */
     Pmr171EepromCal_PutChan(0, 10, store);
     CHECK(Pmr171EepromCal_VuDw(two) == 1u && (Pmr171EepromCal_PutChan(0, 25, store), Pmr171EepromCal_VuDw(two)) == 33u);

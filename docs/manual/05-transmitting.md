@@ -80,7 +80,18 @@ To turn it on, open Settings › Transmit › V/UHF transmit at the radio and pi
 
 On these bands you set the power in fixed steps, with the knob on the PA key's Power panel or from the app. The screen says "3 of 17". A step always sends the same setting to the transmitter. It doesn't follow the watts the radio shows, because those haven't been checked well enough there. When you turn V/UHF transmit on, both bands start at step 1, the lowest. <!-- TX -->
 
-**SSB and CW:** 17 steps on 2 m and 15 on 70 cm, in even small moves. At 12 V we aim for these peaks: 0.1, 0.2, 0.3, 0.4, 0.6, 0.8, 1, 1.2, 1.4, 1.7, 2, 2.5, 3, 3.5, 4, 4.5 and 5 W. On 70 cm the last is 4 W, and close to 450 MHz it is 12 steps, up to 2.5 W. These come from our drive curves, and haven't been measured on a finished build. <!-- TX -->
+**SSB and CW:** up to 17 steps, in even small moves. At 12 V we aim for these peaks: 0.1, 0.2, 0.3, 0.4, 0.6, 0.8, 1, 1.2, 1.4, 1.7, 2, 2.5, 3, 3.5, 4, 4.5 and 5 W. How far they go depends on where you are in the band, and the screen counts the ones you have there: <!-- TX -->
+
+| Where | Steps | The top one |
+|---|---|---|
+| 144 to 144.25 MHz | 14 | 3.5 W |
+| 144.25 to 145.4 MHz | 15 | 4 W |
+| 145.4 to 146.5 MHz | 16 | 4.5 W |
+| 146.5 to 148 MHz | 17 | 5 W |
+| 430 to 446 MHz | 15 | 4 W |
+| 446 to 450 MHz | 13 | 3 W <!-- TX --> |
+
+These come from our drive curves, and haven't been measured on a finished build. <!-- TX -->
 
 **FM:** four steps, because the chip that makes FM has only a few fixed levels. At 12 V, on one radio: <!-- TX -->
 
@@ -99,7 +110,10 @@ On these bands you set the power in fixed steps, with the knob on the PA key's P
 - FM and the other modes share one power setting on each band. It is kept in watts at 12 V, so when you change the mode the number changes and the power stays about the same: step 14 in SSB is step 2 in FM on 2 m. <!-- TX -->
 - The watts the radio shows here are its own estimate, from one radio at 12 V, and it was checked only up to about 11.5 W on 2 m and 7 W on 70 cm. Above that the last-transmission page says "Power unchecked". Compare them with your own wattmeter, and set the band's [meter scale](#if-your-wattmeter-says-something-else-on-2-m-or-70-cm) if they differ. <!-- TX -->
 - "2 m watt limit" and "70 cm watt limit" (Settings › Transmit) start at 25 W and 14 W, and you can set them lower. In FM, if the radio reads more than that it goes down one step at a time and keeps sending, and it stops only if the lowest step is still over. The next time you key it starts at the lower step, until you switch the radio off or set the limit or the meter scale again. In SSB and CW going over ends the transmission. If you had Watt protection under 20 W, it holds on a band until you set that band's own limit. <!-- TX -->
-- A step held back shows as "2 (3)": step 3 is set and step 2 goes out. <!-- TX -->
+- A step held back shows as "2 (3)": step 3 is set and step 2 goes out. While you transmit the power can go down but never up: turn it up, and the new step counts from your next key-up. <!-- TX -->
+- TUNE in SSB and CW is the exception to "always the same setting". It needs a steady carrier that the radio can read, so it sends at least 1.4 W on 2 m and 2.3 W on 70 cm, at step 1 too. From there it goes up until the radio reads the watts of your step. <!-- TX -->
+- A watt limit under the lowest FM power at your frequency refuses the key-up, and the screen says how many watts it needs. <!-- TX -->
+- A memory channel in use keeps its own power, also when you turn V/UHF transmit on. And if it was on already when you updated from test.18, your old power setting carries over. Look at the step before you key. <!-- TX -->
 - FM goes out above 3.3 W on 2 m, or above step 1 on 70 cm, only if the PA is at 45 °C or cooler when you key. At 50 °C it goes down to that lower step and stays there until you key again. So does two and a half minutes of sending within 5. It isn't lowered further: it goes on until the PA temp limit (70 °C unless you set it lower), and after four minutes of sending within 5 the next key-up waits. <!-- TX -->
 - Nobody has measured how fast the radio heats up at the top steps. Keep the first ones short, into a dummy load made for the power or an antenna you know is good on that band. A bad antenna may not show: if the radio's reading is as low as we fear it could be, a true SWR of 5 reads about 2.8, under a trip set at 3. <!-- TX -->
 - APRS and packets go out at 3.3 W at most on 2 m, and at step 1 on 70 cm. <!-- TX -->

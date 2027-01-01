@@ -365,7 +365,7 @@ static void vu_least_test(void)
         for (uint8_t step = 1; step <= 25u; step += 6u) {
             (void)vu_run_w(rd[i].lvl, 3, 2.31f, step, 60, &end);
             const float w = rd[i].lvl[end];
-            CHECK(!vu_low && txc_vu_need_w(&b13, rd[i].hz) == w, "%u Hz, step %u: settles at %.2f W, the table has %.2f", (unsigned)rd[i].hz, step, (double)w, (double)txc_vu_need_w(&b13, rd[i].hz));
+            CHECK(!vu_low && txc_vu_need_w(&b13, rd[i].hz) == (i < 2u ? rd[i].lvl[0] : 2.13f) && w >= txc_vu_need_w(&b13, rd[i].hz), "%u Hz, step %u: settles at %.2f W, the low level has %.2f", (unsigned)rd[i].hz, step, (double)w, (double)txc_vu_need_w(&b13, rd[i].hz));
         }
     /* 449.990's steps up, x2.014, 1.719 and 1.3 (rows 12 and 45), are over TXC_VU_UP: from any level 0, at any step and with the highest least that
      * row 45's stray signal allows (2.92 W), a climb still ends under the 6 W cap */
@@ -376,7 +376,7 @@ static void vu_least_test(void)
                 const float most = vu_run_w(up, 3, hi ? 2.92f : 2.31f, step, 60, &end);
                 CHECK(most < TXC_VU_CAP_W, "level 0 at %.2f W, step %u: a climb gave %.2f W", (double)a, step, (double)most);
             }
-    VC(txc_vu_need_w(&b13, 442000000u) == 2.31f);     /* not read at the level it settles at: the band's least */
+    VC(txc_vu_need_w(&b13, 442000000u) == 3.50f && txc_vu_need_w(&b13, 433000000u) > 5.0f);     /* between the places read: its stretch's low level */
     txc_vu_loop_t l;
     txc_vu_start(&l, 3, least);
     for (unsigned i = 0; i < 6u; i++) (void)txc_vu_next(&l, 1.0f, at450[l.level]);

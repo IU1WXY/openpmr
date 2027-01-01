@@ -517,6 +517,9 @@ float txc_vu_need_w(const txc_vu_t *b, uint32_t hz)
     float low = 0.0f;
     if (b == NULL)
         return 0.0f;
+    const txc_vu_full_t *f = txc_vu_full_low(b, hz);
+    if (f != NULL)
+        return f->w;            /* vu-steps: the low level's, known all over the band */
     for (size_t i = 0; b->path == TXC_VU_CHIP && i < sizeof vu_chip_w / sizeof vu_chip_w[0]; i++)
         if (vu_chip_near(i, b, hz) && (!(low > 0.0f) || vu_chip_w[i].w < low))
             low = vu_chip_w[i].w;

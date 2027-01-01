@@ -866,8 +866,13 @@ uint16_t Pmr171EepromCal_PwrNext(int dir)
     if (vu_shift(hz) >= 0)
     {   /* vu-steps: a step up or down from the one picked */
         dw = vu_set_dw(hz);
-        for (int n = dir < 0 ? -dir : dir; n > 0 && (dw = Pmr171TxCarrier_VuStop(hz, -1, dw, dir)) != 0u; n--)
-            got = dw;
+        for (int n = dir < 0 ? -dir : dir; n > 0 && dw != 0u; n--)
+        {
+            const uint8_t was = wattset_chan_byte(dw);
+            do dw = Pmr171TxCarrier_VuStop(hz, -1, dw, dir);
+            while (dw != 0u && pmr171_vu_chan && wattset_chan_byte(dw) == was);     /* a channel can't tell two of 70 cm's apart: on to the next */
+            got = dw != 0u ? dw : got;
+        }
         return got;
     }
     if (!watts_in(hz, tx_kind(), WATTSET_MAX_DW, &in))

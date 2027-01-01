@@ -17,10 +17,10 @@ VUW_FN int Pmr171TxCarrier_VuBand(uint32_t hz) { return !vu_keys || hz < 1180000
 VUW_FN uint16_t vu_step_of(uint32_t hz, int narrow, unsigned k, unsigned *n)
 {
     static const uint8_t side[17] = { 1u, 2u, 3u, 4u, 6u, 8u, 10u, 12u, 14u, 17u, 20u, 25u, 30u, 35u, 40u, 45u, 50u };
-    static const uint16_t fm[2][4] = { { 1u, 33u, 86u, 104u }, { 21u, 39u, 57u, 69u } };
+    static const uint16_t fm[3][4] = { { 1u, 33u, 86u, 104u }, { 21u, 39u, 57u, 69u }, { 55u, 58u, 62u, 66u } };     /* the last from 430 to 435 MHz */
     const int b = Pmr171TxCarrier_VuBand(hz), f = narrow < 0 ? !vu_side : narrow;
     *n = b < 0 ? 0u : f ? 4u : b ? 15u : 17u;
-    return k < 1u || k > *n ? 0u : f ? fm[b][k - 1u] : side[k - 1u];
+    return k < 1u || k > *n ? 0u : f ? fm[b == 1 && hz < 435000000u ? 2 : b][k - 1u] : side[k - 1u];
 }
 VUW_FN uint8_t Pmr171TxCarrier_VuStep(uint32_t hz, int narrow, uint16_t dw, uint8_t *n)
 {
