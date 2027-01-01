@@ -2,7 +2,7 @@
 
 28 Dec 2026, branch `vu-watts`, from `vu-70-side` (`a41dc7009`). No radio, no probe, no firmware build. Transmit on 2 m and 70 cm is shut by the same constants as before, and watts show there only where the radio already shows a power row (`Pmr171TxSwitch_VuLeastW` over 0), so as it ships a user sees no change.
 
-**Since 1 Jan 2027 (branch `vu-19`, for test.19)** 2 m and 70 cm go by fixed steps, not watts: `vu_fulls[]` has FM's, `TXC_VU_STEPS` the rest's, each held as the watts it gave on the bench at 12.0 V. The stops are 25 W on 2 m and 14 W on 70 cm, and each band has a watt limit and a meter scale of its own. Manual chapter 5 has what holds now.
+**Since 1 Jan 2027 (branch `vu-19`, for test.19)** 2 m and 70 cm go by fixed steps, not watts: `vu_fulls[]` has FM's, `TXC_VU_STEPS_2M` and `TXC_VU_STEPS_70` the rest's, up to 11 and 7 W, each held as the watts it gave on the bench at 12.0 V. The stops are 25 W on 2 m and 14 W on 70 cm, and each band has a watt limit and a meter scale of its own. Manual chapter 5 has what holds now.
 
 ## 1. The five tests, and the order of a keyed move (`65d811ce7`)
 - On the IF path a keyed move now writes the lower factor, waits 2 ms (two sound blocks are 1.33 ms; a static assert holds it to the block rate), then writes the new frequency. HF, and moves that don't lower the factor, have no wait. The codec's own delay is still not known; about 0.67 ms is left for it.
@@ -18,7 +18,7 @@
 | 70 cm, the rest | 2.31 W | up to 4 W where the curve gives it | the IF path's curves (vu-70-side) |
 
 - `vu-watts.md` names 2.2, 5.7 and 6.9 W for 70 cm too. 2.2 is under the least; 5.7 and 6.9 are over the 5 W top. All are in the table.
-- **When the top goes up**, `TXC_VU_TOP_W`, `TXC_VUF_AIM_W`, `TXC_VUF_TOP_W` and `TXC_VU_CAP_W` must go up with it, and `txc_vu_next` needs the levels' own ratios: it climbs only when x1.85 still fits, so 5.7 W asked at 446.000 would give 3.9.
+- **When the top goes up** (it did for the IF path on 1 Jan 2027: `TXC_VUF_2M_W` 11, `TXC_VUF_70_W` 7), `TXC_VU_TOP_W` and `TXC_VU_CAP_W` must go up with it, and `txc_vu_next` needs the levels' own ratios: it climbs only when x1.85 still fits, so 5.7 W asked at 446.000 would give 3.9.
 
 Code `a601cbed1`, app `04bb1df72`, protocol page `ec12fb384`.
 

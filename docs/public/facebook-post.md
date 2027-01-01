@@ -4,9 +4,9 @@ Test build 19, ready to post once the release is published (the download link wo
 
 OpenPMR test build 19 is out for the Guohetec PMR-171. It is for 2 m, 70 cm, APRS and GPS, and nearly all of it comes from your photos and questions.
 
-You now pick the power on 2 m and 70 cm yourself, in steps, as on HF. SSB and CW have up to 17 steps, FM has four. Turning V/UHF transmit on starts you at step 1, the lowest, so go up from there. In FM on 2 m step 1 is next to nothing: use step 2 or more.
+You now pick the power on 2 m and 70 cm yourself, in steps, as on HF. They go from next to nothing to all the radio can send: fifteen steps in SSB and CW, four in FM. Turning V/UHF transmit on starts you at step 1, the lowest, so go up from there. In FM on 2 m step 1 is next to nothing: use step 2 or more.
 
-SSB and CW now transmit on 70 cm too, and have more power on 2 m.
+SSB and CW now transmit on 70 cm too. By our sums the top step gives about 11 W on 2 m and 7 W on 70 cm at 12 V. Nobody has measured the steps over 5 W on 2 m and 4 W on 70 cm yet, so your wattmeter readings there help most.
 
 What to expect in FM on a 12 V supply, from Aram's bench: on 2 m about 3.5, 8.6 and 10.4 W at steps 2, 3 and 4, where the stock firmware gives 11 W. On 446 MHz about 2, 4, 5.7 and 6.9 W, where the stock gives 6.7 W. More volts give more watts.
 
@@ -15,7 +15,7 @@ The APRS beacon is easy to find now: open APRS and press 2. The page shows the f
 GPS fills in your grid. If your radio has the newer GPS part and the fix came and went, please try this one.
 
 What I need tested most:
-1. FM on 2 m and 70 cm at each step, 3 seconds or more: your wattmeter, the radio's watts and your supply voltage.
+1. 2 m and 70 cm, in FM and in CW, at each step, 3 seconds or more: your wattmeter, the radio's watts and your supply voltage.
 2. SSB and CW on 2 m and 70 cm: does somebody hear you, and how far away?
 3. APRS on your region's frequency, 144.800 in Europe or 144.390 in North America, at step 2 or more: do you show up on the map?
 4. GPS outside for five minutes: does it keep its fix?

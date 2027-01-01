@@ -4,7 +4,7 @@ Open firmware for the Guohetec PMR-171, with a companion app (Linux, and Windows
 
 ## What is new
 
-- **You pick the power on 2 m and 70 cm, in steps.** SSB and CW have up to 17 steps, FM has four. A step is always the same setting of the transmitter, whatever watts the radio reads. "V/UHF transmit" is now just off or on, and "full power" is the top step. Turning it on starts both bands at step 1. <!-- TX -->
+- **You pick the power on 2 m and 70 cm, in steps.** They go from next to nothing to all the radio can send: fifteen in SSB and CW, four in FM. A step is always the same setting of the transmitter, whatever watts the radio reads. "V/UHF transmit" is now just off or on, and "full power" is the top step. Turning it on starts both bands at step 1. <!-- TX -->
 - **SSB and CW on 70 cm,** from the microphone and the key, and more power for them on 2 m. Test.18 held 2 m SSB and CW to about 2 W. <!-- TX -->
 - **A watt limit for each band,** 25 W on 2 m and 14 W on 70 cm unless you set it lower. In FM the power now comes down a step when it goes over, and the radio keeps sending. SSB and CW still stop. <!-- TX -->
 - **A meter scale for each band,** to make the radio's watts agree with your wattmeter. <!-- TX -->
@@ -25,7 +25,7 @@ Watts depend on your supply. All of these are at 12 V. FM, from @aramder's bench
 | 440 to 446 MHz | 3.5 W | 4.7 W | 5.8 W, not read | 6.8 W, not read | not measured |
 | 446 to 450 MHz | 1.5 to 2.1 W | 2.9 to 3.9 W | 5 to 5.7 W | 6.5 to 6.9 W | 6.5 to 6.7 W <!-- TX --> |
 
-"Not read" means worked out from the levels beside it. SSB and CW go from about 0.1 W up to 3.5 to 5 W on 2 m and 2.5 to 4 W on 70 cm, by where you are in the band. Those are worked out too. [The manual](../manual/05-transmitting.md#power-steps-on-2-m-and-70-cm) has the steps. <!-- TX -->
+"Not read" means worked out from the levels beside it. SSB and CW go from about 0.1 W to about 11 W on 2 m and 7 W on 70 cm at 12 V, worked out too: over 5 W on 2 m and 4 W on 70 cm nobody has measured the watts or the stray signals yet. [The manual](../manual/05-transmitting.md#power-steps-on-2-m-and-70-cm) has the steps. <!-- TX -->
 
 More volts give more watts. The stock firmware gave 15 W on 2 m and 8.2 to 8.4 W on 70 cm at 13.8 V, and we expect ours to come close to that at the top step. <!-- TX -->
 

@@ -68,7 +68,7 @@ Numbers in `firmware/meters/vu_bench.h`, lists in `vu_open.h`. The bench reads, 
 |---|---|---|---|
 | 2 m FM by the BK4819 itself | `vu_chip_w` (`txcarrier.c`, 0 W) and a row of its own in `vu_bands` | 30, 31 | a cleaner 2 m FM. At 9 to 11 W it needs the higher limits first (question 195) |
 | 70 cm's top end | `VU70_DRIVE_C`, `VU70_LAST_C` | 38 | the least at 449.990 (section 2) |
-| Each band's most power | `vu_tops`, `TXC_VU_TOP_W` 5; by the IF path `TXC_VUF_2M_W` 5 on 2 m, `TXC_VUF_AIM_W` 4 and `TXC_VUF_TOP_W` 4.2 on 70 cm; `TXC_VU_CAP_W` 6 and `vu_watt_cap_w` 6 where a row has no stop of its own; and curves past 5 W | the stock's and ours at 12.0 to 15.0 V | too high: over what the PA or a supply can give; too low: less than the stock |
+| Each band's most power | `vu_tops`, `TXC_VU_TOP_W` 5; by the IF path `TXC_VUF_2M_W` 11 on 2 m and `TXC_VUF_70_W` 7 on 70 cm since 1 Jan 2027, read up to `TXC_VUF_2M_READ_W` 5 and `TXC_VUF_70_READ_W` 4 and worked out over them; `TXC_VU_CAP_W` 6 and `vu_watt_cap_w` 6 where a row has no stop of its own; and curves past 5 W | the stock's and ours at 12.0 to 15.0 V | too high: over what the PA or a supply can give; too low: less than the stock |
 
 ## 4. The order on the day
 1. The step's numbers and stray signals go into `vu_bench.h`, with their rows. `make run-vuopen` in `firmware`: the made-up numbers still pass, a step that has all its own is keyed on them, and one that hasn't lists what it waits on.

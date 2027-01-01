@@ -4,7 +4,7 @@ What works only in part, what hasn't been seen on a radio, and what isn't built.
 
 ## 2 m and 70 cm
 
-They receive. Transmit is an experiment you turn on yourself: FM from the microphone, in four power steps up to about 10 W on 2 m and 7 W on 70 cm, and SSB and CW, in up to 17 steps to about 5 W on 2 m and 4 W on 70 cm, all at 12 V. SWR protection isn't proven there. AM and digital modes don't transmit. [Chapter 5](05-transmitting.md#2-m-and-70-cm-experimental) has how to try it. <!-- TX -->
+They receive. Transmit is an experiment you turn on yourself: FM from the microphone, in four power steps up to about 10 W on 2 m and 7 W on 70 cm, and SSB and CW, in fifteen steps up to about 11 W on 2 m and 7 W on 70 cm, all at 12 V. Over 5 W on 2 m and 4 W on 70 cm, SSB and CW haven't been measured yet. SWR protection isn't proven there. AM and digital modes don't transmit. [Chapter 5](05-transmitting.md#2-m-and-70-cm-experimental) has how to try it. <!-- TX -->
 
 ## Works in part
 
