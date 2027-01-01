@@ -15,6 +15,7 @@
 #include <stdint.h>
 
 #define GPS_LINE_MAX    100u      /* NMEA's 82, with room */
+#define GPS_JUMP_E7     50000      /* 0.005 degree, 550 m: a move this far within GPS_STALE_MS is taken once two sentences say it */
 #define GPS_STALE_MS    3000u
 #define GPS_DAY_MS      86400000u
 
@@ -48,6 +49,8 @@ struct gps {
     uint32_t gga_ms;              /* the caller's clock at the last good GGA */
     uint32_t time_ms;             /* the caller's clock when utc_ms was read */
     bool have_gga;
+    int32_t far_la, far_lo;       /* a jump told once, waiting for a second sentence to say the same */
+    bool far;
     uint32_t good, bad;           /* lines taken, lines dropped (checksum, form) */
     /* a part that is asked for its lines (struct gps_mod) gives the same second several times over */
     bool polled;                  /* set by the caller after gps_init: a time already had keeps its time_ms */

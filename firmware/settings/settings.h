@@ -37,7 +37,7 @@ enum st_kind { ST_LIST = 0, ST_NUM, ST_ONOFF, ST_TEXT, ST_ACTION, ST_INFO };
 #define ST_M_NONE    0u   /* a row kept for its store id, on no model's page (decoders-mode: ids 523, 540) */
 
 #define ST_KEY_NONE  0x1000u   /* + n: a setting with no store id of its own */
-#define ST_GROUPS    13u
+#define ST_GROUPS    14u
 /* st-pack: the rows' text is stored at its own length (const char *); these are the limits it was sized for,
  * each with its NUL, which test_settings enforces: a choice under ST_OPT_W bytes (the glue's text buffers),
  * a help under ST_HELP_W, a label, unit and zero text under ST_LABEL_W, ST_UNIT_W and ST_ZERO_W. */
@@ -55,7 +55,7 @@ typedef const char *st_help_t;
 
 typedef struct {
     uint16_t key;
-    uint8_t group;                  /* 0-12: Display ... System, A-CALL, Broadcast FM */
+    uint8_t group;                  /* 0-13: Display ... System, A-CALL, Broadcast FM, APRS and packet */
     uint8_t kind, flags, models;
     uint8_t mul;                    /* a number shown as value x mul */
     int32_t lo, hi, step;           /* stored range; the knob's step (int32: the CW threshold runs to 50000) */
@@ -75,7 +75,7 @@ enum st_row {
     ST_R_BEEP, ST_R_BEEP_HZ, ST_R_AF_VOL, ST_R_VOL_MAX, ST_R_HVOL, ST_R_LINEOUT, ST_R_BASS, ST_R_TREBLE,    /* 2 Sound */
     ST_R_EQ500, ST_R_EQ1K, ST_R_EQ2K, ST_R_BT_VOL, ST_R_BT_MIC, ST_R_BT_MUSIC,
     ST_R_TXLOCK, ST_R_TXRANGE, ST_R_REGION, ST_R_SWR,                                  /* 3 Transmit */
-    ST_R_WATT, ST_R_PA_TEMP, ST_R_PA_THROTTLE, ST_R_VU_TRY, ST_R_METER_SCALE, ST_R_PWR_W, ST_R_PWR_PCT, ST_R_PWR_BY, ST_R_SPUR_TX,
+    ST_R_WATT, ST_R_PA_TEMP, ST_R_PA_THROTTLE, ST_R_VU_TRY, ST_R_VU_LIM_2M, ST_R_VU_LIM_70, ST_R_METER_SCALE, ST_R_VU_SCALE_2M, ST_R_VU_SCALE_70, ST_R_PWR_W, ST_R_PWR_PCT, ST_R_PWR_BY, ST_R_SPUR_TX,
 #ifdef PMR171_DEV_BIAS
     ST_R_DEV_BIAS,   /* bias-offset: the firmware-pmr171-devbias test image only */
 #endif
@@ -94,7 +94,7 @@ enum st_row {
     ST_R_CW_OFFSET, ST_R_BEACON_ON, ST_R_BEACON_MODE, ST_R_BEACON_DOT, ST_R_KOCH_ON, ST_R_KOCH_LESSON, ST_R_KOCH_WPM, ST_R_KOCH_EFF, ST_R_LSB_USB, ST_R_CW_BLOCK, ST_R_AM_ON, ST_R_CW_ON, ST_R_DIGI_ON, ST_R_CWD_NOISE, ST_R_CWD_SPIKE, ST_R_CWD_3G, ST_R_CWD_SNAP, ST_R_CWD_LED, ST_R_FM_MODE_ON, ST_R_SAM_ON,   /* menu-out-fix, menu-out-fix-5 */
     ST_R_SCAN_RANGE, ST_R_SCAN_FROM, ST_R_SCAN_TO, ST_R_SCAN_ON_SIG, ST_R_SCAN_WAIT,   /* 6 Scan */
     ST_R_SCAN_TIME, ST_R_SCAN_LEVEL, ST_R_SCAN_PRIO,
-    ST_R_CLOCK, ST_R_SECS, ST_R_DST, ST_R_TZ, ST_R_TIME_H, ST_R_TIME_M, ST_R_TIME_S, ST_R_GPS, ST_R_GPS_CLOCK, ST_R_GPS_GRID, ST_R_GPS_OUT, ST_R_APRS_INT, ST_R_APRS_FROM, ST_R_APRS_SSID, ST_R_APRS_PATH, ST_R_APRS_SYM, ST_R_KISS,                                                                      /* 7 Position and time */
+    ST_R_CLOCK, ST_R_SECS, ST_R_DST, ST_R_TZ, ST_R_TIME_H, ST_R_TIME_M, ST_R_TIME_S, ST_R_GPS, ST_R_GPS_CLOCK, ST_R_GPS_GRID, ST_R_GPS_OUT,                                                                      /* 7 Position and time */
     ST_R_USB_SDR, ST_R_RS232, ST_R_PTT_RTS, ST_R_CAT_SANDBOX, ST_R_USB_CONTROL,                                            /* 8 Links (settings-g89) */
     ST_R_FAN_TEMP, ST_R_FAN_AUTO, ST_R_TUNER_ON, ST_R_TUNER_AUTO, ST_R_TUNER_ACCEPT, ST_R_TUNE_HOLD, ST_R_OUT_NEEDS, ST_R_TUNER_SEARCH,    /* 9 Radio (settings-g89) */
     ST_R_TUNER_TIME, ST_R_TUNER_STEPS, ST_R_TUNER_STATE, ST_R_TUNER_CLEAR, ST_R_LOWV_ON, ST_R_LOWV_AT,   /* integ-11: the TCXO rows out (nothing in the image reads the field) */
@@ -110,6 +110,7 @@ enum st_row {
     ST_R_ACL_MODE, ST_R_ACL_COUNT, ST_R_ACL_DELAY,   /* 12 A-CALL (acall); apps-join: each slot's on (678-685) and text (686 + 16 n) */
     ST_R_ACL_ON1, ST_R_ACL_TEXT1, ST_R_ACL_ON2, ST_R_ACL_TEXT2, ST_R_ACL_ON3, ST_R_ACL_TEXT3, ST_R_ACL_ON4, ST_R_ACL_TEXT4, ST_R_ACL_ON5, ST_R_ACL_TEXT5, ST_R_ACL_ON6, ST_R_ACL_TEXT6, ST_R_ACL_ON7, ST_R_ACL_TEXT7, ST_R_ACL_ON8, ST_R_ACL_TEXT8,
     ST_R_FM_ON, ST_R_FM_FREQ, ST_R_FM_VOL,   /* 13 Broadcast FM (fmapp): RADIO's station and volume; its presets are stored (ui_configuration.c) and have no rows yet */
+    ST_R_APRS_INT, ST_R_APRS_FROM, ST_R_APRS_SSID, ST_R_APRS_PATH, ST_R_APRS_SYM, ST_R_KISS,   /* 14 APRS and packet (aprs-page-beacon) */
     ST_ROWS
 };
 

@@ -66,6 +66,8 @@
 #include "pmr171_dec_glue.h"     /* pmr171_decoder: APRS receive on */
 #include "decrx.h"
 #include "aprsapp_rx.h"
+#include "uikeys.h"
+#include "uimodes.h"            /* um_dial_rows: each region's APRS channel */
 #endif
 #endif
 
@@ -607,6 +609,12 @@ void Pmr171Aprs_FrameRx(const uint8_t *f, uint16_t n)
     my_call(me, sizeof me);
     (void)aa_rx(&app, f, n, me, HAL_GetTick() / 1000u);
 }
+extern uint8_t pmr171_region;       /* pmr171_txpolicy_glue.c: the Region setting, a um_dial_itu() region */
+static uint32_t usual_hz(unsigned region)   /* the region's 2 m APRS channel, 0 with none in the table */
+{
+    const int i = um_dial_row(UK_MD_APRS, region, 145000000u);
+    return i < 0 ? 0u : um_dial_rows[i].dial;
+}
 void Pmr171Aprs_Screen(aa_screen_t *v)
 {
     memset(v, 0, sizeof *v);
@@ -627,7 +635,12 @@ void Pmr171Aprs_Screen(aa_screen_t *v)
     v->lon = lo / 10;
     v->wait = (uint8_t)aa_who_text(me, v->fix, v->lat, v->lon, sg, from, v->who, sizeof v->who);
     v->rx_on = pmr171_decoder == DECRX_APRS;
+    v->hz = RadioManagement_GetTXDialFrequency();
+    const int none = um_dial_itu(pmr171_region) == 0u;
+    v->usual[0] = usual_hz(none ? UM_RG_ITU1 : pmr171_region);
+    v->usual[1] = none ? usual_hz(UM_RG_ITU2) : 0u;
 #ifndef PMR171_RX_ONLY
+    if (v->wait == AA_WAIT_NONE && (ts.dmod_mode != DEMOD_FM || !env_fm_path())) v->wait = AA_WAIT_FM;   /* as Pmr171Aprs_Tick */
     v->beacon_min = pmr171_aprs_int;
     if (bcn_any) { v->beacon_sent = 1; v->beacon_ago = (HAL_GetTick() - bcn_last) / 1000u; }
     v->beacon_stop = Pmr171Aprs_BeaconStop();

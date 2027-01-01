@@ -663,7 +663,7 @@ uint16_t    UiConfiguration_ReadInUse(uint16_t id, uint16_t* value);   // later-
 #define EEPROM_PMR171_DECODER                       540     // PMR-171: 0 off, 1 NavTex, 2 DSC HF, 3 DSC VHF, 4 Feld Hell, 5 APRS receive (off by default)
 #define EEPROM_PMR171_GPS                           541     // PMR-171: the GPS module read, 0 off, 1 on (on by default)
 #define EEPROM_PMR171_GPS_CLOCK                     542     // PMR-171: the clock set from GPS UTC, 0 off, 1 on (on by default)
-#define EEPROM_PMR171_GPS_GRID                      543     // PMR-171: the station grid from GPS while a fix is held, RAM only, 0 off, 1 on (on by default)
+#define EEPROM_PMR171_GPS_GRID                      543     // PMR-171: the station grid from GPS: 0 off, 1 on (on by default); a fix writes the grid, and it is stored
 // the PMR-171's store holds ids up to NB_OF_VAR - 1 (1022, misc/config_storage.h)
 #define EEPROM_PMR171_APRS_INT                      544     // PMR-171: APRS BEACON, the position beacon on FM every 1-60 min, 0 off (off by default)
 #define EEPROM_PMR171_APRS_SSID                     545     // PMR-171: APRS SSID 0-15 (9 by default)
@@ -762,6 +762,8 @@ uint16_t    UiConfiguration_ReadInUse(uint16_t id, uint16_t* value);   // later-
 #define EEPROM_PMR171_STATION_CHECK                 643     // PMR-171 station-grid: a check over 525-532, 640 and 641 (pmr171_station.h): 640 and 641 are not used unless it fits
 #define EEPROM_PMR171_PA_THROTTLE                   637     // PMR-171 full-power: PA THROTTLE FROM, degC, 40-65, 66 off, default 50
 #define EEPROM_PMR171_VU_TRY                        638     // PMR-171 vu-try: V/UHF transmit, 0 off (the default), 1 experimental: FM, SSB and CW on 2 m, FM on 70 cm
+#define EEPROM_PMR171_VU_LIM                        644     // PMR-171 vu-steps: 644 and 645 the watt limits of 2 m (1-25 W) and 70 cm (1-14 W), 0 not set: the band's stop, or a Watt protection (673) under its default
+#define EEPROM_PMR171_VU_SCALE                      646     // PMR-171 vu-steps: 646 and 647 the meter scale of 2 m and 70 cm, percent, 50-200, default 100
 #define EEPROM_PMR171_TUNER_MEM                     879     // PMR-171 tuner memory: 1 once 571-618 hold the 24-match form
 #define EEPROM_PMR171_PWRTAB                        880     // PMR-171 pwr-table: 880-963 the power table, 6 points per drive slot with a row (firmware/pwrtab), one u16 each: step in bits 15-11, 0.1 W in 10-0; 0 empty
 #define EEPROM_PMR171_TUNER_SWR                     964     // PMR-171 tuner memory: 964-987 each match's SWR x100 (bits 9-0) and check (15-10), slot k at 964+k (firmware/tuner)

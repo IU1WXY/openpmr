@@ -611,20 +611,14 @@ uint8_t uk_step_top(void) { return RadioManagement_PowerStepTop(); }
 int uk_pwr_watts(void) { return Pmr171EepromCal_ByWatts(RadioManagement_GetTXDialFrequency()); }
 int32_t uk_pwr_next(int dir) { return Pmr171EepromCal_PwrNext(dir); }
 
-/* vu-join: 2 m and 70 cm: the watts the step gives, 0.1 W, by the last key-up near there or what the drive rule aims at; 0 elsewhere */
-static uint16_t vu_dw(uint8_t step, int *raised)
-{
-    return (uint16_t)(Pmr171TxCarrier_VuW(Pmr171UiKeys_KeyUpHz(), RadioManagement_PowerStepUse(step), raised) * 10.0f + 0.5f);
-}
-
 /* What the row shows, as one number: a change of it draws the row again */
 static int16_t pwr_shown(void)
 {
     uint16_t dw, asked;
-    int raised;
-    const uint16_t vu = vu_dw(RadioManagement_PowerStepSet(), &raised);
-    if (vu != 0u && !uk_pwr_watts() && !Pmr171EepromCal_PwrWOn(RadioManagement_GetTXDialFrequency()))
-        return (int16_t)vu;
+    uint8_t all, most;
+    const uint8_t vu = Pmr171EepromCal_VuStep(RadioManagement_GetTXDialFrequency(), &all);
+    if (vu != 0u)       /* vu-steps: the step, and the one it goes out at */
+        return (int16_t)(vu << 8 | (Pmr171EepromCal_KeyedDw(RadioManagement_GetTXDialFrequency(), &most) & 0xFFu));
     const wattset_show_t k = Pmr171EepromCal_PwrShow(RadioManagement_GetTXDialFrequency(), &dw, &asked);
     return k == WATTSET_SHOW_STEP ? 0 : (int16_t)((unsigned)k << 12 | (asked != 0u ? 0x800u : 0u) | (wattset_shown(k, dw) & 0x7FFu));
 }
@@ -656,21 +650,8 @@ const char* Pmr171UiKeys_PwrText(char* t, size_t n)
 /* The row's words: watts, or the step and why the band has no watts */
 static const char* pwr_text(const uk_row_t* r, int32_t v, char* t, size_t n)
 {
-    int raised;
-    const uint16_t vu = vu_dw((uint8_t)v, &raised);     /* the row is in steps there: no watts to set */
-    const uint32_t hz = RadioManagement_GetTXDialFrequency();
-    if (vu != 0u && !uk_pwr_watts() && !Pmr171EepromCal_PwrWOn(hz))
-    {   /* "step 5, ~3W MIN": the step asks for less than the least the band is keyed at */
-        char w[12];
-        snprintf(t, n, "step %u, %s%s", (unsigned)v, wattset_text(WATTSET_SHOW_ABOUT, vu, 0, w, sizeof w), raised ? " MIN" : "");
-        return "Power";
-    }
     if (Pmr171UiKeys_PwrText(t, n) != NULL)
-    {   /* vu-watts: "about 3W MIN": less is asked than the least the band is keyed at */
-        const size_t l = strlen(t);
-        if (Pmr171EepromCal_VuRaised(hz)) snprintf(t + l, n - l, " MIN");
         return "Power";
-    }
     const uint8_t unm = Pmr171EepromCal_PwrUnmeasuredStep();   /* fix-66-4 (Q2): watts set, a step in use */
     if (pmr171_pwr_by && unm == 0u)
     {

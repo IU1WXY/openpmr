@@ -19,6 +19,7 @@
 #include "pmr171_mainview_glue.h"
 #include "pmr171_uikeys_glue.h"
 #include "pmr171_uiapps_glue.h"
+#include "bank2.h"
 #include "pmr171_uimodes_glue.h"
 #include "pmr171_keys_glue.h"   /* ft8-stall-2: pmr171_linkdiag */
 #include "pmr171_txrefuse_glue.h"   /* ft8-stall-3: Pmr171TxRefuse_Keyed */
@@ -580,7 +581,7 @@ bool Pmr171UiModes_TextOpen(void)
 #endif
 }
 
-bool Pmr171UiModes_Key(unsigned key, bool is_long, int arg)
+BANK2_CODE bool Pmr171UiModes_Key(unsigned key, bool is_long, int arg)     /* main loop only */
 {
     init_once();
     if (ts.lcd_blanking_flag)

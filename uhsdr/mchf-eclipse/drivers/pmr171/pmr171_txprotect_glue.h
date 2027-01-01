@@ -22,6 +22,8 @@ extern uint8_t pmr171_tot_timer;
 #define PMR171_TOT_DEFAULT 60u
 /* EEPROM_PMR171_WATT: the watt protection (watt-protect), every band, always on, 25 W by default */
 extern uint8_t pmr171_watt_w;
+extern uint8_t pmr171_vu_lim[2];          /* vu-steps: EEPROM_PMR171_VU_LIM, 2 m and 70 cm, W; 0 not set */
+uint8_t     Pmr171TxProtect_UserW(uint32_t hz);     /* the user's own watt limit at hz, whichever band's */
 /* EEPROM_PMR171_PA_TEMP_LIMIT: PA TEMP LIMIT, degC, TXPR_TEMP_MIN-MAX, default TXPR_TEMP_DEFAULT (pa-temp-limit) */
 extern uint8_t pmr171_pa_temp_limit;
 /* EEPROM_PMR171_PA_THROTTLE: PA THROTTLE FROM, TXPR_THROTTLE_MIN-MAX degC, TXPR_THROTTLE_OFF off (full-power) */
@@ -45,6 +47,7 @@ void        Pmr171TxProtect_SwrResult(float swr, float fwd_w, float fwd_x1_w, fl
  * (0: off) and its band (0 HF, 1 VHF/UHF, by the protection's split; 0xff: no row for the model). */
 float       Pmr171TxProtect_SwrLast(void);
 uint8_t     Pmr171TxProtect_WattLimit(uint32_t hz);
+int         Pmr171TxProtect_FullOver(float fwd_w, uint8_t stop_w, int early);   /* vu-19: txpr_full_over, with the user's limit */
 int         Pmr171TxProtect_FullMay(float w, int keyed);   /* vu-full: txpr_full_may, as the radio is now */
 uint8_t     Pmr171TxProtect_Band(uint32_t hz);
 /* The tick, every 10 ms of HAL_GetTick() (ms): feeds the module and does the trip

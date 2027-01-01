@@ -134,13 +134,14 @@ const char *mv_tx_text(float watts, float swr, char *out)
     return out;
 }
 
-const char *mv_tx_text_guide(float watts, float swr, char *out)
+static const char *tx_text_vu(float watts, float swr, char *out, int sure)
 {
     char w[12] = "--", s[12] = "--";
     if (watts >= 0.0f) {
-        w[0] = '~';
-        if (watts < 9.95f) tx_number(watts, 1000, 999, w + 1);
-        else snprintf(w + 1, sizeof w - 1u, "%u", watts < 999.0f ? (unsigned)(watts + 0.5f) : 999u);
+        char *const n = sure ? w : w + 1;
+        if (!sure) w[0] = '~';
+        if (watts < 9.95f) tx_number(watts, 1000, 999, n);
+        else snprintf(n, sizeof w - 1u, "%u", watts < 999.0f ? (unsigned)(watts + 0.5f) : 999u);
     }
     if (watts >= 0.0f && swr >= 1.0f) {
         s[0] = '~';
@@ -149,6 +150,9 @@ const char *mv_tx_text_guide(float watts, float swr, char *out)
     snprintf(out, 16, "%4.4s W SWR %-4.4s", w, s);
     return out;
 }
+
+const char *mv_tx_text_guide(float watts, float swr, char *out) { return tx_text_vu(watts, swr, out, 0); }
+const char *mv_tx_text_swr_guide(float watts, float swr, char *out) { return tx_text_vu(watts, swr, out, 1); }
 
 const char *mv_s_label_count(unsigned count, char *out)
 {

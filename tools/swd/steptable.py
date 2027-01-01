@@ -15,7 +15,7 @@ the step may show (steplimit.py) sends link.py SIGTERM, which unkeys.
 Per step: set the step over the link (link.py), check the state (FM, RX = TX = FREQ, the step), key KEY_S by the
 link's PTT (it drops within 1 s if the repeats stop), read pmr171_txlast over SWD, log one record, then rest GAP_S
 from the end of the key-up before the next step.
-A key-up is KEY_S long only when the one before it, in the last 2 minutes, read an SWR under 1.5 on the radio's meter
+A key-up is KEY_S long only when the one before it, in the last 2 minutes, read an SWR under 2 on the radio's meter
 at 2 W shown or more (tools/swr_rule.py); any other is a test key-up, off the air within 3 s. link.py keys none over
 steplimit.test_step (about 5 W) and the run stops there: begin at that step or lower, and answer within the 2 minutes.
 The owner's meter is the real limit (pa-safety §3: SWR 2.0 on the owner's meter): after each key-up that has a next

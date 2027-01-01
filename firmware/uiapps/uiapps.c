@@ -19,7 +19,7 @@ const ua_app_t ua_apps[UA_APPS] = {
     { "HFSS", "FHS", "Frequency hopping, kept from the stock.", UA_K_HOP },
     { "MUSIC", "MUS", "A phone's music over Bluetooth to the speaker.", UA_K_MUSIC },
     { "VSWR", "SWR", "SWR sweep across the band.", UA_K_SWR },
-    { "APRS", "APR", "APRS stations and messages heard. Receive only.", UA_K_APRS },
+    { "APRS", "APR", "Stations and messages heard, and your beacon.", UA_K_APRS },
     { "Settings", "SET", "Every setting, in groups.", UA_K_SET },
     { "ABOUT", "ABT", "Version, serial number, licences.", UA_K_ABOUT },
     { "LINKS", "LNK", "USB, Bluetooth and LAN: who is in control.", UA_K_LINKS },
@@ -285,23 +285,13 @@ const char ua_rs_going[] = "Store reset, restarting";
 /* vu-try: asked before setting 638 goes on (the owner, 30 Dec 2026: "a switch that says experimental or something when you try to turn it on") */
 const char ua_vt_title[] = "EXPERIMENTAL";
 const char *const ua_vt_lines[UA_VT_LINES] = {
-    "2 m: FM, LSB, USB, CW. 70 cm: FM.",
+    "2 m and 70 cm: FM, LSB, USB, CW.",
     "SWR protection isn't proven here,",
     "and the stock has none. Antenna",
     "under SWR 1.5, or a dummy load.",
-    "APRS: no radio has tried it yet.",
+    "Power starts at the lowest step.",
 };
 const char ua_vt_yes[] = "Yes, turn it on";
-/* vu-full: and before its third choice, whatever was said to the first */
-const char ua_vf_title[] = "FULL POWER";
-const char *const ua_vf_lines[UA_VT_LINES] = {
-    "FM: 10 to 14 W on 2 m, 3 to 9 W",
-    "on 70 cm, whatever power is set.",
-    "TX may not stop at a bad SWR: use",
-    "a dummy load or a good antenna.",
-    "Check our watts by another meter.",
-};
-const char ua_vf_yes[] = "Yes, full power";
 const char ua_vt_refused[] = "Not turned on: not while in TX";
 const char ua_vt_here[] = "Turn it on at the radio: Settings";
 
@@ -321,12 +311,27 @@ static ua_out_t open_group(ua_state_t *s, unsigned g)
     s->row = 0;
     s->edit = 0;
     s->msg = NULL;
+    s->set_from = 0;
+    return out(UA_A_DRAW, 0);
+}
+
+/* aprs-page-beacon: a page's own key opens a setting's row; a hold there comes back to the page (to_groups) */
+static ua_out_t open_row(ua_state_t *s, unsigned e)
+{
+    const uint8_t from = s->view;
+    uint16_t idx[ST_ROWS];
+    (void)open_group(s, st_table[e].group);
+    const unsigned n = ua_set_rows(s, idx);
+    for (unsigned i = 0; i < n; i++)
+        if (idx[i] == e) s->row = (uint16_t)i;
+    s->set_from = from;
     return out(UA_A_DRAW, 0);
 }
 
 static ua_out_t to_groups(ua_state_t *s)
 {
-    s->view = UA_V_SET;
+    s->view = s->set_from ? s->set_from : UA_V_SET;
+    s->set_from = 0;
     s->edit = 0;
     s->msg = NULL;
     return out(UA_A_DRAW, 0);
@@ -738,7 +743,7 @@ static ua_out_t fm_key(ua_state_t *s, unsigned key, int is_long, int arg)
     return c.op ? out(UA_A_FM, fa_pack(c)) : none(s);
 }
 
-/* APRS: see uiapps.h; nothing here sends */
+/* APRS: see uiapps.h; nothing here sends. 2 opens the beacon's row in Settings, or the call and grid's while one is missing */
 static ua_out_t aprs_key(ua_state_t *s, unsigned key, int is_long, int arg)
 {
     if ((key == UK_ENC || key == UK_MENU) && is_long)
@@ -751,6 +756,8 @@ static ua_out_t aprs_key(ua_state_t *s, unsigned key, int is_long, int arg)
     } else if (key == UK_NUM && arg == 1) {
         s->aprs_view = v == UA_APRS_MSGS ? UA_APRS_LIST : UA_APRS_MSGS;
         s->aprs_top = 0;
+    } else if (key == UK_NUM && arg == 2) {
+        return open_row(s, s->aprs_need ? ST_R_FT8_STATION : ST_R_APRS_INT);
     } else if (key == UK_ENC || key == UK_MENU) {
         if (v != UA_APRS_LIST) s->aprs_view = UA_APRS_LIST;
         else if (key == UK_ENC && s->aprs_n) s->aprs_view = UA_APRS_DETAIL;
@@ -987,18 +994,24 @@ unsigned ua_vul_rows(const ua_vul_t *v, const char *release, ua_about_row_t *o)
         [TXPR_LOW_VOLTAGE] = "supply too low", [TXPR_HIGH_VOLTAGE] = "supply too high", [TXPR_NO_TEMP] = "PA heat not read", [TXPR_NO_SWR] = "SWR not read",
         [TXPR_WATT_HIGH] = "too much power", [TXPR_NO_POWER] = "no power read", [TXPR_VU_LOW] = "too little power" };
     char t[UA_ABOUT_VALUE];
-    static const char *const how[3] = { "", ", full", ", began full" };
-    snprintf(t, sizeof t, "%lu.%03lu MHz%s", (unsigned long)(v->hz / 1000000u), (unsigned long)(v->hz / 1000u % 1000u), how[v->full < 3u ? v->full : 0u]);
+    char p[24] = "";
+    if (v->step && v->to && v->to < v->step) snprintf(p, sizeof p, " step %u to %u", v->step, v->to);
+    else if (v->step) snprintf(p, sizeof p, " step %u/%u", v->step, v->steps);
+    snprintf(t, sizeof t, "%lu.%03lu MHz%s", (unsigned long)(v->hz / 1000000u), (unsigned long)(v->hz / 1000u % 1000u), p);
     about_put(&o[0], "Frequency", t);
-    snprintf(t, sizeof t, "%lu.%lu s%s", (unsigned long)(v->ms / 1000u), (unsigned long)(v->ms / 100u % 10u), v->packet ? ", a packet" : "");
+    snprintf(t, sizeof t, "%lu.%lu s%s%.8s", (unsigned long)(v->ms / 1000u), (unsigned long)(v->ms / 100u % 10u), v->packet || v->mode ? ", " : "", v->packet ? "a packet" : v->mode ? v->mode : "");
     about_put(&o[1], "Time on the air", t);
     const unsigned w = v->w >= 0.0f ? tenths(v->w) : 0u, most = v->most >= 0.0f ? tenths(v->most) : 0u, swr = v->swr >= 1.0f ? tenths(v->swr) : 0u;
     if (v->w >= 0.0f) snprintf(t, sizeof t, "about %u.%u W", w / 10u, w % 10u);
     if (v->w >= 0.0f && v->most >= 0.0f) snprintf(t, sizeof t, "%u.%u W, most %u.%u W", w / 10u, w % 10u, most / 10u, most % 10u);
-    about_put(&o[2], "Power (a guide)", v->w >= 0.0f ? t : "not read");
+    /* let go before the forward detector had settled (most not read): what it gave is no power, and the SWR no SWR. A dot of
+     * CW text in a longer key-up, and what a protection ended, stay as they were read */
+    const int tap = v->why == 0u && v->w >= 0.0f && !(v->most >= 0.0f) && v->ms < UA_VUL_TAP_MS;
+    /* over the most our watts were ever held against a wattmeter, 11.5 W on 2 m and 7 W on 70 cm, at 12.0 V on one radio */
+    about_put(&o[2], v->most > (v->hz < 300000000u ? 11.5f : 7.0f) ? "Power unchecked" : "Power (a guide)", tap ? "too short, try 3 s" : v->w >= 0.0f ? t : "not read");
     if (v->swr >= 1.0f && v->swr < 9.95f) snprintf(t, sizeof t, "about %u.%u", swr / 10u, swr % 10u);
     else snprintf(t, sizeof t, "%s", v->swr >= 1.0f ? "10 or more" : "not read");
-    about_put(&o[3], "SWR (a guide)", t);
+    about_put(&o[3], "SWR (a guide)", tap ? "too short" : t);
     if (v->fwd | v->rev) snprintf(t, sizeof t, "%u out, %u back", v->fwd, v->rev);
     about_put(&o[4], "Meter counts", v->fwd | v->rev ? t : "not read");
     if (v->supply && v->supply_lo) snprintf(t, sizeof t, "%u.%u V, lowest %u.%u V", v->supply / 100u, v->supply / 10u % 10u, v->supply_lo / 100u, v->supply_lo / 10u % 10u);
@@ -1113,7 +1126,9 @@ static const ua_pair_t b_mu[] = { { "press", "on/off" }, { "knob", "volume" }, {
 static const ua_pair_t b_hop[] = { { "press", "on/off" }, { "2", "hop set" }, { "MENU", "hold: back" } };
 static const ua_pair_t b_acall[] = { { "1-8", "send" }, { "knob", "change" }, { "press", "next" }, { "MENU", "hold: back" } };
 static const ua_pair_t b_ka[] = { { "1-4", "REC PLAY SEND LOOP" }, { "knob", "row" }, { "L/R", "set" }, { "MENU", "hold: back" } };
-static const ua_pair_t b_aprs[] = { { "press", "detail" }, { "1", "messages" }, { "MENU", "hold: back" } };
+static const ua_pair_t b_aprs[] = { { "press", "detail" }, { "1", "msgs" }, { "2", "beacon" }, { "hold", "back" } };
+static const ua_pair_t b_aprs0[] = { { "1", "messages" }, { "2", "beacon" }, { "MENU", "hold: back" } };   /* no station heard yet */
+static const ua_pair_t b_aprsc[] = { { "1", "msgs" }, { "2", "call, grid" }, { "MENU", "hold: back" } };     /* the call or the grid first */
 static const ua_pair_t b_aprsd[] = { { "knob", "next" }, { "press", "list" }, { "MENU", "hold: back" } };
 static const ua_pair_t b_aprsm[] = { { "knob", "scroll" }, { "1", "list" }, { "MENU", "hold: back" } };
 
@@ -1133,7 +1148,8 @@ size_t ua_bar(const ua_state_t *s, const ua_pair_t **o)
     case UA_V_FM:    *o = b_fm; return 4;
     case UA_V_MUSIC: *o = b_mu; return 3;
     case UA_V_KEYER: *o = b_ka; return 4;
-    case UA_V_APRS:  *o = s->aprs_view == UA_APRS_DETAIL ? b_aprsd : s->aprs_view == UA_APRS_MSGS ? b_aprsm : b_aprs; return 3;
+    case UA_V_APRS:  *o = s->aprs_view == UA_APRS_DETAIL ? b_aprsd : s->aprs_view == UA_APRS_MSGS ? b_aprsm : s->aprs_need ? b_aprsc : s->aprs_n ? b_aprs : b_aprs0;
+                     return *o == b_aprs ? 4 : 3;
     default:         *o = NULL;    return 0;
     }
 }

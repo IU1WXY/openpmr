@@ -16,6 +16,7 @@ int Pmr171EepromCal_FmPaLevel(uint8_t band);
 float Pmr171EepromCal_LoopTargetW(float step_w, float max_w);
 uint8_t Pmr171EepromCal_LoopCapStep(uint8_t step_cap);
 uint16_t Pmr171EepromCal_VuDw(uint32_t hz);   /* vu-watts: V/UHF's figure in watts, 0.1 W, 0 by step */
+uint16_t Pmr171EepromCal_VuAsk(uint32_t hz);
 int Pmr171EepromCal_LoopFit(void);   /* pwr-watts-up-2 */
 #define EEPROMCAL_TX_IF_MIN 45000000u
 #define EEPROMCAL_TX_IF_MAX 200000000u

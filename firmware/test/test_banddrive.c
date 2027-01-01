@@ -99,6 +99,8 @@ static bool RadioManagement_Tuning(void) { return false; }
 static int step_forms;   /* watts-power: a step set last clears the watts; a level never does */
 static void Pmr171EepromCal_StepForm(void) { step_forms++; }
 static int Pmr171UiKeys_PowerKey(void) { return 0; }   /* watts-screen: in steps here */
+static uint16_t Pmr171EepromCal_VuStepSet(uint32_t hz, uint8_t st) { (void)hz; (void)st; return 0u; }     /* vu-steps: HF here */
+static const char *Pmr171EepromCal_SetPwrW(uint16_t dw, char *q, size_t n) { (void)dw; (void)q; (void)n; return NULL; }
 static void Pmr171UiKeys_PowerNote(void) { }
 /* fix-333-10: vu-pra's V/UHF factor; 0 is off the V/UHF path, so the HF factor above decides */
 static int Pmr171EepromCal_VuFactor(uint32_t hz, uint8_t step, float *pf) { (void)hz; (void)step; (void)pf; return 0; }

@@ -58,7 +58,7 @@ static int may(uint32_t hz, unsigned s)
 {
     if (s == FM_APRS && PMR171_VU_CHIP_TONES) s = FM;     /* vu-aprs: a packet in narrow FM goes where the microphone does */
     if (hz >= 144000000u && hz <= 148000000u) return (ON(2) && (s == USB || s == LSB || s == CW)) || (ON(8) && s == FM);
-    if (hz >= 430000000u && hz <= 450000000u) return (ON(4) && (s == USB || s == LSB)) || (ON(1) && s == FM && hz >= VU70_HZ_CHIP);
+    if (hz >= 430000000u && hz <= 450000000u) return (ON(4) && (s == USB || s == LSB || s == CW)) || (ON(1) && s == FM && hz >= VU70_HZ_CHIP);
     return 0;
 }
 
@@ -170,7 +170,7 @@ static void walk(void)
     static const struct { uint32_t hz; uint8_t s; int bits; uint8_t says; } word[] = {   /* bits: the sum it is said at, -1 any */
         { 146520000u, FM, 0, TXR_SPUR }, { 146520000u, FM, 1, TXR_SPUR }, { 146520000u, FM, 2, TXR_VU_MODE }, { 146520000u, FM_APRS, 7, TXR_VU_MODE },
         { 146520000u, CW, 8, TXR_VU_MODE }, { 146520000u, CW, 1, TXR_SPUR }, { 146520000u, AM, 7, TXR_VU_MODE }, { 146520000u, DIGI, 7, TXR_VU_MODE }, { 146520000u, USB_PC, 2, TXR_VU_MIC }, { 146520000u, USB_OWN, 2, TXR_VU_MIC }, { 446000000u, USB_OWN, 4, TXR_VU_MIC }, { 446000000u, USB_OWN, 7, TXR_VU_MIC },
-        { 446000000u, CW, -1, TXR_VU_MODE }, { 446000000u, AM, -1, TXR_VU_MODE }, { 446000000u, DIGI, -1, TXR_VU_MODE }, { 446000000u, USB, 3, TXR_VU_MODE },
+        { 446000000u, CW, 3, TXR_VU_MODE }, { 446000000u, CW, 9, TXR_VU_MODE }, { 446000000u, AM, -1, TXR_VU_MODE }, { 446000000u, DIGI, -1, TXR_VU_MODE }, { 446000000u, USB, 3, TXR_VU_MODE },
         { 446000000u, FM5, 1, TXR_VU_NARROW }, { 446000000u, FM_PC, 1, TXR_VU_MIC }, { 446000000u, FM5, 5, TXR_VU_NARROW }, { 446000000u, FM5_APRS, 7, TXR_VU_NARROW },
         { 446000000u, FM5, 4, TXR_VU_MODE }, { 446000000u, FM, 4, TXR_VU_UNKNOWN }, { 446000000u, USB_PC, 4, TXR_VU_MIC }, { 430010000u, FM, 1, TXR_VU_UNKNOWN },
         { 430010000u, FM, 5, TXR_VU_MODE }, { 446000000u, FM, 2, TXR_VU_UNKNOWN },
@@ -181,7 +181,7 @@ static void walk(void)
         if (word[i].bits >= 0 && word[i].bits != (vu_try_on == 1u ? PMR171_VU_OPEN : 0)) continue;
         sound(word[i].s);
         /* vu-try: the switch off, and it alone in the way: the refusal names it */
-        const uint8_t says = vu_try_on != 1u && HAS(2) && word[i].hz < 300000000u && (word[i].s == USB || word[i].s == LSB || word[i].s == CW) ? (uint8_t)TXR_VU_OFF : word[i].s == FM && vu_try_on != 1u && (word[i].hz < 300000000u ? HAS(8) : HAS(1) && word[i].hz >= VU70_HZ_CHIP) ? (uint8_t)TXR_VU_OFF : word[i].says;
+        const uint8_t says = vu_try_on != 1u && (word[i].hz < 300000000u ? HAS(2) : HAS(4)) && (word[i].s == USB || word[i].s == LSB || word[i].s == CW) ? (uint8_t)TXR_VU_OFF : word[i].s == FM && vu_try_on != 1u && (word[i].hz < 300000000u ? HAS(8) : HAS(1) && word[i].hz >= VU70_HZ_CHIP) ? (uint8_t)TXR_VU_OFF : word[i].says;
         CHECK(keys(by_line, word[i].hz, word[i].hz) == 0 && why == says, "%s at %u Hz says %u, not %u", snd[word[i].s].nm, (unsigned)word[i].hz, why, says);
     }
     /* vu-70fm-rest: with the meter's rest not read nothing keys on either band, by any way, and the open steps' own say so (85) */

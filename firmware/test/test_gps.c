@@ -55,8 +55,8 @@ static void t_talkers(void)
         char b[120];
         snprintf(b, sizeof b, "%sGGA,010203.00,3351.4080,S,15112.9180,E,1,12,0.8,58.0,M,22.0,M,,", talk[i]);
         CHECK(feed(&g, mk(b), 0) == GPS_GGA && g.f.lat_e7 == -338568000 && g.f.lon_e7 == 1512153000, "%s south east", talk[i]);
-        snprintf(b, sizeof b, "%sGGA,010204.00,4439.0000,N,06336.0000,W,2,07,1.1,-12.5,M,,,,", talk[i]);
-        CHECK(feed(&g, mk(b), 0) == GPS_GGA && g.f.lat_e7 == 446500000 && g.f.lon_e7 == -636000000 && g.f.alt_dm == -125 &&
+        snprintf(b, sizeof b, "%sGGA,010204.00,5130.0000,N,00012.0000,W,2,07,1.1,-12.5,M,,,,", talk[i]);
+        CHECK(feed(&g, mk(b), GPS_STALE_MS) == GPS_GGA && g.f.lat_e7 == 515000000 && g.f.lon_e7 == -2000000 && g.f.alt_dm == -125 &&
               g.f.fix == 2, "%s north west", talk[i]);
         /* bad checksum, missing checksum, cut off, empty fields */
         const char *m = mk(b);
@@ -80,7 +80,8 @@ static void t_talkers(void)
     gps_init(&g);
     CHECK(feed(&g, mk("XXGGA,010203,3351.4080,S,15112.9180,E,1,12,0.8,58.0,M,,,,"), 0) == GPS_NONE && !g.have_gga, "other talker");
     CHECK(feed(&g, mk("GPGGA,010203,3351.4080,S"), 0) == GPS_BAD, "short GGA");
-    CHECK(feed(&g, mk("GPGGA,010203,9100.0000,N,00000.0000,E,1,05,1,1,M,,,,"), 0) == GPS_GGA && !(g.f.flags & GPS_F_POS), "lat past 90");
+    CHECK(feed(&g, mk("GPGGA,010203,9100.0000,N,00000.0000,E,1,05,1,1,M,,,,"), 0) == GPS_BAD && !(g.f.flags & GPS_F_POS), "lat past 90");
+    CHECK(feed(&g, mk("GPGGA,010203,,,,,1,05,1,1,M,,,,"), 0) == GPS_GGA && g.f.fix == 1 && !(g.f.flags & GPS_F_POS), "a fix with no place");
     CHECK((feed(&g, "noise", 0), feed(&g, mk("GPGGA,,,,,,0,00,,,,,,,"), 0)) == GPS_GGA, "noise before the $");
     char longl[200];
     memset(longl, 'A', sizeof longl);
@@ -88,23 +89,61 @@ static void t_talkers(void)
     CHECK(feed(&g, longl, 0) == GPS_BAD, "an over-long line");
 }
 
+/* Bytes lost on the way in: two of the same value leave the checksum right. Every such pair out of a sentence: the place, the
+ * fix and the time are the true ones or the last ones, never others */
+static void t_lost(void)
+{
+    static const char body[] = "GNGGA,122232.000,5123.4117,N,01234.5042,E,1,14,0.92,10.6,M,40.2,M,,";
+    static const char rbody[] = "GNRMC,122232.000,A,5123.4117,N,01234.5042,E,0.02,,010226,,,A";
+    unsigned passed = 0, refused = 0;
+    for (int kind = 0; kind < 2; kind++) {
+        char full[160], cut[160];
+        strcpy(full, mk(kind ? rbody : body));
+        const size_t n = strlen(full) - 2u;             /* the line's end stays */
+        for (size_t i = 1; i < n; i++) for (size_t j = i + 1u; j < n; j++) {
+            if (full[i] != full[j]) continue;
+            struct gps g;
+            gps_init(&g);
+            feed(&g, full, 1000);
+            const struct gps_fix was = g.f;
+            size_t k = 0;
+            for (size_t m = 0; m <= strlen(full); m++) if (m != i && m != j) cut[k++] = full[m];
+            const int r = feed(&g, cut, 2000);
+            if (r <= GPS_NONE) { refused++; CHECK(!memcmp(&g.f, &was, sizeof was), "refused, and changed: %s", cut); continue; }
+            passed++;
+            const int32_t dla = g.f.lat_e7 - was.lat_e7, dlo = g.f.lon_e7 - was.lon_e7;
+            CHECK(dla > -GPS_JUMP_E7 && dla < GPS_JUMP_E7 && dlo > -GPS_JUMP_E7 && dlo < GPS_JUMP_E7, "%d %d off: %s", (int)dla, (int)dlo, cut);
+            CHECK(g.f.utc_ms / 1000u == was.utc_ms / 1000u && g.f.day == was.day && g.f.month == was.month && g.f.year == was.year, "another time: %s", cut);
+        }
+    }
+    CHECK(passed > 20u && refused > 100u, "%u passed, %u refused", passed, refused);
+    /* a real jump, a receiver that finds itself elsewhere: taken with the second sentence; after a silence with the first */
+    struct gps g;
+    gps_init(&g);
+    feed(&g, mk("GNGGA,100000.000,5123.4117,N,01234.5042,E,1,04,3.0,10.6,M,40.2,M,,"), 0);
+    CHECK(feed(&g, mk("GNGGA,100001.000,5133.0000,N,01234.5042,E,1,08,1.0,10.6,M,40.2,M,,"), 1000) == GPS_BAD && g.f.lat_e7 == 513901950, "told once: %d", (int)g.f.lat_e7);
+    CHECK(feed(&g, mk("GNGGA,100002.000,5133.0010,N,01234.5042,E,1,08,1.0,10.6,M,40.2,M,,"), 2000) == GPS_GGA && g.f.lat_e7 == 515500167, "told twice: %d", (int)g.f.lat_e7);
+    CHECK(feed(&g, mk("GNGGA,100003.000,5143.0000,N,01234.5042,E,1,08,1.0,10.6,M,40.2,M,,"), 3000) == GPS_BAD, "the next one waits again");
+    CHECK(feed(&g, mk("GNGGA,100008.000,5143.0000,S,01234.5042,W,1,08,1.0,10.6,M,40.2,M,,"), 8000) == GPS_GGA && g.f.lat_e7 < 0, "after a silence");
+}
+
 static void t_midnight(void)
 {
     struct gps g;
     gps_init(&g);
-    feed(&g, mk("GNRMC,235959.00,A,4439.0000,N,06336.0000,W,0.0,,311226,,,A"), 0);
+    feed(&g, mk("GNRMC,235959.00,A,5130.0000,N,00012.0000,W,0.0,,311226,,,A"), 0);
     CHECK(g.f.year == 2026 && g.f.month == 12 && g.f.day == 31, "the last day: %u-%u-%u", g.f.year, g.f.month, g.f.day);
-    feed(&g, mk("GNGGA,000000.00,4439.0000,N,06336.0000,W,1,08,1.0,10.0,M,,,,"), 1000);
+    feed(&g, mk("GNGGA,000000.00,5130.0000,N,00012.0000,W,1,08,1.0,10.0,M,,,,"), 1000);
     CHECK(g.f.year == 2027 && g.f.month == 1 && g.f.day == 1 && g.f.utc_ms == 0, "rolled: %u-%u-%u", g.f.year, g.f.month, g.f.day);
-    feed(&g, mk("GNRMC,000001.00,A,4439.0000,N,06336.0000,W,0.0,,010127,,,A"), 2000);
+    feed(&g, mk("GNRMC,000001.00,A,5130.0000,N,00012.0000,W,0.0,,010127,,,A"), 2000);
     CHECK(g.f.year == 2027 && g.f.month == 1 && g.f.day == 1, "RMC agrees, no second roll");
-    feed(&g, mk("GNRMC,235959.00,A,4439.0000,N,06336.0000,W,0.0,,280228,,,A"), 3000);
-    feed(&g, mk("GNGGA,000000.00,4439.0000,N,06336.0000,W,1,08,1.0,10.0,M,,,,"), 4000);
+    feed(&g, mk("GNRMC,235959.00,A,5130.0000,N,00012.0000,W,0.0,,280228,,,A"), 3000);
+    feed(&g, mk("GNGGA,000000.00,5130.0000,N,00012.0000,W,1,08,1.0,10.0,M,,,,"), 4000);
     CHECK(g.f.month == 2 && g.f.day == 29, "a leap year's 29 Feb: %u-%u", g.f.month, g.f.day);
-    feed(&g, mk("GNRMC,235959.00,A,4439.0000,N,06336.0000,W,0.0,,280227,,,A"), 5000);
-    feed(&g, mk("GNGGA,000000.00,4439.0000,N,06336.0000,W,1,08,1.0,10.0,M,,,,"), 6000);
+    feed(&g, mk("GNRMC,235959.00,A,5130.0000,N,00012.0000,W,0.0,,280227,,,A"), 5000);
+    feed(&g, mk("GNGGA,000000.00,5130.0000,N,00012.0000,W,1,08,1.0,10.0,M,,,,"), 6000);
     CHECK(g.f.month == 3 && g.f.day == 1, "not a leap year: %u-%u", g.f.month, g.f.day);
-    feed(&g, mk("GNGGA,000001.00,4439.0000,N,06336.0000,W,1,08,1.0,10.0,M,,,,"), 7000);
+    feed(&g, mk("GNGGA,000001.00,5130.0000,N,00012.0000,W,1,08,1.0,10.0,M,,,,"), 7000);
     CHECK(g.f.month == 3 && g.f.day == 1, "a second later, no roll");
 }
 
@@ -193,6 +232,7 @@ int main(void)
     t_sun();
     t_reference();
     t_talkers();
+    t_lost();
     t_midnight();
     t_grid();
     t_pcas();

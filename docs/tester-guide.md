@@ -2,9 +2,9 @@
 
 This is a test build, not a release. It is OpenPMR, open-source firmware for the Guohetec PMR-171, with companion apps. It is built on UHSDR (GPLv3), and the source for exactly this build is in `source/`. The build's name is on the radio's About page and in its release notes. Please send back what works and what doesn't.
 
-Before you start, read "Going back" below. You need a way to return to the stock firmware before you flash anything. [docs/known-issues.md](https://github.com/picocryptfan/openpmr/blob/master/docs/known-issues.md) lists what is known to be wrong or untested, and the [release notes for test.18](https://github.com/picocryptfan/openpmr/blob/master/docs/public/release-notes-test18.md) say what changed and what has been tried on a radio.
+Before you start, read "Going back" below. You need a way to return to the stock firmware before you flash anything. [docs/known-issues.md](https://github.com/picocryptfan/openpmr/blob/master/docs/known-issues.md) lists what is known to be wrong or untested, and the [release notes for test.19](https://github.com/picocryptfan/openpmr/blob/master/docs/public/release-notes-test19.md) say what changed and what has been tried on a radio.
 
-Before you update, make a backup in the app: in Settings, Read settings then Back up, and in Channels, Read channels then Back up. From test.16 on, the firmware is bigger than the versions before: from test.14 or older, put test.15 on first, or use a USB stick. From test.13 or older, install test.15 and start it once before test.18. That first start moves your settings, key slots and channels to a new place on the chip and keeps them, so don't switch the radio off during it. Going back to test.13 or older afterwards changes your settings (see "Going back").
+Before you update, make a backup in the app: in Settings, Read settings then Back up, and in Channels, Read channels then Back up. From test.16 on, the firmware is bigger than the versions before: from test.14 or older, put test.15 on first, or use a USB stick. From test.13 or older, install test.15 and start it once before test.19. That first start moves your settings, key slots and channels to a new place on the chip and keeps them, so don't switch the radio off during it. Going back to test.13 or older afterwards changes your settings (see "Going back").
 
 If you go back to test.11 later, expect it to start from its defaults, because this build stores more settings than test.11 can read. That comes from the code, not from trying it. The Power meter scale you set for test.11 isn't kept: it starts again at 100 %.
 
@@ -140,7 +140,7 @@ Your logger, WSJT-X, JS8Call or fldigi can use the radio through the app. In its
 ## Settings
 
 - Open it on the radio: press MENU or hold the knob for the Apps grid, then press 8 (or turn to the Settings tile and press). Hold the knob or MENU to go back a level, out to the main screen.
-- The first screen lists the groups: Display, Sound, Transmit, Receive, Modes, Scan, Position and time, Links, Radio, Crypt and hopping, System, A-CALL, Broadcast FM. Turn the knob to move, press ▶ or the knob to open one, or press its number (1 to 9 for the first nine).
+- The first screen lists the groups: Display, Sound, Transmit, Receive, Modes, Scan, Position and time, Links, Radio, Crypt and hopping, System, A-CALL, Broadcast FM, APRS and packet. Turn the knob to move, press ▶ or the knob to open one, or press its number (1 to 9 for the first nine).
 - Inside a group, turn the knob to pick a setting. Its help text shows under the list. Press the knob (or ▶) to change it, turn to change the value, and press to keep it. Hold to put back the value from before. ◀ goes back to the groups.
 - A change takes effect as you turn. It is saved about 10 s after the last change, while the radio is receiving.
 - Amber settings (TX lock, TX range, region, TX timer, SWR trip and the other ones that change what goes out) are refused while the radio is transmitting. VOX can still be turned off or down then. The help line says "Not while transmitting". Change them between transmissions. <!-- TX -->
@@ -162,6 +162,8 @@ New in test.15: how do your AM and FM voice sound to another station? Do your pa
 New in test.16: does the watts figure match your outside meter? With "TX audio from" on mic, do the radio's own FT8 and JS8 sends get decoded? Does plain DIGI from a program go out? Who hears your WSPR beacon? Are the built-in channel lists right where you are? <!-- TX -->
 
 New in test.17: does a backup from the app, put back, leave every setting and channel as it was? Which bands does the quick tuner search match (Settings › Radio › Tuner search)? Is the SWR sweep's dip where your own meter has it? How do the key click and the squelch outside FM sound? With the V/UHF experiment on, and a matched antenna or a load: what does your meter read, and can anyone decode your APRS? <!-- TX -->
+
+New in test.19: on 2 m and 70 cm you pick the power in steps, and step 1 is very low. Hold the key for 3 seconds or more in FM, SSB and CW, at a few steps each. What does an outside wattmeter say beside the radio's own watts, at which step and supply voltage? Does more power come out with each step up? Does somebody hear your SSB? With the beacon on and your area's APRS frequency, do you show up on an APRS map? Is the beacon easy to find now? Does your GPS keep its fix? <!-- TX -->
 
 New in test.18: does FM on 430 to 435 MHz go out, and with how many watts at which supply voltage? Does a V/UHF transmission still stop by itself after some seconds? Is your GPS found, and what does ABOUT's "Parts in this radio" show? Send photos of that page and of "Last V/UHF transmission". <!-- TX -->
 

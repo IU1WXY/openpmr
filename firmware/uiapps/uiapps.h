@@ -100,6 +100,8 @@ typedef struct {
     uint8_t aprs_view;       /* APRS: UA_APRS_LIST, _DETAIL or _MSGS */
     uint8_t aprs_sel, aprs_top;   /* APRS: the station picked (newest first), the first message shown */
     uint8_t aprs_n, aprs_m;  /* APRS: the stations and messages held, set by the glue before each key */
+    uint8_t aprs_need;       /* APRS: 1 the call or the grid is missing or too short, set by the glue too: 2 opens that row first */
+    uint8_t set_from;        /* Settings: the view that opened this group's page (UA_V_APRS), where a hold goes back to; 0 the group list */
 } ua_state_t;
 
 /* A text row's edit as shown: the character at the entry's place in brackets, "[_]" past the end. */
@@ -162,8 +164,6 @@ unsigned ua_set_rows(const ua_state_t *s, uint16_t *out);
 #define UA_VT_LINES 5u
 extern const char ua_vt_title[], ua_vt_yes[], ua_vt_refused[], ua_vt_here[];   /* vu-try: the V/UHF transmit row's question */
 extern const char *const ua_vt_lines[UA_VT_LINES];
-extern const char ua_vf_title[], ua_vf_yes[];      /* vu-full: the same row's second question */
-extern const char *const ua_vf_lines[UA_VT_LINES];
 extern const char ua_rs_title[], ua_rs_yes[], ua_rs_refused[], ua_rs_going[];
 extern const char *const ua_rs_lines[UA_RS_LINES];
 extern const char *const ua_rs_other[UA_RS_LINES];   /* store-asks 3: store_closed 2, another build's store */
@@ -229,13 +229,15 @@ typedef struct ua_vul {
     int16_t temp_c;         /* the hottest; UA_VUL_NO_TEMP not known, as the two below */
     uint8_t why;            /* txprotect's reason, 0: no protection ended it */
     uint8_t packet;         /* vu-aprs: 1: APRS or a packet, by the FM chip's own tones */
-    uint8_t full;           /* vu-full: 1: at full power to its end, 2: down from it on the way */
+    uint8_t step, steps, to;    /* vu-steps: the power step it was keyed at, of how many, and the one it ended at; 0: none of them, a tune's own */
     float most;             /* the most watts read once forward had settled; NaN: not known */
     int16_t temp_was, temp_after;   /* gps-find: as it was keyed, and UA_VUL_AFTER_MS after its end, in receive all that time: a reading that is
                              * high only while the radio sends is not heat */
+    const char *mode;       /* vu-19: "USB", "CW", "FM" ..., "TUNE"; NULL: not known.  5 characters at most */
 } ua_vul_t;
 #define UA_VUL_AFTER_MS 6000u   /* two averages of the reading, 2.6 s each */
 #define UA_VUL_NO_TEMP (-32768)
+#define UA_VUL_TAP_MS 500u   /* a key-up under this with no settled reading shows no watts */
 #define UA_VUL_ROWS 9u
 extern const char ua_vul_title[], ua_vul_foot[];
 unsigned ua_vul_rows(const ua_vul_t *v, const char *release, ua_about_row_t *out);

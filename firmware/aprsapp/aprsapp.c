@@ -275,28 +275,51 @@ int aa_who_text(const char *call, int fix, int32_t lat, int32_t lon, const char 
 {
     char g[8];
     const size_t cl = strcspn(call, "-"), gl = strlen(grid);
-    if (cl == 0) { snprintf(out, n, "No call: Settings, Modes, Station"); return AA_WAIT_STATION; }
+    if (cl == 0) { snprintf(out, n, "No call sign yet"); return AA_WAIT_STATION; }
     bool ax = cl <= 6;                              /* AX.25: 1 to 6 letters and digits */
     for (size_t i = 0; i < cl; i++)
         if (!((call[i] >= 'A' && call[i] <= 'Z') || (call[i] >= '0' && call[i] <= '9'))) ax = false;
-    if (!ax) { snprintf(out, n, "APRS call: 6 letters and digits"); return AA_WAIT_STATION; }
+    if (!ax) { snprintf(out, n, cl > 6 && !memchr(call, '/', cl) ? "Too long: call, a space, then grid" : "APRS call: 6 letters and digits"); return AA_WAIT_STATION; }
     if (fix == AA_FIX_GPS) {
         aa_grid(lat, lon, g, sizeof g);
         snprintf(out, n, "%s, %s (GPS)", call, g);
         return AA_WAIT_NONE;
     }
     if (!from) { snprintf(out, n, "%s: no GPS fix", call); return AA_WAIT_FIX; }
-    if (gl < 6) { snprintf(out, n, "6-character grid or GPS needed"); return AA_WAIT_STATION; }
+    if (gl < 6) {                                   /* no fix: what is typed, and what is missing */
+        if (gl) snprintf(out, n, "Grid %s is too short: enter 6", grid); else snprintf(out, n, "No grid yet: enter 6 characters");
+        return AA_WAIT_STATION;
+    }
     snprintf(out, n, "%s, %s (grid)", call, grid);
     return AA_WAIT_NONE;
 }
 
-const char *aa_wait_text(int wait) { return wait == AA_WAIT_FIX ? "Beacon waits for GPS" : "Set Station in Modes:"; }
+const char *aa_wait_text(int wait)
+{
+    return wait == AA_WAIT_FIX ? "Beacon waits for GPS" : wait == AA_WAIT_FM ? "Beacon waits for FM" : "Press 2 to set it:";
+}
+
+void aa_mhz_text(uint32_t hz, char *out, size_t n)
+{
+    const unsigned long mhz = hz / 1000000u, rest = hz / 100u % 10000u;
+    if (rest % 10u) snprintf(out, n, "%lu.%04lu", mhz, rest); else snprintf(out, n, "%lu.%03lu", mhz, rest / 10u);
+}
+
+int aa_off_text(uint32_t hz, const uint32_t usual[2], char *out, size_t n)
+{
+    char at[AA_MHZ_W + 4u], a[AA_MHZ_W + 4u], b[AA_MHZ_W + 4u];
+    if (!usual[0] || hz == usual[0] || hz == usual[1]) return 0;
+    aa_mhz_text(hz, at, sizeof at);
+    aa_mhz_text(usual[0], a, sizeof a);
+    aa_mhz_text(usual[1], b, sizeof b);
+    if (usual[1]) snprintf(out, n, "%s isn't %s or %s", at, a, b); else snprintf(out, n, "On %s: APRS here is %s", at, a);
+    return 1;
+}
 
 void aa_beacon_text(unsigned minutes, int sent, uint32_t ago_s, char *out, size_t n)
 {
     char t[8];
-    if (!minutes) { snprintf(out, n, "Beacon off"); return; }
+    if (!minutes) { snprintf(out, n, "Beacon off: press 2"); return; }
     if (!sent) { snprintf(out, n, "Beacon %u min, none sent yet", minutes); return; }
     aa_age_text(ago_s, t, sizeof t);
     snprintf(out, n, strcmp(t, "now") ? "Beacon %u min, last %s ago" : "Beacon %u min, last %s", minutes, t);

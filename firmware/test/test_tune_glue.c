@@ -68,10 +68,12 @@ static struct { uint8_t txrx_mode; _Bool ptt_req; _Bool tune; uint8_t vswr_prote
 static uint32_t Pmr171Meters_Supply10mv(void) { return 1380u; }
 static uint8_t req_seen, swr_new, pmr171_tot_timer = 3, pmr171_pa_temp_limit = 70, pmr171_pa_throttle = 50;
 static float swr_last = 1.5f, fwd_last = 0.3f, shown_last = 0.02f, fwd_x1_last = 0.04f, pmr171_watt_w = 0.3f;
+static float Pmr171TxProtect_UserW(uint32_t hz) { (void)hz; return pmr171_watt_w; }   /* HF alone here */
 static _Bool carr_due, carr_none, carr_rev;   /* tx-guards */
 static int Pmr171TxCarrier_VuLow(void) { return 0; }   /* vu-join: V/UHF only */
 static float Pmr171TxCarrier_VuOverW(void) { return 0.0f; }
 static uint8_t Pmr171TxCarrier_VuStopW(uint32_t hz) { (void)hz; return 0u; }
+static int Pmr171TxCarrier_VuCame(void) { return 0; }
 static int Pmr171TxCarrier_VuChip(void) { return 0; }
 static _Bool watt_early;   /* vu-join: 2 m's first 200 ms; not on HF */
 static int cat_ptt, beacon_on, cwtext_on, olivia_on, hell_on, aprs_on, keyer_on;   /* tune-arms-auto: auto_source_held's world */
@@ -114,6 +116,7 @@ static txpr_in_t tick_in(void)
 #include "meters.h"
 static float floor_w = -1.0f, trip_w = -1.0f, x1_w = -1.0f;
 static void Pmr171TxProtect_SwrResult(float swr, float fwd_w, float fwd_x1_w, float shown_w) { (void)swr; trip_w = fwd_w; x1_w = fwd_x1_w; floor_w = shown_w; }
+float meters_vu_young_x(const meters_t *m) { (void)m; return 1.0f; }     /* under 1 in CW dots above 60 MHz alone */
 static void feed(const meters_t *m)
 {
 #include METERS

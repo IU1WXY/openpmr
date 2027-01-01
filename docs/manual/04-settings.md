@@ -3,7 +3,7 @@
 ## Open and use
 
 1. Press MENU or hold the knob for the Apps grid, then press 8, or turn to the Settings tile and press.
-2. The first screen lists the groups: Display, Sound, Transmit, Receive, Modes, Scan, Position and time, Links, Radio, Crypt and hopping, System, A-CALL, Broadcast FM (13 groups). Turn the knob to move, press ▶ or the knob to open one, or press its number (1 to 9 for the first nine).
+2. The first screen lists the groups: Display, Sound, Transmit, Receive, Modes, Scan, Position and time, Links, Radio, Crypt and hopping, System, A-CALL, Broadcast FM, APRS and packet (14 groups). Turn the knob to move, press ▶ or the knob to open one, or press its number (1 to 9 for the first nine).
 3. Inside a group, turn the knob to pick a setting. Its help text shows under the list.
 4. Press the knob (or ▶) to change it, turn to change the value, and press to keep it. Hold to put back the value from before. ◀ goes back to the groups.
 5. Hold MENU to go back a level, out to the main screen.
@@ -77,14 +77,17 @@ Most rows here are amber. VOX, the TX compressor and the TX bass, treble and EQ 
 | TX range | filters, regional, wide open | filters |
 | Region | not set, IARU 1, 2, 3, Canada, United States | not set |
 | TX timer | 40-60 s, off, 2, 3, 5 or 10 min | 60 s |
-| Power set by | Watts, Steps: what the knob and the screens use ([the words](05-transmitting.md)) | Watts |
+| Power set by | Watts, Steps: what the knob and the screens use ([the words](05-transmitting.md)). 2 m and 70 cm always go by [steps of their own](05-transmitting.md#power-steps-on-2-m-and-70-cm) | Watts |
 | Power in watts | steps, or 0.5 W and up by 0.5 W; the same power as the PA key's Power panel | 5W |
 | 100 % means 20 W | off, on: a program's power percent as watts, 0.2 W each, or as steps | off |
-| Watt protection | 1-50 W, one limit for every band, always on; SSB and CW on 2 m stop at 6 W at most | 20 W |
+| Watt protection | 1-50 W, always on. 2 m and 70 cm have their own, below | 20 W |
+| 2 m watt limit | 1-25 W | 25 W |
+| 70 cm watt limit | 1-14 W | 14 W |
 | PA temp limit | 40-70 °C | 70 |
 | PA throttle from | 40-65 °C, off | 50 |
-| V/UHF transmit ([experimental: read this first](05-transmitting.md#2-m-and-70-cm-experimental)) | off, experimental, full power | off |
-| Power meter scale | 50-5000 % | 100 |
+| V/UHF transmit ([experimental: read this first](05-transmitting.md#2-m-and-70-cm-experimental)) | off, experimental | off |
+| Power meter scale (HF and 6 m) | 50-5000 % | 100 |
+| [2 m meter scale, 70 cm meter scale](05-transmitting.md#if-your-wattmeter-says-something-else-on-2-m-or-70-cm) | 50-200 % | 100 |
 | 10 m and 6 m TX ([what it's for](05-transmitting.md#tx-range-and-region)) | off, on | off |
 | SWR trip | 2-10, never off | 3 |
 | Tune power | steps 30 down to 1 (26-30 show red), shown as about the watts each gives on this band ("~3W"), or as TX power | as TX power |
@@ -160,14 +163,14 @@ Range (the band, two channels, the channel list), from and to (1-1000), what to 
 | Time zone (the clock shown only) | -12:00 to +14:00 in 15 min | UTC |
 | Time (shown when set by hand) | hour, minute, second | |
 | GPS; grid from GPS | off, on | on; on |
-| Position from (for the APRS beacon) | GPS only; GPS, else grid | GPS, else grid |
-| APRS beacon, SSID, path, symbol; KISS TNC | off or 1-60 min; 0-15; none, WIDE1-1, WIDE1-1,WIDE2-1; car, house, walker, bicycle, truck, boat; off, on | off; 9; WIDE1-1; car; off |
 | GPS sets the clock | off, on | on |
 | GPS to computer | off, on | off |
 
 GPS, FT8, FT4, WSPR, JS8 and logs always keep UTC.
 
-The radio finds out by itself which GPS part it has, and there is nothing to set. It listens for the plain GPS receiver first, and sends nothing while it does. If nothing comes, it looks for the other part the stock knows, a cellular module with a GPS receiver in it, and then speaks to the plain one. It goes through this four times, with a longer wait each time, about two minutes in all, and then goes on listening. From that module OpenPMR takes position and time only. It needs no SIM card, and the radio never tells it to call, send a message or open a data connection, so the stock's APRS over the cell network is not in OpenPMR. The module has not been tried on a radio yet.
+With Grid from GPS on, a GPS fix writes your 6-character grid into Station call, grid ([group 5](#5-modes)). It stays there when the fix is lost and after the radio has been off. Set your call sign first: with none, no grid is written. To keep a grid you typed yourself, turn this off.
+
+The radio finds out by itself which GPS part it has, and there is nothing to set. It listens for the plain GPS receiver first, and sends nothing while it does. If nothing comes, it looks for the other part the stock knows, a cellular module with a GPS receiver in it, and then speaks to the plain one. It goes through this four times, with a longer wait each time, about two minutes in all, and then goes on listening. From that module OpenPMR takes position and time only. It needs no SIM card, and the radio never tells it to call, send a message or open a data connection, so the stock's APRS over the cell network is not in OpenPMR. A user's radio with that module, a Quectel MC25, found it and got its position in test.18. The mend for the position that came and went is not tried on a radio yet.
 
 GPS to computer is the stock's GPS_TRANS: with a GPS module in the radio, each sentence it sends (GGA, RMC and VTG, about once a second) goes on to the port that last sent the radio CAT commands: USB, RS-232 or Bluetooth, and USB before any has. A mapping or clock program can read it there. No sentence is sent within 2 seconds of a CAT command, so none comes between a program's request and its answer. A program that asks more often than that gets no sentences on that port. Nothing is sent while the OpenPMR app has the port, or with KISS TNC on (RS-232 still gets them). Not tried on a radio yet.
 
@@ -216,7 +219,20 @@ Broadcast FM (off at power-up; PTT or any TX turns it off first), FM station (87
 
 A program can work this receiver by the stock's CAT commands: 0x02 with 0 (or 0x03) opens it, 0x02 with 1 (or 0x04) seeks up, 0x02 with 2 seeks down, and 0x07 with 1 closes it. A seek is answered when it ends, with command 0x02 and the frequency in 10 kHz units (two bytes, high byte first). A seek that finds nothing goes back to the station it started from. Over Bluetooth, the radio asks you first, as for any command that changes something.
 
-<!-- source: docs/settings-app.md §1, docs/tester-guide.md, docs/public/release-notes-test11.md, README.md -->
+### 14 APRS and packet
+
+Press 2 on the APRS page to come straight here. Hold MENU to go back to that page.
+
+| Setting | Values | Default |
+|---|---|---|
+| APRS beacon | off or 1-60 min | off <!-- TX --> |
+| Position from (for the beacon) | GPS only; GPS, else grid | GPS, else grid |
+| APRS SSID, path, symbol | 0-15; none, WIDE1-1, WIDE1-1,WIDE2-1; car, house, walker, bicycle, truck, boat | 9; WIDE1-1; car |
+| KISS TNC | off, on | off <!-- TX --> |
+
+The beacon has no switch of its own: set the minutes and it is on, set them to off and it is off. It goes out in FM on the frequency you are on.
+
+<!-- source: docs/settings-app.md §1, docs/tester-guide.md, docs/public/release-notes-test11.md, README.md, firmware/settings/settings.c -->
 
 ## Coming from the stock SET menu
 
@@ -253,7 +269,7 @@ Some of UHSDR's and the stock's settings are left out on purpose. Each is listed
 | Calibration editing | Wrong values spoil frequency, power readings or the drive. Shown read only in System. |
 | The stock's TX IF | It is your radio's own value, read at start-up. Missing or out of range, every key-up that uses it is refused ("TX IF not known"). |
 | UHSDR's five power levels (full, 5 W, 2 W, 1 W, 0.5 W) | Never measured on this radio. The power is a step from 1 to 30 instead. |
-| Watt limit on or off, and the VHF/UHF watt limit | Removed. The watt protection is always on, as the SWR trip is, with one limit for every band. |
+| Watt limit on or off | Removed. The watt protection is always on, as the SWR trip is. |
 | The PA key panel's Range and Drive rows | Removed. Nothing on the radio read them. The panel's row is the real power step, 1 to 30. |
 | FT817 clone, TX audio via USB | Test aids or EEPROM writers. The link, CAT and the app's backup do the job. |
 | Touchscreen, SI570, TCXO and the other parts this board doesn't have | Not on this board. |

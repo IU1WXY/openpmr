@@ -4,8 +4,9 @@ The maintainer's rule (25 Dec 2026): the SWR on transmit is always below 2; abov
 key-up, 3 s at most each, and a tuning carrier only on the maintainer's word. The order is a test key-up, a reading under GO,
 then the row.
 
-GO is 1.5, not 2, because the radio may show less than the truth, the more so if its reflected detector is the weaker one. By how
-much isn't known until a known mismatch has been measured.
+GO is that same 2 (31 Dec 2026). It was 1.5 in case the radio shows less than the truth; it stopped bands
+the maintainer's rule allows. Into a good load the radio shows too high a figure at low power, not too low; a known 2:1
+and 3:1 load haven't been measured yet, and the radio's own SWR trip stays on.
 Under about 0.7 W the radio works out no SWR and shows 1.00 for any load, and near 1 W a good load can show 2.0, so a reading
 counts from MIN_W up."""
 import calendar
@@ -14,9 +15,9 @@ import os
 import re
 import time
 
-GO = 1.5                 # a go is a reading under this
+GO = 2.0                 # a go is a reading under this
 MIN_W = 2.0              # forward watts as the radio shows them, from which a reading counts
-MOST = 2.0               # the rule's own limit: what ends a key-up under MIN_W, where a good load can show nearly this
+MOST = 2.0               # what ends a key-up under MIN_W, where a good load can show nearly this
 RISE_S, RISE_MOST = 0.5, 3.0     # the first half second: the meter still rises, and only this ends a key-up
 SPAN_S = 0.4             # a reading is this long of steady ones at least, not one pass
 SHORT_S = 3.0            # a test key-up's and a tuning carrier's longest time on the air

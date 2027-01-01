@@ -213,7 +213,7 @@ A panel is a short list of settings a key opens. Turn the knob to pick a row. Pr
 | RF and IF | RF | RF gain, AGC (I to V, off), IF gain, Squelch (the mode's own), Preamp A/B |
 | Spectrum | BW hold | Span (48 to 1.5 kHz), Range (5 dB/div to 3 S/div), Waterfall speed. A change of Span or Range redraws the spectrum, then the panel over it. |
 | DSP | DSP | NR, NR type (spectral or LMS), NR strength, NB, NB threshold, Auto notch, Manual notch, Notch, Notch width, TONE |
-| Power | PA | Power (0.1-20 W, a new radio starts at 5 W; a step, 1-30, on a band with no power table or with Power set by on Steps; 26-30 show red), Watt protection (1-50 W, default 20), TX range, Tune power, SWR trip, TX timer, PA temp limit, PA throttle from, Antenna tuner, Auto tune at SWR, Tuner accepts SWR. The last seven are the same settings as in Settings, not copies. |
+| Power | PA | Power (0.1-20 W, a new radio starts at 5 W; a step, 1-30, on a band with no power table or with Power set by on Steps; 26-30 show red), Watt protection (1-50 W, default 20; 2 m and 70 cm have limits of their own in [Settings](04-settings.md)), TX range, Tune power, SWR trip, TX timer, PA temp limit, PA throttle from, Antenna tuner, Auto tune at SWR, Tuner accepts SWR. The last seven are the same settings as in Settings, not copies. |
 | CTCSS | SPLIT hold | TX tone, RX tone, Tone burst (off, 1750 Hz, 2135 Hz), Burst length (500 to 3000 ms) |
 | USB audio | RF hold | Format (receive audio, or I/Q for SDR), Line in gain |
 | RIT and XIT | R/X hold | RIT and XIT, plus or minus 1200 Hz in 20 Hz steps |
@@ -252,7 +252,7 @@ Press MENU or hold the knob on the main screen. A grid of tiles, four across, op
 |---|---|
 | Settings | Every setting ([chapter 4](04-settings.md)) |
 | A-CALL | Sends a stored text in CW, RTTY, PSK31 or Hellschreiber from 8 slots. On this screen, keys 1 to 8 each send their slot. The slots start empty. <!-- TX --> |
-| APRS | Stations heard, newest first, with distance and direction from your GPS position, or roughly from your grid. Receive only. |
+| APRS | Stations heard, newest first, with distance and direction from your GPS position, or roughly from your grid. 1 shows messages, 2 opens your beacon's settings. |
 | FT8 | The FT8 screen. BAND tunes to the band's FT8 frequency; MENU calls CQ. <!-- TX --> |
 | TEXT | The CW, RTTY and PSK31 text screen |
 | VSWR | The SWR sweep across the band <!-- TX --> |

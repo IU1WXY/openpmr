@@ -1247,6 +1247,26 @@ static float vu_trips_from(const meters_vu_t *v, float w, float rf, float rr, fl
     return 99.0f;
 }
 
+/* vu-steps: a band's own scale: every watt times it, the SWR and what the trip goes by as without it */
+static void vu_scale_test(const meters_vu_t *v)
+{
+    static meters_t a, m;
+    static const uint16_t pc[] = { 50u, 70u, 100u, 150u, 200u, 0u, 49u, 201u };
+    for (unsigned i = 0; i < sizeof pc / sizeof pc[0]; i++)
+        for (float w = 0.2f; w < 30.0f; w *= 1.7f)
+            for (float rho2 = 0.0f; rho2 < 0.5f; rho2 += 0.11f) {
+                const float k = pc[i] < 50u || pc[i] > 200u ? 1.0f : (float)pc[i] / 100.0f, fc = METERS_VU_REST + w * v->fwd_counts_w, rc = METERS_VU_REST + w * rho2 * v->rev_counts_w;
+                meters_init(&a, METERS_PMR171, METERS_ANY_VARIANT), meters_init(&m, METERS_PMR171, METERS_ANY_VARIANT);
+                a.vu = m.vu = true, a.vu_row = m.vu_row = v, m.vu_scale = pc[i];
+                meters_key(&a, true), meters_key(&m, true);
+                for (unsigned n = 0; n < METERS_VU_REV_MEAN; n++) vu_one(&a, fc, rc), vu_one(&m, fc, rc);
+                CHECK(fabsf(m.pwr.fwd_w - k * a.pwr.fwd_w) <= 1e-4f * w && fabsf(m.pwr.rev_w - k * a.pwr.rev_w) <= 1e-4f * w && fabsf(m.loop_fwd_w - k * a.loop_fwd_w) <= 1e-4f * w
+                      && fabsf(m.trip_fwd_w - k * a.trip_fwd_w) <= 1e-4f * w, "%u %%, %.2f W: %.3f and %.3f", pc[i], (double)w, (double)a.pwr.fwd_w, (double)m.pwr.fwd_w);
+                CHECK(m.pwr.swr == a.pwr.swr && m.trip_swr == a.trip_swr && m.trip_swr_live == a.trip_swr_live && m.pwr.swr_none == a.pwr.swr_none, "%u %%, %.2f W: SWR %.2f and %.2f", pc[i],
+                      (double)w, (double)a.pwr.swr, (double)m.pwr.swr);
+            }
+}
+
 static void vu_rest_test(const meters_vu_t *v7, const meters_vu_t *v2, int table)
 {
     static meters_t m;
@@ -1381,6 +1401,7 @@ static void vu_rows_test(void)
     meters_vu_t k = *v7;
     k.rev_counts_w = 30.0f;
     CHECK(meters_vu_known(&k), "both slopes in: known");
+    vu_scale_test(v7), vu_scale_test(v2);
     vu_rest_test(v7, v2, say_table);
     for (unsigned model = 0; model < 8; model++)
         for (unsigned va = 0; va < 8; va++)

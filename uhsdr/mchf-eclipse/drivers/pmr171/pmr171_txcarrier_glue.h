@@ -63,21 +63,20 @@ int      Pmr171TxCarrier_CwGap(void);            /* tx-guards */
 int      Pmr171TxCarrier_VuFactor(uint32_t hz, float *pf);
 int      Pmr171TxCarrier_VuLow(void);            /* vu-join: 1 keyed on V/UHF with no drive level that gives the band's least watts */
 uint8_t  Pmr171TxCarrier_VuFullW(void);          /* vu-full: the stop of a key-up at "Full power", W, and of one just down from it; 0: On's */
+int      Pmr171TxCarrier_VuCame(void);           /* vu-19: 1 just after full power came down for its watts: the results are from before */
 uint8_t  Pmr171TxCarrier_VuStopW(uint32_t hz);   /* gps-find: that, or On's own stop at hz where it isn't the V/UHF cap (txc_vu_on_stop_w); 0: the cap */
-int      Pmr171TxCarrier_VuFull(void);           /* vu-full: 0 the key-up now began at On, 1 it is at full power, 2 it came down from it */
+int      Pmr171TxCarrier_VuHeld(uint32_t hz);     /* vu-steps: 1: full power goes out lower there, this radio read over the band's watt limit */
+uint16_t Pmr171TxCarrier_VuFullDw(uint32_t hz);  /* vu-steps: the step narrow FM by the BK4819 goes out at there, 0.1 W on the bench; 0: not by it */
+void     Pmr171TxCarrier_VuForget(void);         /* vu-steps: a watt limit or a meter scale set again: what this radio read over the bench's is asked again */
 float    Pmr171TxCarrier_VuOverW(void);          /* vu-17: the reading over the V/UHF cap that took this key-up's drive away, W; 0 none */
 /* vu-watts: 2 m and 70 cm in watts, 0.1 W, 0 or -1 where V/UHF isn't keyed.  narrow: 1 or 0 for a channel's FM width, -1 the sound now */
 int      Pmr171TxCarrier_VuBand(uint32_t hz);          /* TXC_VU_2M or TXC_VU_70, -1 none */
 uint16_t Pmr171TxCarrier_VuStop(uint32_t hz, int narrow, uint16_t dw, int dir);
 uint16_t Pmr171TxCarrier_VuTop(uint32_t hz);           /* the band's own top */
 uint16_t Pmr171TxCarrier_VuFit(uint32_t hz, int narrow, uint16_t dw);
+uint8_t  Pmr171TxCarrier_VuStep(uint32_t hz, int narrow, uint16_t dw, uint8_t *n);     /* vu-steps: the number of the step dw is there, of *n; 0 where V/UHF isn't keyed */
 /* vu-watts-3: 1 where the user's Watt protection is under the least that goes out at hz: no TX there */
 int      Pmr171TxCarrier_VuUnder(uint32_t hz);
-/* vu-watts-2: what a figure there gives, for the words, 0.1 W.  low: not 0 where no level was read near hz and none keyed there: from
- * low to dw can go out.  aim: what the rule aims at (the link's figure).  raised: dw is the least there, over the figure ("MIN") */
-typedef struct { uint16_t dw, low, aim; uint8_t raised; } pmr171_vu_gives_t;
-pmr171_vu_gives_t Pmr171TxCarrier_VuGives(uint32_t hz, int narrow, uint16_t dw);
-float    Pmr171TxCarrier_VuW(uint32_t hz, uint8_t step, int *raised);   /* vu-join: the watts a power step gives there, 0 where it isn't keyed */
 float    Pmr171TxCarrier_FmLowW(void);           /* tx-guards */
 int      Pmr171TxCarrier_CwYoung(void);          /* vu-modes: in CW, the carrier has been on for less than its band's settle time and one result: forward may read high */
 int      Pmr171TxCarrier_CwSignal(void);         /* cw-meter: CW's last audio block had the carrier on (break-in time: 0) */

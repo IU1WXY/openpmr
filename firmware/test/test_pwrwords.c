@@ -63,15 +63,7 @@ static const char *noted;
 static int notes;
 static void Pmr171UiKeys_Note(const char *t) { noted = t; if (t != NULL) notes++; }
 int uk_pwr_watts(void) { return now.by_watts; }
-static int vu_figure, vu_under;     /* vu-watts: V/UHF runs on a figure in watts, under the band's least */
 static uint16_t Pmr171EepromCal_PwrSetDw(uint32_t hz) { (void)hz; return pmr171_pwr_w; }
-static int Pmr171EepromCal_PwrWOn(uint32_t hz) { (void)hz; return vu_figure; }
-static int Pmr171EepromCal_VuRaised(uint32_t hz) { (void)hz; return vu_under; }
-static float vu_w;                 /* vu-join: 2 m and 70 cm: the watts the step gives, 0 elsewhere */
-static int vu_raised;
-static uint32_t Pmr171UiKeys_KeyUpHz(void) { return 446000000u; }
-static float Pmr171TxCarrier_VuW(uint32_t hz, uint8_t step, int *raised) { (void)step; *raised = vu_raised; return hz == 446000000u ? vu_w : 0.0f; }
-
 const char *Pmr171UiKeys_PwrText(char *t, size_t n);
 void Pmr171UiKeys_PowerNote(void);
 int Pmr171UiKeys_PowerKey(void);
@@ -229,26 +221,6 @@ int main(void)
     held = "hot"; held_step = 3;                                   /* and a step's hold: the step left, and why */
     CHECK(strcmp(top_line(999, "AGC-S", NULL), "AGC-S|PA L 3 (5) hot") == 0 && colour_last == C_amb);
     held = NULL; held_step = 0;
-    {   /* vu-join: 2 m and 70 cm: the step and the watts that go out, MIN where the step asks for less than is keyed there */
-        const char *lb;
-        now.by_watts = 0;
-        for (pmr171_pwr_by = 0; pmr171_pwr_by < 2u; pmr171_pwr_by++) {
-            vu_w = 3.0f, vu_raised = 1; CHECK(strcmp(panel(&lb), "step 5, ~3W MIN") == 0 && strcmp(lb, "Power") == 0);
-            vu_w = 3.95f; CHECK(strcmp(panel(&lb), "step 5, ~4W MIN") == 0);
-            vu_w = 4.6f, vu_raised = 0; CHECK(strcmp(panel(&lb), "step 5, ~5W") == 0);
-        }
-        /* vu-watts: a figure set there: its own words, not the step's, "Power set by" either way */
-        vu_figure = 1, now.show = WATTSET_SHOW_SET_NEAR, now.dw = 30u;
-        for (pmr171_pwr_by = 0; pmr171_pwr_by < 2u; pmr171_pwr_by++) {
-            vu_under = 0; CHECK(strcmp(panel(&lb), "about 3W") == 0 && strcmp(lb, "Power") == 0);
-            vu_under = 1; CHECK(strcmp(panel(&lb), "about 3W MIN") == 0);
-        }
-        now.show = WATTSET_SHOW_RANGE, now.dw = 50u, now.asked = 30u, vu_under = 0, pmr171_pwr_by = 0;     /* vu-watts-2 */
-        CHECK(strcmp(panel(&lb), "3 to 5W") == 0);
-        now.asked = 0;
-        vu_figure = vu_under = 0, now.show = WATTSET_SHOW_STEP;
-        pmr171_pwr_by = 0, vu_w = 0.0f; CHECK(strcmp(panel(&lb), "step 5, not measured") == 0);
-    }
     strip_end = 999; it.at = 0;
 
     /* Tune power: about what its step gives, the step and why where there is none, the number alone in steps */

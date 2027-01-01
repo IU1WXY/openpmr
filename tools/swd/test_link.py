@@ -712,15 +712,15 @@ def swr_radio(radio, fwd_dw, swr_x100):
 
 
 @pytest.mark.parametrize("fwd_dw,swr,ends", [
-    (25, 149, None), (25, 150, "SWR 1.50 at 2.5 W, over this script's limit of 1.5"), (25, 151, "SWR 1.51 at 2.5 W, over this script's limit of 1.5"),
-    (25, 199, "SWR 1.99 at 2.5 W, over this script's limit of 1.5"), (15, 199, None), (15, 200, "SWR 2.00 at 1.5 W, over this script's limit of 2")])
+    (25, 149, None), (25, 199, None), (25, 200, "SWR 2.00 at 2.5 W, over this script's limit of 2"), (25, 201, "SWR 2.01 at 2.5 W, over this script's limit of 2"),
+    (15, 199, None), (15, 200, "SWR 2.00 at 1.5 W, over this script's limit of 2")])
 def test_link_hold_ends_at_the_rules_limit(radio, fwd_dw, swr, ends):
     rd = swr_radio(radio, fwd_dw, swr)
     code, out, took = run_link(rd.port, "ptt", 1.5, 19)
     if ends:
         assert code == 8 and "hold ended at" in out and ends in out and "SWR while keyed" not in out, out
     else:
-        assert code == 0 and ("SWR while keyed 1.49 at 2.5 W" in out) == (swr == 149), out
+        assert code == 0 and (f"SWR while keyed {swr / 100:.2f} at 2.5 W" in out) == (fwd_dw == 25), out
 
 
 @pytest.mark.parametrize("fwd_dw,swr", [(5, 100), (25, 0)])
@@ -739,12 +739,12 @@ def test_link_hold_goes_on_with_a_reading(radio):
 
 
 @pytest.mark.parametrize("said,owner_s,held", [
-    ("SWR while keyed 1.49 at 2.5 W", 0, [2.7, 5]), ("SWR while keyed 1.50 at 2.5 W", 0, [2.7, 2.7]),
+    ("SWR while keyed 1.99 at 2.5 W", 0, [2.7, 5]), ("SWR while keyed 2.00 at 2.5 W", 0, [2.7, 2.7]),
     ("SWR while keyed 1.00 at 0.5 W", 0, [2.7, 2.7]), ("", 0, [2.7, 2.7]), ("SWR while keyed 1.20 at 2.5 W", 130, [2.7, 2.7])])
 def test_table_full_time_only_on_a_reading_that_stands(monkeypatch, tmp_path, said, owner_s, held):
     code, keyed, log, clock = table(monkeypatch, tmp_path, [19, 20], gap_s=35 + owner_s, ptt=lambda n: (0, CLEAN + said + "\n"))
     assert code == 0 and keyed == [19, 20] and clock.held == held, log
-    assert clock.read == [(), (("1.49,2.5,7165000,1002",) if held[1] == 5 else ())]      # what stands goes to link.py, no other
+    assert clock.read == [(), (("1.99,2.5,7165000,1002",) if held[1] == 5 else ())]      # what stands goes to link.py, no other
 
 
 # --- own-tx-6c: no full power into an SWR not yet read
@@ -756,7 +756,7 @@ def test_the_test_steps():
 
 @pytest.mark.parametrize("read,why", [
     (None, "no SWR reading of a test key-up"), (dict(age=130), "s ago, not in the last 120 s"), (dict(age=-60), "s ago, not in"),
-    (dict(hz=7164000), "read at 7164000 Hz, not 7165000"), (dict(swr=1.5), "SWR 1.50, not under 1.5"),
+    (dict(hz=7164000), "read at 7164000 Hz, not 7165000"), (dict(swr=2.0), "SWR 2.00, not under 2"),
     (dict(swr=float("nan")), "SWR nan"), (dict(watts=1.9), "at 1.9 W, under 2 W")])
 def test_link_high_step_not_keyed_without_a_reading(radio, read, why):
     rd = swr_radio(radio, 100, 120)

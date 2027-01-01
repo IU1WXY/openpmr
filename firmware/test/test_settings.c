@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "../meters/vu_bench.h"
 #include "settings.h"
 #include "txpolicy.h"
 #include "txprotect.h"   /* txpr_tot_s */
@@ -188,7 +189,7 @@ static void test_tx(void)
                        || r == ST_R_WATT   /* power-limit, watt-protect */
                        || r == ST_R_METER_SCALE   /* tx-meter */
                        || (r >= ST_R_PT_SLOT && r <= ST_R_PT_SAVE) || r == ST_R_PWR_W   /* pwr-table: the power table's rows; pwr-watts */
-                       || r == ST_R_PA_TEMP || r == ST_R_PA_THROTTLE || r == ST_R_VU_TRY   /* pa-temp-limit, full-power */
+                       || r == ST_R_PA_TEMP || r == ST_R_PA_THROTTLE || r == ST_R_VU_TRY || r == ST_R_VU_LIM_2M || r == ST_R_VU_LIM_70 || r == ST_R_VU_SCALE_2M || r == ST_R_VU_SCALE_70   /* pa-temp-limit, full-power */
                        || r == ST_R_MIC_SRC || r == ST_R_MIC_GAIN || r == ST_R_LINE_GAIN
                        || r == ST_R_RX_MODEL || r == ST_R_CW_PITCH || r == ST_R_CW_DELAY
                        || r == ST_R_FM_DEV || r == ST_R_FM_TONE_TX || r == ST_R_FM_BURST || r == ST_R_FM_BURST_T
@@ -327,7 +328,7 @@ static void test_fork(void)
         { ST_R_TOT, "EEPROM_PMR171_TOT_TIMER", 40, 65, 1, 0, "" },
         { ST_R_SPUR_TX, "EEPROM_PMR171_SPUR_TX", 0, 1, 1, 0, "" },
         { ST_R_WATT, "EEPROM_PMR171_WATT", 1, 50, 1, 0, "" },
-        { ST_R_PA_TEMP, "EEPROM_PMR171_PA_TEMP_LIMIT", 40, 70, 1, 0, "" }, { ST_R_PA_THROTTLE, "EEPROM_PMR171_PA_THROTTLE", 40, 66, 1, 0, "" }, { ST_R_VU_TRY, "EEPROM_PMR171_VU_TRY", 0, 2, 1, 0, "" }, { ST_R_METER_SCALE, "EEPROM_PMR171_METER_SCALE", 50, 5000, 1, 0, "" }, { ST_R_PWR_W, "EEPROM_PMR171_PWR_W", 0, 500, 1, 0, "steps" },   /* pwr-watts */   /* power-limit */ { ST_R_TUNE_PWR, "EEPROM_TUNE_POWER_LEVEL", 0, 30, 1, 0, "" },
+        { ST_R_PA_TEMP, "EEPROM_PMR171_PA_TEMP_LIMIT", 40, 70, 1, 0, "" }, { ST_R_PA_THROTTLE, "EEPROM_PMR171_PA_THROTTLE", 40, 66, 1, 0, "" }, { ST_R_VU_TRY, "EEPROM_PMR171_VU_TRY", 0, 1, 1, 0, "" }, { ST_R_METER_SCALE, "EEPROM_PMR171_METER_SCALE", 50, 5000, 1, 0, "" }, { ST_R_PWR_W, "EEPROM_PMR171_PWR_W", 0, 500, 1, 0, "steps" },   /* pwr-watts */   /* power-limit */ { ST_R_TUNE_PWR, "EEPROM_TUNE_POWER_LEVEL", 0, 30, 1, 0, "" },
         { ST_R_MIC_SRC, "EEPROM_TX_AUDIO_SRC", 0, 4, 1, 0, "" }, { ST_R_MIC_GAIN, "EEPROM_MIC_GAIN", 2, 99, 1, 0, "" },
         { ST_R_LINE_GAIN, "EEPROM_LINE_GAIN", 3, 31, 1, 0, "" }, { ST_R_TX_COMP, "EEPROM_PMR171_TX_COMP", 0, 10, 1, 0, "off" },
         { ST_R_TX_BASS, "EEPROM_TX_BASS_GAIN", -20, 5, 1, 0, "" }, { ST_R_TX_TREBLE, "EEPROM_TX_TREBLE_GAIN", -20, 5, 1, 0, "" },
@@ -476,6 +477,19 @@ static void test_fork(void)
               && tx->group == st_table[ST_R_ACL_MODE].group && !(tx->flags & ST_F_TX) && !strcmp(tx->zero, "empty"), "A-CALL slot %u text: id, length, group", n + 1);
         acl += 2u;
     }
+    /* vu-steps: 2 m's and 70 cm's own watt limit and meter scale, by their base ids; each beside HF's, and the limit never over the band's stop */
+    static const struct { unsigned row; const char *id; int off, lo, hi; } vu[4] = {
+        { ST_R_VU_LIM_2M, "EEPROM_PMR171_VU_LIM", 0, 1, 25 }, { ST_R_VU_LIM_70, "EEPROM_PMR171_VU_LIM", 1, 1, 14 },
+        { ST_R_VU_SCALE_2M, "EEPROM_PMR171_VU_SCALE", 0, 50, 200 }, { ST_R_VU_SCALE_70, "EEPROM_PMR171_VU_SCALE", 1, 50, 200 } };
+    for (unsigned n = 0; n < 4u; n++, acl++) {
+        const st_entry_t *e = &st_table[vu[n].row];
+        CHECK((long)e->key == define_of(h, vu[n].id) + vu[n].off && e->kind == ST_NUM && e->lo == vu[n].lo && e->hi == vu[n].hi && e->mul == 1
+              && e->group == st_table[ST_R_WATT].group && (e->flags & ST_F_TX) && strstr(e->label, n & 1u ? "70 cm" : "2 m") != NULL, "V/UHF row %u: %s", n, e->label);
+    }
+    CHECK(vu[0].hi == (int)VU2M_ON_STOP_W && vu[1].hi == (int)VU70_ON_STOP_W, "the limits' tops are the bands' stops");
+    CHECK(strstr(c, "EEPROM_PMR171_VU_LIM + 0, &pmr171_vu_lim[0], 0, 0, 25}") && strstr(c, "EEPROM_PMR171_VU_LIM + 1, &pmr171_vu_lim[1], 0, 0, 14}")
+          && strstr(c, "EEPROM_PMR171_VU_SCALE + 0, &pmr171_vu_scale[0], 100, 50, 200}") && strstr(c, "EEPROM_PMR171_VU_SCALE + 1, &pmr171_vu_scale[1], 100, 50, 200}"),
+          "in the store: no limit of their own, and a scale of 100, until the user sets one");
     CHECK(stored == sizeof all / sizeof all[0] + acl, "every row with a store id is pinned here: %u", stored);
     for (unsigned i = 0; i < sizeof all / sizeof all[0]; i++) {
         const st_entry_t *e = &st_table[all[i].row];
@@ -496,7 +510,6 @@ static void test_fork(void)
         if (lo_s == NULL || x == lo_s + 1 || y == hi_s + 1 || (*x && *x != ' ') || (*y && *y != ' '))
             continue;                          /* a symbolic bound: the TX rows' lines are pinned below */
         ranged++;
-        if (all[i].row == ST_R_VU_TRY) { CHECK(lo == 0 && hi == 1 && e->hi == 2, "V/UHF transmit: full power is never in the store"); continue; }    /* vu-full */
         CHECK(e->lo >= lo && e->hi <= hi, "row %u's range %d-%d inside the store's %ld-%ld", all[i].row, e->lo, e->hi, lo, hi);
     }
     CHECK(ranged >= 10, "store ranges compared: %u", ranged);
@@ -647,7 +660,7 @@ static void test_transmit(void)   /* settings-move-2: group 3 */
     CHECK(st_step(ST_R_NR, 0, -1) == 1 && st_step(ST_R_NR, 1, 1) == 2 && st_step(ST_R_NR, 10, 1) == 15 && st_step(ST_R_NR, 15, -1) == 10
           && st_step(ST_R_NR, 185, 1) == 190 && st_step(ST_R_NR, 190, -1) == 185 && st_step(ST_R_NR, 195, 1) == 196
           && st_step(ST_R_NR, 200, 1) == 200 && st_step(ST_R_NR, 12, 1) == 17, "NR strength: UHSDR's range and steps");
-    CHECK(tx == 23, "TX rows: V/UHF transmit (vu-try), power set by (watts-screen), the percent as watts (watts-power), 10 m and 6 m TX (spur-guard), lock, range, region, SWR, timer, the watt protection (watt-protect: one row), the PA temp limit and throttle, the meter scale, power in watts, the power table's five rows (#66: Save point), tune power, audio source, mic and line gain: %u", tx);
+    CHECK(tx == 27, "TX rows: 2 m's and 70 cm's own watt limit and meter scale (vu-steps), V/UHF transmit (vu-try), power set by (watts-screen), the percent as watts (watts-power), 10 m and 6 m TX (spur-guard), lock, range, region, SWR, timer, the watt protection (watt-protect: one row), the PA temp limit and throttle, the meter scale, power in watts, the power table's five rows (#66: Save point), tune power, audio source, mic and line gain: %u", tx);
     CHECK(st_table[ST_R_PA_THROTTLE].key == 637 && st_lo(ST_R_PA_THROTTLE) == TXPR_THROTTLE_MIN && st_hi(ST_R_PA_THROTTLE) == TXPR_THROTTLE_OFF
           && st_choices(ST_R_PA_THROTTLE) == TXPR_THROTTLE_OFF - TXPR_THROTTLE_MIN + 1u, "PA throttle from: id 637, a name for each value");
     for (unsigned v = TXPR_THROTTLE_MIN; v <= TXPR_THROTTLE_OFF; v++) {

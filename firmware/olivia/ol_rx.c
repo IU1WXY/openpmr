@@ -3,6 +3,7 @@
 #include "olivia.h"
 #include <math.h>
 #include <string.h>
+#include "bank2.h"
 
 #define OL_PI 3.14159265358979323846
 #define TEXT_RING 256u
@@ -135,7 +136,7 @@ static void emit(struct ol_rx *r)
     r->blocks++; r->last_emit = r->pslice;
 }
 
-static void do_slice(struct ol_rx *r)
+BANK2_CODE static void do_slice(struct ol_rx *r)      /* main loop only: Pmr171Ft8_Tick */
 {
     unsigned L = r->g.symlen, spb = r->g.spb, bps = r->g.bps, tones = r->g.tones;
     for (unsigned i = 0; i < L; i++) {

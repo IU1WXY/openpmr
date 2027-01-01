@@ -112,9 +112,13 @@ static float vu_over;
 float Pmr171TxCarrier_VuOverW(void) { return vu_over; }
 static int tones;     /* vu-aprs */
 int Pmr171TxCarrier_Tones(void) { return tones; }
-static int vfull; static uint8_t vfull_w;     /* vu-full */
-int Pmr171TxCarrier_VuFull(void) { return vfull; }
+static uint8_t vfull_w, vstep;     /* vu-steps: the step the key-up is at, of 4; 0: no FM by the BK4819 */
+uint16_t Pmr171TxCarrier_VuFullDw(uint32_t hz) { (void)hz; return vstep * 10u; }
+uint16_t Pmr171EepromCal_VuDw(uint32_t hz) { (void)hz; return 0u; }
+uint8_t Pmr171TxCarrier_VuStep(uint32_t hz, int narrow, uint16_t dw, uint8_t *n) { (void)hz, (void)narrow; *n = 4u; return (uint8_t)(dw / 10u); }
 uint8_t Pmr171TxCarrier_VuStopW(uint32_t hz) { (void)hz; return vfull_w; }
+static int vcame;     /* vu-19 */
+int Pmr171TxCarrier_VuCame(void) { return vcame; }
 int Pmr171TxCarrier_VuChip(void) { return 0; }   /* vu-try: test_vu_open has its rule */
 static int vu_if;    /* vu-70-side: 70 cm by the IF path */
 int Pmr171TxCarrier_VuIf(uint32_t hz) { (void)hz; return vu_if; }
@@ -538,6 +542,48 @@ static void t_vu_low(void)
     CHECK(at > 0u && at <= 50u && pmr171_txpr_trip_last == TXPR_WATT_HIGH && strstr(np_text, "7.9 W > 6 W") != NULL && strstr(np_text, "LITTLE") == NULL,
           "over: unkeyed at %u ms, trip %u, \"%s\"", at, pmr171_txpr_trip_last, np_text);
     vu_low = 0, vu_over = 0.0f;
+    /* vu-19: just down from full for its watts: the results from before it count as an unsettled detector's, up to 1.8 times the limit, and no further */
+    const uint8_t was = pmr171_watt_w;
+    unsigned lim[2] = { 0, 0 };
+    for (vcame = 0; vcame < 2; vcame++)
+        for (unsigned l = TXPR_WATT_MAX; l >= TXPR_WATT_MIN; l--) {
+            pmr171_watt_w = (uint8_t)l;
+            if (np_run((np_t){ .mode = DEMOD_FM, .w = 5, .f = 900, .r = 60, .ms = 1000 })) {
+                CHECK(pmr171_txpr_trip_last == TXPR_WATT_HIGH, "limit %u: trip %u", l, pmr171_txpr_trip_last);
+                lim[vcame] = l;
+                break;
+            }
+        }
+    CHECK(lim[0] >= 5u && lim[1] >= 2u && fabsf((float)(lim[0] + 1u) / (float)(lim[1] + 1u) - TXPR_EARLY_HIGH) < 0.35f, "ends at a limit of %u W, just down from full at %u W", lim[0], lim[1]);
+    vcame = 0, pmr171_watt_w = 20u;
+    /* vu-steps: on 2 m the band's own limit ends it, wherever HF's stands */
+    const uint32_t d_was = dial_hz;
+    const uint8_t a_was = board.a;
+    const int k_was = board_known;
+    unsigned own[2] = { 0, 0 };
+    dial_hz = 146520000u, vfull_w = 25u, board.a = 2, board_known = 1;
+    for (unsigned h = 0; h < 2u; h++)
+        for (unsigned l = 25u; l >= 1u && own[h] == 0u; l--) {
+            pmr171_watt_w = h ? 50u : 2u, pmr171_vu_lim[0] = (uint8_t)l;
+            if (np_run((np_t){ .mode = DEMOD_FM, .w = 5, .f = 300, .r = 60, .ms = 1000 })) {
+                CHECK(pmr171_txpr_trip_last == TXPR_WATT_HIGH, "own limit %u: trip %u", l, pmr171_txpr_trip_last);
+                own[h] = l;
+            }
+        }
+    CHECK(own[0] > 2u && own[0] < 25u && own[1] == own[0], "ends at a limit of its own of %u and %u W", own[0], own[1]);
+    dial_hz = d_was, vfull_w = 0u, board.a = a_was, board_known = k_was;
+    pmr171_vu_lim[0] = pmr171_vu_lim[1] = 0, pmr171_watt_w = was;
+    /* vu-steps: 2 m and 70 cm have a limit each.  Not set: the band's stop, or the Watt protection where that was set under its default; it counts alone once set */
+    static const uint32_t there[3] = { 14200000u, 146520000u, 446000000u };
+    static const struct { uint8_t watt, two, seventy; uint8_t w[3]; } k[] = {
+        { 20, 0, 0, { 20, 25, 14 } }, { 50, 0, 0, { 50, 25, 14 } }, { 48, 0, 0, { 48, 25, 14 } }, { 19, 0, 0, { 19, 19, 14 } }, { 10, 0, 0, { 10, 10, 10 } }, { 1, 0, 0, { 1, 1, 1 } },
+        { 20, 8, 0, { 20, 8, 14 } }, { 20, 0, 3, { 20, 25, 3 } }, { 5, 12, 9, { 5, 12, 9 } }, { 20, 26, 15, { 20, 25, 14 } }, { 5, 26, 255, { 5, 5, 5 } } };
+    for (unsigned i = 0; i < sizeof k / sizeof k[0]; i++) {
+        pmr171_watt_w = k[i].watt, pmr171_vu_lim[0] = k[i].two, pmr171_vu_lim[1] = k[i].seventy;
+        for (unsigned b = 0; b < 3u; b++)
+            CHECK(Pmr171TxProtect_UserW(there[b]) == k[i].w[b], "case %u, %u Hz: %u W", i, (unsigned)there[b], Pmr171TxProtect_UserW(there[b]));
+    }
+    pmr171_watt_w = was, pmr171_vu_lim[0] = pmr171_vu_lim[1] = 0;
 }
 
 static void t_no_power(void)
@@ -786,24 +832,28 @@ static void t_vu_last(void)
         (void)updates((METERS_VU_REST_TAIL + METERS_VU_REST_RUN + 1u) * METERS_PWR_SAMPLES);
         ts.txrx_mode = TRX_MODE_TX;
         Pmr171TxProtect_DriveOn();
-        vfull = i == 1u ? 1 : i == 3u ? 2 : 0;
+        vstep = i == 1u ? 3u : i == 3u ? 4u : 0u;
+        const int d_was = ts.dmod_mode;
+        ts.dmod_mode = i == 3u ? DEMOD_USB : i == 2u ? DEMOD_CW : DEMOD_FM, ts.tune = i == 1u;
         Pmr171Meters_TxLastKey(1, 1000u, hz[i], 1, 25);
+        ts.dmod_mode = d_was, ts.tune = 0;      /* the mode it was keyed in */
         set_pwr(396, 100);                              /* the early peak */
         (void)updates(3u * METERS_PWR_SAMPLES);
         set_pwr(230, 75);
         now_ms += 400u;
         (void)updates(12u * METERS_PWR_SAMPLES);
         tones = i == 1u;
-        if (i == 3u) Pmr171Meters_TxLastTrip(TXPR_VSWR_HIGH, 0, 1, 0);
+        if (i == 3u) vstep = 2u, (void)updates(METERS_PWR_SAMPLES), Pmr171Meters_TxLastTrip(TXPR_VSWR_HIGH, 0, 1, 0);      /* down two steps on the way */
         Pmr171Meters_TxLastKey(1, 4200u, hz[i], 1, 31);
-        ts.txrx_mode = TRX_MODE_RX, tones = 0, vfull = 0;
+        ts.txrx_mode = TRX_MODE_RX, tones = 0, vstep = 0;
         Pmr171Meters_TxLastKey(0, 4210u, hz[i], 1, 30);
         const ua_vul_t *v = Pmr171Meters_VuLast();
         if (i == 0u) { CHECK(v == NULL || v->hz > 100000000u, "HF is no V/UHF key-up"); continue; }
         const float want = meters_vu_fwd_w(meters_vu_band(METERS_PMR171, 2u, hz[i < 3u ? 1 : 3]), 230.0f);
         CHECK(v != NULL && v->hz == hz[i < 3u ? 1 : 3] && v->ms == 3200u && v->fwd == 230u && v->rev == 75u && v->temp_c == 31 && v->why == (i < 3u ? 0u : (unsigned)TXPR_VSWR_HIGH), "key-up %u: %u Hz", i, v ? (unsigned)v->hz : 0u);
         CHECK(v != NULL && v->packet == (i < 3u), "key-up %u: a packet kept through HF, voice after it", i);
-        CHECK(v != NULL && v->full == (i < 3u ? 1u : 2u) && fabsf(v->most - v->w) < 0.05f, "key-up %u: full %u, the most %.2f W, the early peak left out", i, v ? v->full : 9u, v ? (double)v->most : 0.0);
+        CHECK(v != NULL && v->mode != NULL && !strcmp(v->mode, i < 3u ? "TUNE" : "USB"), "key-up %u: its mode, %s", i, v && v->mode ? v->mode : "none");
+        CHECK(v != NULL && v->step == (i < 3u ? 3u : 4u) && v->steps == 4u && v->to == (i < 3u ? 3u : 2u) && fabsf(v->most - v->w) < 0.05f, "key-up %u: step %u, the most %.2f W, the early peak left out", i, v ? v->step : 9u, v ? (double)v->most : 0.0);
         CHECK(v != NULL && want > 2.5f && fabsf(v->w - want) < 0.05f && v->swr > 1.5f && v->swr < 2.2f, "key-up %u: %.2f W, SWR %.2f", i, v ? (double)v->w : 0.0, v ? (double)v->swr : 0.0);
     }
     dial_hz = was, ts.txrx_mode = mode;
@@ -968,17 +1018,18 @@ static void t_vu_cw(void)
     for (unsigned i = 0; i < METERS_PWR_SAMPLES && got == CK_LEFT; i++) got = ck_read(230, 75);
     const float w = fwd_last, swr = swr_last;
     CHECK(got == CK_TOLD && w > 1.0f && swr > 1.5f && swr < 5.0f, "held: %d, %.2f W, SWR %.2f", got, (double)w, (double)swr);
+    const float held_w = shown_last;
     /* dots of 60 ms: every result reads as the held key does, none with a gap in it; the protection hears one every 60 ms; the time out of the
-     * settle time says SWR as it is, and in it with forward's early reading taken off (meters_vu_young_swr) */
+     * settle time says watts and SWR as they are, and in it with forward's early reading taken off (METERS_VU_YOUNG_HIGH) */
     for (cw_young = 0; cw_young < 2; cw_young++) {
         unsigned told = 0, nothing = 0, wrong = 0, dark = 0, most = 0;
-        const float want = cw_young ? meters_vu_young_swr(swr, bd()->swr_max) : swr;
+        const float want = cw_young ? meters_vu_young_swr(swr, bd()->swr_max) : swr, want_w = cw_young ? w / METERS_VU_YOUNG_HIGH : w;
         for (unsigned t = 0; t < 6000u; t += 10u) {
             cw_off = t % 120u >= 60u;
             if (t % 120u == 0u) cw_gap = 1;
             got = ck_read(cw_off ? 60 : 230, cw_off ? 62 : 75);
             told += got == CK_TOLD, nothing += got == CK_NOTHING;
-            wrong += got == CK_TOLD && !(fabsf(fwd_last - w) < 0.02f && fabsf(swr_last - want) < 0.02f);
+            wrong += got == CK_TOLD && !(fabsf(fwd_last - want_w) < 0.02f && fabsf(shown_last - (cw_young ? held_w / METERS_VU_YOUNG_HIGH : held_w)) < 0.02f && fabsf(swr_last - want) < 0.02f);
             dark = got == CK_LEFT ? dark + 10u : 0u;
             most = dark > most ? dark : most;
         }

@@ -64,6 +64,12 @@ static bool RadioManagement_SetBandPowerFactor(const BandInfo *b, int32_t p) { (
 static bool RadioManagement_UsesTxSidetone(void) { return false; }
 static void Codec_TxSidetoneSetgain(uint8_t m) { (void)m; }
 
+static uint16_t vu_dw, vu_set;   /* vu-steps: a step's figure on 2 m and 70 cm, 0 off them; what the setter got */
+static int vu_no;
+static uint16_t Pmr171EepromCal_VuStepSet(uint32_t hz, uint8_t st) { (void)hz; (void)st; return vu_dw; }
+static const char *Pmr171EepromCal_SetPwrW(uint16_t dw, char *b, size_t n) { (void)b; (void)n; vu_set = dw; return vu_no ? "no" : NULL; }
+static uint32_t RadioManagement_GetTXDialFrequency(void) { return 146520000u; }
+
 static uint8_t tun_floor;   /* tuner-floor: the tuner glue's Pmr171Tuner_PowerFloor, 0 none */
 static uint8_t Pmr171Tuner_PowerFloor(void) { return tun_floor; }
 
@@ -171,6 +177,11 @@ int main(void)
         const uint8_t s = saved[i];
         board(2, DEMOD_USB);
         RadioManagement_SetPowerStep(1);
+        for (vu_no = 0; vu_no < 2; vu_no++) {       /* vu-steps: 2 m's and 70 cm's own: HF's step stays */
+            vu_dw = 33u, vu_set = 0u;
+            CHECK(RadioManagement_SetPowerStep(s) == !vu_no && vu_set == 33u && RadioManagement_PowerStepSet() == 1);
+        }
+        vu_dw = 0u;
         RadioManagement_SetPowerLevel(&b40, (power_level_t)(PMR171_POWER_STEPS - s));
         CHECK(RadioManagement_PowerStepSet() == s && pmr171_step_now == s);
         CHECK(RadioManagement_PowerStepShown() == s && RadioManagement_PowerStep() == s);

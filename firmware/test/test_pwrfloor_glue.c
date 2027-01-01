@@ -144,6 +144,14 @@ uint8_t RadioManagement_PowerCap(void) { return cap_now; }
 static int held_for = (int)TXPR_HIGH_TEMP;
 static int16_t pa_c = 52;
 static int Pmr171TxProtect_HeldFor(void) { return held_for; }
+#define TXC_VU_TOP_W 5.0f
+static float txc_vu_share_w(float top_w, uint8_t step) { return step >= 25u ? top_w : 0.04f * top_w * (float)step; }      /* a straight line will do: its own test is test_txc_glue */
+static uint16_t vu_full_dw;      /* vu-steps: the step narrow FM by the BK4819 goes out at, 0: not by it */
+static uint16_t Pmr171TxCarrier_VuFullDw(uint32_t hz) { return hz > 100000000u ? vu_full_dw : 0u; }
+static int vu_held;            /* vu-steps: full power a level lower */
+static int Pmr171TxCarrier_VuHeld(uint32_t hz) { return hz > 100000000u && vu_held; }
+static uint8_t vu_lim_w;       /* the band's own limit, 0: the Watt protection for every band */
+static uint8_t Pmr171TxProtect_UserW(uint32_t hz) { return hz > 100000000u && vu_lim_w ? vu_lim_w : pmr171_watt_w; }
 static bool Pmr171Meters_PaTempC(int16_t *c) { *c = pa_c; return pa_c != 0; }
 uint8_t Pmr171EepromCal_HeldBy(uint32_t hz, int8_t *deg_c);
 const char *Pmr171EepromCal_HeldWord(char *out, size_t n);
@@ -2085,172 +2093,193 @@ static void beacon_power(void)
     pmr171_txcal.ok = 0; CHECK(Pmr171EepromCal_SendGives(HZ_40, 50) == 0u); pmr171_txcal.ok = 1;
 }
 
-/* vu-watts: 2 m and 70 cm hold a figure each; HF's own, and the step beside it, stay */
-static void t_vu_watts(void)
+/* vu-steps: 2 m and 70 cm have steps of their own, one setting a band, whatever HF is at and "Power set by" says; HF's figure, and the step
+ * beside it, stay */
+static void t_vu_steps(void)
 {
     const uint32_t two = 146520000u, seventy = 446000000u, hf = 14200000u, was = dial;
     char t[40];
-    uint8_t under, most;
+    uint8_t under, most, n;
+    int8_t deg;
     const bool ok = refuse_ok;
     refuse_ok = true;                   /* V/UHF's factor is the tx-carrier glue's, not this one's */
-    pmr171_pwr_by = 0, pmr171_watt_w = 20u, ts.dmod_mode = DEMOD_FM, pmr171_vu_w = 0, pmr171_vu_chan = 0;
+    pmr171_pwr_by = 0, pmr171_watt_w = 20u, ts.dmod_mode = DEMOD_FM, pmr171_vu_w = 0, pmr171_vu_chan = 0, vu_side = 0;
     dial = hf;
     CHECK(set_w(150) == NULL && pmr171_pwr_w == 150u);
     const uint8_t level = ts.power_level;
     const uint16_t store = pmr171_pwr_store;
-    /* as it ships: not keyed there, no watts */
-    CHECK(Pmr171EepromCal_VuDw(two) == 0u && !Pmr171EepromCal_PwrWOn(two) && Pmr171EepromCal_NoWatts(two) != NULL && Pmr171EepromCal_PwrSetDw(two) == 150u);
+    /* as it ships: not keyed there, no steps */
+    CHECK(Pmr171EepromCal_VuDw(two) == 0u && Pmr171EepromCal_VuStep(two, &n) == 0u && n == 0u && Pmr171EepromCal_VuAsk(two) == 0u
+          && Pmr171EepromCal_VuStepSet(two, 2u) == 0u && Pmr171EepromCal_PwrSetDw(two) == 150u);
     vu_keys = 1;
-    /* none set there: HF's, held to what the band gives */
-    dial = two;
-    CHECK(Pmr171EepromCal_ByWatts(two) && Pmr171EepromCal_PwrWOn(two) && Pmr171EepromCal_VuDw(two) == 150u);
-    CHECK(Pmr171EepromCal_KeyedDw(two, &most) == 35u && most == 1u && same(Pmr171EepromCal_PwrText(t, sizeof t), "about 4W MAX"));
-    /* the knob down, and set: that band's alone */
-    CHECK(Pmr171EepromCal_PwrNext(-1) == 30u && Pmr171EepromCal_PwrNext(1) == 0u && Pmr171EepromCal_PwrNext(-9) == 20u);
-    CHECK(set_w(25) == NULL && Pmr171EepromCal_VuDw(two) == 25u && same(Pmr171EepromCal_PwrText(t, sizeof t), "about 2.5W") && Pmr171EepromCal_PwrSetDw(two) == 25u);
-    CHECK(pmr171_pwr_store == store && pmr171_pwr_w == 150u && ts.power_level == level && Pmr171EepromCal_PwrSetDw(hf) == 150u && pmr171_vu_w == 25u);
-    CHECK(Pmr171EepromCal_PwrNext(1) == 30u && Pmr171EepromCal_PwrNext(-1) == 20u);
-    dial = seventy;
-    CHECK(Pmr171EepromCal_VuDw(seventy) == 150u && Pmr171EepromCal_PwrNext(1) == 0u && Pmr171EepromCal_PwrNext(-1) == 0u);
-    CHECK(set_w(200) == NULL && pmr171_vu_w == (25u | 50u << 8) && Pmr171EepromCal_KeyedDw(seventy, &most) == 39u && most == 1u);     /* the band's top at most */
-    CHECK(set_w(39) == NULL && same(Pmr171EepromCal_PwrText(t, sizeof t), "about 3.9W") && !Pmr171EepromCal_VuRaised(seventy));
-    CHECK(set_w(20) == NULL && Pmr171EepromCal_VuRaised(seventy) && Pmr171EepromCal_KeyedDw(seventy, &most) == 39u && most == 0u);     /* under the least: more goes out, and it says so */
-    /* what is refused on HF is refused here, and changes nothing */
-    const uint16_t both = pmr171_vu_w;
-    pmr171_watt_w = 3u;
-    CHECK(set_w(35) != NULL && pmr171_vu_w == both && Pmr171EepromCal_VuDw(two) == 25u);
-    pmr171_watt_w = 2u;
-    CHECK(Pmr171EepromCal_VuDw(two) == 20u);        /* the watt protection turned down since */
-    pmr171_watt_w = 20u;
-    /* the link: the band's figure and its most */
+    for (unsigned by = 0; by < 2u; by++) {
+        pmr171_pwr_by = (uint8_t)by, pmr171_vu_w = 0u;
+        /* none picked: the lowest, whatever HF is at */
+        dial = two;
+        CHECK(Pmr171EepromCal_ByWatts(two) && Pmr171EepromCal_VuStep(two, &n) == 1u && n == 4u && Pmr171EepromCal_VuAsk(two) == 1u && Pmr171EepromCal_VuDw(two) == 1u);
+        CHECK(same(Pmr171EepromCal_PwrText(t, sizeof t), "1 of 4") && Pmr171EepromCal_PwrNext(-1) == 0u && Pmr171EepromCal_PwrNext(1) == 33u && Pmr171EepromCal_PwrNext(99) == 104u);
+        /* up one at a time, and set: that band's alone */
+        for (unsigned k = 2; k <= 4u; k++) {
+            CHECK(set_w(Pmr171EepromCal_PwrNext(1)) == NULL && Pmr171EepromCal_VuStep(two, &n) == k);
+            (void)snprintf(t, sizeof t, "%u of 4", k);
+            char u[40];
+            CHECK(same(Pmr171EepromCal_PwrText(u, sizeof u), t));
+        }
+        CHECK(Pmr171EepromCal_PwrNext(1) == 0u && Pmr171EepromCal_PwrNext(-1) == 86u && pmr171_vu_w == 104u);
+        CHECK(pmr171_pwr_store == store && pmr171_pwr_w == 150u && ts.power_level == level && Pmr171EepromCal_PwrSetDw(hf) == 150u);
+        CHECK(Pmr171EepromCal_VuStep(seventy, &n) == 1u && n == 4u);
+        dial = seventy;
+        CHECK(set_w(Pmr171EepromCal_VuStepSet(seventy, 3u)) == NULL && pmr171_vu_w == (104u | 57u << 8) && Pmr171EepromCal_VuStep(seventy, &n) == 3u);
+        CHECK(Pmr171EepromCal_VuStepSet(seventy, 0u) == 21u && Pmr171EepromCal_VuStepSet(seventy, 9u) == 69u);
+        /* a computer's percent is that share of the band's own steps, never the stock's 25: 20 % isn't full power */
+        static const struct { uint8_t pct, step; } share[] = { { 0, 1 }, { 20, 1 }, { 25, 1 }, { 50, 2 }, { 75, 3 }, { 99, 4 }, { 100, 4 }, { 255, 4 } };
+        for (unsigned i = 0; i < sizeof share / sizeof share[0]; i++) {
+            cat_28(share[i].pct);
+            CHECK(Pmr171EepromCal_VuStep(seventy, &n) == share[i].step && (pmr171_vu_w & 0xFFu) == 104u);
+        }
+        CHECK(set_w(Pmr171EepromCal_VuStepSet(seventy, 3u)) == NULL);
+        /* HF's figure and its steps change nothing there, nor theirs on HF */
+        dial = hf;
+        if (!by) CHECK(set_w(50) == NULL && set_w(150) == NULL);
+        Pmr171EepromCal_StepForm();
+        CHECK(pmr171_vu_w == (104u | 57u << 8) && Pmr171EepromCal_VuStep(two, &n) == 4u);
+        Pmr171EepromCal_PutForm(level, store);
+        CHECK(Pmr171EepromCal_VuStep(hf, &n) == 0u && Pmr171EepromCal_VuStepSet(hf, 3u) == 0u);
+    }
+    pmr171_pwr_by = 0;
+    /* sideband has fifteen of its own; the band's setting is the same one, held to the highest step at or under it */
+    vu_side = 1, dial = two;
+    CHECK(Pmr171EepromCal_VuStep(two, &n) == 14u && n == 15u && same(Pmr171EepromCal_PwrText(t, sizeof t), "14 of 15"));       /* FM's full, 10.4 W */
+    for (unsigned k = 1; k <= 15u; k++) CHECK(set_w(Pmr171EepromCal_VuStepSet(two, (uint8_t)k)) == NULL && Pmr171EepromCal_VuStep(two, &n) == k);
+    CHECK(set_w(Pmr171EepromCal_VuStepSet(two, 8u)) == NULL && (vu_side = 0, Pmr171EepromCal_VuStep(two, &n)) == 2u);      /* 4 W */
+    /* the user's watt limit for the band: the step over it goes out lower, and the words say both; HF's Watt protection isn't asked */
+    CHECK(set_w(86) == NULL);
+    vu_lim_w = 5u;
+    CHECK(Pmr171EepromCal_VuDw(two) == 50u && Pmr171EepromCal_VuAsk(two) == 86u && Pmr171EepromCal_KeyedDw(two, &most) == 33u && same(Pmr171EepromCal_PwrText(t, sizeof t), "2 (3)"));
+    vu_lim_w = 9u, pmr171_watt_w = 2u;
+    CHECK(Pmr171EepromCal_VuDw(two) == 86u && same(Pmr171EepromCal_PwrText(t, sizeof t), "3 of 4"));
+    vu_lim_w = 0u, pmr171_watt_w = 20u;
+    /* what goes out is the BK4819's own step, lower where it is held */
+    vu_full_dw = 33u;
+    CHECK(Pmr171EepromCal_KeyedDw(two, &most) == 33u && most == 0u && same(Pmr171EepromCal_PwrText(t, sizeof t), "2 (3)") && Pmr171EepromCal_HeldBy(two, &deg) == OPROTO_HELD_NO);
+    vu_held = 1;
+    CHECK(Pmr171EepromCal_HeldBy(two, &deg) == OPROTO_HELD_WATT && deg == 0 && Pmr171EepromCal_HeldBy(hf, &deg) == OPROTO_HELD_NO);
+    vu_held = 0, vu_full_dw = 0u, vu_is_under = 1;
+    CHECK(same(Pmr171EepromCal_PwrText(t, sizeof t), "3, no TX"));
+    vu_is_under = 0;
+    /* no watts over the link: the step's number goes */
     uint16_t drive, top;
-    dial = two;
     Pmr171EepromCal_LinkDw(two, &drive, &top);
-    CHECK(drive == 25u && top == 35u && !Pmr171EepromCal_WattsRead(two));
-    /* a channel's own power counts alone, watts or a step, and the band's is there again after it */
-    chan_on = 1;
-    Pmr171EepromCal_PutChan(wattset_chan_byte(30), 0, store);
-    CHECK(pmr171_vu_chan && Pmr171EepromCal_VuDw(two) == 30u && Pmr171EepromCal_ChanWatts(&under) == wattset_chan_byte(30));
-    CHECK(set_w(20) == NULL && Pmr171EepromCal_VuDw(two) == 20u && pmr171_vu_w == both);        /* turned on the channel: the channel's */
-    Pmr171EepromCal_PutChan(0, 10, store);
-    CHECK(Pmr171EepromCal_VuDw(two) == 0u && Pmr171EepromCal_KeyedDw(two, &most) == 25u && Pmr171EepromCal_FormLess(two, level, store) == 0);
+    CHECK(drive == 0u && top == 0u && !Pmr171EepromCal_WattsRead(two));
+    /* a tune on a step of its own, a beacon and no power at all run on theirs */
+    const uint8_t tl = ts.tune_power_level, pl = ts.power_level;
+    tuning = true, ts.tune_power_level = 20u;
+    CHECK(Pmr171EepromCal_VuDw(two) == 0u && (ts.tune_power_level = PA_LEVEL_TUNE_KEEP_CURRENT, Pmr171EepromCal_VuDw(two) == 86u));
+    ts.tune_power_level = tl, tuning = false, snd.own = 1;
+    CHECK(Pmr171EepromCal_VuDw(two) == 0u && (snd.own = 0, Pmr171EepromCal_VuDw(two) == 86u));
+    ts.power_level = pl;
+    /* a store of an older build, or a wrong one: a step, never more than the top */
+    for (unsigned b = 0; b < 256u; b++) {
+        pmr171_vu_w = (uint16_t)(b | b << 8);
+        for (unsigned i = 0; i < 2u; i++) {
+            const uint16_t a = Pmr171EepromCal_VuAsk(i ? seventy : two);
+            CHECK(a >= 1u && a <= (i ? 69u : 104u) && (a <= b || a == (i ? 21u : 1u)));
+        }
+    }
+    /* a channel's byte: every step comes back from it, and a figure of an older build is the step at or under it */
+    for (unsigned i = 0; i < 2u; i++)
+        for (vu_side = 0; vu_side < 2; vu_side++) {
+            const uint32_t hz = i ? seventy : two;
+            dial = hz;
+            for (unsigned k = 1; k <= (vu_side ? 15u : 4u); k++) {
+                chan_on = 0, pmr171_vu_w = 0u;
+                CHECK(set_w(Pmr171EepromCal_VuStepSet(hz, (uint8_t)k)) == NULL);
+                const uint8_t b = Pmr171EepromCal_ChanWatts(&under);
+                chan_on = 1;
+                Pmr171EepromCal_PutChan(b, 0, store);
+                CHECK(b != 0u && pmr171_vu_chan && Pmr171EepromCal_VuStep(hz, &n) == k);
+                Pmr171EepromCal_PutForm(level, store);
+                CHECK(!pmr171_vu_chan);
+            }
+        }
+    vu_side = 0, chan_on = 1, dial = two, pmr171_vu_w = 33u;
+    Pmr171EepromCal_PutChan(wattset_chan_byte(50), 0, store);
+    CHECK(Pmr171EepromCal_VuStep(two, &n) == 2u && Pmr171EepromCal_PwrNext(1) == 86u);
+    /* 430 to 435 MHz: a channel's byte can't tell steps 1 and 2 apart, so one click goes on to 3, and back to 1; the VFO's figure has all four */
+    dial = 432000000u;
+    Pmr171EepromCal_PutChan(wattset_chan_byte(55), 0, store);
+    CHECK(Pmr171EepromCal_VuStep(dial, &n) == 1u && Pmr171EepromCal_PwrNext(1) == 62u && set_w(62u) == NULL && Pmr171EepromCal_VuStep(dial, &n) == 3u);
+    CHECK(set_w(Pmr171EepromCal_PwrNext(-1)) == NULL && Pmr171EepromCal_VuStep(dial, &n) == 1u && Pmr171EepromCal_PwrNext(-1) == 0u && Pmr171EepromCal_PwrNext(9) == 66u);
+    Pmr171EepromCal_PutForm(level, store);
+    pmr171_vu_w = 55u << 8;
+    CHECK(!pmr171_vu_chan && Pmr171EepromCal_PwrNext(1) == 58u);
+    dial = two, pmr171_vu_w = 33u;
+    /* a channel with one of HF's 25 steps: its share of 1 W to the top there */
+    Pmr171EepromCal_PutChan(0, 1, store);
+    CHECK(Pmr171EepromCal_VuDw(two) == 1u && (Pmr171EepromCal_PutChan(0, 10, store), Pmr171EepromCal_VuDw(two)) == 33u && (Pmr171EepromCal_PutChan(0, 25, store), Pmr171EepromCal_VuDw(two)) == 104u);
     Pmr171EepromCal_PutForm(level, store);
     chan_on = 0;
-    CHECK(!pmr171_vu_chan && Pmr171EepromCal_VuDw(two) == 25u && pmr171_pwr_w == 150u);
-    CHECK(Pmr171EepromCal_ChanWatts(&under) == wattset_chan_byte(25));      /* the VFO saved to a channel */
-    /* a channel's editor: round the band's stops by "the VFO's", never stuck on a figure the byte can't hold */
+    CHECK(!pmr171_vu_chan && Pmr171EepromCal_VuDw(two) == 33u && pmr171_pwr_w == 150u);
+    /* a channel's editor: round the band's steps by "the VFO's", never stuck */
     uint8_t b = 0;
-    static const uint16_t go[5] = { 20u, 25u, 30u, 35u, 0u };
-    for (unsigned k = 0; k < 5u; k++) { b = Pmr171EepromCal_ChanTurn(two, PWRTAB_K_FM, 0, b, 0, 1, &under); CHECK(wattset_chan_dw(b) == go[k] && (b == 0u || under != 0u)); }
-    b = Pmr171EepromCal_ChanTurn(seventy, PWRTAB_K_FM, 1, 0, 0, 1, &under);
-    CHECK(wattset_chan_dw(b) == 35u && Pmr171EepromCal_ChanTurn(seventy, PWRTAB_K_FM, 1, b, 0, 1, &under) == 0u);
-    CHECK(same(Pmr171EepromCal_ChanText(two, PWRTAB_K_FM, 0, wattset_chan_byte(100), 0, t, sizeof t), "about 4W MAX"));
-    /* a tune on a step of its own runs on it; a step set by hand is for every band */
-    CHECK(Pmr171EepromCal_VuDw(two) == 25u);
-    Pmr171EepromCal_StepForm();
-    CHECK(pmr171_vu_w == 0u && pmr171_pwr_w == 0u && Pmr171EepromCal_VuDw(two) == 0u && !Pmr171EepromCal_PwrWOn(two));
-    CHECK(set_w(30) == NULL && Pmr171EepromCal_VuDw(two) == 30u && pmr171_pwr_w == 0u && Pmr171EepromCal_PwrSetDw(hf) == 0u);     /* watts there, HF on its step */
+    static const uint16_t go[5] = { 1u, 33u, 86u, 104u, 0u };
+    static const char *const say[5] = { "1 of 4", "2 of 4", "3 of 4", "4 of 4", NULL };
+    for (unsigned k = 0; k < 5u; k++) {
+        b = Pmr171EepromCal_ChanTurn(two, PWRTAB_K_FM, 1, b, 0, 1, &under);
+        CHECK(b == (go[k] ? wattset_chan_byte(go[k]) : 0u) && (b == 0u || under != 0u));
+        if (b) CHECK(same(Pmr171EepromCal_ChanText(two, PWRTAB_K_FM, 1, b, 0, t, sizeof t), say[k]));
+    }
     vu_keys = 0, pmr171_vu_w = 0, dial = was, refuse_ok = ok;
 }
 
 /* vu-watts-2: on a channel with no power of its own, the knob, a step and a computer act as they do on HF: the VFO's own HF, 2 m and
- * 70 cm figures all come back after it, whatever band the channel is on.  Off a channel each is the VFO's, as before */
+ * 70 cm powers all come back after it, whatever band the channel is on.  Off a channel each is the VFO's, as before */
 static void t_vu_chan(void)
 {
     static const uint32_t at[3] = { 146520000u, 446000000u, 14200000u };
+    static const uint16_t to[3] = { 86u, 57u, 35u }, vfo[3] = { 33u, 39u, 150u };
     const uint32_t two = at[0], seventy = at[1], was = dial;
-    const uint16_t both = 25u | 39u << 8;
+    const uint16_t both = 33u | 39u << 8;
     const bool ok = refuse_ok;
-    uint8_t form, most;
-    char t[40];
-    refuse_ok = true, takes = 1, pmr171_pwr_by = 0, pmr171_watt_w = 20u, ts.dmod_mode = DEMOD_FM, pmr171_vu_w = 0, pmr171_vu_chan = 0, vu_keys = 1;
+    uint8_t form;
+    refuse_ok = true, takes = 1, pmr171_pwr_by = 0, pmr171_watt_w = 20u, ts.dmod_mode = DEMOD_FM, pmr171_vu_w = 0, pmr171_vu_chan = 0, vu_keys = 1, vu_side = 0;
     dial = at[2];
     CHECK(set_w(150) == NULL);
     const uint8_t level = ts.power_level;
     const uint16_t store = pmr171_pwr_store;
     pmr171_vu_w = both;
     for (unsigned k = 0; k < 3u; k++)
-        for (unsigned how = 0; how < 4u; how++) {
+        for (unsigned how = 0; how < 2u; how++) {
             dial = at[k], chan_on = 1;
             Pmr171EepromCal_PutForm(level, store);          /* the channel's power "as VFO" */
-            CHECK(!pmr171_vu_chan && Pmr171EepromCal_PwrSetDw(dial) == (k == 0u ? 25u : k == 1u ? 39u : 150u));
+            CHECK(!pmr171_vu_chan && Pmr171EepromCal_PwrSetDw(dial) == vfo[k]);
             will_n = 0;
-            if (how == 0u) CHECK(set_w(35) == NULL);
-            if (how == 1u) Pmr171EepromCal_StepForm();
-            if (how == 2u) CHECK(Pmr171EepromCal_RemotePwrW(35) == NULL && will_n == 1u && will_v == ts.power_level && will_v != level);    /* the link's and CAT's percent: the step beside it goes on the channel */
-            if (how == 3u) CHECK(set_w(0) == NULL);
-            const uint16_t now = how == 0u || how == 2u ? 35u : 0u;
-            CHECK(pmr171_vu_w == both && pmr171_vu_chan == 1u && Pmr171EepromCal_PwrSetDw(dial) == now && Pmr171EepromCal_VuDw(two) == now && pmr171_pwr_w == now);
-            /* left by a computer's own move: what it set goes on in the VFO, on V/UHF as that band's alone; a step on every band */
+            if (how == 0u) CHECK(set_w(to[k]) == NULL);
+            else CHECK(Pmr171EepromCal_RemotePwrW(to[k]) == NULL && will_n == 1u && will_v == ts.power_level && will_v != level);    /* the link's and CAT's percent: the step beside it goes on the channel */
+            CHECK(pmr171_vu_w == both && pmr171_vu_chan == 1u && Pmr171EepromCal_PwrSetDw(dial) == to[k] && pmr171_pwr_w == to[k]);
+            /* left by a computer's own move: what it set goes on in the VFO, on V/UHF as that band's alone */
             const uint16_t over = Pmr171EepromCal_VuOver(dial, &form);
-            CHECK(over == (now == 0u ? 0u : k == 0u ? (35u | 39u << 8) : k == 1u ? (25u | 35u << 8) : both) && form == (now == 0u || k == 2u));
+            CHECK(over == (k == 0u ? (86u | 39u << 8) : k == 1u ? (33u | 57u << 8) : both) && form == (k == 2u));
             Pmr171EepromCal_PutForm(level, store);
             chan_on = 0;
-            CHECK(!pmr171_vu_chan && Pmr171EepromCal_VuDw(two) == 25u && Pmr171EepromCal_VuDw(seventy) == 39u && pmr171_pwr_w == 150u && ts.power_level == level);
+            CHECK(!pmr171_vu_chan && Pmr171EepromCal_VuDw(two) == 33u && Pmr171EepromCal_VuDw(seventy) == 39u && pmr171_pwr_w == 150u && ts.power_level == level);
             CHECK(Pmr171EepromCal_VuOver(dial, &form) == both && form == 1u);    /* nothing set on it */
         }
     /* a figure over the band's top on the channel: held to it when it goes on */
     dial = seventy, chan_on = 1;
-    CHECK(set_w(200) == NULL && Pmr171EepromCal_VuOver(seventy, &form) == (25u | 50u << 8) && !form);
+    CHECK(set_w(200) == NULL && Pmr171EepromCal_VuOver(seventy, &form) == (33u | 69u << 8) && !form);
     Pmr171EepromCal_PutForm(level, store);
-    chan_on = 0;
-    /* a keyed move off the channel: the VFO's own figure against the channel's, never the channel's against itself */
+    /* a keyed move off the channel: the VFO's own step against the channel's, never the channel's against itself */
     dial = two;
-    Pmr171EepromCal_PutChan(wattset_chan_byte(35), 0, store);
+    Pmr171EepromCal_PutChan(wattset_chan_byte(86), 0, store);
     CHECK(Pmr171EepromCal_FormLess(two, level, store) == 1);
-    Pmr171EepromCal_PutChan(wattset_chan_byte(20), 0, store);
+    Pmr171EepromCal_PutChan(wattset_chan_byte(1), 0, store);
     CHECK(Pmr171EepromCal_FormLess(two, level, store) == 0 && pmr171_vu_chan);
     Pmr171EepromCal_PutForm(level, store);
-    /* off a channel: the computer's figure is the band's, HF's step not sent; in a scan from the VFO the same (no channel applied) */
+    chan_on = 0;
+    /* off a channel: the computer's step is the band's, HF's not sent; in a scan from the VFO the same (no channel applied) */
     will_n = 0;
-    CHECK(Pmr171EepromCal_RemotePwrW(30) == NULL && will_n == 1u && will_v == level && ts.power_level == level && pmr171_vu_w == (30u | 39u << 8) && !pmr171_vu_chan);
-    /* 0 W, "steps", clears every band's */
-    CHECK(set_w(0) == NULL && pmr171_vu_w == 0u && pmr171_pwr_w == 0u && !pmr171_vu_chan);
-    /* what counts as a figure: a store over 20 W doesn't, nor an older build's HF watts; a tune on its own step and a beacon run on theirs */
-    dial = at[2];
-    CHECK(set_w(150) == NULL);
-    dial = two, pmr171_vu_w = 201u;
-    CHECK(Pmr171EepromCal_VuDw(two) == 150u && (pmr171_vu_w = 200u, Pmr171EepromCal_VuDw(two) == 200u));
-    pmr171_vu_w = 0;
-    Pmr171EepromCal_PutForm(level, 80u);
-    CHECK(pmr171_pwr_w == 80u && !pmr171_pwr_built && Pmr171EepromCal_VuDw(two) == 0u);
-    pmr171_vu_w = 25u, tuning = true;
-    const uint8_t tl = ts.tune_power_level;
-    ts.tune_power_level = 20u;
-    CHECK(Pmr171EepromCal_VuDw(two) == 0u && (ts.tune_power_level = PA_LEVEL_TUNE_KEEP_CURRENT, Pmr171EepromCal_VuDw(two) == 25u));
-    ts.tune_power_level = tl, tuning = false, snd.own = 1;
-    CHECK(Pmr171EepromCal_VuDw(two) == 0u && (snd.own = 0, Pmr171EepromCal_VuDw(two) == 25u));
-    /* no level read near there: the range, until a key-up has read one; the link's one figure is what the rule aims at */
-    uint16_t drive, top;
-    dial = 435000000u, pmr171_vu_w = 50u << 8;
-    CHECK(same(Pmr171EepromCal_PwrText(t, sizeof t), "3 to 5W") && !Pmr171EepromCal_VuRaised(dial));
-    pmr171_vu_w = 10u << 8;
-    CHECK(same(Pmr171EepromCal_PwrText(t, sizeof t), "3 to 5W") && !Pmr171EepromCal_VuRaised(dial));
-    Pmr171EepromCal_LinkDw(dial, &drive, &top);
-    CHECK(drive == 30u && top == 50u);
-    vu_read = 32u;
-    CHECK(same(Pmr171EepromCal_PwrText(t, sizeof t), "about 3.2W") && Pmr171EepromCal_VuRaised(dial));
-    pmr171_vu_w = 40u << 8, vu_read = 46u;
-    CHECK(same(Pmr171EepromCal_PwrText(t, sizeof t), "about 4.6W") && !Pmr171EepromCal_VuRaised(dial));
-    Pmr171EepromCal_LinkDw(dial, &drive, &top);
-    CHECK(drive == 40u && Pmr171EepromCal_KeyedDw(dial, &most) == 50u);
-    CHECK(same(Pmr171EepromCal_ChanText(dial, PWRTAB_K_FM, 1, wattset_chan_byte(50), 0, t, sizeof t), "3 to 5W"));
-    vu_read = 0;
-    /* power range over 1: no step to keep beside watts, so the band runs on steps, and says so */
-    const uint8_t rg = pmr171_txcal.range;
-    pmr171_txcal.range = 2;
-    CHECK(!Pmr171EepromCal_ByWatts(dial) && Pmr171EepromCal_VuDw(dial) == 0u && Pmr171EepromCal_PwrNext(1) == 0u && Pmr171EepromCal_NoWatts(dial) != NULL);
-    pmr171_txcal.range = rg;
-    CHECK(Pmr171EepromCal_ByWatts(dial) && Pmr171EepromCal_VuDw(dial) == 40u);
-    /* vu-watts-3: the Watt protection under what goes out there: the figure and "no TX", never the least; a hold says nothing here */
-    vu_read = 32u, pmr171_vu_w = 10u << 8, vu_is_under = 1;
-    CHECK(same(Pmr171EepromCal_PwrText(t, sizeof t), "1W, no TX") && !Pmr171EepromCal_VuRaised(dial));
-    vu_is_under = 2;
-    CHECK(same(Pmr171EepromCal_PwrText(t, sizeof t), "about 3.2W") && Pmr171EepromCal_VuRaised(dial));
-    vu_is_under = 0, vu_read = 0;
-    static const struct { uint8_t kind, chip; int as; } ch[] = { { PWRTAB_K_FM, 1, 1 }, { PWRTAB_K_FM, 0, 0 }, { PWRTAB_K_SSB, 0, 2 }, { PWRTAB_K_AM, 0, 2 }, { PWRTAB_K_CW, 0, 2 }, { PWRTAB_K_DIGI, 0, 2 } };
-    for (unsigned k = 0; k < sizeof ch / sizeof ch[0]; k++)
-        CHECK(Pmr171EepromCal_ChanText(dial, (pwrtab_kind_t)ch[k].kind, ch[k].chip, wattset_chan_byte(30), 0, t, sizeof t) != NULL && vu_asked == ch[k].as);
+    CHECK(Pmr171EepromCal_RemotePwrW(86) == NULL && will_n == 1u && will_v == level && ts.power_level == level && pmr171_vu_w == (86u | 39u << 8) && !pmr171_vu_chan);
     vu_keys = 0, pmr171_vu_w = 0, pmr171_vu_chan = 0, dial = was, refuse_ok = ok;
 }
 
@@ -2393,7 +2422,7 @@ int main(int argc, char **argv)
     t_held();
 #endif
     beacon_power();
-    t_vu_watts();
+    t_vu_steps();
     t_vu_chan();
     printf("pwrfloor glue: %d checks, %d failed\n", checks, failures);
     return failures != 0;

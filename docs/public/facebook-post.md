@@ -1,6 +1,42 @@
-Test build 18, ready to post once the release is published (the download link works only then). The earlier posts are kept below.
+Test build 19, ready to post once the release is published (the download link works only then). The earlier posts are kept below.
 
 ---
+
+OpenPMR test build 19 is out for the Guohetec PMR-171. It is for 2 m, 70 cm, APRS and GPS, and nearly all of it comes from your photos and questions.
+
+You now pick the power on 2 m and 70 cm yourself, in steps, as on HF. They go from next to nothing to all the radio can send: fifteen steps in SSB and CW, four in FM. Turning V/UHF transmit on starts you at step 1, the lowest, so go up from there. In FM on 2 m step 1 is next to nothing: use step 2 or more.
+
+SSB and CW now transmit on 70 cm too. By our sums the top step gives about 11 W on 2 m and 7 W on 70 cm at 12 V. Nobody has measured the steps over 5 W on 2 m and 4 W on 70 cm yet, so your wattmeter readings there help most.
+
+One warning for SSB and CW on 70 cm: they also send a weak signal about 100 MHz below your frequency. From 430 to 435.3 MHz on the dial, that lands in a band aircraft use for landing. At 4 W (step 9) it is no stronger than the stock firmware's. Above that it should be stronger, and nobody has measured it, so stay at step 9 or lower there, or use a dummy load.
+
+What to expect in FM on a 12 V supply, from Aram's bench: on 2 m about 3.5, 8.6 and 10.4 W at steps 2, 3 and 4, where the stock firmware gives 11 W. On 446 MHz about 2, 4, 5.7 and 6.9 W, where the stock gives 6.7 W. More volts give more watts.
+
+The APRS beacon is easy to find now: open APRS and press 2. The page shows the frequency it goes out on, and tells you when that isn't your region's APRS frequency. Another receiver has decoded our first packet on the bench.
+
+GPS fills in your grid. If your radio has the newer GPS part and the fix came and went, please try this one.
+
+What I need tested most:
+1. 2 m and 70 cm, in FM and in CW, at each step, 3 seconds or more: your wattmeter, the radio's watts and your supply voltage.
+2. SSB and CW on 2 m and 70 cm: does somebody hear you, and how far away?
+3. APRS on your region's frequency, 144.800 in Europe or 144.390 in North America, at step 2 or more: do you show up on the map?
+4. GPS outside for five minutes: does it keep its fix?
+5. Receive on 2 m and 70 cm: as good as the stock?
+
+It is still an experiment, off until you turn it on. SWR protection isn't proven on these bands, so use a matched antenna or a dummy load. Update the app as well as the radio.
+
+Thank you to everyone who sent reports and photos, to Aram (@aramder) for the bench measurements and code reviews, to @IU1WXY for app fixes and notes on the stock firmware, and to Erwin / PE2SIX (@pe2six) for the PMR-171 Test Studio, a virtual radio we run our firmware in.
+
+Test build. Keep your stock FW-NEW.bin.
+
+Download: https://github.com/picocryptfan/openpmr/releases/tag/v1.0-beta1-test.19
+SimpleX group: https://smp9.simplex.im/c#Ixki4hzee9br677QHpBZWGd1RBneFeV3H1YMBsyfN50
+GitHub: https://github.com/picocryptfan/openpmr
+Facebook group: https://www.facebook.com/share/g/1AQC6XLp1Q/
+
+---
+
+Test build 18.
 
 OpenPMR test build 18 is out for the Guohetec PMR-171. It is a small one, for what you met with test 17.
 

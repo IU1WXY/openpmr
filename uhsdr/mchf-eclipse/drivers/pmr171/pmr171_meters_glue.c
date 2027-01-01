@@ -26,6 +26,7 @@
 
 static meters_t meters;
 uint16_t pmr171_meter_scale = METERS_SCALE_DEFAULT;   /* tx-meter: setting 988 (meter-fit-2; 876 before, no longer read) */
+uint16_t pmr171_vu_scale[2] = { 100u, 100u };   /* vu-steps: settings 646 and 647, 2 m's and 70 cm's own meter scale, percent */
 static float vul_most;      /* vu-full: forward's highest count in the key-up, once settled */
 __attribute__((used)) meters_txlast_t pmr171_txlast = { .magic = METERS_TXLAST_MAGIC };   /* run.py diag */
 static bool meters_ready;
@@ -272,6 +273,7 @@ int Pmr171Meters_UpdatePowerAndVSWR(void)
     const txpr_board_t *tpb = txpr_board(pmr171_rfpath_model, TXPR_ANY_VARIANT);
     m->vu = !tpb || tx_hz >= tpb->vu_from_hz;
     m->vu_row = m->vu ? vu_row(tx_hz) : NULL;   /* vu-drive: NULL keeps the stock's path, whose limit reads as over */
+    m->vu_scale = pmr171_vu_scale[tx_hz >= 300000000u];     /* vu-steps */
     /* vu-join: 2 m's forward detector reads about half as much again at first (settle_ms): no SWR to show or keep, no
      * reading for the drive rule, which would drop to its lowest level and stay there, and the watt limit takes that off it */
     early |= ts.txrx_mode == TRX_MODE_TX && m->vu_row != NULL && HAL_GetTick() - Pmr171TxProtect_DriveMs() < m->vu_row->settle_ms;
@@ -333,7 +335,8 @@ int Pmr171Meters_UpdatePowerAndVSWR(void)
      * scale (fix-133-8, Aram's review of 334d76c3): a scaled reading could lift a first result over it. One line: test_tune_glue cuts it out */
     Pmr171TxProtect_Carrier(steady && carrier_due(m, tx_hz), meters_fwd_none(m->b, m->pwr.fwd_count),
                             (ts.tune || m->pwr.swr_fault) && meters_rev_seen(m->b, swrm.sensor_null, m->pwr.rev_count));   /* tx-guards */
-    Pmr171TxProtect_SwrResult(m->trip_swr, m->trip_fwd_w, m->trip_fwd_x1_w, m->pwr.fwd_x1_w);
+    /* a dot of CW above 60 MHz reads high: meters_vu_young_x */
+    Pmr171TxProtect_SwrResult(m->trip_swr, m->trip_fwd_w, m->trip_fwd_x1_w, m->pwr.fwd_x1_w * meters_vu_young_x(m));
     /* sweep-low: forward by its counts too: a band trim near 0 hides it from trip_fwd_w. NaN stays */
     const float rev_real = meters_real_w(m->b, swrm.sensor_null, m->pwr.rev_count), fwd_real = meters_real_w(m->b, swrm.sensor_null, m->pwr.fwd_count);
     const float real = rev_real > fwd_real ? rev_real : fwd_real;
@@ -351,7 +354,25 @@ int Pmr171Meters_UpdatePowerAndVSWR(void)
 static const meters_vu_t *vul_row;     /* the key-up's meter row, NULL on HF */
 static ua_vul_t vul;
 static uint8_t vul_pkt;     /* vu-aprs: the key-up is a packet's, by the FM chip's tones */
-static uint8_t vul_full;    /* vu-full: Pmr171TxCarrier_VuFull's, the last word of the key-up */
+static uint8_t vul_step, vul_steps, vul_to;    /* vu-steps: the key-up's power step, of how many, and the one it ended at */
+static const char *vul_mode;    /* vu-19: the key-up's mode as it was keyed */
+static const char *vul_mode_now(void)
+{
+    if (ts.tune)
+    {
+        return "TUNE";
+    }
+    switch (ts.dmod_mode)
+    {
+    case DEMOD_LSB:  return "LSB";
+    case DEMOD_USB:  return "USB";
+    case DEMOD_CW:   return "CW";
+    case DEMOD_AM:   return "AM";
+    case DEMOD_FM:   return "FM";
+    case DEMOD_DIGI: return "DIGI";
+    default:         return NULL;
+    }
+}
 static uint32_t vul_end;    /* gps-find: the tick it ended */
 static uint8_t vul_cool;    /* 1: the PA's heat after it is still to come */
 static void vul_take(void)
@@ -361,16 +382,18 @@ static void vul_take(void)
     meters_power_t p = { .fwd_w = NAN, .swr = NAN };
     vul = (ua_vul_t){ .hz = r->tx_hz, .ms = r->keyed_ms, .fwd = (uint16_t)r->steady, .rev = (uint16_t)(r->steady >> 16), .supply = (uint16_t)(r->supply >> 16),
                       .supply_lo = (uint16_t)r->supply_lo, .temp_c = (int16_t)(uint16_t)(r->temp_kp >> 16), .why = (uint8_t)(r->flags >> 8), .packet = vul_pkt,
-                      .full = vul_full, .most = NAN, .temp_was = (int16_t)(uint16_t)r->temp_kp, .temp_after = UA_VUL_NO_TEMP };
+                      .step = vul_step, .steps = vul_steps, .to = vul_to, .most = NAN, .temp_was = (int16_t)(uint16_t)r->temp_kp, .temp_after = UA_VUL_NO_TEMP, .mode = vul_mode };
     if (read)
     {
         meters_power_vu(vul_row, 10.0f, (float)vul.fwd, (float)vul.rev, &p);
+        meters_vu_scaled(&p, pmr171_vu_scale[r->tx_hz >= 300000000u]);
     }
     vul.w = p.fwd_w;
     vul.swr = p.swr;
     if (read && vul_most > 0.0f)
     {
         meters_power_vu(vul_row, 10.0f, vul_most, 0.0f, &p);
+        meters_vu_scaled(&p, pmr171_vu_scale[r->tx_hz >= 300000000u]);
         vul.most = p.fwd_w;
     }
 }
@@ -384,11 +407,14 @@ void Pmr171Meters_TxLastKey(int keyed, uint32_t ms, uint32_t hz, int temp_known,
         vul_row = vu_row(hz);
         vul_pkt = 0u;
         vul_most = 0.0f;
-        vul_full = 0u;
+        vul_step = vul_steps = vul_to = 0u;
+        vul_mode = vul_mode_now();
     }
-    if (keyed && Pmr171TxCarrier_VuFull() != 0)
+    if (keyed && vul_row != NULL)
     {
-        vul_full = (uint8_t)Pmr171TxCarrier_VuFull();
+        const uint16_t fm = Pmr171TxCarrier_VuFullDw(hz), dw = fm != 0u ? fm : Pmr171EepromCal_VuDw(hz);
+        vul_to = dw != 0u ? Pmr171TxCarrier_VuStep(hz, -1, dw, &vul_steps) : 0u;
+        vul_step = vul_step != 0u ? vul_step : vul_to;
     }
     if (keyed && Pmr171TxCarrier_Tones())
     {

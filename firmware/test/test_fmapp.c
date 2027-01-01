@@ -98,12 +98,12 @@ static int ids_with(const char *t, long v)   /* how many EEPROM_ ids have the va
  * each read and written by UHSDR's settings save (ui_configuration.c's ConfigEntry rows) */
 static void test_saved(void)
 {
-    unsigned g = ST_GROUPS - 1;
+    unsigned g = ST_GROUPS - 2;     /* APRS and packet follows it */
     CHECK(!strcmp(st_groups[g].name, "Broadcast FM"));
     CHECK(st_table[ST_R_FM_FREQ].key == 513 && st_table[ST_R_FM_FREQ].group == g
           && st_table[ST_R_FM_FREQ].lo == FA_FREQ_MIN && st_table[ST_R_FM_FREQ].hi == FA_FREQ_MAX);
     CHECK(st_table[ST_R_FM_VOL].key == 514 && st_table[ST_R_FM_VOL].group == g && st_table[ST_R_FM_VOL].hi == FA_VOL_MAX);
-    CHECK(st_table[ST_R_FM_ON].group == g && ST_R_FM_VOL == ST_ROWS - 1);
+    CHECK(st_table[ST_R_FM_ON].group == g && ST_R_FM_VOL + 1 == ST_R_APRS_INT);
     char *h = slurp("../uhsdr/mchf-eclipse/drivers/ui/ui_configuration.h");
     char *c = slurp("../uhsdr/mchf-eclipse/drivers/ui/ui_configuration.c");
     CHECK(h && c);

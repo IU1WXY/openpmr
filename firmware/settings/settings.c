@@ -15,7 +15,7 @@ static const st_opt_t o_lsbusb[] ST_BANK2 = { "off", "on", "on, USB on 60m", "" 
 static const st_opt_t o_iqmode[] ST_BANK2 = { "off", "+6 kHz", "-6 kHz", "+12 kHz", "-12 kHz", "" };   /* UHSDR's RX/TX freq xlate */
 static const st_opt_t o_apps[] ST_BANK2 = { "all", "used ones first", "" };
 static const st_opt_t o_offon[] ST_BANK2 = { "off", "on", "" };
-static const st_opt_t o_vutry[] ST_BANK2 = { "off", "experimental", "full power", "" };
+static const st_opt_t o_vutry[] ST_BANK2 = { "off", "experimental", "" };
 static const st_opt_t o_oneeds[] ST_BANK2 = { "1 W", "2.5 W", "5 W", "7 W", "" };   /* tune-wire */
 static const st_opt_t o_thold[] ST_BANK2 = { "Radio's tuner", "Outside tuner", "" };   /* tune-outside */
 static const st_opt_t o_tsearch[] ST_BANK2 = { "stock", "long", "quick", "" };   /* TUN_SEARCH_STOCK, _LONG, _FIT */
@@ -182,7 +182,7 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     /* watt-protect: one watt protection on every band, always on (the owner, 16 Dec 2026, Q5); 673, the old HF
      * limit's id, so its value is kept; 672 (on/off) and 674 (VHF/UHF) are gone (development/hidden-settings.md) */
     { 673, 2, ST_NUM, ST_F_TX, A, 1, 1, 50, 1, "Watt protection", " W", "", NULL, NULL,
-      "Always on: over this, TX stops. It acts at the shown watts or sooner. SSB and CW on 2 m: 6 W at most." },
+      "Always on: over this, TX stops. It acts at the shown watts or sooner. 2 m and 70 cm have their own." },
     /* pa-temp-limit: beside the SWR trip and the watt limit (the owner, 16 Dec 2026) */
     { 878, 2, ST_NUM, ST_F_TX, A, 1, 40, 70, 1, "PA temp limit", " C", "", NULL, NULL,
       "At this PA heat transmit stops, until the PA is 6 C cooler. PA throttle from cuts power before." },
@@ -190,11 +190,20 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     { 637, 2, ST_LIST, ST_F_TX, A, 1, 40, 66, 1, "PA throttle from", "", "", o_thr, NULL,
       "From here power is held to step 20, then 15, 10 and 1 by the limit. Off: only the limit acts." },
     /* vu-try: on only by a second press at the radio's own screen (pmr171_uiapps_glue.c, vt_ask); every other way may only turn it off */
-    { 638, 2, ST_LIST, ST_F_TX, A, 1, 0, 2, 1, "V/UHF transmit", "", "", o_vutry, NULL,
-      "Experimental: FM, SSB, CW on 2 m, FM on 70 cm, APRS. Full power: FM. On only at the radio." },
+    { 638, 2, ST_LIST, ST_F_TX, A, 1, 0, 1, 1, "V/UHF transmit", "", "", o_vutry, NULL,
+      "Experimental: FM, SSB, CW and APRS on 2 m and 70 cm, by power steps. On only at the radio." },
+    /* vu-steps: the owner, 31 Dec 2026: "We need more flexible power steps and protections specifically for vhf/UHF" */
+    { 644, 2, ST_NUM, ST_F_TX, A, 1, 1, 25, 1, "2 m watt limit", " W", "", NULL, NULL,
+      "Over this on 2 m, power goes down a level and TX goes on. It stops only if the lowest is over too." },
+    { 645, 2, ST_NUM, ST_F_TX, A, 1, 1, 14, 1, "70 cm watt limit", " W", "", NULL, NULL,
+      "Over this on 70 cm, power goes down a level and TX goes on. It stops only if the lowest is over." },
     /* tx-meter: the forward and reflected readings x this, so the watt limit acts on real watts */
     { 988, 2, ST_NUM, ST_F_TX, A, 1, 50, 5000, 10, "Power meter scale", " %", "", NULL, NULL,
-      "The shown watts x this, after the meter's curve. 100: none. An older scale isn't kept." },
+      "The shown watts x this, after the meter's curve. 100: none. HF and 6 m." },
+    { 646, 2, ST_NUM, ST_F_TX, A, 1, 50, 200, 1, "2 m meter scale", " %", "", NULL, NULL,
+      "Watts on your wattmeter, divided by the watts shown, x 100. The limits go by it too. 100: none." },
+    { 647, 2, ST_NUM, ST_F_TX, A, 1, 50, 200, 1, "70 cm meter scale", " %", "", NULL, NULL,
+      "Watts on your wattmeter, divided by the watts shown, x 100. The limits go by it too. 100: none." },
     /* pwr-watts: one power setting in watts for every band, from each band's power table (store 989) */
     { 989, 2, ST_NUM, ST_F_TX | ST_F_GLUE, A, 1, 0, 500, 5, "Power in watts", "", "steps", NULL, NULL,
       "About means a guess: between the bands, or on a band not measured at your power range. No table: steps." },
@@ -449,21 +458,9 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     { 542, 6, ST_ONOFF, 0, A, 1, 0, 1, 1, "GPS sets the clock", "", "", o_offon, NULL,
       "Sets the clock from GPS UTC while there is a fix. Clock source from GPS turns it on." },
     { 543, 6, ST_ONOFF, 0, A, 1, 0, 1, 1, "Grid from GPS", "", "", o_offon, NULL,
-      "Sets the station grid from the GPS position while a fix is held." },
+      "A GPS fix puts your 6-character grid in Station call, grid, and it stays there after." },
     { 504, 6, ST_ONOFF, 0, A, 1, 0, 1, 1, "GPS to computer", "", "", o_offon, NULL,
       "Passes the GPS module's sentences on to the port that last had CAT. The stock's GPS_TRANS." },
-    { 544, 6, ST_NUM, 0, A, 1, 0, 60, 1, "APRS beacon", " min", "off", NULL, NULL,
-      "Sends an APRS position beacon on FM every so many minutes. Off sends none." },
-    { 642, 6, ST_LIST, 0, A, 1, 0, 1, 1, "Position from", "", "", o_aprs_from, NULL,   /* station-grid */
-      "The beacon's place: GPS, or with no GPS the station's 6-character grid. A lost fix is waited for." },
-    { 545, 6, ST_NUM, 0, A, 1, 0, 15, 1, "APRS SSID", "", "", NULL, NULL,
-      "The SSID after the station's call in APRS, 0 to 15." },
-    { 546, 6, ST_LIST, 0, A, 1, 0, 2, 1, "APRS path", "", "", o_aprs_path, NULL,
-      "The digipeater path the beacon asks for." },
-    { 547, 6, ST_LIST, 0, A, 1, 0, 5, 1, "APRS symbol", "", "", o_aprs_sym, NULL,
-      "The symbol the beacon shows on a map." },
-    { 548, 6, ST_ONOFF, 0, A, 1, 0, 1, 1, "KISS TNC", "", "", o_offon, NULL,
-      "Sends frames from a KISS program on the link on the air." },
     { 436, 7, ST_LIST, 0, A, 1, 0, 1, 1, "USB to the PC", "", "", o_usbsdr, NULL,
       "What the radio sends the PC over USB: the receive audio, or I/Q for SDR programs." },
     { 438, 7, ST_LIST, 0, A, 1, 0, 7, 1, "RS-232 CAT", "", "", o_rs232, NULL,
@@ -704,6 +701,18 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "The broadcast FM frequency, 87.5 to 108.0 MHz in 100 kHz steps." },   /* menu-out-fix */
     { 514, 12, ST_NUM, 0, A, 1, 0, 15, 1, "FM volume", "", "", NULL, NULL,
       "The broadcast FM receiver's volume, 0 to 15." },   /* menu-out-fix */
+    { 544, 13, ST_NUM, 0, A, 1, 0, 60, 1, "APRS beacon", " min", "off", NULL, NULL,
+      "Sends your position in FM on the frequency you are on, every so many minutes." },
+    { 642, 13, ST_LIST, 0, A, 1, 0, 1, 1, "Position from", "", "", o_aprs_from, NULL,   /* station-grid */
+      "The beacon's place: GPS, or with no GPS the station's 6-character grid. A lost fix is waited for." },
+    { 545, 13, ST_NUM, 0, A, 1, 0, 15, 1, "APRS SSID", "", "", NULL, NULL,
+      "The SSID after the station's call in APRS, 0 to 15." },
+    { 546, 13, ST_LIST, 0, A, 1, 0, 2, 1, "APRS path", "", "", o_aprs_path, NULL,
+      "The digipeater path the beacon asks for." },
+    { 547, 13, ST_LIST, 0, A, 1, 0, 5, 1, "APRS symbol", "", "", o_aprs_sym, NULL,
+      "The symbol the beacon shows on a map." },
+    { 548, 13, ST_ONOFF, 0, A, 1, 0, 1, 1, "KISS TNC", "", "", o_offon, NULL,
+      "Sends frames from a KISS program on the link on the air." },
 };
 #undef A
 
@@ -714,13 +723,14 @@ const st_group_t st_groups[ST_GROUPS] ST_BANK2 = {
     { "Receive", "Tuning step, AGC, NB, NR, notch." },
     { "Modes", "CW, FM and the digital modes." },
     { "Scan", "What a scan covers and how it stops." },
-    { "Position and time", "The clock, GPS and APRS." },
+    { "Position and time", "The clock and GPS." },
     { "Links", "USB, RS-232 CAT, PTT by RTS." },
     { "Radio", "Fan, tuner, low voltage." },
     { "Crypt and hopping", "Crypt, its ids, and receive hopping." },
     { "System", "Update, channels, about, satellites." },
     { "A-CALL", "Auto-call texts, COUNT, DELAY." },
     { "Broadcast FM", "Station, volume, presets." },
+    { "APRS and packet", "The beacon: how often, from where." },   /* aprs-page-beacon: 2 on the APRS page opens it */
 };
 
 __attribute__((weak)) int32_t st_step_top(void) { return 0; }

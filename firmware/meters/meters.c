@@ -386,6 +386,16 @@ void meters_power_vu(const meters_vu_t *v, float swr_max, float fwd_avg, float r
         p->swr = swr_max;
 }
 
+void meters_vu_scaled(meters_power_t *p, uint16_t percent)
+{
+    if (percent < METERS_VU_SCALE_MIN || percent > METERS_VU_SCALE_MAX || percent == 100u)
+        return;
+    const float k = (float)percent / 100.0f, g = 10.0f * log10f(k);
+    p->fwd_w *= k, p->fwd_x1_w *= k, p->shown_w *= k, p->rev_w *= k;
+    if (p->fwd_dbm != METERS_DBM_NONE) p->fwd_dbm += g;
+    if (p->rev_dbm != METERS_DBM_NONE) p->rev_dbm += g;
+}
+
 /* tune-stages: the raw reading's rows, one per model and board variant measured */
 typedef struct {
     uint8_t  model, variant;
@@ -700,6 +710,11 @@ int meters_cw_read(meters_cw_t *c, const meters_vu_t *v, float fwd_count, bool g
     return METERS_CW_NOTHING;
 }
 
+float meters_vu_young_x(const meters_t *m)
+{
+    return m->vu_young && !m->vu_early ? 1.0f / METERS_VU_YOUNG_HIGH : 1.0f;
+}
+
 float meters_vu_young_swr(float swr, float swr_max)
 {
     if (!(swr > 1.0f) || !(swr < swr_max))
@@ -749,13 +764,20 @@ bool meters_feed_pwr_trip(meters_t *m, uint16_t fwd_count, uint16_t rev_count,
         m->pwr.swr_none = m->vu_early || (ra < METERS_VU_REV_SURE && m->vu_rev_n < METERS_VU_REV_FIRST);
         if (m->pwr.swr_none)
             m->pwr.swr = 1.0f;
-        m->pwr_other = m->pwr;
-        m->loop_fwd_w = m->pwr.fwd_w;
-        const float stop_w = meters_vu_stop_w(m->vu_row, fa);
-        m->loop_fit_w = m->trip_fwd_w = m->trip_fwd_x1_w = stop_w > m->pwr.fwd_w ? stop_w : m->pwr.fwd_w;
+        const float stop_w = meters_vu_stop_w(m->vu_row, fa), raw_w = m->pwr.fwd_w;
         /* vu-join: none read is no SWR of 1.0 where the least reflected power that reads would already be over 2 (a ninth) */
         const float cut_w = (METERS_VU_REV_REST - METERS_VU_REST) / (m->vu_row->rev_counts_w > 0.0f ? m->vu_row->rev_counts_w : m->vu_row->fwd_counts_w);
-        m->trip_swr_live = !m->pwr.swr_none && !(stop_w < METERS_VU_SWR_MIN_W) && (m->trip_swr > 1.0f || !(m->pwr.fwd_w < 9.0f * cut_w));
+        m->trip_swr_live = !m->pwr.swr_none && !(stop_w < METERS_VU_SWR_MIN_W) && (m->trip_swr > 1.0f || !(raw_w < 9.0f * cut_w));
+        /* vu-steps: the band's own scale last, on every watt that is shown, aimed at or limited; what an SWR needs goes by the detectors */
+        const float k = m->vu_scale >= METERS_VU_SCALE_MIN && m->vu_scale <= METERS_VU_SCALE_MAX ? (float)m->vu_scale / 100.0f : 1.0f;
+        meters_vu_scaled(&m->pwr, m->vu_scale);
+        m->pwr_other = m->pwr;
+        m->trip_fwd_x1_w = stop_w * k > m->pwr.fwd_w ? stop_w * k : m->pwr.fwd_w;
+        /* a dot is read while forward still reads high, every one of them, not the key-up's first alone: with the most seen of it taken off, or CW at
+         * the top step on a full pack, 21 W, reads 32 and ends at the 25 W stop.  In the key-up's first settle time the protection has its own (watt_early) */
+        const float young = meters_vu_young_x(m);
+        m->loop_fwd_w = m->pwr.fwd_w * young;
+        m->loop_fit_w = m->trip_fwd_w = m->trip_fwd_x1_w * young;
         m->have_pwr = true;
         m->pwr_bad = false;
         meters_pwr_restart(m);

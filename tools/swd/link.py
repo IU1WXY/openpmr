@@ -5,7 +5,7 @@ Usage: LINK_PORT=<the radio's USB serial port> link.py step N | ptt SECONDS STEP
 The link's PTT drops on the radio within 1 s if the repeats stop (PTT_TIMEOUT_MS), so a crash here unkeys.
 PTT is capped at 50 s. Every exit sends PTT off and BYE.
 The SWR (tools/swr_rule.py) is read from METERS while keyed: one at the rule's limit ends the hold at once, and the
-hold goes on past 3 s only when the SWR read by then, at 2 W shown or more, is under 1.5.
+hold goes on past 3 s only when the SWR read by then, at 2 W shown or more, is under 2.
 READING is what a clean hold prints at its end, SWR,WATTS,HZ,TIME: it stands 2 minutes, for the same frequency only.
 Without one that stands, a STEP over the test step (steplimit.test_step, about 5 W) is not keyed, and a hold that
 shows 8 W ends at once: no full power goes into an SWR not yet read.

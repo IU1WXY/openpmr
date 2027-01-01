@@ -30,7 +30,7 @@ test('the pages are the table\'s groups in the radio\'s order, each row with its
   assert.equal(S.PAGES, undefined, 'no list of labels in the app');
   const pages = st.pages();
   assert.deepEqual(pages.map(p => [p.title, p.item.item]), [['Display', 0xD001], ['Sound', 0xD002], ['Transmit', 0xD003], ['Receive', 0xD004], ['Modes', 0xD005],
-    ['Scan', 0xD006], ['Position and time', 0xD007], ['Links', 0xD008], ['Radio', 0xD009], ['Crypt and hopping', 0xD00A], ['System', 0xD00B], ['A-CALL', 0xD00C], ['Broadcast FM', 0xD00D]]);   // apps-fix-2: the radio's ids; app-settings-rows: every group of settings.c
+    ['Scan', 0xD006], ['Position and time', 0xD007], ['Links', 0xD008], ['Radio', 0xD009], ['Crypt and hopping', 0xD00A], ['System', 0xD00B], ['A-CALL', 0xD00C], ['Broadcast FM', 0xD00D], ['APRS and packet', 0xD00E]]);   // apps-fix-2: the radio's ids; app-settings-rows: every group of settings.c
   assert.deepEqual(pages[12].rows.map(r => [r.label, r.item.item]), Table.rows.filter(x => x[1] === 0xD00D).map(x => [x[4], x[0]]));
   assert.ok([R(513), R(514)].every(id => pages[12].rows.some(r => r.item.item === id)), 'FM station and FM volume');
   assert.equal(pages[12].rows.find(r => r.item.item === R(513)).item.desc.unit, ' kHz', 'a group past 0xD00C gets its rows\' SET_DESC');
@@ -110,8 +110,8 @@ test('the whole menu: UHSDR\'s groups under "UHSDR menu", none of the table\'s',
   const { s } = await connected();
   const st = new S.Settings();
   await st.read(s);
-  assert.equal(st.byId.get(0xD00E).label, 'UHSDR menu');
-  assert.equal(st.uhsdr(), 0xD00E, 'found by its label');
+  assert.equal(st.byId.get(0xD00F).label, 'UHSDR menu');
+  assert.equal(st.uhsdr(), 0xD00F, 'found by its label');
   assert.deepEqual(st.groups().map(g => g.label), ['Receive', 'Transmit', 'CW', 'Display', 'System', 'Crypt and hop', 'DSP']);
   const swr = st.search('swr');   // the table's rows only: no UHSDR item has SWR in its name
   assert.ok(swr.some(i => i.item === R(426)) && swr.every(i => st.inTable(i) && (st.path(i) + ' ' + i.value.text).toLowerCase().includes('swr')));

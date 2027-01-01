@@ -2107,6 +2107,12 @@ static void test_vu_low(void)
         in.vu_low = 0; in.vu_over_w = 0.0f; in.keyed = in.key_req = 0; ticks(TXPR_RELEASE_MS / 10u + 2u);
         CHECK(tick() == TXPR_OK, "let go: a new key-up may try");
     }
+    /* vu-19: where the band has a stop of its own, the words name that one */
+    char t[80];
+    fresh(); in.freq_hz = 146520000u; in.vu_full_w = 25u; ticks(20); key(); in.vu_over_w = 26.2f; in.vu_low = 1; tick();
+    txpr_watt_text(&p, t, sizeof t);
+    CHECK(out.tripped == TXPR_WATT_HIGH && !strncmp(t, "WATT PROTECTION: 26.2 W > 25 W\n", 31), "the band's stop: \"%s\"", t);
+    fresh();
 }
 
 /* tx-timer-long: 62 to 65 are 2, 3, 5 and 10 minutes; what is stored below them keeps its meaning */
@@ -2211,6 +2217,12 @@ static void test_full(void)
         CHECK(!txpr_full_may(b, 20u, 10.44f, 0, (int16_t)t, k != 0) && !txpr_full_may(b, 10u, 10.44f, 1, (int16_t)t, k != 0) && !txpr_full_may(b, 0u, 0.5f, 1, 30, k != 0) && !txpr_full_may(b, 255u, 0.5f, 1, 30, k != 0), "%d C", t);
     }
     CHECK(txpr_full_may(b, 11u, 10.44f, 1, 30, 0) && txpr_full_may(b, 7u, 6.86f, 1, 30, 1), "a limit just over what goes out");
+    /* vu-19: over the stop or the user's limit, whichever is lower; at a limit is not over it; a detector that isn't settled may read twice too high */
+    static const struct { float w; uint8_t stop, watt; int over, early; } v[] = {
+        { 25.0f, 25u, 48u, 0, 0 }, { 25.1f, 25u, 48u, 1, 0 }, { 50.0f, 25u, 48u, 1, 0 }, { 50.1f, 25u, 48u, 1, 1 }, { 30.2f, 25u, 48u, 1, 0 }, { 20.0f, 25u, 20u, 0, 0 },
+        { 20.1f, 25u, 20u, 1, 0 }, { 40.1f, 25u, 20u, 1, 1 }, { 14.1f, 14u, 20u, 1, 0 }, { 28.1f, 14u, 20u, 1, 1 }, { 10.44f, 25u, 20u, 0, 0 }, { 0.0f, 25u, 20u, 0, 0 }, { INFINITY, 25u, 20u, 1, 1 }, { NAN, 25u, 20u, 0, 0 } };
+    for (unsigned i = 0; i < sizeof v / sizeof v[0]; i++)
+        CHECK(txpr_full_over(v[i].w, v[i].stop, v[i].watt, 0) == v[i].over && txpr_full_over(v[i].w, v[i].stop, v[i].watt, 1) == v[i].early, "%.1f W, stop %u, limit %u", (double)v[i].w, v[i].stop, v[i].watt);
 }
 
 int main(void)

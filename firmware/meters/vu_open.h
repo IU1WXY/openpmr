@@ -7,9 +7,8 @@
  * 4: 70 cm, the same.
  * 8: 2 m, narrow FM from the microphone, by the BK4819's own FM at the one level read (vu-try).
  * vu-try: whatever the sum, nothing keys on either band until the user turns setting 638 on (vu_try_on); it ships off.
- * In no step, each with a lock of its own below: FM by the IF path, and sideband from another sound than the microphone's.  AM and data,
- * and CW on 70 cm, are in no step either (txswitch.c, VU_MODES).  Nor are the higher limits (the 6 W stop is one number for both bands today) and
- * the SWR sweep (TXSW_VU_SWEEP_OPEN). */
+ * In no step, each with a lock of its own below: FM by the IF path, and sideband from another sound than the microphone's.  AM and data
+ * are in no step either (txswitch.c, VU_MODES), nor is the SWR sweep (TXSW_VU_SWEEP_OPEN). */
 #ifndef VU_OPEN_H
 #define VU_OPEN_H
 
@@ -18,7 +17,7 @@
 #define VU_70_SB 4
 #define VU_2M_FM 8
 #ifndef PMR171_VU_OPEN
-#define PMR171_VU_OPEN (VU_70_FM | VU_2M_SB | VU_2M_FM)
+#define PMR171_VU_OPEN (VU_70_FM | VU_2M_SB | VU_70_SB | VU_2M_FM)
 #endif
 _Static_assert(PMR171_VU_OPEN >= 0 && PMR171_VU_OPEN <= 15, "PMR171_VU_OPEN: 0 to 15");
 
@@ -37,11 +36,6 @@ _Static_assert(PMR171_VU_CHIP_TONES == 0 || PMR171_VU_CHIP_TONES == 1, "PMR171_V
 #include <stdint.h>
 extern uint8_t vu_try_on;
 __attribute__((weak)) uint8_t vu_try_on = PMR171_VU_TRY_AT_START;
-/* vu-full: and its third choice, "Full power": 1 lets narrow FM from the microphone out at the highest level the bench has read (txc_vu_full).
- * It counts only with vu_try_on at 1, is never stored, and has the same one writer: on in receive alone, off at once */
-extern uint8_t vu_full_on;
-__attribute__((weak)) uint8_t vu_full_on = 0u;
-#define VU_FULL_NOW (vu_try_on == 1u && vu_full_on == 1u)
 #define VU_OPEN_NOW(bits) ((PMR171_VU_OPEN & (bits)) != 0 && vu_try_on == 1u)
 
 /* FM by the IF path: with the 5 kHz deviation, from the computer, APRS and packets, all FM on 2 m, and 430 MHz to VU70_HZ_CHIP.  Its
@@ -56,7 +50,8 @@ __attribute__((weak)) uint8_t vu_full_on = 0u;
 
 /* Every number a step waits on: the bit, its name (vu_bench.h), what it holds while nobody has read it, the bench row that gives it, and
  * 1 once the bench has confirmed it as it stands.  With that bit the build stops while one still holds the old number and has no 1.
- * VU_TRUST in that place: NOT read, taken on trust as forward's own line (two detectors alike).  Forward's number typed in for reflected
+ * VU_TRUST in that place: NOT read, taken on trust: reflected's as forward's own line (two detectors alike); vu-19: 70 cm by the IF path between and
+ * under the watts that were read, at other supplies, and with 2 m's settle time, since the drive rule goes by the watts it reads.  Forward's number typed in for reflected
  * without that word stops the build too (VU_PAIRS), so each such number is named here, by itself, until a row reads it.
  * test_vu_waits has the names and bits a second time and tries each; docs/reports/vu-open.md names each. */
 #define VU_TRUST 2
@@ -73,12 +68,12 @@ __attribute__((weak)) uint8_t vu_full_on = 0u;
     X(VU_2M_SB, VU2M_REV_LINE, 0.0f, "row 14", VU_TRUST) \
     X(VU_2M_SB, VU2M_LEAST_W, 2.0f, "row 14, worked out", 0) \
     X(VU_2M_SB, VU2M_TONES_READ, 0u, "row G", 0) \
-    X(VU_70_SB, VU70_REV_LINE, 0.0f, "row 39", 0) \
+    X(VU_70_SB, VU70_REV_LINE, 0.0f, "row 39", VU_TRUST) \
     X(VU_70_SB, VU70_LEAST_W, 3.0f, "row 39, worked out", 0) \
-    X(VU_70_SB, VU70_LOW_READ, 0u, "row 36", 0) \
-    X(VU_70_SB, VU70_MID_READ, 0u, "row 37", 0) \
-    X(VU_70_SB, VU70_SUPPLY_READ, 0u, "row 40", 0) \
-    X(VU_70_SB, VU70_SETTLE, 250u, "row 41", 0) \
+    X(VU_70_SB, VU70_LOW_READ, 0u, "row 36", VU_TRUST) \
+    X(VU_70_SB, VU70_MID_READ, 0u, "row 37", VU_TRUST) \
+    X(VU_70_SB, VU70_SUPPLY_READ, 0u, "row 40", VU_TRUST) \
+    X(VU_70_SB, VU70_SETTLE, 250u, "row 41", VU_TRUST) \
     X(VU_70_SB, VU70_TONES_READ, 0u, "row G", 0)
 
 /* The reflected and the forward detector's counts a watt, and the least watts, of each step's path (vu_bench.h).  The build stops when
@@ -96,7 +91,7 @@ __attribute__((weak)) uint8_t vu_full_on = 0u;
  * stronger.  Each figure is the analyzer's with its 40 dB attenuator added back, and the sweep's file is named beside it in vu_bench.h, so a
  * reviewer can open it.  With that bit the build stops where one is stronger, where either isn't read, or where ours is more than 20 dB
  * under the stock's: that is the 40 dB forgotten, or dBc for dBm, before it is a clean radio.  A wrong sign can still pass: the review opens
- * the sweeps.  The watts count too: 2 m and 70 cm in sideband each need a row at the most a key-up aims at (TXC_VUF_AIM_W) or over, and no
+ * the sweeps.  The watts count too: 2 m and 70 cm in sideband each need a row at the most the bench has read there (TXC_VUF_2M_READ_W, TXC_VUF_70_READ_W) or over, and no
  * row of narrow FM is under its least.
  * vu-modes: the last two of each: the dB it may be over the stock's, 0 but where the owner said yes to that figure (VU2M_SB_OVER_DB): a worse one
  * read later still stops the build; and VU_TRUST: nobody has read it, and the step opens without it, named here until a row reads it.  Then it

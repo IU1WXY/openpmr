@@ -6,7 +6,7 @@
 - **The image's sum is 11** (`PMR171_VU_OPEN`): the first half's narrow FM, and bit 2. Bit 2 is now LSB and USB from the microphone, and CW, on 2 m, by the IF path. TUNE keys in all three.
 - **CW has no bit of its own.** It is one tone, as the stray signals were read, and it stands on the same numbers.
 - **With the switch off** these modes say 87, "TX off: Settings, V/UHF transmit". Sideband from the computer, the voice keyer or the radio's own tones says 80 once it is on. AM and data say 70, or 76 with the switch off.
-- **CW on 70 cm** is refused at every sum (70).
+- **CW on 70 cm** was refused at every sum (70) until 31 Dec 2026: it opens with sideband there now.
 
 ## 2. The numbers
 - **On trust, not read** (`VU_TRUST`): `VU2M_REV_LINE`, reflected's 51 counts a watt, taken as forward's (row 14), with the least for a steady carrier worked out from it, 1.36 W; and `VU2M_SB_WEAK_DBM`, the stray signal at 0.32 W.
@@ -18,9 +18,9 @@
 - **The first drive** is the held modes' (`txc_vuf_first`, `held` 1): from the last steady carrier or the bench's curve, never over the factor where a radio 3 dB stronger stays under 6 W. On the radio read it is 2.0 W. **Nothing raises it during a key-up.** A reading can only lower it.
 - **Which reads count** (`meters_cw_read`): only those with the key down since the read before, so a result of five reads adds up over as many dots as it needs. Before, a result with a gap in it read too few watts and could lose the reflected power.
 - **In the gaps** the protection gets a result that says nothing, so its watchdog runs on and no count is cleared. A carrier that is out in a gap for two reads is judged all the same.
-- **Forward reads high for 250 ms after a start,** longer than a dot. So the SWR trip takes 1.5 off forward in that time (`meters_vu_young_swr`), and the drive rule takes the same off. The 6 W stop takes the reading as it is.
+- **Forward reads high for 250 ms after a start,** longer than a dot. So the SWR trip takes 1.5 off forward in that time (`meters_vu_young_swr`), and the drive rule takes the same off. Since 1 Jan 2027 the watt stops take the same off in every dot after the first settle time (`meters_vu_young_x`): without it CW at the top step on a full pack, 21 W, reads 32 and ends.
 - **The price:** if forward doesn't read high on a dot, the trip comes early in CW. With the trip at 3 it can come from a true SWR of 2.4, with the trip at 2 from 1.75.
-- **Not known:** whether forward reads high on every dot or only at the key-up. One result once read 1.76 times high. If dots do that, SWR 3.0 to 3.4 can go on with the trip at 3.
+- **Not known:** whether forward reads high on every dot or only at the key-up. One result once read 1.76 times high. If dots do that, SWR 3.0 to 3.4 can go on with the trip at 3. If only the key-up does, the stops in dots act at 37.5 W on 2 m and 21 W on 70 cm in place of 25 and 14, and a limit the user sets moves the same way. To be read on the bench (below) before a release that isn't a test build.
 
 ## 4. A made-up radio and antenna (`test_vu_modes`; worked out, not measured)
 Trip at 3, 146.520 MHz, 20 words a minute. The time is from key-down to the end. First figure: forward true. Second: 1.5 times high for 250 ms after each start.
@@ -41,6 +41,7 @@ Trip at 3, 146.520 MHz, 20 words a minute. The time is from key-down to the end.
 - **A dot that is a key-up of its own** (a pause longer than the break-in time) mostly gives no whole result, so nothing judges it. HF has the same gap.
 
 ## 5. 70 cm sideband and CW, what they still take
+**In since 31 Dec 2026** ([vu-open.md](vu-open.md)): the stock's figure is read, 1 below; 2 and 3 are on trust by name in `vu_open.h`.
 1. The stock's own sideband stray signals there (row C). Ours are +8.4 to +12.7 dBm.
 2. Reflected's counts a watt by the IF path (row 39), and the least watts from it.
 3. More of the drive curve and the settle time (rows 36, 37, 40 and 41). Two tones are read (row G: third order 26.6 and 28.3 dB, strays to +8.4 dBm).
