@@ -4,7 +4,7 @@ Open firmware for the Guohetec PMR-171, with a companion app (Linux, and Windows
 
 ## What is new
 
-- **You pick the power on 2 m and 70 cm, in steps.** They go from next to nothing to all the radio can send: fifteen in SSB and CW, four in FM. A step is always the same setting of the transmitter, whatever watts the radio reads. "V/UHF transmit" is now just off or on, and "full power" is the top step. Turning it on starts both bands at step 1. <!-- TX -->
+- **You pick the power on 2 m and 70 cm, in steps.** They go from next to nothing to all the radio can send: fifteen in SSB and CW, four in FM. A step is always the same setting of the transmitter, whatever watts the radio reads. "V/UHF transmit" is now just off or on, and "full power" is the top step. Turning it on starts both bands at step 1, except a memory channel in use, which keeps its own power. <!-- TX -->
 - **SSB and CW on 70 cm,** from the microphone and the key, and more power for them on 2 m. Test.18 held 2 m SSB and CW to about 2 W. <!-- TX -->
 - **A watt limit for each band,** 25 W on 2 m and 14 W on 70 cm unless you set it lower. In FM the power now comes down a step when it goes over, and the radio keeps sending. SSB and CW still stop. <!-- TX -->
 - **A meter scale for each band,** to make the radio's watts agree with your wattmeter. <!-- TX -->
@@ -36,8 +36,8 @@ More volts give more watts. The stock firmware gave 15 W on 2 m and 8.2 to 8.4 W
 ## Read this before you update
 
 - Back up your settings and channels in the app first.
-- **Update the app too.** A computer program that sets the power through an older app counts in 25 steps, and could set far more than it asked for on 2 m and 70 cm. <!-- TX -->
-- If "V/UHF transmit" was on already, your old power setting carries over. Look at the step before you key. <!-- TX -->
+- **Update the app too.** A computer program that sets the power through an older app counts in 25 steps. On 2 m and 70 cm the radio refuses a step it doesn't have, but a lower one can still be far more power than the program asked for. <!-- TX -->
+- If "V/UHF transmit" was on already, it stays on: SSB and CW on 70 cm now transmit too, and your old power setting carries over. Look at the step before you key. <!-- TX -->
 - From test.15, 16, 17 or 18, install it by cable or USB stick.
 - From test.14 or older, read [the install notes](../install.md) first, and "Read this before you update" in [the test.17 notes](release-notes-test17.md).
 

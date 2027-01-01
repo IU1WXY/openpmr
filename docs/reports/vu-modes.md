@@ -18,9 +18,9 @@
 - **The first drive** is the held modes' (`txc_vuf_first`, `held` 1): from the last steady carrier or the bench's curve, never over the factor where a radio 3 dB stronger stays under 6 W. On the radio read it is 2.0 W. **Nothing raises it during a key-up.** A reading can only lower it.
 - **Which reads count** (`meters_cw_read`): only those with the key down since the read before, so a result of five reads adds up over as many dots as it needs. Before, a result with a gap in it read too few watts and could lose the reflected power.
 - **In the gaps** the protection gets a result that says nothing, so its watchdog runs on and no count is cleared. A carrier that is out in a gap for two reads is judged all the same.
-- **Forward reads high for 250 ms after a start,** longer than a dot. So the SWR trip takes 1.5 off forward in that time (`meters_vu_young_swr`), and the drive rule takes the same off. The 6 W stop takes the reading as it is.
+- **Forward reads high for 250 ms after a start,** longer than a dot. So the SWR trip takes 1.5 off forward in that time (`meters_vu_young_swr`), and the drive rule takes the same off. Since 1 Jan 2027 the watt stops take the same off in every dot after the first settle time (`meters_vu_young_x`): without it CW at the top step on a full pack, 21 W, reads 32 and ends.
 - **The price:** if forward doesn't read high on a dot, the trip comes early in CW. With the trip at 3 it can come from a true SWR of 2.4, with the trip at 2 from 1.75.
-- **Not known:** whether forward reads high on every dot or only at the key-up. One result once read 1.76 times high. If dots do that, SWR 3.0 to 3.4 can go on with the trip at 3.
+- **Not known:** whether forward reads high on every dot or only at the key-up. One result once read 1.76 times high. If dots do that, SWR 3.0 to 3.4 can go on with the trip at 3. If only the key-up does, the stops in dots act at 37.5 W on 2 m and 21 W on 70 cm in place of 25 and 14, and a limit the user sets moves the same way. To be read on the bench (below) before a release that isn't a test build.
 
 ## 4. A made-up radio and antenna (`test_vu_modes`; worked out, not measured)
 Trip at 3, 146.520 MHz, 20 words a minute. The time is from key-down to the end. First figure: forward true. Second: 1.5 times high for 250 ms after each start.
