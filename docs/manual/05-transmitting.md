@@ -59,7 +59,7 @@ What works once it's on, inside your TX range: <!-- TX -->
 
 - FM from the microphone with the 2.5 kHz deviation, 144 to 148 MHz and 430 to 450 MHz. If you have set a sub-tone (CTCSS), it goes out under your voice. <!-- TX -->
 - LSB and USB from the microphone, and CW, on the same frequencies. In SSB the screen shows an average, so it reads lower than your peaks. <!-- TX -->
-- APRS beacons, and 1200 baud packets from a program by KISS or from the app, go out too, in FM with the 2.5 kHz deviation. No radio has tried them yet, and we don't know whether other stations can decode them. If you try one, tell us either way. The screen stands still while a packet goes out, under 4 seconds. <!-- TX -->
+- APRS beacons, and 1200 baud packets from a program by KISS or from the app, go out too, in FM with the 2.5 kHz deviation. On a test bench another receiver decoded one of our beacons at close range. We don't know yet how well they are heard at a distance, so if you try one, tell us either way. The screen stands still while a packet goes out, under 4 seconds. <!-- TX -->
 
 What doesn't: AM, digital modes, FM with the 5 kHz deviation, sound from a program or the app, the voice keyer and the 1750 Hz tone burst. Each is refused, and the screen says why. <!-- TX -->
 

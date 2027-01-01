@@ -15,14 +15,14 @@ You don't have to do them all, or in one sitting. Start at the top and stop when
 | 8 | [Long sends and heat](#8-long-sends-and-heat) | WSPR sends for nearly two minutes. We want the real heat, not the radio's own sensor alone | long digital sends at more than 4 W: **1.0** | 50 W load, thermocouple on the PA | 3 long key-ups |
 | 11 | [S-meter against a known signal](#11-s-meter-against-a-known-signal) | By the code ours reads 13 dB more than the stock's | the S-meter's figures: **1.0** | signal generator | receive only |
 | 4 | [SWR protection on 70 cm and 2 m](#4-swr-protection-on-70-cm-and-2-m) | We've never seen the radio protect itself from a bad antenna on these bands | taking off the "experimental" mark. **1.0 doesn't wait for it**: the stock has no such protection there by its own manual, so ours is an extra | bad load, NanoVNA, probe | 8 key-ups, about an hour |
-| 18 | [The packets' tones](#18-the-packets-tones) | Only if test 17 fails: nobody can decode our packets | APRS on 2 m and 70 cm | spectrum analyzer, 40 dB attenuator | 3 packets |
+| 18 | [The packets' tones](#18-the-packets-tones) | Only if stations at a distance miss our beacons. On the bench our tones swung the signal less than a handheld's did, about 2.3 kHz against 2.9 | APRS on 2 m and 70 cm | spectrum analyzer, 40 dB attenuator | 3 packets |
 | 16 | A last look at the transmit code | A second maintainer reads what changed in transmit before the tag | **1.0** itself | none | at the release candidate |
 
 ## For anyone with a PMR-171
 
 | # | Test | Why we need it | What waits for it | Gear | Time |
 |---|---|---|---|---|---|
-| 17 | [APRS on 2 m or 70 cm](#17-aprs-on-2-m-or-70-cm) | Nobody has told us yet whether another station can decode our packets | the words "no radio has tried it yet" on the warning page | a digipeater or IGate in reach, or a second radio with an APRS decoder | 10 beacons, 30 minutes |
+| 17 | [APRS on 2 m or 70 cm](#17-aprs-on-2-m-or-70-cm) | One beacon was decoded on a bench, at close range (test.18, 146.520 MHz, 12.0 V). Nobody has told us of one heard at a distance | what we tell people about APRS on these bands | a digipeater or IGate in reach, or a second radio with an APRS decoder | 10 beacons, 30 minutes |
 | 9 | [Voice and sideband](#9-voice-and-sideband) | Nobody has listened to our sideband on a second receiver and written down how it sounds | known issue 6: **1.0** | second receiver, microphone | 10 minutes |
 | 13 | [Power on a second radio](#13-power-on-a-second-radio) | The watts are checked against a meter on one radio | true watts on every radio: **1.0** | power meter, 50 ohm load | 3 key-ups a band |
 | 15 | [GPS with the older part](#15-gps-with-the-older-part) | Some radios have a cellular module with a GPS in it (Quectel MC25) in place of the plain receiver. One user's GPS came back with test.18; we'd like a few more | known on both kinds of radio: **1.0** | a radio with that part, its GPS antenna, open sky | 15 minutes, no transmitting |
@@ -178,7 +178,7 @@ Does anyone decode it?
 
 ### 18. The packets' tones
 
-Only if nobody can decode the packets of test 17.
+Only if the beacons of test 17 go unheard at a distance.
 
 1. V/UHF port into the 40 dB attenuator and the analyzer. The V/UHF switch on, 146.520 MHz, FM 2.5 kHz.
 2. Send a beacon, and note the deviation on the analyzer. Row B of `vu-chip-sound.md`, section 6, says what to set and what to expect.

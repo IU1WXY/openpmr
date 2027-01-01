@@ -2131,6 +2131,13 @@ static void t_vu_steps(void)
         dial = seventy;
         CHECK(set_w(Pmr171EepromCal_VuStepSet(seventy, 3u)) == NULL && pmr171_vu_w == (104u | 57u << 8) && Pmr171EepromCal_VuStep(seventy, &n) == 3u);
         CHECK(Pmr171EepromCal_VuStepSet(seventy, 0u) == 21u && Pmr171EepromCal_VuStepSet(seventy, 9u) == 69u);
+        /* a computer's percent is that share of the band's own steps, never the stock's 25: 20 % isn't full power */
+        static const struct { uint8_t pct, step; } share[] = { { 0, 1 }, { 20, 1 }, { 25, 1 }, { 50, 2 }, { 75, 3 }, { 99, 4 }, { 100, 4 }, { 255, 4 } };
+        for (unsigned i = 0; i < sizeof share / sizeof share[0]; i++) {
+            cat_28(share[i].pct);
+            CHECK(Pmr171EepromCal_VuStep(seventy, &n) == share[i].step && (pmr171_vu_w & 0xFFu) == 104u);
+        }
+        CHECK(set_w(Pmr171EepromCal_VuStepSet(seventy, 3u)) == NULL);
         /* HF's figure and its steps change nothing there, nor theirs on HF */
         dial = hf;
         if (!by) CHECK(set_w(50) == NULL && set_w(150) == NULL);

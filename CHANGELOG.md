@@ -4,6 +4,7 @@
 
 - The APRS page now sets the beacon: press 2 and the radio opens the beacon's settings, and holding MENU brings you back. If your call sign is missing or your grid is too short, 2 opens that setting first. A tester could not find the beacon, which was the 13th line of Settings › Position and time. Tested on a computer. <!-- TX -->
 - The APRS page shows the frequency the beacon goes out on, and says when it isn't your region's APRS frequency: "On 144.925: APRS here is 144.800". A tester was missing from the APRS map that way. In a mode other than FM it says "Beacon waits for FM". Tested on a computer. <!-- TX -->
+- APRS on 2 m: another receiver has now decoded a beacon from this firmware. It was one beacon of test.18, on a test bench at close range (146.520 MHz, 12.0 V), so it says nothing yet about a weak signal. By @aramder. <!-- TX -->
 - APRS has its own group in Settings, "APRS and packet", the 14th. The settings themselves are the same and keep the values you set.
 - The APRS page says what is wrong with what you typed: "Grid EM12 is too short: enter 6", or "Too long: call, a space, then grid". Before, it said "6-character grid or GPS needed" to somebody who had set a call and a grid.
 - GPS now fills in your grid. With "Grid from GPS" on, as it comes, a fix writes your 6-character grid into "Station call, grid", and it stays when the fix is lost or the radio is turned off. Before, the radio used the GPS grid only while it had a fix. Tested on a computer.

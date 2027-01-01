@@ -2,7 +2,7 @@
 
 30 Dec 2026, branch `vu-aprs`, cut from `vu-try` at bca0bd853, with `vu-chip-sound` (da5e025d1) merged in (35be647cb). No radio, no probe, nothing keyed: everything here is tested on a computer only. The code is in 0cd4281f1.
 
-**Answer.** With setting 638 on, APRS beacons and 1200 baud packets from KISS and from a link go out in narrow FM wherever the microphone does on 2 m and 70 cm, by the FM chip's own tones. With it off, nothing changes. Whether another station can decode them is **not known**.
+**Answer.** With setting 638 on, APRS beacons and 1200 baud packets from KISS and from a link go out in narrow FM wherever the microphone does on 2 m and 70 cm, by the FM chip's own tones. With it off, nothing changes. On 31 December a bench receiver decoded one beacon at close range (section 8). How they do at a distance is **not known**.
 
 ## 1. What goes and what doesn't
 | Asked for, setting on | Answer |
@@ -61,7 +61,18 @@ That page isn't on this branch (it is on master and `vu-17`), so these are to be
 2. `Pmr171Bk_SendIrq` in `pmr171_bk4819_glue.c`: SPI2 by its registers; tested only on stand-in registers.
 3. `wide` in `vu_no`, and `txc_key`'s 0x70 = 0.
 
+## 8. First packet on a bench (31 December 2026, by @aramder)
+test.18 on @aramder's radio at 12.0 V, 146.520 MHz, narrow FM, the switch at "experimental". The V/UHF port went into a 40 dB attenuator with an RTL-SDR beside it, and Dire Wolf's `atest` read the recording.
+
+- **1 beacon sent, 1 decoded.**
+- `pmr171_pktlast`: 650 of 650 bits, the latest 1,240 ns late, none counted as late, ended whole. The limit is 417,000 ns.
+- Our tones swing the signal less than a handheld's. By the decoder's levels ours are about 1.6 kHz at 1200 Hz and 2.1 kHz at 2200 Hz. The whole packet read 2.29 kHz, the handheld's 2.85 to 2.87 kHz (4 of its 4 packets decoded).
+- The carrier was on for 0.56 s and sat 119 Hz low. The handheld's packets lasted about 2 s.
+- A 3 s FM key-up just before it, at 0xFF82: 3.66 W on the analyzer, 3.65 W by our firmware's own estimate, 2.65 A, PA 20 °C.
+
+One strong packet, no path: it says nothing about weak signals. If stations at a distance miss our beacons, look first at the lower deviation and at the 267 ms of flags before the frame. That is a guess, not a finding.
+
 ## Next
 1. Read the queued build, and draw the `vt` and `about` scenes in panelsim.
 2. At the join into `vu-17`: section 5's rows into `tests-needed.md`.
-3. The bench: `pmr171_pktlast` after the first packet. If its latest bit is near 417,000 ns, the lateness needs work before anyone is asked to try.
+3. Ten beacons on the local APRS frequency, heard at a distance: test 17 of `tests-needed.md`.
