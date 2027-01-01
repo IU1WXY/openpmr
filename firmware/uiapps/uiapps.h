@@ -231,7 +231,7 @@ typedef struct ua_vul {
     int16_t temp_c;         /* the hottest; UA_VUL_NO_TEMP not known, as the two below */
     uint8_t why;            /* txprotect's reason, 0: no protection ended it */
     uint8_t packet;         /* vu-aprs: 1: APRS or a packet, by the FM chip's own tones */
-    uint8_t full;           /* vu-full: 1: at full power to its end, 2: down from it on the way */
+    uint8_t full;           /* vu-full: 1: at full power to its end, 2: down from it on the way; 3: at 2 m's level under "experimental" (vu-low) */
     float most;             /* the most watts read once forward had settled; NaN: not known */
     int16_t temp_was, temp_after;   /* gps-find: as it was keyed, and UA_VUL_AFTER_MS after its end, in receive all that time: a reading that is
                              * high only while the radio sends is not heat */

@@ -121,7 +121,7 @@ static void t_locks(void)
     for (int l = 0; ON(8) && l <= 7; l++)
         CHECK(txc_vu_pa36(txc_vu_row(6u, 2u, 146520000u, 1), l, 100u, 2u, 1) == (int32_t)VU2M_CHIP_PA36 && txc_vu_pa36(txc_vu_row(6u, 2u, 446000000u, 1), l, 100u, 2u, 1) == txc_fm_pa36(l, 100u, 2u, 1), "level %d", l);
     for (uint32_t w = 0; w <= 0xFFFFu; w++)
-        if (bk4819_tx_value_is_stock(0x36, (uint16_t)w) != ((w & 0xFFF8u) == 0xFFB8u || (w & 0xFFF8u) == 0xFF90u || w == VU2M_CHIP_PA36 || w == VU2M_CHIP_MID)) { CHECK(0, "the driver and 0x36 %x", (unsigned)w); break; }
+        if (bk4819_tx_value_is_stock(0x36, (uint16_t)w) != ((w & 0xFFF8u) == 0xFFB8u || (w & 0xFFF8u) == 0xFF90u || w == VU2M_CHIP_PA36 || w == VU2M_CHIP_MID || w == VU2M_CHIP_LOW)) { CHECK(0, "the driver and 0x36 %x", (unsigned)w); break; }
     CHECK(txc_vu_ready(txc_vu_row(6u, 2u, 446000000u, 1)) == ON(1) && txc_vu_ready(txc_vu_row(6u, 2u, VU70_HZ_CHIP, 1)) == ON(1), "the BK4819's own row on 70 cm");
     const int low_chip = 430010000u >= VU70_HZ_CHIP;      /* from the edge up the rest finds narrow FM's row, as at 446 MHz, and its path refuses it */
     CHECK(txc_vu_ready(txc_vu_row(6u, 2u, 430010000u, 0)) == (low_chip ? ON(5) : ON(4)) && txc_vu_ready(txc_vu_row(6u, 2u, 430010000u, 1)) == (low_chip ? ON(1) : ON(4)), "70 cm's IF rows");
@@ -350,6 +350,8 @@ static void t_full(void)
         CHECK(txc_vu_supply_x(r, 12.0f) == 1.0f && fabsf(txc_vu_supply_x(r, 16.8f) - most) < 1e-3f && txc_vu_supply_x(r, 14.4f) > 1.3f && txc_vu_supply_x(r, 14.4f) < most
               && txc_vu_supply_x(r, 10.0f) < 0.8f && txc_vu_supply_x(r, 10.0f) >= 0.5f, "band %u: the supply", b);
         CHECK(txc_vu_supply_x(r, 0.0f) == most && txc_vu_supply_x(r, 5.0f) == most && txc_vu_supply_x(r, 17.5f) == most && txc_vu_supply_x(r, NAN) == most, "band %u: not known", b);
+        /* vu-low: one level under On's on 2 m, none on 70 cm */
+        CHECK(txc_vu_low36(r) == (r->band == TXC_VU_2M ? VU2M_CHIP_LOW : 0u) && txc_vu_low36(NULL) == 0u, "band %u: the level under On's: %04x", b, txc_vu_low36(r));
     }
     at_full = 1;
     for (unsigned i = 0; i < sizeof hz / sizeof hz[0]; i++) for (unsigned pk = 0; pk < 3u && may(hz[i], S_FM); pk++) {
@@ -406,6 +408,16 @@ static void t_full(void)
 
 /* gps-find: On at 12.0, 13.8, 14.8 and 16.8 V: it goes on at each, with forward's early peak and without, and over the row's own stop it ends
  * soon.  A user's radio read 9.9 W at 146.650 from a full pack and the 6 W cap stopped it (31 Dec 2026) */
+/* vu-low: the watts On's level on 2 m may read: twice the bench's at the supply, or a tenth over what the user set, whichever is more; a full pack's are over
+ * what the user's radio read in test.17, 9.9 W, and under its 19.6 in test.18 */
+static void t_low(void)
+{
+    const float full = txc_vu_low_lim_w(1.96f, 0u);
+    CHECK(fabsf(txc_vu_low_lim_w(1.0f, 0u) - 2.0f * VU2M_CHIP_W) < 0.01f && full > 9.9f && full < 19.6f, "twice the bench's: %.2f", (double)full);
+    CHECK(txc_vu_low_lim_w(1.0f, 60u) < 6.61f && fabsf(txc_vu_low_lim_w(1.0f, 100u) - 11.0f) < 0.01f && fabsf(txc_vu_low_lim_w(1.96f, 250u) - 27.5f) < 0.01f, "what the user set");
+    CHECK(bk4819_tx_value_is_stock(0x36, VU2M_CHIP_LOW) && !bk4819_tx_value_is_stock(0x36, VU2M_CHIP_LOW - 1u), "the driver lets it through");
+}
+
 static void t_edge(void)
 {
     static const uint32_t hz[] = { 430000000u, 430010000u, 431000000u, 432500000u, 433500000u, 434800000u, 434999999u, 435000000u, 435500000u, 440000000u, 446000000u, 446500000u, 449990000u, 144010000u, 146520000u, 146650000u, 147990000u };
@@ -509,6 +521,7 @@ int main(int argc, char **argv)
     t_radios();
     t_peak();
     t_full();
+    t_low();
     t_edge();
 #endif
     printf("vu open, step %d: %d failed\n", (int)PMR171_VU_OPEN, fails);

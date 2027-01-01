@@ -67,7 +67,11 @@ static uint8_t txc_full_stop, txc_full_was, txc_full_over;     /* over: it came 
 static const txc_vu_full_t *txc_full_first;
 static float txc_full_x = 1.0f, txc_full_sup = 1.0f, txc_full_more[2] = { 1.0f, 1.0f };   /* sup: the supply's part of x */
 
-void Pmr171TxCarrier_VuForget(void) { txc_full_more[0] = txc_full_more[1] = 1.0f; }     /* the limit or the meter's scale set again: try anew */
+/* vu-low: 2 m's narrow FM has one level under On's, kept for a radio that reads far over the bench's.  0: On's own level; 1: a key-up begun at On
+ * goes out by the one under it, for On's read over txc_vu_low_lim_w here; 2: every one that comes to On does, On's read over the band's limit; 3:
+ * that level gave too little here, and isn't tried again.  Kept until the radio is turned off, or the limit or the scale is set again */
+static uint8_t txc_low;
+void Pmr171TxCarrier_VuForget(void) { txc_full_more[0] = txc_full_more[1] = 1.0f, txc_low = 0u; }     /* the limit or the meter's scale set again: try anew */
 static uint32_t txc_full_ms;
 /* vu-join: what the last V/UHF key-up settled at, for the power panel; the same from the key-up now, taken over at its unkey */
 static struct { uint32_t hz; float aim_w, w, f; } txc_vu_was, txc_vu_now;   /* f: the I/Q factor that gave w, 0 by the BK4819 */
@@ -109,6 +113,12 @@ static void vu_path_in(txc_in_t *in)
 static float vu_full_x(const txc_vu_t *b)
 {
     return txc_vu_supply_x(b, Pmr171Meters_RxVolts()) * txc_full_more[b->band == TXC_VU_70];
+}
+
+/* vu-low: 0x36 at On, by what this radio has shown.  on: a key-up that began there, and no packet */
+static int32_t vu_on_pa36(const txc_vu_t *b, int level, uint16_t pct, uint8_t model_b, int itu, int on)
+{
+    return (txc_low == 2u || (txc_low == 1u && on)) && txc_vu_low36(b) != 0u ? (int32_t)txc_vu_low36(b) : txc_vu_pa36(b, level, pct, model_b, itu);
 }
 
 #define TXC_VU_ALL_W 1000.0f
@@ -196,11 +206,13 @@ static const txc_vu_t *vu_row(uint32_t hz)
     return vu_row_in(&in, hz);
 }
 
-/* vu-steps: 1 where full power goes out a level or more lower, since this radio read over the band's watt limit */
+/* vu-steps: 1 where the power goes out a level or more lower, since this radio read over the band's watt limit */
 int Pmr171TxCarrier_VuHeld(uint32_t hz)
 {
     const txc_vu_t *b = vu_row(hz);
     const txc_vu_full_t *top = txc_vu_full(b, hz, TXC_VU_ALL_W);
+    if (txc_low == 2u && txc_vu_low36(b) != 0u)
+        return 1;               /* vu-low: and where On's own level read over it */
     if (top == NULL || !(txc_full_more[b->band == TXC_VU_70] > 1.0f))
         return 0;
     const float x = txc_keyed ? txc_full_sup : txc_vu_supply_x(b, Pmr171Meters_RxVolts());
@@ -293,7 +305,7 @@ static int txc_fill(txc_in_t *in, uint32_t hz)
                                                                  : Pmr171EepromCal_BandIndex(hz));
         txc_fill_b = v.b;
         txc_fill_itu = plan_itu();
-        in->pa36_fm_hi = txc_vu_pa36(vu_row_in(in, hz), txc_fill_lvl, TXC_FMPL_START, txc_fill_b, txc_fill_itu);     /* vu-try: 2 m's one word */
+        in->pa36_fm_hi = vu_on_pa36(vu_row_in(in, hz), txc_fill_lvl, TXC_FMPL_START, txc_fill_b, txc_fill_itu, !in->chip_tones);     /* vu-try: 2 m's one word, or vu-low's */
         txc_fill_full = in->chip_tones ? NULL : vu_full_at(vu_row_in(in, hz), hz, 0);   /* vu-full: a packet at full has never been read */
         if (txc_fill_full != NULL)
         {
@@ -918,7 +930,7 @@ int Pmr171TxCarrier_Key(uint32_t hz)
 /* vu-70-mend: the BK4819's own FM back to level 0; 1: that write didn't go out, so the carrier may not move */
 static int vu_level_0(void)
 {
-    const int32_t w = txc_vu_pa36(vu_row(txc_key_hz), 0, 100u, txc_fmpl_b, txc_fmpl_itu);
+    const int32_t w = vu_on_pa36(vu_row(txc_key_hz), 0, 100u, txc_fmpl_b, txc_fmpl_itu, !txc_full_was && !txc_tones);
     if (w < 0 || (w != txc_fmpl_36 && Pmr171Bk_WriteKeyed(0x36, (uint16_t)w, 1) != 0))
     {
         return 1;
@@ -952,6 +964,49 @@ static int vu_full_to(const txc_vu_full_t *to)
 
 static int vu_full_down(void) { return vu_full_to(NULL); }
 
+/* vu-low: a result at On on 2 m.  Over the band's limit, or, in a key-up begun at On, far over what this supply gives on the bench's radio and what
+ * the user asks: to the level under it, before the protection's second result ends the key-up.  And back, once, where that level gives less than the
+ * least the radio sends there.  Never in a packet.  1: it moved, or the write failed and the next result tries again */
+static int vu_low_step(float fwd_w)
+{
+    const txc_vu_t *b = vu_row(txc_key_hz);
+    const uint16_t low = txc_vu_low36(b);
+    if (low == 0u || txc_tones || txc_low == 3u)
+    {
+        return 0;
+    }
+    const uint8_t was = txc_low;
+    const int early = HAL_GetTick() - txc_full_ms < txc_vuf_settle_ms(txc_key_hz) + 60u;
+    if (txc_fmpl_36 == (int32_t)low)
+    {
+        if (early || fwd_w >= txc_vu.least_w)
+        {
+            return 0;
+        }
+        txc_low = 3u;
+    }
+    else if (Pmr171TxProtect_FullOver(fwd_w, txc_vu_on_stop_w(b, txc_key_hz), early))
+    {
+        txc_low = 2u;
+    }
+    else if (!early && !txc_full_was && fwd_w > txc_vu_low_lim_w(txc_full_sup, Pmr171EepromCal_VuAsk(txc_key_hz, 0.0f)))
+    {
+        txc_low = 1u;
+    }
+    else
+    {
+        return 0;
+    }
+    if (vu_level_0())
+    {
+        txc_low = was;
+        return 1;
+    }
+    txc_full_over = 1u;         /* the results from before the move count as an unsettled detector's (VuCame) */
+    txc_full_ms = HAL_GetTick();
+    return 1;
+}
+
 /* The stop of a key-up at full, W; 0: none.  After a step down it stays while forward's results still hold the watts from before it: the settle
  * time and one result's reads.  On's own would end the key-up for them */
 uint8_t Pmr171TxCarrier_VuFullW(void)
@@ -973,6 +1028,13 @@ uint8_t Pmr171TxCarrier_VuStopW(uint32_t hz)
 int Pmr171TxCarrier_VuCame(void)
 {
     return txc_keyed && txc_full_over && HAL_GetTick() - txc_full_ms < txc_vuf_settle_ms(txc_key_hz) + 60u;
+}
+
+/* vu-low: 1: 2 m's narrow FM goes out at the level under On's now */
+int Pmr171TxCarrier_VuLowStep(void)
+{
+    const uint16_t low = txc_keyed && txc_fmpl_on ? txc_vu_low36(vu_row(txc_key_hz)) : 0u;
+    return low != 0u && txc_fmpl_36 == (int32_t)low;
 }
 
 /* 0: this key-up began at On; 1: it is at the level of full power it began at; 2: it came down from it */
@@ -1055,9 +1117,13 @@ void Pmr171TxCarrier_Reading(float fwd_w, float fit_w)
         }
         return;
     }
-    if (txc_vu_on && Pmr171TxCarrier_VuFullW() != 0u)
+    if (txc_vu_on && (Pmr171TxCarrier_VuFullW() != 0u || Pmr171TxCarrier_VuCame()))
     {
-        return;                 /* just down from full: these watts are from before */
+        return;                 /* just down from full, or to the level under On's: these watts are from before */
+    }
+    if (txc_vu_on && vu_low_step(fwd_w))
+    {
+        return;
     }
     if (txc_vu_on)
     {   /* vu-drive: fwd_w is the V/UHF row's own watts */
@@ -1068,7 +1134,7 @@ void Pmr171TxCarrier_Reading(float fwd_w, float fit_w)
             txc_vu.level = txc_vu.top = 0u;
         }
         const uint8_t lvl = txc_vu_next(&txc_vu, vu_target_w(), fwd_w);
-        const int32_t w = txc_vu_pa36(vu_row(txc_key_hz), lvl, 100u, txc_fmpl_b, txc_fmpl_itu);     /* vu-try: on 2 m always the one level read */
+        const int32_t w = vu_on_pa36(vu_row(txc_key_hz), lvl, 100u, txc_fmpl_b, txc_fmpl_itu, !txc_full_was && !txc_tones);     /* vu-try: on 2 m always the one level read, or vu-low's */
         if (w >= 0 && w != txc_fmpl_36 && Pmr171Bk_WriteKeyed(0x36, (uint16_t)w, 1) == 0)
         {
             txc_fmpl_36 = w;    /* a failed write: the next result tries again */

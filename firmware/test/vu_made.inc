@@ -78,6 +78,9 @@
 #ifndef VU70_LEAST_W
 #define VU70_LEAST_W 2.6f
 #endif
+#ifndef VU2M_LOW_READ
+#define VU2M_LOW_READ 1u
+#endif
 #ifndef VU70_LOW_READ
 #define VU70_LOW_READ 1u
 #endif

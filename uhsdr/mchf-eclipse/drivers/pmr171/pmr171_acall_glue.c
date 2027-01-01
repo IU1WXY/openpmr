@@ -19,6 +19,7 @@
 #include "settings.h"
 #include "uiapps.h"
 #include "t9.h"
+#include "bank2.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -266,7 +267,7 @@ static const char *edit_save(void)
     return NULL;
 }
 
-int Pmr171Acall_Ui(int code, unsigned row)
+BANK2_CODE int Pmr171Acall_Ui(int code, unsigned row)      /* main loop only */
 {
     if (acl_running(&run)) {             /* any key ends the run, and does nothing else */
         stop(ACL_E_KEY);

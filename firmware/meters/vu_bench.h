@@ -50,6 +50,14 @@
 /* vu-steps: the level over it, row 48 again: 8.560 W in one sweep, second harmonic -9.2 dBm, the strongest other line -19.2: under the stock's -6.3 */
 #define VU2M_CHIP_MID   0xFF83u
 #define VU2M_CHIP_MID_W 8.56f
+/* vu-low: the level under it gave the bench radio next to nothing at 12.0 V (row 48).  A user's radio reads 20 W at 0xFF82 on 16.5 V, three times what
+ * the bench's comes to there, so for such a radio it is the one way down.  What it gives there is NOT READ; less drive into the same amplifier, so
+ * no more than 0xFF82 does.  Used only once 0xFF82 has read over VU2M_LOW_X times the bench's watts for the supply (txc_vu_low_lim_w) */
+#define VU2M_CHIP_LOW   0xFF81u
+#define VU2M_LOW_X      2.0f
+#ifndef VU2M_LOW_READ
+#define VU2M_LOW_READ 0u     /* 0xFF81's watts and stray signals at 13.8 V and over: nobody has read them, on trust: the same path with less drive, left again where it reads too little */
+#endif
 #define VU2M_CHIP_BIAS  2u      /* channel 1 of step 10 is the unit's own shifted right by this */
 #ifndef VU2M_CHIP_W
 #define VU2M_CHIP_W 3.281f

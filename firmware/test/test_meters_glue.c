@@ -112,7 +112,8 @@ static float vu_over;
 float Pmr171TxCarrier_VuOverW(void) { return vu_over; }
 static int tones;     /* vu-aprs */
 int Pmr171TxCarrier_Tones(void) { return tones; }
-static int vfull; static uint8_t vfull_w;     /* vu-full */
+static int vfull, vlow; static uint8_t vfull_w;     /* vu-full, vu-low */
+int Pmr171TxCarrier_VuLowStep(void) { return vlow; }
 int Pmr171TxCarrier_VuFull(void) { return vfull; }
 uint8_t Pmr171TxCarrier_VuStopW(uint32_t hz) { (void)hz; return vfull_w; }
 static int vcame;     /* vu-19 */
@@ -853,6 +854,16 @@ static void t_vu_last(void)
         CHECK(v != NULL && v->mode != NULL && !strcmp(v->mode, i < 3u ? "TUNE" : "USB"), "key-up %u: its mode, %s", i, v && v->mode ? v->mode : "none");
         CHECK(v != NULL && v->full == (i < 3u ? 1u : 2u) && fabsf(v->most - v->w) < 0.05f, "key-up %u: full %u, the most %.2f W, the early peak left out", i, v ? v->full : 9u, v ? (double)v->most : 0.0);
         CHECK(v != NULL && want > 2.5f && fabsf(v->w - want) < 0.05f && v->swr > 1.5f && v->swr < 2.2f, "key-up %u: %.2f W, SWR %.2f", i, v ? (double)v->w : 0.0, v ? (double)v->swr : 0.0);
+    }
+    /* vu-low: a key-up at 2 m's level under On's says so to its end; one that began at full says that */
+    for (unsigned i = 0; i < 3u; i++) {
+        dial_hz = 146520000u, ts.txrx_mode = TRX_MODE_TX, vfull = i == 1u ? 2 : 0;
+        Pmr171Meters_TxLastKey(1, 9000u, dial_hz, 1, 25);
+        vlow = i < 2u;
+        Pmr171Meters_TxLastKey(1, 9400u, dial_hz, 1, 25);
+        vlow = vfull = 0, ts.txrx_mode = TRX_MODE_RX;
+        Pmr171Meters_TxLastKey(0, 9500u, dial_hz, 1, 25);
+        CHECK(Pmr171Meters_VuLast() != NULL && Pmr171Meters_VuLast()->full == (i == 0u ? 3u : i == 1u ? 2u : 0u), "the low step, key-up %u: %u", i, Pmr171Meters_VuLast() ? Pmr171Meters_VuLast()->full : 9u);
     }
     dial_hz = was, ts.txrx_mode = mode;
     now_ms += 1000u;

@@ -8,7 +8,7 @@ You don't have to do them all, or in one sitting. Start at the top and stop when
 
 | # | Test | Why we need it | What waits for it | Gear | Time |
 |---|---|---|---|---|---|
-| 1 | [Watts and heat on 2 m and 70 cm](#1-watts-and-heat-on-2-m-and-70-cm) | Our figures come from bench images. Nobody has put a meter on a finished build, on the ends of 2 m, or on "full power" over 12 V | the watts we tell people, and how long a key-up may last: **1.0** | attenuator or load for 20 W, power meter, analyzer, 12 to 13.8 V supply | 11 key-ups, 30 minutes |
+| 1 | [Watts and heat on 2 m and 70 cm](#1-watts-and-heat-on-2-m-and-70-cm) | Our figures come from bench images. Nobody has put a meter on a finished build, on the ends of 2 m, or on "full power" over 12 V | the watts we tell people, and how long a key-up may last: **1.0** | attenuator or load for 20 W, power meter, analyzer, 12 to 13.8 V supply | 12 key-ups, 30 minutes |
 | 2 | [SWR on HF into known loads](#2-swr-on-hf-into-known-loads) | The SWR reads 1.4 to 2.6 into a 50 ohm load. We have a better curve, and it needs a known mismatch | the SWR shown, when the SWR trip acts, the tuner: **1.0** | 2:1 and 3:1 loads, NanoVNA, power meter | 7 key-ups a band, 3 bands |
 | 12 | [The tuner's two smallest coils](#12-the-tuners-two-smallest-coils) | One radio's two smallest coils do nothing. Is that one radio, or all of them? | how fine the own tuner can tune: **1.0** | test 2's bad load | 1 tune, with test 2 |
 | 7 | [Stray signals on 10 m and 6 m](#7-stray-signals-on-10-m-and-6-m) | A line at half the carrier on 10 m, and one near the carrier on 6 m | both bands on by default: **1.0** if it can be solved, else after | spectrum analyzer | an evening |
@@ -65,7 +65,8 @@ Test.18 or newer, 12.0 V, FM from the microphone, 50 ohm load or attenuator on t
 3. "Full power" at 13.8 V: 446.000 and 146.520 MHz. By our sums about 8 and 14 W.
    With test.19 or newer the power setting picks the level there: about 3, 9 and 10 W on 2 m, up to four near 446 MHz. One reading at each level on 146.520 MHz is worth more than the top alone.
 4. Test.19 or newer, "Experimental": CW, key down 3 seconds, on 144.300, 146.520, 432.200 and 446.000 MHz. By our sums about 5 W on 2 m and 4 W on 70 cm. Then a whistle in USB on the same four.
-5. Only if step 2 went well: 146.520 MHz at full power, one key-up of up to 2 minutes, with the TX timer set to 2 minutes. Write down the PA heat every 5 seconds. At 50 °C the power should go down by itself.
+5. Test.19 or newer, FM on 146.520 MHz at "experimental" and 13.8 V, with "2 m watt limit" set to 2 W: the radio goes to its lowest level within the key-up. The outside watts there, and the strongest other line. Set the limit back to 25 W after. At 12 V that level gave next to nothing on a bench image.
+6. Only if step 2 went well: 146.520 MHz at full power, one key-up of up to 2 minutes, with the TX timer set to 2 minutes. Write down the PA heat every 5 seconds. At 50 °C the power should go down by itself.
 
 Send us: the watts by both meters, and a photo of the last-transmission page after each key-up.
 

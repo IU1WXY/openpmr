@@ -30,6 +30,7 @@ Numbers in `firmware/meters/vu_bench.h`, lists in `vu_open.h`. The bench reads, 
 | 1 | `VU70_EDGE_W`, 5.45 W: level 0 at `VU70_HZ_CHIP`, read at 430.010: in | 12 | a stretch stays shut that needn't | key-ups at the edge end at that stop on a high supply |
 | 1 | `VU70_EDGE_HZ`, 430010000 Hz, in: the frequency `VU70_EDGE_W` was read at, typed in digits | 12 | the build stops unless it is within 10 kHz of `VU70_HZ_CHIP` | the same |
 | 8 | `VU2M_CHIP_REV_LINE`, `VU2M_CHIP_LEAST_W`, `VU2M_CHIP_W`, and the stray signal `VU2M_FM_146_DBM` | 14, 48 | [vu-try.md](vu-try.md) | the same |
+| 8 | `VU2M_LOW_READ`, 0: the level under On's (`0xFF81`) on a supply over 12 V: on trust, used only where On's reads far over the bench's ([vu-try.md](vu-try.md)) | asked 1 Jan 2027 | none: less drive into the same path | too little there: back to On's, once |
 | 2 | `VU2M_REV_LINE`, 51 counts a watt: forward's, on trust ([vu-modes.md](vu-modes.md)) | 14 | as bit 1's | as bit 1's |
 | 2 | `VU2M_LEAST_W`, 1.36 W, worked out from it | 14 | 79 ("too little power here") where the drive is short | as bit 1's |
 | 2 | `VU2M_TONES_READ`, 1: read | G | - | - |

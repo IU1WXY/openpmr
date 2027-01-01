@@ -651,7 +651,7 @@ static void test_about(void)
             (void)ua_vul_rows(&x, "0123456789012345678901234567890123456789", v);
             for (unsigned i = 0; i < UA_VUL_ROWS; i++) CHECK(v[i].value[0] && strlen(v[i].value) < UA_ABOUT_VALUE, "reason %u, row %u", w, i);
             CHECK(!strcmp(v[3].value, "10 or more"), "SWR 10: '%s'", v[3].value);
-            CHECK(!strcmp(v[0].value, w % 5u == 1u ? "449.999 MHz, full" : w % 5u == 2u ? "449.999 MHz, began full" : "449.999 MHz"), "the choice: '%s'", v[0].value);
+            CHECK(!strcmp(v[0].value, w % 5u == 1u ? "449.999 MHz, full" : w % 5u == 2u ? "449.999 MHz, began full" : w % 5u == 3u ? "449.999 MHz, low step" : "449.999 MHz"), "the choice: '%s'", v[0].value);
         }
     }
     /* a line of these pages is 296 px wide with 8 between label and value, a character 8.375 px: 34 of them */
