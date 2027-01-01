@@ -196,6 +196,7 @@ static unsigned spike_ms;   /* one reading of 14 W at this time; 0: none */
 static int at_full, keep = 1;
 static unsigned down_ms;
 static float volts = 1.0f;  /* the supply's part, on the watts */
+static float ask_w;         /* vu-full: a tune at a power step over 5 W asks for this; 0: what step says */
 
 /* one steady key-up of at most ms: a tick each 10 ms, a meter result each 50.  unit: the watts of this radio over the bench's */
 static run_t key_up(uint32_t hz, unsigned s, uint8_t step, float unit, float swr, uint8_t threshold, uint8_t limit_w, uint8_t tot_s, unsigned ms)
@@ -203,7 +204,7 @@ static run_t key_up(uint32_t hz, unsigned s, uint8_t step, float unit, float swr
     const txc_vu_t *b = txc_vu_row(6u, 2u, hz, s == S_FM);
     const int chip = b->path == TXC_VU_CHIP;
     const meters_vu_t *m = chip ? meters_vu_band(METERS_PMR171, 2u, hz) : meters_vu_if(METERS_PMR171, 2u, hz);
-    const float ask = txc_vu_target_w(step), rho = (swr - 1.0f) / (swr + 1.0f);
+    const float ask = ask_w > 0.0f ? ask_w : txc_vu_target_w(step), rho = (swr - 1.0f) / (swr + 1.0f);
     txc_vu_loop_t lv;
     txc_vuf_t f = { 0 };
     txc_vuf_was_t was = { 0 };
@@ -290,9 +291,25 @@ static void t_keyups(void)
                         continue;
                     }
                     CHECK(r.why == 0u && r.most < stop, "%u Hz, %s, step %u, x%.1f: ended by %u, most %.2f W", (unsigned)hz[i], sound[s], step, (double)unit, r.why, (double)r.most);
-                    CHECK(r.end >= least * 0.99f && (r.end <= 5.1f || r.end <= unit * low * 1.001f) && r.swr < 1.4f, "%u Hz, %s, step %u, x%.1f: settles at %.2f W, SWR %.2f", (unsigned)hz[i], sound[s], step, (double)unit, (double)r.end, (double)r.swr);
+                    /* by the IF path within a tenth of what was asked, or of the least: here a place in the band has its own watts at one factor,
+                     * where the rule goes by its own factor at one power, so the two differ a little away from 1.16 W */
+                    const float want_w = txc_vu_target_w(step) > least ? txc_vu_target_w(step) : least;
+                    CHECK(r.end >= least * (chip ? 0.99f : 0.98f) && (r.end <= (chip ? 5.1f : 1.1f * want_w) || r.end <= unit * low * 1.001f) && r.swr < 1.4f, "%u Hz, %s, step %u, x%.1f: settles at %.2f W, SWR %.2f", (unsigned)hz[i], sound[s], step, (double)unit, (double)r.end, (double)r.swr);
                 }
             if (can < least) continue;
+            /* vu-full: a tune at the top step, on weak and strong radios and a full pack: up to the top and never near the stop; a bad load ends it */
+            if (!chip && can >= least) {
+                const float top = txc_vuf_top_w(b), pack = hz[i] < 300000000u ? VU2M_PACK_X : VU70_PACK_X;
+                ask_w = top;
+                for (float unit = 0.8f; unit < 1.25f; unit += 0.2f)
+                    for (volts = 1.0f; volts <= pack; volts += pack - 1.0f) {
+                        const run_t r = key_up(hz[i], s, 25u, unit, 1.1f, 2u, 50u, 60u, 8000u), a = key_up(hz[i], s, 25u, unit, 3.0f, 2u, 50u, 60u, 8000u);
+                        const float most = unit * volts * can < top ? unit * volts * can : top;
+                        CHECK(r.why == 0u && r.most < 0.7f * stop && r.end <= 1.12f * top && r.end >= 0.85f * most, "%u Hz, %s, a tune at the top, x%.1f, supply x%.2f: %.2f W, most %.2f, of %.2f, ended by %u", (unsigned)hz[i], sound[s], (double)unit, (double)volts, (double)r.end, (double)r.most, (double)most, r.why);
+                        CHECK(a.why == (unsigned)TXPR_VSWR_HIGH && a.ms < 5000u, "%u Hz, %s, a tune at the top, x%.1f: SWR 3 ends by %u at %u ms", (unsigned)hz[i], sound[s], (double)unit, a.why, a.ms);
+                    }
+                ask_w = 0.0f, volts = 1.0f;
+            }
             /* a bad load: the SWR trip at 2 ends it soon, at each step; without a load (SWR 10) too */
             for (uint8_t step = 1; step <= 25u; step += 12u) {
                 const run_t a = key_up(hz[i], s, step, 1.0f, 3.0f, 2u, 20u, 60u, 8000u), o = key_up(hz[i], s, step, 1.0f, 10.0f, 2u, 20u, 60u, 8000u);

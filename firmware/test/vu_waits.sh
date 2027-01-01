@@ -104,7 +104,7 @@ for e in 's/^\( *X(VU_[A-Z0-9_]*, [A-Z0-9_]*_DBM, \)[0-9.]*f/\10.01f/' 's/5\.03f
     mkdir -p "$dir/w" && cp meters/*.h "$dir/w/" && sed "$e" meters/vu_open.h > "$dir/w/vu_open.h"
     if cmp -s meters/vu_open.h "$dir/w/vu_open.h"; then no "the list's watts: $e changes nothing"; fi
     if ${cc%% *} -I"$dir/w" ${cc#* } -DPMR171_VU_OPEN=0 -c txcarrier/txcarrier.c -o "$dir/o" 2>"$dir/err"; then no "the list's watts: $e builds"; fi
-    grep -q 'in sideband has no stray signal at the watts it aims at' "$dir/err" || { head -5 "$dir/err"; no "the list's watts: stopped by something else"; }
+    grep -q 'in sideband has no stray signal at the most the drive was read at' "$dir/err" || { head -5 "$dir/err"; no "the list's watts: stopped by something else"; }
     wrong=$((wrong + 1))
 done
 builds 7 -DVU2M_REV_LINE=36.0f -DVU70_REV_LINE=40.4f -DVU70_CHIP_REV_LINE=21.8f
