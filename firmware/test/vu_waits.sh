@@ -12,7 +12,7 @@ build() { o=$1; shift; $cc -include test/vu_made.inc -DPMR171_VU_OPEN="$o" -DPMR
 stops() { o=$1 w=$2; shift 2; if build "$o" "$@"; then no "step $o with $*: builds"; fi; grep -qF -- "$w" "$dir/err" || { head -5 "$dir/err"; no "step $o with $*: stopped by something else than \"$w\""; }; }
 builds() { build "$@" || { head -5 "$dir/err"; no "step $*: doesn't build"; }; }
 
-numbers='8:VU2M_CHIP_REV_LINE:0.0f 8:VU2M_CHIP_LEAST_W:0.0f 8:VU2M_CHIP_W:0.0f 8:VU2M_LOW_READ:0u 1:VU70_CHIP_REV_LINE:0.0f 1:VU70_CHIP_LEAST_W:3.0f 1:VU70_HZ_CHIP:432000000u 1:VU70_HOLD:0u 1:VU70_EDGE_W:0.0f 1:VU70_EDGE_HZ:0u 2:VU2M_REV_LINE:0.0f 2:VU2M_LEAST_W:2.0f 2:VU2M_TONES_READ:0u
+numbers='8:VU2M_CHIP_REV_LINE:0.0f 8:VU2M_CHIP_LEAST_W:0.0f 8:VU2M_CHIP_W:0.0f 1:VU70_CHIP_REV_LINE:0.0f 1:VU70_CHIP_LEAST_W:3.0f 1:VU70_HZ_CHIP:432000000u 1:VU70_HOLD:0u 1:VU70_EDGE_W:0.0f 1:VU70_EDGE_HZ:0u 2:VU2M_REV_LINE:0.0f 2:VU2M_LEAST_W:2.0f 2:VU2M_TONES_READ:0u
 4:VU70_REV_LINE:0.0f 4:VU70_LEAST_W:3.0f 4:VU70_LOW_READ:0u 4:VU70_MID_READ:0u 4:VU70_SUPPLY_READ:0u 4:VU70_SETTLE:250u 4:VU70_TONES_READ:0u'
 strays='8:VU2M_FM_146_DBM:VU2M_FM_STOCK_DBM 1:VU70_FM_430_DBM:VU70_FM_STOCK_DBM 1:VU70_FM_EDGE_DBM:VU70_FM_STOCK_DBM 1:VU70_FM_LOW_DBM:VU70_FM_STOCK_DBM 1:VU70_FM_446_DBM:VU70_FM_STOCK_DBM 1:VU70_FM_449_DBM:VU70_FM_STOCK_DBM 2:VU2M_SB_WEAK_DBM:VU2M_SB_STOCK_DBM 2:VU2M_SB_1W_DBM:VU2M_SB_STOCK_DBM
 2:VU2M_SB_3W_DBM:VU2M_SB_STOCK_DBM 2:VU2M_SB_5W_DBM:VU2M_SB_STOCK_DBM 2:VU2M_SB_LO_1W_DBM:VU2M_SB_STOCK_DBM 2:VU2M_SB_LO_3W_DBM:VU2M_SB_STOCK_DBM 2:VU2M_SB_TONES_DBM:VU2M_SB_STOCK_DBM
@@ -59,7 +59,7 @@ for name in $(sed -n 's/^#ifndef \(VU[A-Z0-9_]*\)$/\1/p' meters/vu_bench.h); do
     case "$numbers" in *":$name:"*) ;; *) no "$name of vu_bench.h is on no list";; esac
 done
 
-[ "$trust" = "VU2M_CHIP_REV_LINE VU2M_LOW_READ VU70_CHIP_REV_LINE VU2M_REV_LINE VU70_REV_LINE VU70_LOW_READ VU70_MID_READ VU70_SUPPLY_READ VU70_SETTLE " ] || no "on trust: $trust"      # what stands so, by name: a row read takes its own out
+[ "$trust" = "VU2M_CHIP_REV_LINE VU70_CHIP_REV_LINE VU2M_REV_LINE VU70_REV_LINE VU70_LOW_READ VU70_MID_READ VU70_SUPPLY_READ VU70_SETTLE " ] || no "on trust: $trust"      # what stands so, by name: a row read takes its own out
 
 wrong=0
 out() { wrong=$((wrong + 1)); stops "$@"; }

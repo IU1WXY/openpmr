@@ -70,7 +70,6 @@ __attribute__((weak)) uint8_t vu_full_on = 0u;
     X(VU_2M_FM, VU2M_CHIP_REV_LINE, 0.0f, "row 14", VU_TRUST) \
     X(VU_2M_FM, VU2M_CHIP_LEAST_W, 0.0f, "row 14, worked out", 0) \
     X(VU_2M_FM, VU2M_CHIP_W, 0.0f, "row 48", 0) \
-    X(VU_2M_FM, VU2M_LOW_READ, 0u, "asked 1 Jan 2027, 0xFF81 at 13.8 V", VU_TRUST) \
     X(VU_2M_SB, VU2M_REV_LINE, 0.0f, "row 14", VU_TRUST) \
     X(VU_2M_SB, VU2M_LEAST_W, 2.0f, "row 14, worked out", 0) \
     X(VU_2M_SB, VU2M_TONES_READ, 0u, "row G", 0) \

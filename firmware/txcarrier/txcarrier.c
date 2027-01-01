@@ -184,7 +184,6 @@ _Static_assert(!(PMR171_VU_OPEN & VU_70_FM) || VU70_EDGE_W * VU70_PACK_X < (floa
 _Static_assert(!(PMR171_VU_OPEN & VU_70_FM) || (VU70_EDGE_HZ >= VU70_HZ_CHIP && VU70_EDGE_HZ - VU70_HZ_CHIP <= 10000u), "VU70_EDGE_W was read at another frequency than VU70_HZ_CHIP: read it again");
 /* the band's strong end as by the IF path; and a radio that gives twice as much: a user's gave about 1.5 times the bench's */
 _Static_assert(!(PMR171_VU_OPEN & VU_2M_FM) || 2.0f * VU2M_CHIP_W * VU2M_PACK_X * VU2M_HI_G < (float)VU2M_ON_STOP_W, "VU2M_CHIP_W is too high: no room under the stop");
-_Static_assert(VU2M_CHIP_LOW == BK4819_PA_2M_FM_LOW && VU2M_CHIP_LOW < VU2M_CHIP_PA36, "the BK4819 driver lets another word through than the level under 2 m's");
 _Static_assert(VU2M_CHIP_MID == BK4819_PA_2M_FM_MID, "the BK4819 driver lets another word through than 2 m's middle level");
 _Static_assert(VU2M_CHIP_PA36 == BK4819_PA_2M_FM, "the BK4819 driver lets another word through than 2 m's one level");
 _Static_assert(VU2M_SETTLE >= 100u && VU2M_SETTLE <= 1000u, "VU2M_SETTLE is out of reason: 100 to 1000 ms");
@@ -301,17 +300,6 @@ float txc_vu_supply_x(const txc_vu_t *b, float volts)
         return most;                    /* not known: the most a pack gives */
     const float x = 1.0f + (volts - 12.0f) / (16.8f - 12.0f) * (most - 1.0f);
     return x > 0.5f ? x : 0.5f;
-}
-
-uint16_t txc_vu_low36(const txc_vu_t *b)
-{
-    return b != NULL && b->band == TXC_VU_2M && b->path == TXC_VU_CHIP && b->pa36 == VU2M_CHIP_PA36 ? VU2M_CHIP_LOW : 0u;
-}
-
-float txc_vu_low_lim_w(float sup, uint16_t ask_dw)
-{
-    const float far = VU2M_LOW_X * VU2M_CHIP_W * sup, ask = (float)ask_dw * 0.11f;
-    return ask > far ? ask : far;
 }
 
 /* gps-find: the BK4819's own FM can't be turned down under its lowest level, so there On has Full power's stop too, not the 6 W cap.

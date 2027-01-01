@@ -182,10 +182,6 @@ const txc_vu_full_t *txc_vu_full_under(const txc_vu_full_t *f);       /* the nex
 /* what a level gives at this supply over what it gave at 12.0 V: worked out from the stock's rise from 12.0 to 14.8 V (vu-rows-29dec.md); the
  * most, a full pack's, where the supply isn't known */
 float txc_vu_supply_x(const txc_vu_t *b, float volts);
-/* vu-low: 2 m's narrow FM by the BK4819 has one level under On's.  The word, 0 on a row without one; and the watts On's level may read there before
- * it is used: twice the bench's at this supply (sup), or what the user asks for with a tenth over it (ask_dw, 0.1 W, 0 nothing set) */
-uint16_t txc_vu_low36(const txc_vu_t *b);
-float    txc_vu_low_lim_w(float sup, uint16_t ask_dw);
 /* gps-find: the stop of a key-up at On there, in place of the V/UHF cap, W; 0: the cap.  vu-19: 2 m's IF path has it too */
 uint8_t txc_vu_on_stop_w(const txc_vu_t *b, uint32_t hz);
 int32_t txc_vu_full_pa36(const txc_vu_full_t *f, int own, uint8_t model_b, int region_itu);    /* never over own, the unit's level; -1 as txc_fm_pa36 */

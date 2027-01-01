@@ -4,8 +4,6 @@
 
 **Since 1 Jan 2027 (branch `vu-19`, for test.19)** the numbers below are out of date in four places: the 9 W stop is 25 W on 2 m and 14 W on 70 cm, full power comes down a level at a time in place of ending, SSB and CW open on 70 cm, and each band has a watt limit and a meter scale of its own. Manual chapter 5 has what holds now.
 
-**The level under On's on 2 m (vu-low, 1 Jan 2027).** A user's radio, variant 2, read 19.6 W at `0xFF82` on 145.925 MHz with 16.5 V, where the bench's 3.281 W comes to 6.2 W at that supply; no outside meter. `0xFF81` is the one word under it that the chip has for this path. Row 48 read next to nothing there at 12.0 V, so a radio as the bench's never uses it. The radio goes to it when a settled reading at On is over `VU2M_LOW_X` (2) times the bench's watts for the supply, or a tenth over the watts the user set if that is more, or when any reading is over the band's limit; full power comes to it only for the limit. It goes back once, when the level reads under 1.36 W. Packets use it only after the limit was passed. Kept until the radio is off, or the limit or the scale is set again. Its watts and stray signals over 12 V: not read (`VU2M_LOW_READ`).
-
 ## 1. What is built
 - **The setting,** id 638, "V/UHF transmit" in Settings › Transmit: off or experimental, off as it comes, kept over a restart.
 - **It goes on only at the radio.** Picking "experimental" opens a page that asks. The yes is ▶ on the radio's own keys, begun a second or more after the page came up. The knob does nothing, any other key is a no, and so are 30 seconds. A link, CAT, a backup, a file or a USB keyboard can turn it off, never on (c4a9792d5).

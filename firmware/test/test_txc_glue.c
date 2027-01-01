@@ -992,99 +992,6 @@ static void t_steps(void)
     Pmr171TxCarrier_VuForget();
 }
 
-/* vu-low: a radio that reads far over the bench's watts at On on 2 m goes to the level under it, and the next key-up starts there */
-static unsigned low_say(float w, unsigned ms, uint16_t *last) { nev = 0, tick_ms += ms, Pmr171TxCarrier_Reading(w, 0.0f); return pa_writes(last); }
-static void low_to(uint32_t hz, float w)     /* keyed at On there, and a settled result */
-{
-    uint16_t x = 0;
-    nev = 0;
-    CHECK(Pmr171TxCarrier_Key(hz) == 0 && pa_writes(&x) == 1u, "keyed at %u Hz", (unsigned)hz);
-    (void)low_say(w, 1000u, &x);
-}
-static void t_low(void)
-{
-    const uint32_t f = 145925000u;
-    uint16_t w = 0;
-    for (unsigned i = 0; i < 256u; i++) fm_lvl[i] = 6;
-    plan_v = EEPROMCAL_PLAN_ITU1, var_a = 2, var_b = 6, sw_vu = 1, zero_if = 0, least_w = 1.36f, w_target = -1.0f, pwr_now = 0, pwr_step = 25, watt_lim = 0;
-    ts.iq_freq_mode = 2, ts.tune = 0, ts.dmod_mode = DEMOD_FM, ts.flags2 = 0u, ts.tx_audio_source = TX_AUDIO_MIC;
-    vu_try_on = 1u, vu_full_on = 0u, full_c = 30, full_known = 1, cap_step = 0, held_level = 0, aprs_sound = 0, ask_set = 0;
-    rx_v = 16.5f, full_lim = 25u;
-    Pmr171TxCarrier_VuForget();
-    /* a user's radio: 20 W on 16.5 V.  Never on a reading that isn't settled */
-    nev = 0;
-    CHECK(Pmr171TxCarrier_Key(f) == 0 && pa_writes(&w) == 1u && w == 0xFF82u && !Pmr171TxCarrier_VuLowStep(), "it begins at On's: %04x", w);
-    CHECK(low_say(30.2f, 100u, &w) == 0u && low_say(19.6f, 100u, &w) == 0u, "not settled: %04x", w);
-    CHECK(low_say(19.6f, 400u, &w) == 1u && w == 0xFF81u && Pmr171TxCarrier_VuLowStep() && Pmr171TxCarrier_VuCame() && Pmr171TxCarrier_VuFull() == 0, "20 W: %04x", w);
-    CHECK(low_say(19.6f, 50u, &w) == 0u && low_say(0.5f, 50u, &w) == 0u && txc_vu.stuck == 0u, "the results from before the move say nothing");
-    for (unsigned i = 0; i < 100u; i++) CHECK(low_say(14.0f, 100u, &w) == 0u && !Pmr171TxCarrier_VuLow() && (i < 3u || !Pmr171TxCarrier_VuCame()), "then it stays there: %04x", w);
-    unkey();
-    CHECK(!Pmr171TxCarrier_VuLowStep() && key_word(f) == 0xFF81u && key_word(144010000u) == 0xFF81u && key_word(434600000u) == 0xFF90u && !Pmr171TxCarrier_VuHeld(f), "the next one starts there, and 70 cm isn't touched");
-    /* a packet goes out as it always did; full power too, and where it comes down to On it is On's own level, until that reads over the limit */
-    aprs_sound = 1, low_to(f, 19.6f);
-    CHECK(Pmr171TxCarrier_Tones() && txc_fmpl_36 == 0xFF82 && !Pmr171TxCarrier_VuLowStep(), "a packet: %04x", (unsigned)txc_fmpl_36);
-    CHECK(low_say(25.1f, 1000u, &w) == 0u && !Pmr171TxCarrier_VuCame(), "over the limit in a packet: the protection's to end");
-    unkey(), aprs_sound = 0, vu_full_on = 1u, nev = 0;
-    CHECK(Pmr171TxCarrier_Key(f) == 0 && pa_writes(&w) == 1u && w == 0xFF90u, "full power: %04x", w);
-    CHECK(low_say(31.0f, 1000u, &w) == 1u && w == 0xFF83u && low_say(26.0f, 1000u, &w) == 1u && w == 0xFF82u, "down a level at a time: %04x", w);
-    CHECK(low_say(19.6f, 1000u, &w) == 0u && low_say(24.9f, 100u, &w) == 0u && !Pmr171TxCarrier_VuHeld(446000000u), "all that was asked: On's own");
-    CHECK(low_say(25.1f, 100u, &w) == 1u && w == 0xFF81u && Pmr171TxCarrier_VuFull() == 2 && Pmr171TxCarrier_VuCame() && Pmr171TxCarrier_VuLowStep(), "over the limit there: %04x", w);
-    unkey();
-    vu_full_on = 0u;
-    CHECK(Pmr171TxCarrier_VuHeld(f) && !Pmr171TxCarrier_VuHeld(434600000u) && !Pmr171TxCarrier_VuHeld(14200000u), "and it says so");
-    aprs_sound = 1;
-    CHECK(key_word(f) == 0xFF81u, "a packet then too");
-    aprs_sound = 0;
-    Pmr171TxCarrier_VuForget();
-    CHECK(key_word(f) == 0xFF82u && !Pmr171TxCarrier_VuHeld(f), "until the limit or the scale is set again");
-    /* what counts as far: twice the bench's watts at this supply, or a tenth over what the user set, or the user's own limit */
-    static const struct { float v; uint16_t ask; uint8_t lim; float w; int low, held; } k[] = {
-        { 12.0f, 0u, 25u, 6.5f, 0, 0 }, { 12.0f, 0u, 25u, 6.7f, 1, 0 }, { 16.5f, 0u, 25u, 12.2f, 0, 0 }, { 16.5f, 0u, 25u, 12.9f, 1, 0 }, { 0.0f, 0u, 25u, 12.5f, 0, 0 },
-        { 16.5f, 150u, 25u, 16.4f, 0, 0 }, { 16.5f, 150u, 25u, 16.6f, 1, 0 }, { 16.5f, 20u, 25u, 12.2f, 0, 0 }, { 16.5f, 0u, 10u, 9.9f, 0, 0 }, { 16.5f, 0u, 10u, 10.1f, 1, 1 } };
-    for (unsigned i = 0; i < sizeof k / sizeof k[0]; i++) {
-        Pmr171TxCarrier_VuForget();
-        rx_v = k[i].v, ask_set = k[i].ask, full_lim = k[i].lim;
-        low_to(f, k[i].w);
-        CHECK(Pmr171TxCarrier_VuLowStep() == k[i].low && Pmr171TxCarrier_VuHeld(f) == k[i].held, "%.1f V, %u dW set, limit %u W, %.1f W read: low %d", (double)k[i].v, k[i].ask, k[i].lim, (double)k[i].w, Pmr171TxCarrier_VuLowStep());
-        unkey();
-    }
-    /* a radio that gives next to nothing there, as the bench's did at 12 V: back to On's, before the key-up ends for too little, and not tried again */
-    Pmr171TxCarrier_VuForget();
-    rx_v = 16.5f, ask_set = 0, full_lim = 25u;
-    low_to(f, 19.6f);
-    CHECK(low_say(0.2f, 100u, &w) == 0u && low_say(0.2f, 400u, &w) == 1u && w == 0xFF82u && !Pmr171TxCarrier_VuLow() && !Pmr171TxCarrier_VuLowStep(), "too little there: %04x", w);
-    CHECK(low_say(19.6f, 1000u, &w) == 0u && low_say(19.6f, 100u, &w) == 0u, "and it stays at On's: %04x", w);
-    unkey();
-    low_to(f, 19.6f);
-    CHECK(!Pmr171TxCarrier_VuLowStep() && txc_fmpl_36 == 0xFF82, "not tried again");
-    unkey();
-    /* a write that doesn't go out: the next result tries again, both ways */
-    Pmr171TxCarrier_VuForget();
-    low_to(f, 5.0f);
-    busy_ms = 1000u;
-    CHECK(low_say(19.6f, 100u, &w) == 0u && !Pmr171TxCarrier_VuLowStep() && !Pmr171TxCarrier_VuCame(), "the write failed");
-    busy_ms = 0u;
-    CHECK(low_say(19.6f, 100u, &w) == 1u && w == 0xFF81u, "the next one: %04x", w);
-    busy_ms = 1000u;
-    CHECK(low_say(0.2f, 1000u, &w) == 0u && Pmr171TxCarrier_VuLowStep(), "back: the write failed");
-    busy_ms = 0u;
-    CHECK(low_say(0.2f, 100u, &w) == 1u && w == 0xFF82u && Pmr171TxCarrier_VuCame(), "back: %04x", w);
-    unkey();
-    /* moved far along the band: On's level again is the low one */
-    Pmr171TxCarrier_VuForget();
-    low_to(144010000u, 19.6f);
-    nev = 0;
-    CHECK(Pmr171TxCarrier_Move(145990000u) == 0 && txc_fmpl_36 == 0xFF81, "moved: %04x", (unsigned)txc_fmpl_36);
-    unkey();
-    /* 70 cm has no level under On's lowest */
-    Pmr171TxCarrier_VuForget();
-    low_to(434600000u, 13.9f);
-    CHECK(txc_fmpl_36 == 0xFF90 && !Pmr171TxCarrier_VuLowStep() && !Pmr171TxCarrier_VuCame(), "70 cm: %04x", (unsigned)txc_fmpl_36);
-    unkey();
-    Pmr171TxCarrier_VuForget();
-    full_lim = 20u, plan_v = EEPROMCAL_PLAN_ITU2, rx_v = 12.0f;
-}
-
 static void t_full(void)
 {
     static const struct { uint32_t hz; uint16_t word; uint8_t stop; float w; } at[] = {
@@ -1746,7 +1653,6 @@ int main(void)
     t_tones();
     t_full();
     t_steps();
-    t_low();
     printf("txc glue, tones: %s\n", fails ? "FAILED" : "ok");
     if (fails == 0) return 0;
     return 1;

@@ -413,10 +413,6 @@ void Pmr171Meters_TxLastKey(int keyed, uint32_t ms, uint32_t hz, int temp_known,
     {
         vul_full = (uint8_t)Pmr171TxCarrier_VuFull();
     }
-    else if (keyed && Pmr171TxCarrier_VuLowStep())
-    {
-        vul_full = 3u;
-    }
     if (keyed && Pmr171TxCarrier_Tones())
     {
         vul_pkt = 1u;

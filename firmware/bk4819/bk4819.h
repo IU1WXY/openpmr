@@ -41,7 +41,6 @@ bk4819_status_t bk4819_write(const bk4819_t *bk, uint8_t reg, uint16_t value);
 /* 1 for the stock's keyed values only: 0x30 0xC0FA or 0xC1FE (0x0805f4ec), 0x36 0xFF80 with
  * 0x38-0x3F or 0x10-0x17 (0x0805f2e8: a 0-7 level with 0x38 or 0x10). */
 #define BK4819_PA_2M_FM_MID 0xFF83u /* vu-steps: and the level over it, Full power's lower step there */
-#define BK4819_PA_2M_FM_LOW 0xFF81u /* vu-low: and the level under it, for a radio that reads far over the bench's watts at 0xFF82 */
 #define BK4819_PA_2M_FM 0xFF82u     /* vu-try: 0x36 for our narrow FM on 2 m (vu_bench.h), the one word let through that isn't the stock's */
 int bk4819_tx_value_is_stock(uint8_t reg, uint16_t value);
 /* bk4819_write, except that a transmit write goes out when keyed is set (the caller's: keyed
