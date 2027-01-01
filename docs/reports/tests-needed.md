@@ -8,7 +8,7 @@ You don't have to do them all, or in one sitting. Start at the top and stop when
 
 | # | Test | Why we need it | What waits for it | Gear | Time |
 |---|---|---|---|---|---|
-| 1 | [Watts and heat on 2 m and 70 cm](#1-watts-and-heat-on-2-m-and-70-cm) | Our figures come from bench images. Nobody has put a meter on a finished build, on the ends of 2 m, or on "full power" over 12 V | the watts we tell people, and how long a key-up may last: **1.0** | attenuator or load for 20 W, power meter, analyzer, 12 to 13.8 V supply | 11 key-ups, 30 minutes |
+| 1 | [Watts and heat on 2 m and 70 cm](#1-watts-and-heat-on-2-m-and-70-cm) | On a finished build only the low level has been read: 3.7 W on 2 m, and 3.8 to 5.3 W on 70 cm, at 12.0 V ([the readings](vu-rows-31dec.md)). Nobody has read the upper steps there, the ends of 2 m, or anything over 12 V | the watts we tell people, and how long a key-up may last: **1.0** | attenuator or load for 20 W, power meter, analyzer, 12 to 13.8 V supply | 11 key-ups, 30 minutes |
 | 2 | [SWR on HF into known loads](#2-swr-on-hf-into-known-loads) | The SWR reads 1.4 to 2.6 into a 50 ohm load. We have a better curve, and it needs a known mismatch | the SWR shown, when the SWR trip acts, the tuner: **1.0** | 2:1 and 3:1 loads, NanoVNA, power meter | 7 key-ups a band, 3 bands |
 | 12 | [The tuner's two smallest coils](#12-the-tuners-two-smallest-coils) | One radio's two smallest coils do nothing. Is that one radio, or all of them? | how fine the own tuner can tune: **1.0** | test 2's bad load | 1 tune, with test 2 |
 | 7 | [Stray signals on 10 m and 6 m](#7-stray-signals-on-10-m-and-6-m) | A line at half the carrier on 10 m, and one near the carrier on 6 m | both bands on by default: **1.0** if it can be solved, else after | spectrum analyzer | an evening |
@@ -68,7 +68,7 @@ With test.19 or newer, where you pick the step on the Power panel:
 4. Only if step 1 went well: 146.520 MHz, FM at step 4, one key-up of up to 2 minutes, with the TX timer set to 2 minutes. Write down the PA heat every 5 seconds. At 50 °C the power should go down by itself.
 5. With the bench program, if you have it: nobody has read 11 of the FM chip's power settings on 2 m. On 146.520 MHz, the watts at register 0x36 = 0xFF84 to 0xFF87. The other seven, 0xFF89 to 0xFF8F, need a new bench image from us. Each one that gives a useful power becomes a step.
 
-With test.18: the same frequencies at "experimental" and "full power", one reading each.
+With test.18: "experimental" is done at four of them. Left is "full power", one reading each, at 12.0 and 13.8 V, and the long key-up.
 
 Send us: the watts by both meters, and a photo of the last-transmission page after each key-up.
 

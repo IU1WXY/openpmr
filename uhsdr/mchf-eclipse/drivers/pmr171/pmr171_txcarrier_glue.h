@@ -68,7 +68,6 @@ uint8_t  Pmr171TxCarrier_VuStopW(uint32_t hz);   /* gps-find: that, or On's own 
 int      Pmr171TxCarrier_VuHeld(uint32_t hz);     /* vu-steps: 1: full power goes out lower there, this radio read over the band's watt limit */
 uint16_t Pmr171TxCarrier_VuFullDw(uint32_t hz);  /* vu-steps: the step narrow FM by the BK4819 goes out at there, 0.1 W on the bench; 0: not by it */
 void     Pmr171TxCarrier_VuForget(void);         /* vu-steps: a watt limit or a meter scale set again: what this radio read over the bench's is asked again */
-int      Pmr171TxCarrier_VuFull(void);           /* vu-steps: 0 not narrow FM by the BK4819, 1 at the step it was keyed at, 2 came down from it */
 float    Pmr171TxCarrier_VuOverW(void);          /* vu-17: the reading over the V/UHF cap that took this key-up's drive away, W; 0 none */
 /* vu-watts: 2 m and 70 cm in watts, 0.1 W, 0 or -1 where V/UHF isn't keyed.  narrow: 1 or 0 for a channel's FM width, -1 the sound now */
 int      Pmr171TxCarrier_VuBand(uint32_t hz);          /* TXC_VU_2M or TXC_VU_70, -1 none */

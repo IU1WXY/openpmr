@@ -61,7 +61,7 @@ static txc_vu_loop_t txc_vu;
 /* vu-full: the key-up's row of "Full power", NULL at On; the last txc_fill's; its stop, W, kept a moment after a step down to On (0 none); when the
  * key-up began, or that step; and 1 for a key-up that began at full */
 static const txc_vu_full_t *txc_full, *txc_fill_full;
-static uint8_t txc_full_stop, txc_full_was, txc_full_over;     /* over: it came down for its watts */
+static uint8_t txc_full_stop, txc_full_over;     /* over: it came down for its watts */
 /* vu-steps: the level the key-up began at; what its supply makes of the bench's watts; and how much more than that this radio reads, a band each,
  * from a key-up that had to come down: the next one starts under it.  Until the radio is turned off */
 static const txc_vu_full_t *txc_full_first;
@@ -776,7 +776,6 @@ int Pmr171TxCarrier_Key(uint32_t hz)
     }
     txc_full = vu ? txc_fill_full : NULL;      /* vu-full: the stop goes with it, before anything is written */
     txc_full_stop = txc_full != NULL ? txc_full->stop_w : 0u;
-    txc_full_was = txc_full != NULL;
     txc_full_first = txc_full;
     txc_full_sup = vu && vu_row(hz) != NULL ? txc_vu_supply_x(vu_row(hz), Pmr171Meters_RxVolts()) : 1.0f;
     txc_full_x = vu && vu_row(hz) != NULL ? vu_full_x(vu_row(hz)) : 1.0f;
@@ -887,12 +886,6 @@ uint8_t Pmr171TxCarrier_VuStopW(uint32_t hz)
 int Pmr171TxCarrier_VuCame(void)
 {
     return txc_keyed && txc_full_over && HAL_GetTick() - txc_full_ms < txc_vuf_settle_ms(txc_key_hz) + 60u;
-}
-
-/* 0: this key-up began at On; 1: it is at the level of full power it began at; 2: it came down from it */
-int Pmr171TxCarrier_VuFull(void)
-{
-    return !txc_keyed || !txc_full_was ? 0 : txc_full != NULL && txc_vu_full_same(txc_full, txc_full_first) ? 1 : 2;
 }
 
 /* txc-fm-digi-2: a new forward reading (the meters glue, the UI loop): keyed FM on the direct path, one step of the
