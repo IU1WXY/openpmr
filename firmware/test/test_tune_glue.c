@@ -116,6 +116,7 @@ static txpr_in_t tick_in(void)
 #include "meters.h"
 static float floor_w = -1.0f, trip_w = -1.0f, x1_w = -1.0f;
 static void Pmr171TxProtect_SwrResult(float swr, float fwd_w, float fwd_x1_w, float shown_w) { (void)swr; trip_w = fwd_w; x1_w = fwd_x1_w; floor_w = shown_w; }
+float meters_vu_young_x(const meters_t *m) { (void)m; return 1.0f; }     /* under 1 in CW dots above 60 MHz alone */
 static void feed(const meters_t *m)
 {
 #include METERS
